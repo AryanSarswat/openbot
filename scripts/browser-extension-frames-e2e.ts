@@ -48,11 +48,19 @@ Object.assign(globalThis, {
 `,
 );
 
+const groupForm = `<title>New group</title>
+<input aria-label="Group name">
+<div role="combobox" aria-label="Members picker"><input type="hidden" value=""><input aria-label="Search members"></div>
+<div role="textbox" aria-label="Owner box">No owner</div>
+<input aria-label="Locked by script" onbeforeinput="event.preventDefault()">
+<textarea aria-label="Command line" oninput="document.body.dataset.sent = this.value; this.value = ''"></textarea>`;
 const framed = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
-  fetch: () =>
-    htmlPage(`<title>Report</title><table><tr><td>Quarterly report ${run}</td><td>42</td></tr></table>
+  fetch: (request) =>
+    new URL(request.url).pathname === "/group"
+      ? htmlPage(groupForm)
+      : htmlPage(`<title>Report</title><table><tr><td>Quarterly report ${run}</td><td>42</td></tr></table>
 <button type="button" onclick="document.body.dataset.clicked='yes'">Export</button>
 <input aria-label="Card number" autocomplete="cc-number">
 <div contenteditable="true" aria-label="Comment" style="min-height:30px;border:1px solid #999"></div>
@@ -63,8 +71,12 @@ const editor = "<body contenteditable=true style=min-height:80px></body>";
 const top = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
-  fetch: () =>
-    htmlPage(`<title>Outer ${run}</title><h1>Outer page</h1>
+  fetch: (request) =>
+    new URL(request.url).pathname === "/groups"
+      ? htmlPage(
+          `<title>Groups ${run}</title><input id="note"><plain-box>Plain</plain-box><iframe src="${framedOrigin}/group" style="width:600px;height:400px"></iframe>`,
+        )
+      : htmlPage(`<title>Outer ${run}</title><h1>Outer page</h1>
 <iframe src="${framedOrigin}/report" style="width:600px;height:240px;border:4px solid #888"></iframe>
 <iframe title="Text editor area" srcdoc="${editor}" style="width:600px;height:120px"></iframe>`),
 });
@@ -120,6 +132,7 @@ interface Report {
   terminal?: string;
   script?: string;
   multiline?: string;
+  group?: Record<string, string>;
   made?: Record<string, string>;
   asks?: Ask[];
   passed: boolean;
@@ -267,19 +280,68 @@ try {
   assert.equal(await page.evaluate(() => document.body.dataset.received), "");
 
   await page.locator(".xterm-helper-textarea").focus();
-  for (const css of [".xterm-rows", "h1"]) {
-    await assert.rejects(command({ ...terminal, target: { css }, text: "alpha\nbeta" }), /terminal.*submit: true/i);
-  }
+  await assert.rejects(
+    command({ ...terminal, target: { css: ".xterm-rows" }, text: "alpha\nbeta" }),
+    /terminal.*submit: true/i,
+  );
+  await assert.rejects(command({ ...terminal, target: { css: "h1" }, text: "alpha\nbeta" }), /does not take text/);
   assert.equal(await page.evaluate(() => document.body.dataset.received), "");
 
   await command({ ...terminal, text: "alpha" });
-  await assert.rejects(command({ ...terminal, target: { css: "h1" }, text: "alpha\nbeta" }), /terminal.*submit: true/i);
+  await assert.rejects(command({ ...terminal, target: { css: "h1" }, text: "alpha\nbeta" }), /does not take text/);
   report.terminal = await reportFrame.evaluate(() => document.body.dataset.received ?? "");
   assert.equal(report.terminal, "alpha\r");
   await page.locator(".xterm").evaluate((root) => (root.appendChild(document.createElement("textarea")).id = "notes"));
   await command({ kind: "type", tabId, target: { css: "#notes" }, text: "alpha\nbeta", submit: false });
   report.multiline = await page.locator("#notes").inputValue();
   assert.equal(report.multiline, "alpha\nbeta");
+  await command({ kind: "type", tabId, target: { css: ".xterm-rows" }, text: "row", submit: false });
+  assert.equal(await page.evaluate(() => document.body.dataset.received), "row", "A terminal row takes the text.");
+
+  const groupPage = await context.newPage();
+  await groupPage.goto(`${topUrl}groups`);
+  const groupFrame = groupPage.frames().find((frame) => frame.url().endsWith("/group"));
+  assert.ok(groupFrame);
+  const groupTab = await extensionTabId(worker, `${topUrl}groups`);
+  const groupSnapshot = await command({ kind: "snapshot", tabId: groupTab });
+  const group: Record<string, string> = {};
+  report.group = group;
+  const typeInGroup = async (name: string, text: string) => {
+    const ref = new RegExp(`\\[(e\\d+)\\] [^"\\n]*"${name}"`).exec(groupSnapshot)?.[1];
+    assert.ok(ref, `The snapshot lists ${name}.`);
+    group[name] = await command({ kind: "type", tabId: groupTab, target: { ref }, text, submit: false }).catch(String);
+    return group[name];
+  };
+  const groupValue = (name: string) => groupFrame.getByLabel(name, { exact: true }).inputValue();
+  const typeAt = (css: string, text: string) =>
+    command({ kind: "type", tabId: groupTab, target: { css }, text, submit: false });
+  await assert.rejects(typeAt("iframe", "Lost"), /did not take the focus/, "No field in the frame has the focus.");
+  await typeAt("#note", "Note");
+  await assert.rejects(typeAt("plain-box", "Lost"), /did not take the focus/);
+  assert.equal(await groupPage.locator("#note").inputValue(), "Note", "The text did not go into the field before it.");
+  assert.match(await typeInGroup("Group name", "Marketing"), /Typed 9 characters/);
+  assert.match(await typeInGroup("Members picker", "Bob"), /Typed 3 characters/);
+  assert.equal(
+    await groupValue("Search members"),
+    "Bob",
+    "A box with a hidden input takes the text in its shown field.",
+  );
+  assert.match(await typeInGroup("Owner box", "Alice"), /does not take text/);
+  assert.match(await typeInGroup("Locked by script", "Nope"), /did not reach/);
+  assert.match(
+    await typeInGroup("Command line", "ls"),
+    /Typed 2 characters/,
+    "A field that empties itself took the text.",
+  );
+  assert.equal(await groupFrame.evaluate(() => document.body.dataset.sent), "ls");
+  const searchRef = /\[(e\d+)\] [^"\n]*"Search members"/.exec(groupSnapshot)?.[1];
+  assert.ok(searchRef);
+  await command({ kind: "click", tabId: groupTab, target: { ref: searchRef } });
+  await command({ kind: "press", tabId: groupTab, key: "End" });
+  group.frame = await typeAt("iframe", " Lee");
+  assert.equal(await groupValue("Search members"), "Bob Lee", "A frame target takes the text in its focused field.");
+  assert.equal(await groupValue("Group name"), "Marketing", "No text went into a field that the agent did not choose.");
+  await groupPage.close();
 
   const made: Record<string, string> = {};
   report.made = made;

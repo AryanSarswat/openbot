@@ -1254,7 +1254,7 @@ async function focusAllowedField(
   await overlay(id, "point", found.x, found.y);
   agentControls(id);
   const { focused, indirect } = await locate(id, target, true, command.kind, multiline);
-  if (command.kind === "type" && !(indirect ? await textFieldHasFocus(id) : focused))
+  if (command.kind === "type" && !(focused && (!indirect || (await textFieldHasFocus(id)))))
     throw new BrowserCommandError(
       "failed",
       `${found.label} did not take the focus, so nothing was typed. Read the page, then type into the text field itself.`,
@@ -1975,13 +1975,22 @@ function pageLocate(input: {
   const fieldIn = (root: Element | ShadowRoot) => {
     if (input.purpose !== "type") return root.querySelector(fields);
     const found = [...root.querySelectorAll(fields)];
-    return found.find((node) => isTextField(node) && visible(node)) ?? root.querySelector("select");
+    return (
+      found.find((node) => isTextField(node) && visible(node)) ??
+      found.find(isTextField) ??
+      root.querySelector("select")
+    );
   };
+  const terminalInput = "textarea.xterm-helper-textarea";
   const fieldOf = (element: Element) => {
     const labelled = element.closest("label")?.control;
     let field = element.matches(fields)
       ? element
-      : (fieldIn(element) ?? element.closest(fields) ?? (labelled?.matches(fields) ? labelled : null) ?? element);
+      : (fieldIn(element) ??
+        element.closest(fields) ??
+        (labelled?.matches(fields) ? labelled : null) ??
+        (input.purpose === "type" ? element.closest(".xterm")?.querySelector(terminalInput) : null) ??
+        element);
     while (!field.matches(fields) && field.shadowRoot) {
       const inner = fieldIn(field.shadowRoot);
       if (!inner) break;
@@ -2049,7 +2058,6 @@ function pageLocate(input: {
   }
   if (!element) return { found: false };
   const field = fieldOf(element);
-  const terminalInput = "textarea.xterm-helper-textarea";
   if (
     input.multiline &&
     (field.matches(terminalInput) || (!field.matches(fields) && field.closest(".xterm")?.querySelector(terminalInput)))
@@ -2081,20 +2089,6 @@ function pageLocate(input: {
     x = box.left + box.width / 2;
     y = box.top + box.height / 2;
   }
-  let focusTarget = field;
-  while (field instanceof HTMLElement && field.isContentEditable && focusTarget.parentElement?.isContentEditable)
-    focusTarget = focusTarget.parentElement;
-  if (input.focus && field instanceof HTMLElement && focusTarget instanceof HTMLElement) {
-    focusTarget.focus();
-    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.select();
-    else if (field.isContentEditable) {
-      const range = document.createRange();
-      range.selectNodeContents(field);
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-  }
   const holdsFocus = (node: Element) => {
     for (let current = node; ; ) {
       const root = current.getRootNode();
@@ -2109,6 +2103,20 @@ function pageLocate(input: {
       current = root.host;
     }
   };
+  let focusTarget = field;
+  while (field instanceof HTMLElement && field.isContentEditable && focusTarget.parentElement?.isContentEditable)
+    focusTarget = focusTarget.parentElement;
+  if (input.focus && field instanceof HTMLElement && focusTarget instanceof HTMLElement) {
+    if (!embedded(field) || !holdsFocus(field)) focusTarget.focus();
+    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.select();
+    else if (field.isContentEditable) {
+      const range = document.createRange();
+      range.selectNodeContents(field);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    }
+  }
   const textOf = (node: Element) => {
     if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) return node.value;
     if (!(node instanceof HTMLElement) || !node.isContentEditable) return null;
@@ -2116,7 +2124,7 @@ function pageLocate(input: {
     while (host.parentElement?.isContentEditable) host = host.parentElement;
     return host.innerText;
   };
-  const focused = input.focus && holdsFocus(field);
+  const focused = input.focus && (field instanceof HTMLCanvasElement || holdsFocus(field));
   const typed = new WeakRef(field);
   let received = false;
   if (input.purpose === "type" && focused)
