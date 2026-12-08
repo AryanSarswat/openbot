@@ -1146,6 +1146,7 @@ interface Located {
   password: boolean;
   payment: boolean;
   dropdown: boolean;
+  focused: boolean;
 }
 
 async function locate(
@@ -1167,7 +1168,7 @@ async function locate(
   if (value.found !== true) throw new BrowserCommandError("failed", isString(value.reason) ? value.reason : gone);
   const box = frame ? await frameBox(id, frame, await listFrames(id)).catch(quiet) : null;
   if (frame && !box) throw new BrowserCommandError("failed", gone);
-  const { x, y, label, href, download, password, payment, dropdown } = value;
+  const { x, y, label, href, download, password, payment, dropdown, focused } = value;
   if (
     !isNumber(x) ||
     !isNumber(y) ||
@@ -1176,10 +1177,11 @@ async function locate(
     !isBoolean(download) ||
     !isBoolean(password) ||
     !isBoolean(payment) ||
-    !isBoolean(dropdown)
+    !isBoolean(dropdown) ||
+    !isBoolean(focused)
   )
     throw new BrowserCommandError("failed", "The page did not answer.");
-  return { x: x + (box?.x ?? 0), y: y + (box?.y ?? 0), label, href, download, password, payment, dropdown };
+  return { x: x + (box?.x ?? 0), y: y + (box?.y ?? 0), label, href, download, password, payment, dropdown, focused };
 }
 
 async function mouseClick(id: number, x: number, y: number): Promise<void> {
@@ -1238,7 +1240,12 @@ async function focusAllowedField(
   if (looksLikeGrant(url)) await context.allow("sign-in", url, found.label);
   await overlay(id, "point", found.x, found.y);
   agentControls(id);
-  await locate(id, target, true, command.kind, multiline);
+  const { focused } = await locate(id, target, true, command.kind, multiline);
+  if (command.kind === "type" && !focused)
+    throw new BrowserCommandError(
+      "failed",
+      `${found.label} did not take the focus, so nothing was typed. Read the page, then type into the text field itself.`,
+    );
   if (multiline && (await focusedIn(id)).field.terminal === true)
     throw new BrowserCommandError("failed", TERMINAL_MULTILINE_ERROR);
   return { found, frame };
@@ -1267,9 +1274,18 @@ async function typeText(
   command: Extract<ClientBrowserCommand, { kind: "type" }>,
   context: CommandContext,
 ): Promise<ClientBrowserResult> {
-  const { found } = await focusAllowedField(id, url, command, context);
+  const { found, frame } = await focusAllowedField(id, url, command, context);
   if (command.text) await send(id, "Input.insertText", { text: command.text });
   else await pressKey(id, "Backspace");
+  const typed = await inPage(id, pageTyped, { text: command.text }, frame).catch((error: unknown) => {
+    if (endsCommand(error)) throw error;
+    return { reached: true };
+  });
+  if (typed.reached === false)
+    throw new BrowserCommandError(
+      "failed",
+      `The text did not reach ${found.label}. Read the page before you type again.`,
+    );
   const tab = command.submit ? (await afterAction(id, () => pressKey(id, "Enter"))).tab : await chrome.tabs.get(id);
   return result(
     `Typed ${command.text.length} characters into ${found.label}${command.submit ? " and pressed Enter" : ""}.`,
@@ -1927,16 +1943,25 @@ function pageLocate(input: {
       : nameOf(element);
   const searchName = input.purpose === "click" ? shownName : nameOf;
   const fields = "input, textarea, select, [contenteditable=''], [contenteditable=true]";
+  const textTypes = ["text", "search", "email", "url", "tel", "password", "number"];
+  const isTextField = (node: Element) =>
+    node instanceof HTMLTextAreaElement
+      ? !node.disabled && !node.readOnly
+      : node instanceof HTMLInputElement
+        ? textTypes.includes(node.type) && !node.disabled && !node.readOnly
+        : node instanceof HTMLElement && node.isContentEditable;
+  const fieldIn = (root: Element | ShadowRoot) => {
+    if (input.purpose !== "type") return root.querySelector(fields);
+    const found = [...root.querySelectorAll(fields)];
+    return found.find((node) => isTextField(node) && visible(node)) ?? root.querySelector("select");
+  };
   const fieldOf = (element: Element) => {
     const labelled = element.closest("label")?.control;
     let field = element.matches(fields)
       ? element
-      : (element.querySelector(fields) ??
-        element.closest(fields) ??
-        (labelled?.matches(fields) ? labelled : null) ??
-        element);
+      : (fieldIn(element) ?? element.closest(fields) ?? (labelled?.matches(fields) ? labelled : null) ?? element);
     while (!field.matches(fields) && field.shadowRoot) {
-      const inner = field.shadowRoot.querySelector(fields);
+      const inner = fieldIn(field.shadowRoot);
       if (!inner) break;
       field = inner;
     }
@@ -2009,12 +2034,19 @@ function pageLocate(input: {
   ) {
     return { found: false, terminal: true };
   }
+  const role = element.getAttribute("role") ?? element.tagName.toLowerCase();
+  const name = nameOf(element).slice(0, 80);
+  const label = name ? `${role} "${name}"` : role;
+  const closedHost = (node: Element) => node.tagName.includes("-") && !node.shadowRoot;
+  const dropdown = field instanceof HTMLSelectElement;
+  if (input.purpose === "type" && !isTextField(field) && !dropdown && !closedHost(field))
+    return { found: false, reason: `${label} does not take text. Type into the text field itself.` };
   globalThis.openbotField = new WeakRef(field);
   const opaque = (node: Element) =>
     node instanceof HTMLIFrameElement ||
     node instanceof HTMLFrameElement ||
     node instanceof HTMLObjectElement ||
-    (!field.matches(fields) && node.tagName.includes("-") && !node.shadowRoot);
+    (!field.matches(fields) && closedHost(node));
   const tokens = (field.getAttribute("autocomplete") ?? "").split(/\s+/);
   const link = element.closest("a[href]");
   let x = 0;
@@ -2029,7 +2061,10 @@ function pageLocate(input: {
     y = box.top + box.height / 2;
   }
   if (input.focus && field instanceof HTMLElement) {
-    field.focus();
+    let focusTarget = field;
+    while (field.isContentEditable && focusTarget.parentElement?.isContentEditable)
+      focusTarget = focusTarget.parentElement;
+    focusTarget.focus();
     if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.select();
     else if (field.isContentEditable) {
       const range = document.createRange();
@@ -2039,17 +2074,59 @@ function pageLocate(input: {
       selection?.addRange(range);
     }
   }
-  const role = element.getAttribute("role") ?? element.tagName.toLowerCase();
-  const name = nameOf(element).slice(0, 80);
+  const holdsFocus = (node: Element) => {
+    for (let current = node; ; ) {
+      const root = current.getRootNode();
+      if (!(root instanceof Document) && !(root instanceof ShadowRoot)) return false;
+      const active = root.activeElement;
+      const inside =
+        active === current ||
+        (active !== null && current.contains(active)) ||
+        (active instanceof HTMLElement && active.isContentEditable && active.contains(current));
+      if (!inside) return false;
+      if (root instanceof Document) return true;
+      current = root.host;
+    }
+  };
+  const textOf = (node: Element) => {
+    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) return node.value;
+    if (!(node instanceof HTMLElement) || !node.isContentEditable) return null;
+    let host = node;
+    while (host.parentElement?.isContentEditable) host = host.parentElement;
+    return host.innerText;
+  };
+  const focused = input.focus && holdsFocus(field);
+  const typed = new WeakRef(field);
+  if (input.purpose === "type" && input.focus)
+    globalThis.openbotTyping = focused
+      ? {
+          before: textOf(field),
+          read: () => {
+            const node = typed.deref();
+            return node?.isConnected ? textOf(node) : null;
+          },
+        }
+      : undefined;
   return {
     found: true,
+    focused,
     x: Math.round(x),
     y: Math.round(y),
-    label: name ? `${role} "${name}"` : role,
+    label,
     href: link instanceof HTMLAnchorElement ? link.href : "",
     download: link instanceof HTMLAnchorElement && link.hasAttribute("download"),
     password: field instanceof HTMLInputElement && field.type === "password",
-    dropdown: field instanceof HTMLSelectElement,
+    dropdown,
     payment: [element, field].some(opaque) || tokens.some((token) => token.startsWith("cc-")),
   };
+}
+
+function pageTyped(input: { text: string }) {
+  const state = globalThis.openbotTyping;
+  globalThis.openbotTyping = undefined;
+  const after = state?.read() ?? null;
+  if (!state || state.before === null || after === null) return { reached: true };
+  const flat = (value: string) => value.replace(/\s+/g, " ").trim();
+  if (!input.text) return { reached: after === "" || after !== state.before };
+  return { reached: after !== state.before || flat(after).includes(flat(input.text)) };
 }
