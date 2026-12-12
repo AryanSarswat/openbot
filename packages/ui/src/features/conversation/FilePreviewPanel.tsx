@@ -163,9 +163,10 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   };
   const previewKind = () => (pageTooLarge() ? "none" : file()?.previewKind);
   const revealOnly = () => file()?.revealOnly === true;
-  const showInFolder = () => {
+  const unsupportedAction = (): FileToolbarAction => (revealOnly() && props.onReveal ? "reveal" : "open");
+  const runUnsupportedAction = () => {
     const reveal = props.onReveal;
-    if (reveal) runToolbarAction("reveal", reveal);
+    if (revealOnly() && reveal) runToolbarAction("reveal", reveal);
     else runToolbarAction("open", props.onOpenExternally);
   };
   const unsupportedDescription = () => {
@@ -566,28 +567,14 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
             </strong>
             <Show when={props.allowExternalOpen !== false}>
               <span>{unsupportedDescription()}</span>
-              <Show
-                when={revealOnly()}
-                fallback={
-                  <Button
-                    variant="outline"
-                    type="button"
-                    loading={busy("open")}
-                    onClick={() => runToolbarAction("open", props.onOpenExternally)}
-                  >
-                    {t("preview.unsupported.openExternally")}
-                  </Button>
-                }
+              <Button
+                variant="outline"
+                type="button"
+                loading={busy(unsupportedAction())}
+                onClick={runUnsupportedAction}
               >
-                <Button
-                  variant="outline"
-                  type="button"
-                  loading={busy(props.onReveal ? "reveal" : "open")}
-                  onClick={showInFolder}
-                >
-                  {t("preview.unsupported.showInFolder")}
-                </Button>
-              </Show>
+                {revealOnly() ? t("preview.unsupported.showInFolder") : t("preview.unsupported.openExternally")}
+              </Button>
             </Show>
           </div>
         </Show>
