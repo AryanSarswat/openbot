@@ -245,6 +245,8 @@ const TOKEN_REFRESH_MARGIN_MS = 60_000;
 
 const MCP_REVOCATION_TIMEOUT_MS = 5_000;
 
+const MAX_NEEDED_SCOPE_LENGTH = 16_384;
+
 export type McpSignInOffer = "none" | "offered" | "refused" | "known-apps-only";
 
 export interface McpSignIn {
@@ -434,8 +436,9 @@ export class McpOAuth implements McpOAuthAuthority {
     if (key === null || stored?.tokens?.access_token !== rejected) return "sign-in";
     const missing = appScope === undefined ? scopeNotGranted(named, stored.tokens.scope) : named;
     const union = scopeUnion(stored.neededScope, missing);
-    const neededScope = scopesWithoutCredentials(stored, union).join(" ");
-    if (!neededScope) return "not-grantable";
+    const bounded = union.length <= MAX_NEEDED_SCOPE_LENGTH ? union : (stored.neededScope ?? "");
+    const neededScope = scopesWithoutCredentials(stored, bounded).join(" ");
+    if (!neededScope) return needsNewGrant(stored) ? "sign-in" : "not-grantable";
     if (neededScope !== stored.neededScope) yield* this.#options.storage.write(key, { ...stored, neededScope });
     return "sign-in";
   }).bind(this);
@@ -1778,7 +1781,8 @@ class McpOAuthClientProvider implements OAuthClientProvider {
           ? withAppScope(serverPromptUrl, app)
           : withOfflineAccess(serverPromptUrl, this.#discoveryState?.authorizationServerMetadata);
         const prompted = serverPublishesPrompt(authorizationUrl) ? scoped : withMicrosoftAccountChoice(scoped);
-        const url = withGoogleOfflineAccess(withNeededScope(prompted, neededScope, tokens?.scope));
+        const granted = app?.scope ? undefined : tokens?.scope;
+        const url = withGoogleOfflineAccess(withNeededScope(prompted, neededScope, granted));
         const clientId = url.searchParams.get("client_id");
         const google = this.#options.googleSignIn;
         if (google && clientId === google.clientId) {
