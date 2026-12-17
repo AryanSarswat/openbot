@@ -2,6 +2,7 @@ import { AGENT_INSTRUCTION_FILE_NAMES, isAgentMemoryApp } from "@openbot/contrac
 import { isDynamicRecord, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
 import {
   agentContextUpdate,
+  commitCoAuthorOffUpdate,
   externalMemoryUpdate,
   type InstructionsFileText,
   instructionsFileUpdate,
@@ -26,6 +27,10 @@ export class TurnContext {
   >();
   readonly #savedLogins = new Map<string, { current: boolean; delivered: boolean | undefined }>();
   readonly #agentContexts = new Map<string, { current: string; delivered: string | undefined }>();
+  readonly #commitCoAuthor = new Map<
+    string,
+    { current: boolean; delivered: boolean | undefined; mayShowTrailer: boolean }
+  >();
   readonly #styleReminders = new Set<string>();
   readonly #memoryMoved = new Map<string, string>();
   readonly #stopNotes = new Map<string, string>();
@@ -58,6 +63,18 @@ export class TurnContext {
       if (context) context.current = params.agentContext;
       else this.#agentContexts.set(threadId, { current: params.agentContext, delivered: undefined });
     }
+    if (isDynamicRecord(params) && typeof params.commitCoAuthor === "boolean") {
+      const coAuthor = this.#commitCoAuthor.get(threadId);
+      if (coAuthor) {
+        coAuthor.current = params.commitCoAuthor;
+        coAuthor.mayShowTrailer ||= params.commitCoAuthor;
+      } else
+        this.#commitCoAuthor.set(threadId, {
+          current: params.commitCoAuthor,
+          delivered: resume ? undefined : false,
+          mayShowTrailer: resume || params.commitCoAuthor,
+        });
+    }
     if (isDynamicRecord(params) && "instructionsFile" in params) {
       const file = readInstructionsFile(params.instructionsFile);
       const known = this.#instructionsFiles.get(threadId);
@@ -89,11 +106,13 @@ export class TurnContext {
     const file = this.#instructionsFiles.get(threadId);
     const logins = this.#savedLogins.get(threadId);
     const context = this.#agentContexts.get(threadId);
+    const coAuthor = this.#commitCoAuthor.get(threadId);
     const blocks = command
       ? []
       : [
           stopNote ?? null,
           context ? agentContextUpdate(context.delivered, context.current) : null,
+          coAuthor ? commitCoAuthorOffUpdate(coAuthor.delivered, coAuthor.current) : null,
           memory ? memoryContextUpdate(memory.delivered, memory.current) : null,
           this.#memoryMoved.get(threadId) ?? null,
           teammates ? sectionTeammatesUpdate(teammates.delivered, teammates.current) : null,
@@ -114,6 +133,7 @@ export class TurnContext {
     if (file) file.delivered = command ? undefined : file.current;
     if (logins) logins.delivered = command ? undefined : logins.current;
     if (context) context.delivered = command ? undefined : context.current;
+    if (coAuthor && !command) coAuthor.delivered = coAuthor.current;
     return blocks;
   }
 
@@ -128,6 +148,8 @@ export class TurnContext {
     if (logins) logins.delivered = undefined;
     const context = this.#agentContexts.get(threadId);
     if (context) context.delivered = undefined;
+    const coAuthor = this.#commitCoAuthor.get(threadId);
+    if (coAuthor?.mayShowTrailer) coAuthor.delivered = undefined;
     if (this.#reminded.delete(threadId)) this.#compacted.add(threadId);
   }
 
@@ -170,6 +192,7 @@ export class TurnContext {
     this.#instructionsFiles.delete(threadId);
     this.#savedLogins.delete(threadId);
     this.#agentContexts.delete(threadId);
+    this.#commitCoAuthor.delete(threadId);
     this.#styleReminders.delete(threadId);
     this.#memoryMoved.delete(threadId);
     this.#stopNotes.delete(threadId);

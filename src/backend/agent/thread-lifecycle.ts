@@ -2174,6 +2174,7 @@ export class ThreadLifecycle {
           ...(externalMemory ? { memoryApp: externalMemory.app } : {}),
           sectionTeammates: section,
           savedLogins: options.passwordVault,
+          commitCoAuthor: this.#store.agentDefaults().commitCoAuthor,
           ...(options.instructionsFileInTurns ? { instructionsFile: options.instructionsFile } : {}),
           ...(options.agentContextInTurns ? { agentContext: agentContext.join("\n") } : {}),
           ...(options.responseStyle === "natural" && takesTurnStyleReminder(client.provider)
