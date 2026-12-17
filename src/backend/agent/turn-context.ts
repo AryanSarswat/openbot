@@ -68,12 +68,14 @@ export class TurnContext {
       if (coAuthor) {
         coAuthor.current = params.commitCoAuthor;
         coAuthor.mayShowTrailer ||= params.commitCoAuthor;
-      } else
+      } else {
+        const carried = resume || params.historyCarried === true;
         this.#commitCoAuthor.set(threadId, {
           current: params.commitCoAuthor,
-          delivered: resume ? undefined : false,
-          mayShowTrailer: resume || params.commitCoAuthor,
+          delivered: carried ? undefined : false,
+          mayShowTrailer: carried || params.commitCoAuthor,
         });
+      }
     }
     if (isDynamicRecord(params) && "instructionsFile" in params) {
       const file = readInstructionsFile(params.instructionsFile);
@@ -165,6 +167,8 @@ export class TurnContext {
     this.#reminded.add(threadId);
     const file = this.#instructionsFiles.get(threadId);
     if (file) file.delivered = restored;
+    const coAuthor = this.#commitCoAuthor.get(threadId);
+    if (coAuthor?.mayShowTrailer && !coAuthor.current) coAuthor.delivered = false;
   }
 
   restoreAfterCompaction(threadId: string): string {
@@ -173,13 +177,17 @@ export class TurnContext {
     if (file) file.delivered = sent;
     if (this.#compacted.delete(threadId)) this.#reminded.add(threadId);
     else this.#restored.set(threadId, sent);
+    const coAuthor = this.#commitCoAuthor.get(threadId);
+    if (coAuthor?.mayShowTrailer && !coAuthor.current) coAuthor.delivered = false;
     return this.contextAfterCompaction(threadId);
   }
 
   contextAfterCompaction(threadId: string): string {
     const sent = this.#instructionsFiles.get(threadId)?.current ?? null;
+    const coAuthor = this.#commitCoAuthor.get(threadId);
     return [
       sent ? instructionsFileUpdate(undefined, sent) : null,
+      coAuthor?.mayShowTrailer ? commitCoAuthorOffUpdate(undefined, coAuthor.current) : null,
       compactionLanguageReminder(this.#userLanguageSamples.get(threadId)),
     ]
       .filter((block): block is string => block !== null)
