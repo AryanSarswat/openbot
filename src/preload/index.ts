@@ -376,6 +376,7 @@ import {
 } from "./crm-decoding";
 import {
   decodeDynamicIslandAction,
+  decodeDynamicIslandDisplayGeometry,
   decodeDynamicIslandGeometry,
   decodeDynamicIslandPreference,
   decodeDynamicIslandPresentation,
@@ -1061,7 +1062,7 @@ const openbotApi: OpenBotDesktopApi = {
     getPresentation: decodeDynamicIslandPresentation,
     preference: decodeDynamicIslandPreference,
     presentation: decodeDynamicIslandPresentation,
-    geometry: decodeDynamicIslandGeometry,
+    geometry: decodeDynamicIslandDisplayGeometry,
     getBuiltInDisplayGeometry: decodeDynamicIslandGeometry,
     performAction: decodeVoid,
     performHaptic: decodeVoid,
