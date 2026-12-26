@@ -195,10 +195,36 @@ export function containsSecret(value: string): boolean {
 }
 
 export function containsSecretBesidesSavedValues(value: string): boolean {
+  return withoutSavedValues(() => containsSecret(value));
+}
+
+const NAMED_HOST = String.raw`(?<=[A-Z0-9._%+-])@[A-Z0-9.-]{1,255}\.[A-Z]{2,24}`;
+const PLAIN_SIGN_IN = String.raw`[\w.~%+!$&*=\-]`;
+const SIGN_IN_BEFORE_HOST = [
+  String.raw`\/\/${PLAIN_SIGN_IN}*(?::${PLAIN_SIGN_IN}+)?`,
+  String.raw`\/\/${PLAIN_SIGN_IN}*:(?!\d{1,5}(?!${PLAIN_SIGN_IN}|@))(?:[^\s"'<>\\]|(?<=\w)["'](?=\w)){1,256}`,
+  String.raw`(?<![\w.~%+\-])(?!(?:mailto|e-?mail):)[\w.~%+\-]+:(?:${PLAIN_SIGN_IN}+|[^\s"'<>\\\/(),;{}\[\]|]{1,256})`,
+].map((signIn) => new RegExp(signIn + NAMED_HOST, "iu"));
+
+function hasSignInBeforeHost(text: string): boolean {
+  return SIGN_IN_BEFORE_HOST.some((pattern) => pattern.test(text));
+}
+
+function containsSecretBesidesEmail(value: string): boolean {
+  const text = value.trim();
+  return hasSignInBeforeHost(text) || hasSignInBeforeHost(jsonUnescaped(text)) || redact(text, false, "keep") !== text;
+}
+
+export function sentFileSecret(text: string): "credential" | "savedValue" | null {
+  if (!containsSecretBesidesEmail(text)) return null;
+  return withoutSavedValues(() => containsSecretBesidesEmail(text)) ? "credential" : "savedValue";
+}
+
+function withoutSavedValues<T>(check: () => T): T {
   const pattern = registeredSecretPattern;
   registeredSecretPattern = null;
   try {
-    return containsSecret(value);
+    return check();
   } finally {
     registeredSecretPattern = pattern;
   }
