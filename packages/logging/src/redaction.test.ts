@@ -712,6 +712,10 @@ describe("sentFileSecret", () => {
       "{url:'https://example.com:8443',email:'hello@example.com'}",
       "site,mail\nhttps://example.com,hello@example.com",
       "Email:hello@example.com",
+      "<p>Contact:info@example.com</p><p>Mail:hello@example.com</p><p>Support:help@example.com</p>",
+      "BEGIN:VCARD\nEMAIL;TYPE=INTERNET:hello@example.com\nEND:VCARD",
+      "Contact:mailto:security@example.com",
+      "ORGANIZER;CN=Launch:mailto:events@example.com",
       '{"title":"Launch"}\n',
     ])
       expect(sentFileSecret(text)).toBeNull();
@@ -743,6 +747,8 @@ describe("sentFileSecret", () => {
       "postgres://app:it's1234@db.example.com/x",
       "owner:hunter2real@db.example.com",
       "//owner:hunter2real@example.com",
+      "https://mail:hunter2real@example.com",
+      "Contact:info@example.com owner:hunter2real@db.example.com",
     ])
       expect(sentFileSecret(text)).toBe("credential");
   });

@@ -198,16 +198,21 @@ export function containsSecretBesidesSavedValues(value: string): boolean {
   return withoutSavedValues(() => containsSecret(value));
 }
 
-const NAMED_HOST = String.raw`(?<=[A-Z0-9._%+-])@[A-Z0-9.-]{1,255}\.[A-Z]{2,24}`;
-const PLAIN_SIGN_IN = String.raw`[\w.~%+!$&*=\-]`;
-const SIGN_IN_BEFORE_HOST = [
-  String.raw`\/\/${PLAIN_SIGN_IN}*(?::${PLAIN_SIGN_IN}+)?`,
-  String.raw`\/\/${PLAIN_SIGN_IN}*:(?!\d{1,5}(?!${PLAIN_SIGN_IN}|@))(?:[^\s"'<>\\]|(?<=\w)["'](?=\w)){1,256}`,
-  String.raw`(?<![\w.~%+\-])(?!(?:mailto|e-?mail):)[\w.~%+\-]+:(?:${PLAIN_SIGN_IN}+|[^\s"'<>\\\/(),;{}\[\]|]{1,256})`,
-].map((signIn) => new RegExp(signIn + NAMED_HOST, "iu"));
+const PLAIN_SIGN_IN_ADDRESS =
+  /\/\/[\w.~%+!$&*=-]*(?::[\w.~%+!$&*=-]+)?(?<=[A-Z0-9._%+-])@[A-Z0-9.-]{1,255}\.[A-Z]{2,24}/iu;
+const SIGN_IN_ADDRESS =
+  /\/\/[\w.~%+!$&*=-]*:(?!\d{1,5}(?![\w.~%+!$&*=-]|@))(?:[^\s"'<>\\]|(?<=\w)["'](?=\w)){1,256}(?<=[A-Z0-9._%+-])@[A-Z0-9.-]{1,255}\.[A-Z]{2,24}/iu;
+const CONTACT_LABEL =
+  /(?:^|[^\w.~%+-])(?:email;[^\s:]{0,64}:|(?:[\w.~%+-]{1,64}:)?mailto:|(?:e-?mail|mail|contact|kontakt|contacto|contatto|contato|support|sip|xmpp):)(?=[\w.%+-]{1,64}@)/giu;
+const SIGN_IN_WITHOUT_SCHEME =
+  /(?<![\w.~%+-])[\w.~%+-]+:(?:[\w.~%+!$&*=-]+|[^\s"'<>\\/(),;{}[\]|]{1,256})(?<=[A-Z0-9._%+-])@[A-Z0-9.-]{1,255}\.[A-Z]{2,24}/iu;
 
 function hasSignInBeforeHost(text: string): boolean {
-  return SIGN_IN_BEFORE_HOST.some((pattern) => pattern.test(text));
+  return (
+    PLAIN_SIGN_IN_ADDRESS.test(text) ||
+    SIGN_IN_ADDRESS.test(text) ||
+    SIGN_IN_WITHOUT_SCHEME.test(text.replace(CONTACT_LABEL, " "))
+  );
 }
 
 function containsSecretBesidesEmail(value: string): boolean {
