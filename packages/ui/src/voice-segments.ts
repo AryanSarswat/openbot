@@ -1,9 +1,12 @@
 import { VOICE_AUDIO_LIMITS } from "@openbot/contracts/ipc";
+import { NO_SPACE_SCRIPT } from "./utils";
 
 const LIVE_SEGMENT_SAMPLES = 20 * VOICE_AUDIO_LIMITS.sampleRate;
 const LIVE_SPLIT_SEARCH_SAMPLES = 5 * VOICE_AUDIO_LIMITS.sampleRate;
 const SPLIT_WINDOW_SAMPLES = VOICE_AUDIO_LIMITS.sampleRate / 50;
 const CHANGEABLE_LIVE_WORDS = 2;
+
+let wordSegmenter: Intl.Segmenter | undefined;
 
 export function liveSegmentEnd(samples: Float32Array, start: number): number | null {
   const limit = start + LIVE_SEGMENT_SAMPLES;
@@ -68,6 +71,19 @@ export function steadyLiveText(shown: string, previous: string, next: string): s
     ...olderWords.slice(confirmed),
     ...endWords.slice(olderWords.length),
   ].join(" ");
+}
+
+export function liveTextParts(text: string): string[] {
+  return spokenWords(text).flatMap((word, index) => {
+    const [first = "", ...rest] = wordParts(word);
+    return [index === 0 ? first : ` ${first}`, ...rest];
+  });
+}
+
+function wordParts(word: string): string[] {
+  if (!NO_SPACE_SCRIPT.test(word) || typeof Intl.Segmenter !== "function") return [word];
+  wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: "word" });
+  return Array.from(wordSegmenter.segment(word), (part) => part.segment);
 }
 
 function spokenWords(text: string): string[] {
