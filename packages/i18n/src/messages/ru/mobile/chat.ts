@@ -238,7 +238,7 @@ export const messages = {
   "mobile.chat.question.sendFailed": "Не удалось отправить ответы. Попробуйте ещё раз.",
   "mobile.chat.question.confirmAction": "Подтвердить: {action}?",
   "mobile.chat.question.confirmAccept": "Подтвердить",
-  "mobile.chat.question.holdHint": "Удерживайте кнопку, чтобы подтвердить.",
+  "mobile.chat.question.holdHint": "Нажмите и подтвердите или удерживайте.",
   "mobile.chat.question.preview": "Предпросмотр",
   "mobile.chat.question.showAllPreview": "Показать всё",
   "mobile.chat.question.copyPreviewFailed": "Не удалось скопировать черновик",

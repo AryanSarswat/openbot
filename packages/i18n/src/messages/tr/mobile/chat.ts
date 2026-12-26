@@ -173,7 +173,7 @@ export const messages = {
   "mobile.chat.question.sendFailed": "Cevaplarınız iletilemedi. Lütfen yeniden deneyin.",
   "mobile.chat.question.confirmAction": "Onayla: {action}?",
   "mobile.chat.question.confirmAccept": "Onayla",
-  "mobile.chat.question.holdHint": "Onaylamak için düğmeyi basılı tutun.",
+  "mobile.chat.question.holdHint": "Dokunup onaylayın veya basılı tutun.",
   "mobile.chat.question.preview": "Önizleme",
   "mobile.chat.question.showAllPreview": "Tümünü göster",
   "mobile.chat.question.copyPreviewFailed": "Taslak kopyalanamadı",

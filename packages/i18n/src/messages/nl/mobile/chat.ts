@@ -165,7 +165,7 @@ export const messages = {
   "mobile.chat.question.sendFailed": "Kan je antwoorden niet versturen. Probeer het opnieuw.",
   "mobile.chat.question.confirmAction": "Bevestigen: {action}?",
   "mobile.chat.question.confirmAccept": "Bevestigen",
-  "mobile.chat.question.holdHint": "Houd de knop ingedrukt om te bevestigen.",
+  "mobile.chat.question.holdHint": "Tik en bevestig, of houd ingedrukt.",
   "mobile.chat.question.preview": "Voorvertoning",
   "mobile.chat.question.showAllPreview": "Alles tonen",
   "mobile.chat.question.copyPreviewFailed": "Kan het concept niet kopiëren",

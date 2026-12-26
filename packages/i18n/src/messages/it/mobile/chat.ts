@@ -176,7 +176,7 @@ export const messages = {
   "mobile.chat.question.sendFailed": "Non è stato possibile inviare le tue risposte. Riprova.",
   "mobile.chat.question.confirmAction": "Confermare: {action}?",
   "mobile.chat.question.confirmAccept": "Conferma",
-  "mobile.chat.question.holdHint": "Tieni premuto il pulsante per confermare.",
+  "mobile.chat.question.holdHint": "Tocca e conferma, oppure tieni premuto.",
   "mobile.chat.question.preview": "Anteprima",
   "mobile.chat.question.showAllPreview": "Mostra tutto",
   "mobile.chat.question.copyPreviewFailed": "Impossibile copiare la bozza",

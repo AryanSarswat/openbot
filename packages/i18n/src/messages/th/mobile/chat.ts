@@ -169,7 +169,7 @@ export const messages = {
   "mobile.chat.question.sendFailed": "ส่งคำตอบไม่ได้ โปรดลองอีกครั้ง",
   "mobile.chat.question.confirmAction": "ยืนยัน: {action} ไหม",
   "mobile.chat.question.confirmAccept": "ยืนยัน",
-  "mobile.chat.question.holdHint": "แตะปุ่มค้างไว้เพื่อยืนยัน",
+  "mobile.chat.question.holdHint": "แตะแล้วยืนยัน หรือแตะค้างไว้",
   "mobile.chat.question.preview": "ตัวอย่าง",
   "mobile.chat.question.showAllPreview": "แสดงทั้งหมด",
   "mobile.chat.question.copyPreviewFailed": "คัดลอกฉบับร่างไม่ได้",

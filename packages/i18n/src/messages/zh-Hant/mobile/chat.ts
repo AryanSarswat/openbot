@@ -172,7 +172,7 @@ export const messages = {
   "mobile.chat.question.sendFailed": "無法傳送你的回答。請重試。",
   "mobile.chat.question.confirmAction": "確認：{action}？",
   "mobile.chat.question.confirmAccept": "確認",
-  "mobile.chat.question.holdHint": "按住按鈕確認。",
+  "mobile.chat.question.holdHint": "點按後確認，或按住按鈕。",
   "mobile.chat.question.preview": "預覽",
   "mobile.chat.question.showAllPreview": "顯示全部",
   "mobile.chat.question.copyPreviewFailed": "無法複製草稿",

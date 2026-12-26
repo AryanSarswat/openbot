@@ -21,7 +21,7 @@ import { localizeHostCard } from "@openbot/i18n/source-languages";
 import { router } from "expo-router";
 import { Button, Typography } from "heroui-native";
 import { useThemeColor } from "heroui-native/hooks";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useCSSVariable, useUniwind } from "uniwind";
 import { useChatCardSurface } from "@/features/chat/components/chat-bubble-fill";
@@ -39,6 +39,7 @@ import { useScreenReader } from "@/shared/lib/use-screen-reader";
 import { Check, X } from "@/shared/ui/icons";
 
 const DEFAULT_HOLD_MS = 800;
+const DOUBLE_TAP_GUARD_MS = 500;
 const PREVIEW_MAX_HEIGHT = 240;
 
 const BUTTON_VARIANT = {
@@ -387,6 +388,12 @@ export function ChatConfirmPrompt({
   const secondsLeft = useSecondsUntil(autoAnswer?.at ? Date.parse(autoAnswer.at) : 0);
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState<UiAction>();
+  const buttonsChangedAt = useRef(Number.NEGATIVE_INFINITY);
+  const isDoubleTap = () => performance.now() - buttonsChangedAt.current < DOUBLE_TAP_GUARD_MS;
+  const showConfirmStep = (action: UiAction | undefined) => {
+    buttonsChangedAt.current = performance.now();
+    setConfirming(action);
+  };
   const [draft, setPreviewDraft] = useState<string>();
   const setDraft = (text: string) => {
     setPreviewDraft(text);
@@ -466,7 +473,7 @@ export function ChatConfirmPrompt({
               {t("mobile.chat.question.confirmAction", { action: confirming.label })}
             </Typography>
             <View className="flex-row flex-wrap justify-end gap-2">
-              <Button size="sm" variant="ghost" className="rounded-full" onPress={() => setConfirming(undefined)}>
+              <Button size="sm" variant="ghost" className="rounded-full" onPress={() => showConfirmStep(undefined)}>
                 <Button.Label>{t("common.cancel")}</Button.Label>
               </Button>
               <Button
@@ -475,6 +482,7 @@ export function ChatConfirmPrompt({
                 className="rounded-full"
                 isDisabled={disabled || blankDraft || refused(confirming)}
                 onPress={() => {
+                  if (isDoubleTap()) return;
                   void haptics.selection();
                   respond(confirming);
                 }}
@@ -515,9 +523,9 @@ export function ChatConfirmPrompt({
                         : undefined
                     }
                     onPress={() => {
-                      if (held && !screenReader) return void haptics.notification("warning");
+                      if (isDoubleTap()) return;
                       void haptics.selection();
-                      if (held || action.confirm === true) setConfirming(action);
+                      if (held) showConfirmStep(action);
                       else respond(action);
                     }}
                   >

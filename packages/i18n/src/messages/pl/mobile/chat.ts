@@ -241,7 +241,7 @@ export const messages = {
   "mobile.chat.question.sendFailed": "Nie udało się wysłać odpowiedzi. Spróbuj ponownie.",
   "mobile.chat.question.confirmAction": "Potwierdzić: {action}?",
   "mobile.chat.question.confirmAccept": "Potwierdź",
-  "mobile.chat.question.holdHint": "Przytrzymaj przycisk, aby potwierdzić.",
+  "mobile.chat.question.holdHint": "Dotknij i potwierdź lub przytrzymaj.",
   "mobile.chat.question.preview": "Podgląd",
   "mobile.chat.question.showAllPreview": "Pokaż całość",
   "mobile.chat.question.copyPreviewFailed": "Nie można skopiować wersji roboczej",

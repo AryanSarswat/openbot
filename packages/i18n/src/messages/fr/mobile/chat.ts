@@ -175,7 +175,7 @@ export const messages = {
   "mobile.chat.question.sendFailed": "Impossible d’envoyer vos réponses. Veuillez réessayer.",
   "mobile.chat.question.confirmAction": "Confirmer : {action} ?",
   "mobile.chat.question.confirmAccept": "Confirmer",
-  "mobile.chat.question.holdHint": "Maintenez le bouton enfoncé pour confirmer.",
+  "mobile.chat.question.holdHint": "Touchez et confirmez, ou maintenez enfoncé.",
   "mobile.chat.question.preview": "Aperçu",
   "mobile.chat.question.showAllPreview": "Tout afficher",
   "mobile.chat.question.copyPreviewFailed": "Impossible de copier le brouillon",

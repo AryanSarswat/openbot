@@ -201,7 +201,7 @@ export const messages = {
   "mobile.chat.question.sendFailed": "Gagal mengirim jawaban Anda. Coba lagi.",
   "mobile.chat.question.confirmAction": "Konfirmasi: {action}?",
   "mobile.chat.question.confirmAccept": "Konfirmasi",
-  "mobile.chat.question.holdHint": "Sentuh dan tahan tombol untuk mengonfirmasi.",
+  "mobile.chat.question.holdHint": "Ketuk lalu konfirmasi, atau sentuh dan tahan.",
   "mobile.chat.question.preview": "Pratinjau",
   "mobile.chat.question.showAllPreview": "Tampilkan semua",
   "mobile.chat.question.copyPreviewFailed": "Gagal menyalin draf",
