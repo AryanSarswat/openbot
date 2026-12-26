@@ -6,7 +6,7 @@ import {
   skillSuggestionEvent,
 } from "@openbot/contracts/ipc";
 import { decodePluginCatalog, PLUGIN_CATALOG_PATH } from "@openbot/contracts/plugin-catalog";
-import { ACCOUNT_API_URL } from "./account";
+import { accountRequest } from "./account";
 import { isChatMessage } from "./workspace";
 
 export type AgentCard =
@@ -42,9 +42,9 @@ export function shownRows<Row>(rows: readonly Row[], messageOf: (row: Row) => Co
 let catalogNames: Promise<ReadonlyMap<string, string>> | null = null;
 
 async function readCatalogNames(): Promise<ReadonlyMap<string, string>> {
-  const response = await fetch(`${ACCOUNT_API_URL}${PLUGIN_CATALOG_PATH}`, { credentials: "omit" });
+  const { response, body } = await accountRequest(PLUGIN_CATALOG_PATH, { method: "GET" });
   if (!response.ok) throw new Error(`The app list answered ${response.status}.`);
-  const catalog = decodePluginCatalog(await response.json());
+  const catalog = decodePluginCatalog(body);
   return new Map(catalog.plugins.map((plugin) => [plugin.slug, plugin.name]));
 }
 
