@@ -705,6 +705,21 @@ describe("redactDocumentText", () => {
     expect(redactDocumentText("xHarbor77y and blue mint harbor").text).toBe("[redacted] and [redacted]");
   });
 
+  it("hides a whole short password after a label, also when it holds a space or a separator", () => {
+    save("x;Kp92!", "a b?c", "token");
+    expect(redactDocumentText("Password: x;Kp92! and Password: a b?c end")).toEqual({
+      text: "Password: [redacted] and Password: [redacted] end",
+      hidesSavedValue: true,
+    });
+    expect(redactDocumentText("token: Summer2026x").text).toBe("[redacted]: [redacted]");
+  });
+
+  it("keeps a key format hidden when a short saved value is a part of it", () => {
+    save("B0");
+    const link = `https://hooks.slack.com/services/T0/B0/${"X".repeat(24)}`;
+    expect(redactDocumentText(`Hook ${link} here`).text).not.toContain("XXXX");
+  });
+
   it("uses the length of the value as saved, not of its encoded form", () => {
     save("a b?c");
     expect(redactDocumentText("xa%20b%3Fcx a%20b%3Fc").text).toBe("xa%20b%3Fcx [redacted]");

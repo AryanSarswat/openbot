@@ -52,6 +52,7 @@ const MARKERS = new RegExp(`${VALUE_MARKER}|${LABEL_MARKER}`, "gu");
 type SecretForms = Map<string, { shortValue: boolean }>;
 const registeredSecrets: SecretForms = new Map();
 let registeredSecretPattern: RegExp | null = null;
+let wholeWordSecretPattern: RegExp | null = null;
 let registeredSecretValues: readonly string[] = [];
 let longSecretPattern: RegExp | null = null;
 let shortSecretPattern: RegExp | null = null;
@@ -215,13 +216,15 @@ export function containsSecretBesidesSavedValues(value: string): boolean {
   return withSavedValues(null, () => containsSecret(value));
 }
 
-function withSavedValues<T>(pattern: RegExp | null, run: () => T): T {
+function withSavedValues<T>(pattern: RegExp | null, run: () => T, wholeWordPattern: RegExp | null = null): T {
   const allSavedValues = registeredSecretPattern;
   registeredSecretPattern = pattern;
+  wholeWordSecretPattern = wholeWordPattern;
   try {
     return run();
   } finally {
     registeredSecretPattern = allSavedValues;
+    wholeWordSecretPattern = null;
   }
 }
 
@@ -231,12 +234,11 @@ export interface DocumentText {
 }
 
 export function redactDocumentText(value: string): DocumentText {
-  const { masked, hidesLongValue } = withSavedValues(longSecretPattern, () => ({
-    masked: redactSecrets(value),
-    hidesLongValue: markRegisteredSecrets(value) !== value,
-  }));
-  const text = maskWholeMatches(masked, shortSecretPattern, shortSecretValues, "[redacted]");
-  return { text, hidesSavedValue: hidesLongValue || text !== masked };
+  return withSavedValues(
+    longSecretPattern,
+    () => ({ text: redactSecrets(value), hidesSavedValue: markRegisteredSecrets(value) !== value }),
+    shortSecretPattern,
+  );
 }
 
 export function redactPostText(value: string): string {
@@ -320,14 +322,29 @@ function redact(value: string, emails: boolean, unscanned: UnscannedText = "drop
 }
 
 function markRegisteredSecrets(value: string): string {
-  const pattern = registeredSecretPattern;
+  const marked = markSecrets(value, registeredSecretPattern, (_start, match) => match.length);
+  return markSecrets(marked, wholeWordSecretPattern, (start) => wholeValueLengthAt(marked, start, shortSecretValues));
+}
+
+function markSecrets(
+  value: string,
+  pattern: RegExp | null,
+  secretLengthAt: (start: number, match: string) => number,
+): string {
   if (!pattern) return value;
   pattern.lastIndex = 0;
   const ranges: Array<{ start: number; end: number }> = [];
   let hosts: Uint8Array | null | undefined;
   for (let match = pattern.exec(value); match !== null; match = pattern.exec(value)) {
     let start = match.index;
-    let end = start + match[0].length;
+    const length = secretLengthAt(start, match[0]);
+    if (length === 0) {
+      pattern.lastIndex = nextCodePointIndex(value, start);
+      continue;
+    }
+    let end = start + length;
+    const secret = value.slice(start, end);
+    pattern.lastIndex = end;
     if (hosts === undefined) hosts = value.includes("://") ? urlHosts(value) : null;
     if (hosts?.subarray(start, end).every((flag) => flag === HOST)) continue;
     const previous = ranges.at(-1);
@@ -335,7 +352,7 @@ function markRegisteredSecrets(value: string): string {
     while (start > floor && !hosts?.[start - 1] && TOKEN_CHARACTER.test(value.charAt(start - 1))) start -= 1;
     if (previous && end <= previous.end) continue;
     while (end < value.length && !hosts?.[end] && TOKEN_CHARACTER.test(value.charAt(end))) end += 1;
-    if (isPublicToken(value.slice(start, end), match[0])) continue;
+    if (isPublicToken(value.slice(start, end), secret)) continue;
     if (previous && start <= previous.end) previous.end = end;
     else ranges.push({ start, end });
   }
