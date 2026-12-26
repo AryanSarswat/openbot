@@ -786,8 +786,9 @@
   .ui-bubble:has(
     .message-content-blocks :is(.message-data-table-scroll, .message-markdown-table-scroll, .message-markdown-image)
   ) {
+  --message-wide-block-min-width: min(100%, 560px);
   width: fit-content;
-  min-width: min(100%, 560px);
+  min-width: var(--message-wide-block-min-width);
   max-width: 100%;
 }
 
@@ -795,7 +796,8 @@
   .ui-bubble:has(.message-content-blocks :is(.message-data-table-scroll, .message-markdown-table-scroll)),
 .message-entry-agent .ui-bubble:has(.message-content-blocks .message-markdown-page),
 .message-entry-agent .ui-bubble:has(.message-content-blocks .message-markdown-image):has(.message-code-block) {
-  min-width: var(--message-agent-bubble-width);
+  --message-wide-block-min-width: var(--message-agent-bubble-width);
+  min-width: var(--message-wide-block-min-width);
 }
 
 .message-entry-agent

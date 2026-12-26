@@ -78,7 +78,7 @@
   > .message-entry-agent.message-entry-actions-beside
   .message-shell:not(:has(> .agent-steps-panel))
   > .ui-bubble {
-  min-width: 0;
+  min-width: min(var(--message-wide-block-min-width, 0px), 100% - var(--message-actions-width));
 }
 
 .virtual-chat-row-activity {
