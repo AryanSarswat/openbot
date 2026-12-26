@@ -714,6 +714,7 @@ describe("sentFileSecret", () => {
       "Email:hello@example.com",
       "<p>Contact:info@example.com</p><p>Mail:hello@example.com</p><p>Support:help@example.com</p>",
       "BEGIN:VCARD\nEMAIL;TYPE=INTERNET:hello@example.com\nEND:VCARD",
+      "item1.EMAIL;TYPE=INTERNET:hello@example.com",
       "Contact:mailto:security@example.com",
       "ORGANIZER;CN=Launch:mailto:events@example.com",
       '{"title":"Launch"}\n',
