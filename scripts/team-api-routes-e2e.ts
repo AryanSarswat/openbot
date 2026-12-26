@@ -31675,6 +31675,21 @@ try {
       pageId: "page-1",
       html: '<script>const rows = [{"key":"item-1"},{"orders":48210}];</script>',
     });
+    const numberUnderSecretName = await tool("agent-ada", {
+      action: "write",
+      pageId: "page-1",
+      html: '<script>const rows = [{"store":"A","tokens":100},{"store":"B","tokens":101}];</script>',
+    });
+    const listUnderSecretName = await tool("agent-ada", {
+      action: "write",
+      pageId: "page-1",
+      html: '<script>const rows = [{"tokens":[1,2],"store":"A"}];</script>',
+    });
+    const numberBeforeSavedValue = await tool("agent-ada", {
+      action: "write",
+      pageId: "page-1",
+      html: '<script>const rows = [{"tokens":100,"store":"A"},{"orders":48210}];</script>',
+    });
     replaceSecretValueGroup("dashboard-page-e2e", []);
     const listWithExtraComma = await tool("agent-ada", {
       action: "write",
@@ -31752,9 +31767,15 @@ try {
     );
 
     const savedValueRefusals = [savedValueInObjects, savedValueInLists, savedValueBeforeKey];
+    const secretNameRefusals = [
+      keyBeforeSavedValue,
+      numberUnderSecretName,
+      listUnderSecretName,
+      numberBeforeSavedValue,
+    ];
     check(
       "a refused write names the kind of match at the exact place: a saved value in a number of a list, a secret name, or a list that is not valid JSON, and a list that can hold a secret keeps the general text",
-      [...savedValueRefusals, keyBeforeSavedValue, listWithExtraComma, listPiece, headersInBrokenList].every(
+      [...savedValueRefusals, ...secretNameRefusals, listWithExtraComma, listPiece, headersInBrokenList].every(
         (refused) => !refused.success,
       ) &&
         savedValueInObjects.result.error === savedValueRefusal(2, 64) &&
@@ -31762,12 +31783,15 @@ try {
         savedValueBeforeKey.result.error === savedValueRefusal(1, 33) &&
         savedValueRefusals.every((refused) => !String(refused.result.error).includes("4821")) &&
         keyBeforeSavedValue.result.error === secretNameRefusal("html", 1, 31) &&
+        numberUnderSecretName.result.error === secretNameRefusal("html", 1, 45) &&
+        listUnderSecretName.result.error === secretNameRefusal("html", 1, 33) &&
+        numberBeforeSavedValue.result.error === secretNameRefusal("html", 1, 33) &&
         listWithExtraComma.result.error === unreadableListRefusal(1, 22) &&
         listPiece.result.error === unreadableListRefusal(2, 14) &&
         headersInBrokenList.result.error ===
           sourceText("error.backend.dashboardPageMasked", { field: "html", line: 1, column: 23 }) &&
         !String(headersInBrokenList.result.error).includes("sample-41995"),
-      [...savedValueRefusals, keyBeforeSavedValue, listWithExtraComma, listPiece, headersInBrokenList],
+      [...savedValueRefusals, ...secretNameRefusals, listWithExtraComma, listPiece, headersInBrokenList],
     );
 
     const longRow = '<p class="row">Выручка "выросла" 📈 in this region.</p>\n';

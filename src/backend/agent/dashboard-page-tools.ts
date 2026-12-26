@@ -260,9 +260,12 @@ function textAfterRewrittenPart(
   shownIndex: number,
   mask: number,
 ): number | undefined {
-  for (let start = Math.max(shownIndex, mask - MASK_CONTEXT_LENGTH); start < mask; start += 1) {
-    const end = textEndOf(text, shown.slice(start, mask), textIndex);
-    if (end !== undefined) return end;
+  const quoted = shown[mask - 1] === '"';
+  const contextEnd = quoted ? mask - 1 : mask;
+  if (contextEnd <= shownIndex) return textIndex;
+  for (let start = Math.max(shownIndex, mask - MASK_CONTEXT_LENGTH); start < contextEnd; start += 1) {
+    const end = textEndOf(text, shown.slice(start, contextEnd), textIndex);
+    if (end !== undefined) return quoted && text[end] === '"' ? end + 1 : end;
   }
   return undefined;
 }
