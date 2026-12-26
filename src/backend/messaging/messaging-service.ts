@@ -3324,6 +3324,9 @@ const WHATSAPP_NO_DEVICE_LIST =
 const WHATSAPP_NO_DEVICE_LIST_FOR_REST =
   "WhatsApp did not answer when OpenBot asked where to deliver the rest of the text, so only the first part was sent. Tell the user that the rest is missing.";
 
+const WHATSAPP_POST_NOT_ALLOWED =
+  "WhatsApp does not let the linked number post in this chat. The message was not delivered. Do not post it again. When this chat is a WhatsApp community, nobody can post in the community itself, only in its announcements chat. Tell the user to open Marketplace, then Apps, then WhatsApp, to remove this group, and to use Add group to add the group with the name of the community. When this chat is another group, tell the user to ask a group admin to let the linked number post there.";
+
 const WHATSAPP_LOCAL_REFUSALS = new Map([
   ["no_device_list", WHATSAPP_NO_DEVICE_LIST],
   [
@@ -3574,6 +3577,7 @@ function refusal(
   discordPermissions = DISCORD_POST_PERMISSIONS,
 ): string {
   const cause = failure.cause;
+  if (cause instanceof WhatsAppRefusedError && cause.code === "whatsapp_420") return WHATSAPP_POST_NOT_ALLOWED;
   if (cause instanceof WhatsAppRefusedError)
     return `WhatsApp refused the message: ${cause.code}. It was not delivered. Do not post it again: tell the user that WhatsApp did not deliver it.`;
   if (cause instanceof WhatsAppAnswerPartlySent) return WHATSAPP_NO_DEVICE_LIST_FOR_REST;
