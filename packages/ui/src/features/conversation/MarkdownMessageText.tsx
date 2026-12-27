@@ -1399,7 +1399,7 @@ function markdownInlinePlainText(tokens: Token[]): string {
 function documentHeadingAnchors(tokens: TokensList): string[] {
   const anchors: string[] = [];
   const repeats = new Map<string, number>();
-  markdown.walkTokens(tokens, (token) => {
+  void markdown.walkTokens(tokens, (token) => {
     if (!tokenIs(token, "heading")) return;
     const name = headingAnchorName(markdownInlinePlainText(token.tokens.filter((part) => part.type !== "html")));
     let repeat = repeats.get(name) ?? 0;
