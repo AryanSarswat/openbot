@@ -921,7 +921,10 @@ function MarkdownInline(props: {
               if (headingIndex() !== -1)
                 return (
                   <HeadingLink href={token.href} headingIndex={headingIndex()}>
-                    <MarkdownInline tokens={token.tokens} content={props.content} />
+                    <MarkdownInline
+                      tokens={token.tokens}
+                      content={{ ...props.content, onOpenSharedFile: undefined, onOpenWorkspaceFile: undefined }}
+                    />
                   </HeadingLink>
                 );
               const openShared = props.content.onOpenSharedFile;

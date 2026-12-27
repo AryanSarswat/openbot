@@ -594,6 +594,7 @@ async function checkHeadingLinks(page: Page) {
     "- [Second summary](#summary-1)",
     "- [Überblick](#%C3%BCberblick)",
     "- [Quoted](#in-a-quote)",
+    "- [`src/index.ts`](#srcindexts-notes)",
     "- [Missing](#missing)",
     "",
     ...[
@@ -603,6 +604,7 @@ async function checkHeadingLinks(page: Page) {
       "## Summary",
       "## Überblick",
       "> ## In a quote",
+      "## src/index.ts notes",
     ].flatMap((heading) => [heading, "", filler, ""]),
   ].join("\n");
   const bytes = new TextEncoder().encode(source);
@@ -619,10 +621,13 @@ async function checkHeadingLinks(page: Page) {
     { link: "Second summary", heading: "Summary", index: 1 },
     { link: "Überblick", heading: "Überblick", index: 0 },
     { link: "Quoted", heading: "In a quote", index: 0 },
+    { link: "src/index.ts", heading: "src/index.ts notes", index: 0 },
   ];
   for (const { link, heading, index } of targets) {
     const target = page.getByRole("heading", { name: heading, exact: true }).nth(index);
-    await page.getByRole("link", { name: link, exact: true }).click({ timeout: 5_000 });
+    const control = page.getByRole("link", { name: link, exact: true });
+    await control.click({ timeout: 5_000 });
+    assert.equal(await control.getByRole("button").count(), 0, `${link} also opens a file.`);
     const offset = await target.evaluate((element) => {
       let scroller = element.parentElement;
       while (scroller && getComputedStyle(scroller).overflowY !== "auto") scroller = scroller.parentElement;
