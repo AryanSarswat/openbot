@@ -1032,35 +1032,26 @@ pinned driver takes only a picture here, the rewrite can go. Check it with
 
 ### Windows clicks in a browser that the driver does not know
 
-The Windows driver knows a Chromium window only by the classes `Chrome_WidgetWin_*` and `CefBrowser*`
-(`is_chromium_target_window`, 0.78.0 to 0.87.0). Yandex Browser has the class `YandexBrowser_WidgetWin_1`.
-For such a window, a background click at a point goes to the smallest UI Automation button or link
-whose bounds contain the point. Chromium also gives bounds for a control that is scrolled out of view, so
-a click on the X of a tab can press a page button behind the tabs (#42710).
+The Windows driver knows a Chromium window only by the classes `Chrome_WidgetWin_*` and `CefBrowser*` (0.78.0 to
+0.87.0). Yandex Browser has the class `YandexBrowser_WidgetWin_1`. There, a background click at a point goes to the
+smallest button or link whose bounds contain the point, also when it is scrolled out of view. A click on the X of a
+tab can thus press a page button (#42710).
 
-So on Windows the tap (`src/main/cua-driver-point-click.ts`) reads the class of the target window. When the
-class ends in `_WidgetWin_<number>` and the driver does not know it, the tap sends a single left or middle
-background `click` with `x,y` as a `drag` from that point to the same point, with `duration_ms` 0 and one step.
-The driver posts it as one press and release to the child window at the point. A `run_steps` step gets the same
-change. The answer that the agent reads says click again, and the effect stays unverified. On a title bar or a
-window border, the driver refuses the drag and names the foreground click.
+For a class that ends in `_WidgetWin_<number>` and that the driver does not know, the tap
+(`src/main/cua-driver-point-click.ts`) sends a left or middle background click as a `drag` from the point to the same
+point. The driver posts it as one press and release. The answer still says click.
 
-- **Window:** the tap uses the `window_id`, also one from the step list or an earlier step. With only a `pid`, it
-  looks for such a window of that process. With only `app` or `window`, the driver finds the window by itself, so
-  the tap cannot know it. When such a browser is open and the name can mean it, the tap sends nothing and asks for
-  `pid` and `window_id`. It compares the name with the titles of the open windows.
-- **Lists and menus:** `drag` checks the desktop again after the press, and `click` does not. A press that opens a
-  list or a menu thus arrives, but the driver answers `input interrupted`. The tap reports it as a probably sent,
-  unverified click. In `run_steps`, the driver does not run the steps after it, and the answer says so.
-- **`capture_id`:** `drag` cannot check that ID, so the tap refuses the click and says how to send it.
+- With only a `pid`, the tap looks for such a window of that process. With only `app` or `window`, it cannot know the
+  window that the driver takes. When the name can mean such a browser, it sends nothing and asks for `window_id`.
+- `drag` checks the desktop again after the press, so a click that opens a list or a menu arrives but answers
+  `input interrupted`. The tap reports it as sent and unverified. After an earlier step the same text can mean that
+  nothing was sent, so the answer stays an error.
+- `drag` cannot check a `capture_id`, so the tap refuses that click.
 
-The tap cannot change a click inside `run_script`. The agent instructions name it
-(`WINDOWS_UNKNOWN_BROWSER_RULE`). A window of another class that shows web content has the same fault in the
-driver, and the tap does not change its clicks.
-
-Check it with `bun scripts/computer-use-locked-screen-e2e.ts`. For each pinned driver, compare the texts of a
-posted drag with `POSTED_PRESS` and `DRIVER_DRAG_HINT`. When a pinned driver knows the class, or skips a
-control that is offscreen, the rule can go.
+The tap cannot change a click inside `run_script` (`WINDOWS_UNKNOWN_BROWSER_RULE` names it) or in a window of another
+class that shows web content. Check it with `bun scripts/computer-use-locked-screen-e2e.ts`. For each pinned driver,
+compare its texts with `POSTED_PRESS`, `DRIVER_DRAG_HINT` and `INTERRUPTED`. When a pinned driver knows the class, or
+skips a control that is offscreen, the rule can go.
 
 ### Pictures while Windows is locked
 

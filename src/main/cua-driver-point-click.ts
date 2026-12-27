@@ -5,20 +5,9 @@ export const DRAG_TOOL = "drag";
 
 const BROWSER_CLASS_UNKNOWN_TO_DRIVER = /^(?!Chrome_WidgetWin_|CefBrowser).+_WidgetWin_\d+$/u;
 
-const PRESSED_BUTTONS: ReadonlySet<unknown> = new Set(["left", "middle"]);
-
-const SHARED_ARGUMENTS: ReadonlySet<string> = new Set([
-  "pid",
-  "window_id",
-  "app",
-  "window",
-  "target",
-  "session",
-  "scope",
-  "from_zoom",
-  "delivery_mode",
-  "ui_tree_revision",
-]);
+const WINDOW_ARGUMENTS = ["pid", "window_id", "app", "window", "target"];
+const OTHER_ARGUMENTS = ["session", "scope", "from_zoom", "delivery_mode", "ui_tree_revision"];
+const SHARED_ARGUMENTS: ReadonlySet<string> = new Set([...WINDOW_ARGUMENTS, ...OTHER_ARGUMENTS]);
 
 const POSTED_PRESS =
   /Posted drag( \(middle button\))? to pid (\d+) from window-pixel (\([^)]*\)) → \3, screen (\([^)]*\)) → \4 in 0ms \/ 1 steps\./gu;
@@ -33,13 +22,17 @@ const NAME_THE_WINDOW =
 const ONLY_THE_POINT =
   "OpenBot sent nothing: in this browser, a click at a point takes only pid, window_id, x and y, with no capture_id. Take a new picture with get_window_state, and send the click again with the x and y of that picture.";
 
-export type ClickedSteps = ReadonlyMap<number, { endsCall: boolean }>;
-
-function isBrowserUnknownToDriver(windowClass: string | null): boolean {
-  return windowClass !== null && BROWSER_CLASS_UNKNOWN_TO_DRIVER.test(windowClass);
+export interface ClickedStep {
+  endsCall: boolean;
+  afterInput: boolean;
 }
 
-function coordinate(value: unknown): number | null {
+export type ClickedSteps = ReadonlyMap<number, ClickedStep>;
+
+const isBrowserUnknownToDriver = (windowClass: string | null) =>
+  windowClass !== null && BROWSER_CLASS_UNKNOWN_TO_DRIVER.test(windowClass);
+
+export function numberOf(value: unknown): number | null {
   const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
   return typeof number === "number" && Number.isFinite(number) ? number : null;
 }
@@ -47,10 +40,12 @@ function coordinate(value: unknown): number | null {
 function pressAtPoint(args: DynamicRecord): DynamicRecord | "unsupported" | null {
   const given = Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null));
   const { x: givenX, y: givenY, button = "left", count = 1, modifier = [], ...rest } = given;
-  const x = coordinate(givenX);
-  const y = coordinate(givenY);
-  if (x === null || y === null || !PRESSED_BUTTONS.has(button) || count !== 1) return null;
+  const x = numberOf(givenX);
+  const y = numberOf(givenY);
+  if (x === null || y === null || (button !== "left" && button !== "middle") || count !== 1) return null;
   if (!Array.isArray(modifier) || modifier.length > 0 || rest.element_token !== undefined) return null;
+  if (rest.coordinate_frame === "desktop" || (isDynamicRecord(rest.target) && rest.target.kind === "desktop"))
+    return null;
   if ((rest.scope ?? "window") !== "window" || (rest.delivery_mode ?? "background") !== "background") return null;
   if (Object.keys(rest).some((key) => !SHARED_ARGUMENTS.has(key))) return "unsupported";
   const pressed = button === "left" ? {} : { button };
@@ -90,10 +85,10 @@ function canMeanUnknownBrowser(names: readonly string[], open: OpenWindows): boo
 }
 
 const INTERRUPTED = "input interrupted: ";
-const PROBABLY_SENT =
-  "The click was probably sent. The driver could not confirm it, because the desktop changed at the same moment. Often that is the list, menu or dialog that the click opened. Do not click again before you look: a second click can close it. Call get_window_state, and get_desktop_state when the window looks unchanged.";
-const STEPS_LEFT =
-  "The rest of this step list did not run. Do not run the list again: send only the rest, in a new call, after you looked.";
+const INTERRUPTED_BY_MENU = "input interrupted: target opened a menu";
+const LOOK_FIRST =
+  "The desktop changed at this click, so the driver could not confirm it. The click can have arrived: often the change is the list, menu or dialog that it opened. Do not click again before you look, because a second click can close it. Call get_window_state, and get_desktop_state when the window looks unchanged.";
+const STEPS_LEFT = " The steps after it did not run. Send only those in a new call, after you looked.";
 
 function withInterruptedClick(result: DynamicRecord, clickedSteps: ClickedSteps): DynamicRecord {
   const { content, structuredContent } = result;
@@ -104,22 +99,21 @@ function withInterruptedClick(result: DynamicRecord, clickedSteps: ClickedSteps)
   const said = steps ? steps[failed]?.message : content.find(isDynamicRecord)?.text;
   const click = clickedSteps.get(failed);
   if (!click || typeof said !== "string" || !said.includes(INTERRUPTED)) return result;
-  const lead = click.endsCall ? PROBABLY_SENT : `${PROBABLY_SENT} ${STEPS_LEFT}`;
-  const sent = { effect: "unverifiable", hint: lead };
+  if (click.afterInput && said.includes(INTERRUPTED_BY_MENU)) return result;
+  const hint = click.endsCall ? LOOK_FIRST : LOOK_FIRST + STEPS_LEFT;
+  const sent = { effect: "unverifiable", hint };
+  const ok = click.endsCall && !click.afterInput;
   const { code: _code, ...rest } = report;
-  const batch = steps && {
-    ...rest,
-    ok: click.endsCall,
-    failed_step: click.endsCall ? null : failed,
-    steps: steps.map((step, index) =>
-      index === failed ? { index, tool: "click", ok: true, message: said, ...sent } : step,
-    ),
-  };
+  const step = click.afterInput
+    ? { ...steps?.[failed], hint }
+    : { index: failed, tool: "click", ok: true, message: said, ...sent };
   return {
     ...result,
-    isError: !click.endsCall,
-    content: [{ type: "text", text: `${lead}\nDriver message: ${said}` }, ...content.slice(1)],
-    structuredContent: batch ?? { ...sent, route: "synthetic_events", delivery: { mode: "background" } },
+    isError: !ok,
+    content: [{ type: "text", text: `${hint}\nDriver message: ${said}` }, ...content.slice(1)],
+    structuredContent: steps
+      ? { ...(ok ? rest : report), ok, failed_step: ok ? null : failed, steps: steps.with(failed, step) }
+      : { ...sent, route: "synthetic_events", delivery: { mode: "background" } },
   };
 }
 
@@ -168,15 +162,15 @@ function reportAsClick(report: DynamicRecord, clickedSteps: ClickedSteps): Dynam
 }
 
 function fieldsAsClick(fields: DynamicRecord): DynamicRecord {
-  return Object.fromEntries(
-    Object.entries(fields).map(([key, value]) => {
-      if (typeof value !== "string") return [key, value];
-      return [key, value.startsWith(DRIVER_DRAG_HINT) ? CLICK_HINT : textAsClick(value)];
-    }),
-  );
+  const described = Object.entries(fields).map(([key, value]) => [
+    key,
+    typeof value === "string" ? textAsClick(value) : value,
+  ]);
+  return Object.fromEntries(described);
 }
 
 function textAsClick(text: string): string {
+  if (text.startsWith(DRIVER_DRAG_HINT)) return CLICK_HINT;
   return text
     .replace(POSTED_PRESS, "Posted click$1 to pid $2 at window-pixel $3, screen $4 (background, no foreground swap).")
     .replaceAll("the drag starts on the window's", "the click is on the window's")

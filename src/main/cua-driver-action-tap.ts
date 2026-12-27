@@ -43,7 +43,15 @@ import {
   UNFINISHED_INPUT_ANSWER,
 } from "./cua-driver-input-watch";
 import { takesWindowPicture, withoutLockedScreenPicture, writesPictureInScript } from "./cua-driver-locked-screen";
-import { type ClickedSteps, DRAG_TOOL, describedAsClick, type NamedWindow, pointClick } from "./cua-driver-point-click";
+import {
+  type ClickedStep,
+  type ClickedSteps,
+  DRAG_TOOL,
+  describedAsClick,
+  type NamedWindow,
+  numberOf,
+  pointClick,
+} from "./cua-driver-point-click";
 import { parseAnswerLine, rewriteCallAnswer } from "./cua-driver-structured-text";
 import { WindowControls } from "./cua-driver-window-controls";
 import type { LinuxDesktopShell } from "./linux-desktop-entry";
@@ -512,6 +520,7 @@ function withoutEmptyScreenshotFile(args: DynamicRecord): DynamicRecord {
 }
 
 const CLICK_TOOL = "click";
+const PRESS_STEP = "press";
 
 interface PlacedClicks {
   line: string;
@@ -521,7 +530,7 @@ interface PlacedClicks {
 
 function withPointClicks(line: string, open: OpenWindows): PlacedClicks {
   const unchanged = { line, clickedSteps: null, refusal: null };
-  if (!line.includes(`"${CLICK_TOOL}"`)) return unchanged;
+  if (!line.includes(`"${CLICK_TOOL}"`) && !line.includes(`"${PRESS_STEP}"`)) return unchanged;
   const parsed = parseAnswerLine(line);
   if (parsed?.method !== "call" || !isDynamicRecord(parsed.args)) return unchanged;
   const { args } = parsed;
@@ -531,13 +540,14 @@ function withPointClicks(line: string, open: OpenWindows): PlacedClicks {
     if (!click) return unchanged;
     if ("refusal" in click) return { ...unchanged, refusal: click.refusal };
     const changed = JSON.stringify({ ...parsed, name: DRAG_TOOL, args: click.press });
-    return { line: changed, clickedSteps: new Map([[0, { endsCall: true }]]), refusal: null };
+    return { line: changed, clickedSteps: new Map([[0, { endsCall: true, afterInput: false }]]), refusal: null };
   }
-  if (parsed.name !== RUN_STEPS_TOOL || !Array.isArray(args.steps) || args.delivery_mode === FOREGROUND)
-    return unchanged;
+  if (parsed.name !== RUN_STEPS_TOOL || !Array.isArray(args.steps)) return unchanged;
+  const mode = args.delivery_mode === FOREGROUND ? { delivery_mode: FOREGROUND } : {};
   let context = windowOf(args);
-  const clickedSteps = new Map<number, { endsCall: boolean }>();
+  const clickedSteps = new Map<number, ClickedStep>();
   const steps: unknown[] = [];
+  let actions = 0;
   for (const [index, raw] of args.steps.entries()) {
     steps.push(raw);
     if (!isDynamicRecord(raw)) continue;
@@ -547,14 +557,16 @@ function withPointClicks(line: string, open: OpenWindows): PlacedClicks {
       context = windowOfChecks(raw.expect) ?? context;
       continue;
     }
+    actions += 1;
     const target = isDynamicRecord(step.args.target) ? windowOf(step.args.target) : null;
     const named = windowOf(step.args);
     context = named ?? context ?? target;
-    if (step.tool !== CLICK_TOOL) continue;
-    const click = pointClick(step.args, namedWindow(named ?? target ?? context ?? {}), open);
+    if (step.tool !== CLICK_TOOL && (step.tool !== PRESS_STEP || step.args.key !== undefined)) continue;
+    const click = pointClick({ ...mode, ...step.args }, namedWindow(named ?? target ?? context ?? {}), open);
     if (!click) continue;
     if ("refusal" in click) return { ...unchanged, refusal: click.refusal };
-    clickedSteps.set(index, { endsCall: index === args.steps.length - 1 && raw.expect === undefined });
+    const endsCall = index === args.steps.length - 1 && raw.expect === undefined;
+    clickedSteps.set(index, { endsCall, afterInput: actions > 1 });
     const checks = Object.entries(raw).filter(([key]) => STEP_KEYS.has(key));
     steps[index] = { ...Object.fromEntries(checks), tool: DRAG_TOOL, args: click.press };
   }
@@ -568,7 +580,9 @@ function windowOfChecks(checks: unknown): DynamicRecord | null {
 }
 
 function namedWindow(args: DynamicRecord): NamedWindow {
-  const { pid = null, windowId = null } = readTarget(CLICK_TOOL, args, 0) ?? {};
+  const target = isDynamicRecord(args.target) ? args.target : {};
+  const pid = numberOf(args.pid) ?? numberOf(target.pid);
+  const windowId = numberOf(args.window_id) ?? numberOf(target.window_id);
   return { pid, windowId, names: [args.app, args.window].filter((name) => typeof name === "string") };
 }
 

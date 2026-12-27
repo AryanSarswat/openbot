@@ -444,6 +444,7 @@ function openWindows(shown: () => OpenWindow[]): OpenWindows {
 }
 
 const INTERRUPTED = "input interrupted: desktop changed after target validation";
+const INTERRUPTED_BY_MENU = "input interrupted: target opened a menu";
 const POSTED_DRAG =
   "Sent, effect not verified: Posted drag to pid 4242 from window-pixel (214, 30) → (214, 30), screen (231, 51) → (231, 51) in 0ms / 1 steps.";
 const DRAG_NOT_CONFIRMED =
@@ -457,6 +458,7 @@ function browserStep(raw: unknown, index: number): DynamicRecord {
   const args = isDynamicRecord(step.args) ? step.args : step[tool];
   const from = tool === "drag" && isDynamicRecord(args) ? args.from_y : null;
   if (from === 3) return { index, tool, ok: false, phase: "action", message: INTERRUPTED };
+  if (from === 4) return { index, tool, ok: false, phase: "action", message: INTERRUPTED_BY_MENU };
   const refused = from === 1;
   return {
     index,
@@ -517,7 +519,11 @@ async function checkPointClicks(
 
   const pressed: Array<[string, DynamicRecord, DynamicRecord]> = [
     ["a click that names only the process", { pid: 4242, ...point }, { pid: 4242, ...press }],
-    ["a click with the point as text", { ...YANDEX_WINDOW, x: "214", y: "30" }, { ...YANDEX_WINDOW, ...press }],
+    [
+      "a click with numbers as text",
+      { pid: 4242, window_id: "901", x: "214", y: "30" },
+      { pid: 4242, window_id: "901", ...press },
+    ],
     ["a click in an unknown browser is one press at the point", click, { ...YANDEX_WINDOW, ...session, ...press }],
     [
       "the defaults of a click are the same press",
@@ -635,6 +641,18 @@ async function checkPointClicks(
       [{ expect: [wait] }, { tool: "drag", args: press }],
     ],
     [
+      "a press step at a point is a click",
+      YANDEX_WINDOW,
+      [{ press: point }, { press: { key: "a" } }],
+      [{ tool: "drag", args: press }, { press: { key: "a" } }],
+    ],
+    [
+      "a background step in a foreground batch",
+      { ...YANDEX_WINDOW, delivery_mode: "foreground" },
+      [{ click: { ...point, delivery_mode: "background" } }, { click: point }],
+      [{ tool: "drag", args: { delivery_mode: "background", ...press } }, { click: point }],
+    ],
+    [
       "a step takes the window of the first target",
       {},
       [{ click: { target, ...point } }, { click: point }],
@@ -675,11 +693,24 @@ async function checkPointClicks(
         ["delivery", "effect", "hint", "route"],
         `${name}: only the fields that the click answer of the driver permits`,
       );
-    assert.ok(opened.texts[0]?.startsWith("The click was probably sent."), `${name}: first words`);
+    assert.ok(opened.texts[0]?.startsWith("The desktop changed at this click"), `${name}: first words`);
     assert.equal(opened.texts[0]?.includes("did not run"), !endsCall, `${name}: rest of the list`);
     const step = Array.isArray(opened.structured.steps) ? opened.structured.steps[0] : opened.structured;
     assert.ok(isDynamicRecord(step) && step.effect === "unverifiable", `${name}: effect`);
     results.push({ name, isError: opened.isError });
+  }
+
+  for (const [name, y, first] of [
+    ["a click after a step that opened a menu", 4, "The app opened a menu"],
+    ["a click that is interrupted after another step", 3, "The desktop changed at this click"],
+  ] as const) {
+    const steps = [{ right_click: point }, { click: { x: 214, y } }];
+    const stopped = read(await client.call("run_steps", { ...YANDEX_WINDOW, observe, steps }));
+    const step = Array.isArray(stopped.structured.steps) ? stopped.structured.steps[1] : null;
+    assert.equal(stopped.isError, true, `${name}: isError`);
+    assert.ok(stopped.texts[0]?.startsWith(first), `${name}: first words`);
+    assert.ok(isDynamicRecord(step) && step.ok === false, `${name}: no report of a sent click`);
+    results.push({ name, isError: stopped.isError });
   }
 
   const refusedCalls: Array<[string, string, DynamicRecord, string]> = [
@@ -734,6 +765,12 @@ async function checkPointClicks(
     ["a click with a key stays", client, "click", { ...click, modifier: ["ctrl"] }],
     ["an element click stays", client, "click", { ...YANDEX_WINDOW, ...session, element_token: "s1:7" }],
     ["a desktop click stays", client, "click", { ...point, scope: "desktop" }],
+    [
+      "a step with a desktop target stays",
+      client,
+      "run_steps",
+      { observe, steps: [{ click: { target: { kind: "desktop" }, ...point } }] },
+    ],
     ["a click that names only another process stays", client, "click", { pid: 4444, ...point }],
     [
       "a step that names another app stays",
