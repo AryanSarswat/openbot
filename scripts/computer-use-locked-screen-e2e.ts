@@ -332,16 +332,27 @@ const NOTHING_SENT = "OpenBot sent nothing: ";
 const HIDDEN_ACTIVATION =
   "bring_to_front: exact window 601 for pid 6161 was not verified as the frontmost process's focused window and the front window of that process on its display (request_accepted=true, process_activated=true, focused=true, front_in_process_on_display=false).";
 
+const VISIBLE = { is_on_screen: true, on_current_space: true };
+
 class GuestDesktop {
   shown: unknown = false;
   listed = true;
   readable = true;
   activationShows = false;
+  keyForwarder = "";
+  windowReads = 0;
   readonly received: string[] = [];
+  lastArgs: DynamicRecord = {};
 
   answer(tool: string, args: DynamicRecord, fromAgent: boolean): DynamicRecord {
-    if (tool === "list_windows") return this.#windows();
-    if (fromAgent) this.received.push(tool);
+    if (tool === "list_windows") {
+      this.windowReads += 1;
+      return this.#windows(args);
+    }
+    if (fromAgent) {
+      this.received.push(tool);
+      this.lastArgs = args;
+    }
     if (tool === "get_window_state")
       return {
         content: [text(`window_id=${GUEST.window_id} pid=${GUEST.pid} elements=2 snapshot_id=s0000060a`)],
@@ -360,11 +371,22 @@ class GuestDesktop {
     };
   }
 
-  #windows(): DynamicRecord {
+  #windows(args: DynamicRecord): DynamicRecord {
     if (!this.readable) return { content: [text("Window list failed")], isError: true };
-    const guest = { ...GUEST, title: "Guest", is_on_screen: this.shown === true, on_current_space: this.shown };
-    const sibling = { ...GUEST, window_id: 602, is_on_screen: true, on_current_space: true };
-    return { content: [text("Windows")], structuredContent: { windows: this.listed ? [sibling, guest] : [sibling] } };
+    if (args.app === "com.apple.ScreenSharing" || args.app === "com.apple.iphonesimulator")
+      return this.#list(args.app === this.keyForwarder ? [this.#guest()] : []);
+    if (args.app === "com.utmapp.UTM") return this.#list([this.#guest()]);
+    const sibling = { ...GUEST, app_name: "UTM", window_id: 602, title: "Library", ...VISIBLE };
+    return this.#list(this.listed ? [sibling, this.#guest()] : [sibling]);
+  }
+
+  #guest(): DynamicRecord {
+    const window = { ...GUEST, app_name: "UTM", title: "Guest" };
+    return { ...window, is_on_screen: this.shown === true, on_current_space: this.shown };
+  }
+
+  #list(windows: DynamicRecord[]): DynamicRecord {
+    return { content: [text("Windows")], structuredContent: { windows } };
   }
 }
 
@@ -394,6 +416,24 @@ async function checkOtherDesktop(mac: LineClient, linux: LineClient, desktop: Gu
       { ...FRONT, element_token: "s0000099f:1", key: "a" },
     ],
     ["step named after a key", "run_steps", steps([{ tool: "tab" }], { delivery_mode: "foreground" })],
+    [
+      "step list that names the window title",
+      "run_steps",
+      { app: "UTM", window: "guest", delivery_mode: "foreground", steps: [{ click: pixel }] },
+    ],
+    [
+      "step list that names the app by its ID",
+      "run_steps",
+      { app: "com.utmapp.UTM", steps: [{ press_key: { key: "tab", delivery_mode: "foreground" } }] },
+    ],
+    [
+      "step that takes the window of its wait",
+      "run_steps",
+      {
+        steps: [{ wait_for: { ...GUEST, text: "Continue" }, press_key: { key: "tab", delivery_mode: "foreground" } }],
+      },
+    ],
+    ["numbers sent as text", "click", { ...pixel, pid: "6161", window_id: "601", delivery_mode: "Foreground" }],
     ["step list with one mode for all", "run_steps", steps([{ click: pixel }], { delivery_mode: "foreground" })],
     [
       "second step",
@@ -410,6 +450,11 @@ async function checkOtherDesktop(mac: LineClient, linux: LineClient, desktop: Gu
     ["element press", "click", { ...FRONT, element_token: GUEST_TOKEN }],
     ["scroll", "scroll", { ...FRONT, ...pixel, direction: "down" }],
     ["typing", "type_text", { ...FRONT, text: "a" }],
+    [
+      "step list that names an app with a visible window",
+      "run_steps",
+      { app: "UTM", delivery_mode: "foreground", steps: [{ press_key: { key: "tab" } }] },
+    ],
     ["desktop click", "click", { ...pixel, scope: "desktop" }],
     ["click on the desktop target", "click", { ...FRONT, ...pixel, target: { kind: "desktop" } }],
     [
@@ -440,6 +485,27 @@ async function checkOtherDesktop(mac: LineClient, linux: LineClient, desktop: Gu
   for (const [name, tool, args] of withheld) await send(mac, name, tool, args, false);
   for (const [name, tool, args] of forwarded) await send(mac, name, tool, args, true);
   const click = { ...FRONT, ...pixel };
+  for (const app of ["com.apple.ScreenSharing", "com.apple.iphonesimulator"]) {
+    desktop.keyForwarder = app;
+    await send(mac, `typing into ${app}`, "type_text", { ...FRONT, text: "a" }, false);
+  }
+  desktop.keyForwarder = "";
+  const fallback = steps([{ click: pixel }], { foreground_fallback: true });
+  const sentFallback = async (name: string, args: DynamicRecord, allowed: boolean) => {
+    await mac.call("run_steps", args);
+    assert.deepEqual(desktop.lastArgs, { ...args, foreground_fallback: allowed }, name);
+    results.push({ name: `other desktop, ${name}` });
+  };
+  await sentFallback("a background step list keeps no foreground retry", fallback, false);
+  const presses = steps([{ click: { element_token: GUEST_TOKEN } }], { foreground_fallback: true });
+  await sentFallback("an element press keeps its foreground retry", presses, true);
+  desktop.shown = true;
+  desktop.windowReads = 0;
+  const keys = Array.from({ length: 20 }, () => ({ press_key: { key: "down" } }));
+  await send(mac, "20 keys in one step list", "run_steps", steps(keys, { delivery_mode: "foreground" }), true);
+  assert.equal(desktop.windowReads, 1, "one window read for a step list with one window");
+  await sentFallback("a visible window keeps the foreground retry", fallback, true);
+  desktop.shown = false;
   await send(linux, "click on another system", "click", click, true);
   desktop.shown = null;
   await send(mac, "desktop not known", "click", click, true);
