@@ -1039,15 +1039,24 @@ whose bounds contain the point. Chromium also gives bounds for a control that is
 a click on the X of a tab can press a page button behind the tabs (#42710).
 
 So on Windows the tap (`src/main/cua-driver-point-click.ts`) reads the class of the target window. When the
-class ends in `_WidgetWin_<number>` and the driver does not know it, the tap sends a single left background
-`click` with `x,y` and a `window_id` as a `drag` from that point to the same point, with `duration_ms` 0 and
-one step. The driver posts it as one press and release to the child window at the point. A `run_steps` step gets
-the same change. The answer that the agent reads says click again, and the effect stays unverified. On a title
-bar or a window border, the driver refuses the drag and names the foreground click.
+class ends in `_WidgetWin_<number>` and the driver does not know it, the tap sends a single left or middle
+background `click` with `x,y` as a `drag` from that point to the same point, with `duration_ms` 0 and one step.
+The driver posts it as one press and release to the child window at the point. A `run_steps` step gets the same
+change. The answer that the agent reads says click again, and the effect stays unverified. On a title bar or a
+window border, the driver refuses the drag and names the foreground click.
 
-A click with `capture_id` does not change, because `drag` cannot check that ID. The tap cannot change a click
-inside `run_script`. The agent instructions name both (`WINDOWS_UNKNOWN_BROWSER_RULE`). A window of another
-class that shows web content has the same fault in the driver, and the tap does not change its clicks.
+- **Window:** the tap uses the `window_id`, also one from the step list or an earlier step. With only a `pid`, it
+  looks for such a window of that process. With only `app` or `window`, the driver finds the window by itself, so
+  the tap cannot know it. When such a browser is open and the name can mean it, the tap sends nothing and asks for
+  `pid` and `window_id`. It compares the name with the titles of the open windows.
+- **Lists and menus:** `drag` checks the desktop again after the press, and `click` does not. A press that opens a
+  list or a menu thus arrives, but the driver answers `input interrupted`. The tap reports it as a probably sent,
+  unverified click. In `run_steps`, the driver does not run the steps after it, and the answer says so.
+- **`capture_id`:** `drag` cannot check that ID, so the tap refuses the click and says how to send it.
+
+The tap cannot change a click inside `run_script`. The agent instructions name it
+(`WINDOWS_UNKNOWN_BROWSER_RULE`). A window of another class that shows web content has the same fault in the
+driver, and the tap does not change its clicks.
 
 Check it with `bun scripts/computer-use-locked-screen-e2e.ts`. For each pinned driver, compare the texts of a
 posted drag with `POSTED_PRESS` and `DRIVER_DRAG_HINT`. When a pinned driver knows the class, or skips a

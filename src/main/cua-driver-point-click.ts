@@ -1,12 +1,17 @@
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
+import type { OpenWindow, OpenWindows } from "./windows-open-windows";
 
 export const DRAG_TOOL = "drag";
 
 const BROWSER_CLASS_UNKNOWN_TO_DRIVER = /^(?!Chrome_WidgetWin_|CefBrowser).+_WidgetWin_\d+$/u;
 
+const PRESSED_BUTTONS: ReadonlySet<unknown> = new Set(["left", "middle"]);
+
 const SHARED_ARGUMENTS: ReadonlySet<string> = new Set([
   "pid",
   "window_id",
+  "app",
+  "window",
   "target",
   "session",
   "scope",
@@ -16,29 +21,111 @@ const SHARED_ARGUMENTS: ReadonlySet<string> = new Set([
 ]);
 
 const POSTED_PRESS =
-  /Posted drag to pid (\d+) from window-pixel (\([^)]*\)) → \2, screen (\([^)]*\)) → \3 in 0ms \/ 1 steps\./gu;
+  /Posted drag( \(middle button\))? to pid (\d+) from window-pixel (\([^)]*\)) → \3, screen (\([^)]*\)) → \4 in 0ms \/ 1 steps\./gu;
 const DRIVER_DRAG_HINT = "The drag was posted but no drop was confirmed.";
 const CLICK_HINT =
   "The click was sent but nothing confirmed it. Read what changed before clicking again; a repeat can toggle or double-fire.";
 const STEP_LINE = /^(\d+)\. /u;
 const DRAG_STEP_LABEL = /^(\d+\. )drag /u;
 
-export function isBrowserUnknownToDriver(windowClass: string | null): boolean {
+const NAME_THE_WINDOW =
+  "OpenBot sent nothing: this click names no window_id, and a browser is open in which Computer Use can press a hidden page button. Send the click again with the pid and window_id that list_windows shows for the window.";
+const ONLY_THE_POINT =
+  "OpenBot sent nothing: in this browser, a click at a point takes only pid, window_id, x and y, with no capture_id. Take a new picture with get_window_state, and send the click again with the x and y of that picture.";
+
+export type ClickedSteps = ReadonlyMap<number, { endsCall: boolean }>;
+
+function isBrowserUnknownToDriver(windowClass: string | null): boolean {
   return windowClass !== null && BROWSER_CLASS_UNKNOWN_TO_DRIVER.test(windowClass);
 }
 
-export function pressAtPoint(args: DynamicRecord): DynamicRecord | null {
-  const { x, y, button = "left", count = 1, modifier = [], ...rest } = args;
-  if (typeof x !== "number" || typeof y !== "number" || button !== "left" || count !== 1) return null;
-  if (!Array.isArray(modifier) || modifier.length > 0) return null;
-  if ((rest.scope ?? "window") !== "window" || (rest.delivery_mode ?? "background") !== "background") return null;
-  if (Object.keys(rest).some((key) => !SHARED_ARGUMENTS.has(key))) return null;
-  return { ...rest, from_x: x, from_y: y, to_x: x, to_y: y, duration_ms: 0, steps: 1 };
+function coordinate(value: unknown): number | null {
+  const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return typeof number === "number" && Number.isFinite(number) ? number : null;
 }
 
-export function describedAsClick(answer: DynamicRecord, clickedSteps: ReadonlySet<number>): DynamicRecord {
-  const { result } = answer;
-  if (!isDynamicRecord(result)) return answer;
+function pressAtPoint(args: DynamicRecord): DynamicRecord | "unsupported" | null {
+  const given = Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null));
+  const { x: givenX, y: givenY, button = "left", count = 1, modifier = [], ...rest } = given;
+  const x = coordinate(givenX);
+  const y = coordinate(givenY);
+  if (x === null || y === null || !PRESSED_BUTTONS.has(button) || count !== 1) return null;
+  if (!Array.isArray(modifier) || modifier.length > 0 || rest.element_token !== undefined) return null;
+  if ((rest.scope ?? "window") !== "window" || (rest.delivery_mode ?? "background") !== "background") return null;
+  if (Object.keys(rest).some((key) => !SHARED_ARGUMENTS.has(key))) return "unsupported";
+  const pressed = button === "left" ? {} : { button };
+  return { ...rest, ...pressed, from_x: x, from_y: y, to_x: x, to_y: y, duration_ms: 0, steps: 1 };
+}
+
+export interface NamedWindow {
+  windowId: number | null;
+  pid: number | null;
+  names: readonly string[];
+}
+
+export function pointClick(
+  args: DynamicRecord,
+  { windowId, pid, names }: NamedWindow,
+  open: OpenWindows,
+): { press: DynamicRecord } | { refusal: string } | null {
+  const press = pressAtPoint(args);
+  if (press === null) return null;
+  if (windowId === null && pid === null)
+    return canMeanUnknownBrowser(names, open) ? { refusal: NAME_THE_WINDOW } : null;
+  const inUnknownBrowser =
+    windowId === null
+      ? open.visible().some((window) => window.pid === pid && isBrowserUnknownToDriver(window.windowClass))
+      : isBrowserUnknownToDriver(open.classOf(windowId));
+  if (!inUnknownBrowser) return null;
+  return press === "unsupported" ? { refusal: ONLY_THE_POINT } : { press };
+}
+
+function canMeanUnknownBrowser(names: readonly string[], open: OpenWindows): boolean {
+  const isNamed = ({ title }: OpenWindow) =>
+    names.every((name) => title.toLowerCase().includes(name.trim().toLowerCase()));
+  const windows = open.visible();
+  const browsers = windows.filter(({ windowClass }) => isBrowserUnknownToDriver(windowClass));
+  if (browsers.length === 0) return false;
+  return browsers.some(isNamed) || !windows.some((window) => !browsers.includes(window) && isNamed(window));
+}
+
+const INTERRUPTED = "input interrupted: ";
+const PROBABLY_SENT =
+  "The click was probably sent. The driver could not confirm it, because the desktop changed at the same moment. Often that is the list, menu or dialog that the click opened. Do not click again before you look: a second click can close it. Call get_window_state, and get_desktop_state when the window looks unchanged.";
+const STEPS_LEFT =
+  "The rest of this step list did not run. Do not run the list again: send only the rest, in a new call, after you looked.";
+
+function withInterruptedClick(result: DynamicRecord, clickedSteps: ClickedSteps): DynamicRecord {
+  const { content, structuredContent } = result;
+  if (result.isError !== true || !Array.isArray(content)) return result;
+  const report = isDynamicRecord(structuredContent) ? structuredContent : {};
+  const steps = Array.isArray(report.steps) ? report.steps : null;
+  const failed = steps?.findIndex((step) => isDynamicRecord(step) && step.ok === false) ?? 0;
+  const said = steps ? steps[failed]?.message : content.find(isDynamicRecord)?.text;
+  const click = clickedSteps.get(failed);
+  if (!click || typeof said !== "string" || !said.includes(INTERRUPTED)) return result;
+  const lead = click.endsCall ? PROBABLY_SENT : `${PROBABLY_SENT} ${STEPS_LEFT}`;
+  const sent = { effect: "unverifiable", hint: lead };
+  const { code: _code, ...rest } = report;
+  const batch = steps && {
+    ...rest,
+    ok: click.endsCall,
+    failed_step: click.endsCall ? null : failed,
+    steps: steps.map((step, index) =>
+      index === failed ? { index, tool: "click", ok: true, message: said, ...sent } : step,
+    ),
+  };
+  return {
+    ...result,
+    isError: !click.endsCall,
+    content: [{ type: "text", text: `${lead}\nDriver message: ${said}` }, ...content.slice(1)],
+    structuredContent: batch ?? { ...sent, route: "synthetic_events", delivery: { mode: "background" } },
+  };
+}
+
+export function describedAsClick(answer: DynamicRecord, clickedSteps: ClickedSteps): DynamicRecord {
+  if (!isDynamicRecord(answer.result)) return answer;
+  const result = withInterruptedClick(answer.result, clickedSteps);
   const { content, structuredContent } = result;
   const batch = isDynamicRecord(structuredContent) && Array.isArray(structuredContent.steps);
   const describe = (text: string) => (batch ? stepLinesAsClick(text, clickedSteps) : textAsClick(text));
@@ -58,7 +145,7 @@ function contentAsClick<T>(item: T, describe: (text: string) => string): T | Dyn
   return isDynamicRecord(item) && typeof item.text === "string" ? { ...item, text: describe(item.text) } : item;
 }
 
-function stepLinesAsClick(text: string, clickedSteps: ReadonlySet<number>): string {
+function stepLinesAsClick(text: string, clickedSteps: ClickedSteps): string {
   let clicked = false;
   return text
     .split("\n")
@@ -70,7 +157,7 @@ function stepLinesAsClick(text: string, clickedSteps: ReadonlySet<number>): stri
     .join("\n");
 }
 
-function reportAsClick(report: DynamicRecord, clickedSteps: ReadonlySet<number>): DynamicRecord {
+function reportAsClick(report: DynamicRecord, clickedSteps: ClickedSteps): DynamicRecord {
   if (!Array.isArray(report.steps)) return fieldsAsClick(report);
   const steps = report.steps.map((step) =>
     isDynamicRecord(step) && typeof step.index === "number" && clickedSteps.has(step.index)
@@ -91,7 +178,7 @@ function fieldsAsClick(fields: DynamicRecord): DynamicRecord {
 
 function textAsClick(text: string): string {
   return text
-    .replace(POSTED_PRESS, "Posted click to pid $1 at window-pixel $2, screen $3 (background, no foreground swap).")
+    .replace(POSTED_PRESS, "Posted click$1 to pid $2 at window-pixel $3, screen $4 (background, no foreground swap).")
     .replaceAll("the drag starts on the window's", "the click is on the window's")
     .replaceAll("Re-issue the same drag with", "Send the same click with");
 }

@@ -12,6 +12,7 @@ import { CuaDriverActionTap } from "../src/main/cua-driver-action-tap";
 import { CuaDriverFailure } from "../src/main/cua-driver-effects";
 import type { OpenFinderFolders } from "../src/main/cua-driver-finder-folders";
 import { parseAnswerLine } from "../src/main/cua-driver-structured-text";
+import type { OpenWindow, OpenWindows } from "../src/main/windows-open-windows";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/computer-use-locked-screen-e2e");
 const APP_WINDOW = { pid: 4242, window_id: 131_842 };
@@ -431,12 +432,18 @@ async function checkWindowControls(client: LineClient, otherClient: LineClient):
 }
 
 const YANDEX_WINDOW = { pid: 4242, window_id: 901 };
-const WINDOW_CLASSES: Record<number, string> = {
-  901: "YandexBrowser_WidgetWin_1",
-  902: "Chrome_WidgetWin_1",
-  903: "Notepad",
-  904: "CefBrowserWindow",
+const OPEN_WINDOWS: Record<number, OpenWindow> = {
+  901: { pid: 4242, windowClass: "YandexBrowser_WidgetWin_1", title: "Cart - Yandex Browser" },
+  902: { pid: 4343, windowClass: "Chrome_WidgetWin_1", title: "Orders - Google Chrome" },
+  903: { pid: 4444, windowClass: "Notepad", title: "todo - Notepad" },
+  904: { pid: 4545, windowClass: "CefBrowserWindow", title: "Player" },
 };
+
+function openWindows(shown: () => OpenWindow[]): OpenWindows {
+  return { classOf: (windowId) => OPEN_WINDOWS[windowId]?.windowClass ?? null, visible: shown };
+}
+
+const INTERRUPTED = "input interrupted: desktop changed after target validation";
 const POSTED_DRAG =
   "Sent, effect not verified: Posted drag to pid 4242 from window-pixel (214, 30) → (214, 30), screen (231, 51) → (231, 51) in 0ms / 1 steps.";
 const DRAG_NOT_CONFIRMED =
@@ -448,7 +455,9 @@ function browserStep(raw: unknown, index: number): DynamicRecord {
   const step = isDynamicRecord(raw) ? raw : {};
   const tool = typeof step.tool === "string" ? step.tool : (Object.keys(step)[0] ?? "");
   const args = isDynamicRecord(step.args) ? step.args : step[tool];
-  const refused = tool === "drag" && isDynamicRecord(args) && args.from_y === 1;
+  const from = tool === "drag" && isDynamicRecord(args) ? args.from_y : null;
+  if (from === 3) return { index, tool, ok: false, phase: "action", message: INTERRUPTED };
+  const refused = from === 1;
   return {
     index,
     tool,
@@ -459,7 +468,9 @@ function browserStep(raw: unknown, index: number): DynamicRecord {
 
 function browserInput(tool: unknown, args: DynamicRecord): DynamicRecord {
   if (tool === "run_steps") {
-    const steps = Array.isArray(args.steps) ? args.steps.map(browserStep) : [];
+    const planned = Array.isArray(args.steps) ? args.steps.map(browserStep) : [];
+    const stopped = planned.findIndex((step) => !step.ok);
+    const steps = stopped < 0 ? planned : planned.slice(0, stopped + 1);
     const lines = steps.map(
       (step, at) => `${at + 1}. ${step.tool} ${step.ok ? "ok" : "ERROR (action)"}: ${step.message}`,
     );
@@ -471,6 +482,7 @@ function browserInput(tool: unknown, args: DynamicRecord): DynamicRecord {
     };
   }
   if (tool !== "drag") return { content: [text("clicked")], structuredContent: { effect: "unverifiable" } };
+  if (args.from_y === 3) return { content: [text(INTERRUPTED)], isError: true };
   if (args.from_y === 1)
     return {
       content: [text(DRAG_ON_TITLE_BAR)],
@@ -487,6 +499,7 @@ async function checkPointClicks(
   client: LineClient,
   otherClient: LineClient,
   calls: DynamicRecord[],
+  showWindows: (windowIds: number[]) => void,
 ): Promise<DynamicRecord[]> {
   const results: DynamicRecord[] = [];
   const point = { x: 214, y: 30 };
@@ -503,6 +516,8 @@ async function checkPointClicks(
   const observe = { include_screenshot: false };
 
   const pressed: Array<[string, DynamicRecord, DynamicRecord]> = [
+    ["a click that names only the process", { pid: 4242, ...point }, { pid: 4242, ...press }],
+    ["a click with the point as text", { ...YANDEX_WINDOW, x: "214", y: "30" }, { ...YANDEX_WINDOW, ...press }],
     ["a click in an unknown browser is one press at the point", click, { ...YANDEX_WINDOW, ...session, ...press }],
     [
       "the defaults of a click are the same press",
@@ -638,6 +653,74 @@ async function checkPointClicks(
       { name: "run_steps", args: { ...window, observe, steps: changed } },
     );
 
+  for (const [name, args, endsCall] of [
+    ["a click that opens a list", { ...click, y: 3 }, true],
+    ["a last step that opens a list", { ...YANDEX_WINDOW, observe, steps: [{ click: { x: 214, y: 3 } }] }, true],
+    [
+      "a step that opens a list before another step",
+      { ...YANDEX_WINDOW, observe, steps: [{ click: { x: 214, y: 3 } }, { press_key: { key: "Down" } }] },
+      false,
+    ],
+    [
+      "a last step with a check that opens a list",
+      { ...YANDEX_WINDOW, observe, steps: [{ click: { x: 214, y: 3 }, expect }] },
+      false,
+    ],
+  ] as const) {
+    const opened = read(await client.call("steps" in args ? "run_steps" : "click", args));
+    assert.equal(opened.isError, !endsCall, `${name}: isError`);
+    if (!("steps" in args))
+      assert.deepEqual(
+        Object.keys(opened.structured).toSorted(),
+        ["delivery", "effect", "hint", "route"],
+        `${name}: only the fields that the click answer of the driver permits`,
+      );
+    assert.ok(opened.texts[0]?.startsWith("The click was probably sent."), `${name}: first words`);
+    assert.equal(opened.texts[0]?.includes("did not run"), !endsCall, `${name}: rest of the list`);
+    const step = Array.isArray(opened.structured.steps) ? opened.structured.steps[0] : opened.structured;
+    assert.ok(isDynamicRecord(step) && step.effect === "unverifiable", `${name}: effect`);
+    results.push({ name, isError: opened.isError });
+  }
+
+  const refusedCalls: Array<[string, string, DynamicRecord, string]> = [
+    ["a step names the browser by app", "run_steps", { app: "Yandex", steps: [{ click: point }] }, "window_id"],
+    [
+      "a step names the browser by title",
+      "run_steps",
+      { steps: [{ click: { window: "cart", ...point } }] },
+      "window_id",
+    ],
+    [
+      "a step names an app that no title shows",
+      "run_steps",
+      { app: "browser", steps: [{ click: point }] },
+      "window_id",
+    ],
+    [
+      "a step after an element step names no window",
+      "run_steps",
+      { steps: [{ click: { element_token: "s1:7" } }, { click: point }] },
+      "window_id",
+    ],
+    ["a click with a capture ID", "click", { ...click, capture_id: "c1" }, "capture_id"],
+  ];
+  for (const [name, tool, args, advice] of refusedCalls) {
+    const before = calls.length;
+    const answer = await client.call(tool, args);
+    const said = String(answer.error);
+    assert.equal(answer.ok, false, `${name}: refused`);
+    assert.ok(said.startsWith("OpenBot sent nothing") && said.includes(advice), `${name}: text`);
+    assert.equal(calls.length, before, `${name}: the driver gets nothing`);
+    results.push({ name: `refused: ${name}` });
+  }
+  showWindows([902, 903]);
+  const byApp = { app: "Yandex", observe, steps: [{ click: point }] };
+  await sent("a step by app stays when no such browser is open", client, "run_steps", byApp, {
+    name: "run_steps",
+    args: byApp,
+  });
+  showWindows([901, 902, 903, 904]);
+
   const other = (windowId: number) => ({ ...click, window_id: windowId });
   const unchanged: Array<[string, LineClient, string, DynamicRecord]> = [
     ["Chrome keeps its click", client, "click", other(902)],
@@ -650,9 +733,14 @@ async function checkPointClicks(
     ["two clicks stay", client, "click", { ...click, count: 2 }],
     ["a click with a key stays", client, "click", { ...click, modifier: ["ctrl"] }],
     ["an element click stays", client, "click", { ...YANDEX_WINDOW, ...session, element_token: "s1:7" }],
-    ["a click with a capture ID stays", client, "click", { ...click, capture_id: "c1" }],
     ["a desktop click stays", client, "click", { ...point, scope: "desktop" }],
-    ["a click with no window ID stays", client, "click", { pid: 4242, ...point }],
+    ["a click that names only another process stays", client, "click", { pid: 4444, ...point }],
+    [
+      "a step that names another app stays",
+      client,
+      "run_steps",
+      { app: "Notepad", observe, steps: [{ click: point }] },
+    ],
     ["a foreground batch stays", client, "run_steps", { delivery_mode: "foreground", observe, steps: [{ click }] }],
     [
       "a step in Chrome stays in a batch for the unknown browser",
@@ -1364,20 +1452,14 @@ async function main(): Promise<void> {
       socket.write(`${JSON.stringify({ ok: true, result: browserInput(request.name, args) })}\n`);
     });
   });
-  const classOf = (windowId: number) => WINDOW_CLASSES[windowId] ?? null;
+  let shownWindows = Object.values(OPEN_WINDOWS);
+  const open = openWindows(() => shownWindows);
+  const showWindows = (windowIds: number[]) => {
+    shownWindows = windowIds.flatMap((windowId) => OPEN_WINDOWS[windowId] ?? []);
+  };
   const browserTaps = {
-    "browser-tap": new CuaDriverActionTap(Date.now, null, false, "win32", undefined, null, null, undefined, classOf),
-    "mac-browser-tap": new CuaDriverActionTap(
-      Date.now,
-      null,
-      false,
-      "darwin",
-      undefined,
-      null,
-      null,
-      undefined,
-      classOf,
-    ),
+    "browser-tap": new CuaDriverActionTap(Date.now, null, false, "win32", undefined, null, null, undefined, open),
+    "mac-browser-tap": new CuaDriverActionTap(Date.now, null, false, "darwin", undefined, null, null, undefined, open),
   };
   const guarded = new CuaDriverActionTap(Date.now, null, false, process.platform, () => locked);
   const unguarded = new CuaDriverActionTap();
@@ -1433,7 +1515,7 @@ async function main(): Promise<void> {
     const browserClient = new LineClient(address("browser-tap"));
     const macBrowserClient = new LineClient(address("mac-browser-tap"));
     clients.push(browserClient, macBrowserClient);
-    results.push(...(await checkPointClicks(browserClient, macBrowserClient, browserCalls)));
+    results.push(...(await checkPointClicks(browserClient, macBrowserClient, browserCalls, showWindows)));
     const agentAddress = windowsTap.addressFor(AGENT);
     assert.ok(agentAddress);
     while (!windowsTap.openAddresses().includes(agentAddress)) await new Promise(setImmediate);
