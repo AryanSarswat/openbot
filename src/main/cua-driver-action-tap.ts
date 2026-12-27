@@ -1513,6 +1513,7 @@ export class CuaDriverActionTap {
     let callWaited = false;
     let desktopHeld = false;
     let onOtherDesktop: boolean | null = null;
+    let releaseTyping: (() => void) | null = null;
     let begunConnectionId: string | null = null;
     const stopTypingWait = () => {
       if (typingWait) clearTimeout(typingWait);
@@ -1522,6 +1523,8 @@ export class CuaDriverActionTap {
       if (waitingToType) this.#stopWaitingToType(waitingToType);
       waitingToType = null;
       stopTypingWait();
+      releaseTyping?.();
+      releaseTyping = null;
       queue.length = 0;
       for (const call of answers.takeUnanswered()) {
         this.#logUnanswered(call.tool, this.#now() - call.at);
@@ -1747,32 +1750,34 @@ export class CuaDriverActionTap {
             void Effect.runPromise(wait).then(resumeAfterWait, resumeAfterWait);
             return;
           }
-          const targets = isStopped(agent) || onOtherDesktop !== null ? [] : this.#visibleInputWindows(request);
-          if (targets.length > 0) {
-            checkDesktop(targets);
-            return;
-          }
-          const withheld = onOtherDesktop === true && !isStopped(agent);
-          if (withheld) {
-            onOtherDesktop = null;
-            callWaited = false;
-            answers.reply(refusedAnswer(OTHER_DESKTOP_REFUSAL));
-            queue.shift();
-            continue;
-          }
-          checkedLaunch = null;
-          const locks = request.typesText && !isStopped(agent) && !skipTypingLock;
+          const locks = request.typesText && !isStopped(agent) && !skipTypingLock && releaseTyping === null;
           if (locks && !this.#startTyping(agent, resumeTyping)) {
             waitingToType = resumeTyping;
             typingWait = setTimeout(typeWithoutLock, TYPING_WAIT_MAX_MS);
             typingWait.unref?.();
             return;
           }
+          if (locks) releaseTyping = this.#typingSettler();
+          const targets = isStopped(agent) || onOtherDesktop !== null ? [] : this.#visibleInputWindows(request);
+          if (targets.length > 0) {
+            checkDesktop(targets);
+            return;
+          }
+          const withheld = onOtherDesktop === true && !isStopped(agent);
+          const typed = releaseTyping ?? undefined;
+          releaseTyping = null;
           skipTypingLock = false;
           callWaited = false;
           onOtherDesktop = null;
+          if (withheld) {
+            answers.reply(refusedAnswer(OTHER_DESKTOP_REFUSAL));
+            queue.shift();
+            typed?.();
+            continue;
+          }
+          checkedLaunch = null;
           launchHeld = launchLine !== null;
-          const settle = launchHeld ? resumeAfterLaunch : locks ? this.#typingSettler() : undefined;
+          const settle = launchHeld ? resumeAfterLaunch : typed;
           send(piece.text, at, request, settle, launchLine);
         }
         queue.shift();

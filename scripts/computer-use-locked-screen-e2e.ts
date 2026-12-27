@@ -1033,6 +1033,35 @@ async function checkStopDuringDesktopRead(
   return { name };
 }
 
+async function checkDesktopAfterTypingWait(
+  typist: LineClient,
+  waiting: LineClient,
+  other: LineClient,
+  desktop: GuestDesktop,
+  holdRead: (tool?: string) => { held: Promise<void>; release: () => void },
+): Promise<DynamicRecord> {
+  const name = "a desktop change while a call waits to type sends nothing";
+  const typing = { ...FRONT, text: "a" };
+  desktop.shown = true;
+  const { held, release } = holdRead("type_text");
+  const typed = typist.call("type_text", typing);
+  await held;
+  desktop.received.length = 0;
+  const batch = waiting.call("run_steps", {
+    ...FRONT,
+    steps: [{ press_key: { key: "tab" } }, { type_text: { text: "b" } }],
+  });
+  for (let turn = 0; turn < 5; turn += 1) await other.call("get_window_state", GUEST);
+  desktop.shown = false;
+  release();
+  await typed;
+  const answer = await batch;
+  assert.ok(!desktop.received.includes("run_steps"), name);
+  assert.ok(String(answer.error).startsWith(NOTHING_SENT), name);
+  assert.equal(read(await typist.call("type_text", typing)).isError, false, `${name}: the next agent can type`);
+  return { name };
+}
+
 const CASES: Case[] = [
   {
     name: "unlocked read keeps a screen copy",
@@ -1351,6 +1380,7 @@ async function main(): Promise<void> {
     while (!macTap.openAddresses().includes(macAgentAddress)) await new Promise(setImmediate);
     const macAgentClient = new LineClient(macAgentAddress);
     clients.push(macAgentClient);
+    results.push(await checkDesktopAfterTypingWait(macClient, macAgentClient, linuxClient, guestDesktop, holdRead));
     results.push(await checkStopDuringDesktopRead(macTap, macAgentClient, guestDesktop, holdRead));
     onGuestDesktop = false;
     const agentAddress = windowsTap.addressFor(AGENT);
