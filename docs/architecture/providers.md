@@ -2026,7 +2026,7 @@ copy (#42728). So on macOS, when both folders are on one APFS disk, OpenBot firs
 `/bin/cp -c -R -P -p`, which uses almost no space. Then the usual comparison removes pipes and files that changed, and
 Node copies only those and the top-level files. `cp -c` changes to a full copy without a message on a disk that cannot
 clone, so OpenBot finds the disk of the folder in the list of `/sbin/mount` before it uses `cp`. When `cp` fails, the
-process keeps the shared folder. The folder `.openbot-cloned` in a staging folder shows that its files are clones; a
+process keeps the shared folder and its staging folder. The folder `.openbot-cloned` in a staging folder shows that its files are clones; a
 staging folder without it is removed on such a disk, not taken over. In all other cases, OpenBot copies only when
 the disk has space for the missing files plus a margin (the same size again, at most 2 GB), or when a test clone of the
 largest file works. With too little space, the process empties its staging folder and keeps the shared folder. A

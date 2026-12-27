@@ -112,7 +112,10 @@ async function useOwnAppData(home: string, copy: AppDataCopy): Promise<boolean> 
       logger.info("Another OpenBot process copies the Gemini folder, so this one keeps the shared folder.");
       return existsSync(own);
     }
-    if (clones && !stopped) await cloneFolders(source, staged.folder);
+    if (clones && !stopped) {
+      checked = true;
+      await cloneFolders(source, staged.folder);
+    }
     const kept = await keepUnchangedFiles(source, staged);
     checked = true;
     if (clones) await mkdir(join(staged.folder, CLONED_MARK));
