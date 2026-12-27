@@ -255,6 +255,12 @@ caches of that mailbox. The renderer loads a thread when
 the pointer stays on its row for 150 ms, and the next thread of the list after a thread opens. It
 loads one thread at a time, with `BODY.PEEK`, so it does not set `\Seen`.
 
+A refresh of a place shows its new first page at once. Then it reads the older pages again, one after the
+other, down to the oldest row that was loaded, and removes the rows that the server no longer lists
+(`@openbot/team-client/email-list-refresh`, for the renderer and the phone). A row stays until its page
+is read. A page that cannot be read keeps its rows, and the next refresh checks them again. "Load more"
+stops the refresh, and it starts again after that page.
+
 A thread read returns the cached thread result at once while the `UIDVALIDITY` of each of its
 folders is the same. When a folder version changed, when the version cannot show flag changes and the
 result is older than 60 s, or after a restart, a read in the background checks it and sends

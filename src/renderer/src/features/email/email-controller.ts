@@ -30,6 +30,13 @@ import {
   type EmailThreadSummary,
   emailDomainCovers,
 } from "@openbot/contracts/ipc";
+import {
+  addOlderPage,
+  type EmailListSource,
+  type EmailSourceRefresh,
+  refreshedRows,
+  startSourceRefresh,
+} from "@openbot/team-client/email-list-refresh";
 import { toast } from "@openbot/ui";
 import {
   accountById,
@@ -70,7 +77,7 @@ const WARM_PLACES = ["inbox", "unread", "starred", "sent", "archive"] as const;
 
 interface CachedPlace {
   threads: EmailListItem[];
-  sources: Source[];
+  sources: EmailListSource[];
   at: number;
 }
 
@@ -142,12 +149,6 @@ interface TemplateState {
   library: EmailTemplateLibrary;
   cards: EmailSignatureCardEntry[];
   pictures: Record<string, string>;
-}
-
-interface Source {
-  accountId: string;
-  folderPath: string;
-  next: number | null;
 }
 
 interface PendingEdit {
@@ -227,7 +228,7 @@ function toItem(summary: EmailThreadSummary): EmailListItem {
   return { ...summary, key: emailKey(summary.accountId, summary.id) };
 }
 
-function unsearchableAccounts(pages: readonly { source: Source; page: EmailListPage }[]): string[] {
+function unsearchableAccounts(pages: readonly { source: EmailListSource; page: EmailListPage }[]): string[] {
   return [...new Set(pages.flatMap(({ source, page }) => (page.unsearchable ? [source.accountId] : [])))];
 }
 
@@ -237,26 +238,7 @@ function newestFirst(items: Iterable<EmailListItem>): EmailListItem[] {
   return [...byKey.values()].sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
 }
 
-function inSource(item: EmailListItem, source: Source): boolean {
-  return item.accountId === source.accountId && item.folderPath === source.folderPath;
-}
-
-function refreshedSource(
-  current: readonly EmailListItem[],
-  source: Source,
-  page: EmailListPage,
-): { items: EmailListItem[]; next: number | null } {
-  const fresh = page.threads.map(toItem);
-  if (page.next === null) return { items: fresh, next: null };
-  const oldest = Math.min(...fresh.map((item) => Date.parse(item.at)));
-  const freshKeys = new Set(fresh.map((item) => item.key));
-  const kept = current.filter(
-    (item) => inSource(item, source) && !freshKeys.has(item.key) && Date.parse(item.at) < oldest,
-  );
-  return { items: [...fresh, ...kept], next: kept.length > 0 ? source.next : page.next };
-}
-
-function listInput(source: Source, query: string, before: number | null, place: EmailPlace): EmailListInput {
+function listInput(source: EmailListSource, query: string, before: number | null, place: EmailPlace): EmailListInput {
   const input: EmailListInput = { accountId: source.accountId, folderPath: source.folderPath };
   if (query !== "") input.query = query;
   if (before !== null) input.before = before;
@@ -304,7 +286,7 @@ interface EmailMemory {
   data: EmailData;
   places: Map<string, CachedPlace>;
   threads: Map<string, CachedThread>;
-  sources: Source[];
+  sources: EmailListSource[];
 }
 
 const memories = new WeakMap<EmailHost, Map<string, EmailMemory>>();
@@ -381,8 +363,9 @@ export function createEmailController(
   let warming = false;
   const warmRuns = new Map<string, Promise<void>>();
   let cacheEpoch = 0;
-  let sources: Source[] = memory ? memory.sources.map((source) => ({ ...source })) : [];
+  let sources: EmailListSource[] = memory ? memory.sources.map((source) => ({ ...source })) : [];
   let listRun = 0;
+  let rowsUnchecked = false;
   let overviewRun = 0;
   let threadRun = 0;
   let disposed = false;
@@ -472,7 +455,11 @@ export function createEmailController(
     remember(
       places,
       key,
-      { threads: structuredClone([...shown]), sources: sources.map((source) => ({ ...source })), at: Date.now() },
+      {
+        threads: structuredClone([...shown]),
+        sources: sources.map((source) => ({ ...source })),
+        at: rowsUnchecked ? 0 : Date.now(),
+      },
       PLACE_CACHE_SIZE,
     );
   }
@@ -541,7 +528,11 @@ export function createEmailController(
     }
   }
 
-  function currentSources(overview: EmailOverview, place: EmailPlace, known: readonly Source[]): Source[] {
+  function currentSources(
+    overview: EmailOverview,
+    place: EmailPlace,
+    known: readonly EmailListSource[],
+  ): EmailListSource[] {
     const scope = activeScope();
     return placeSources(overview, place)
       .filter((folder) => scope === null || folder.accountId === scope)
@@ -552,6 +543,42 @@ export function createEmailController(
           known.find((source) => source.accountId === folder.accountId && source.folderPath === folder.path)?.next ??
           null,
       }));
+  }
+
+  function showRefreshed(refreshes: readonly EmailSourceRefresh<EmailListItem>[], run: number): EmailListItem[] {
+    const current = snapshot(data.threads);
+    rowsUnchecked = false;
+    const items = refreshes.flatMap((refresh) => {
+      const refreshed = refreshedRows(current, refresh);
+      refresh.source.next = refreshed.next;
+      if (!refreshed.checked) rowsUnchecked = true;
+      return refreshed.rows;
+    });
+    const keptItem = current.find((item) => item.key === data.keptUnread);
+    if (keptItem && !items.some((item) => item.key === keptItem.key)) items.push(keptItem);
+    return showThreads(items, run);
+  }
+
+  async function checkOlderRows(
+    started: readonly EmailSourceRefresh<EmailListItem>[],
+    run: number,
+    query: string,
+    cacheKey: string | null,
+  ): Promise<void> {
+    let refreshes = started;
+    while (rowsUnchecked) {
+      flush();
+      const current = snapshot(data.threads);
+      const reads = refreshes.map(async (refresh) => {
+        if (refreshedRows(current, refresh).checked) return refresh;
+        const page = await host.list(listInput(refresh.source, query, refresh.next, data.place));
+        return addOlderPage(refresh, page.threads.map(toItem), page.next);
+      });
+      const read = await Promise.all(reads).catch(() => null);
+      if (read === null || disposed || run !== listRun) return;
+      refreshes = read;
+      cachePlace(cacheKey, showRefreshed(refreshes, run));
+    }
   }
 
   async function loadThreads(requested: LoadMode): Promise<void> {
@@ -583,9 +610,11 @@ export function createEmailController(
       });
       showThreads(structuredClone(cached.threads), run);
       flush();
+      rowsUnchecked = false;
       if (Date.now() - cached.at < PLACE_FRESH_MS) return;
       mode = "refresh";
     }
+    if (mode !== "more") rowsUnchecked = mode === "refresh";
     if (mode !== "more") sources = currentSources(overview, data.place, mode === "reset" ? [] : sources);
     const targets = mode === "more" ? sources.filter((source) => source.next !== null) : sources;
     if (mode !== "refresh")
@@ -624,20 +653,18 @@ export function createEmailController(
           run,
         );
       } else {
-        const items = pages.flatMap(({ source, page }) => {
-          const refreshed = refreshedSource(current, source, page);
-          source.next = refreshed.next;
-          return refreshed.items;
-        });
-        const keptItem = current.find((item) => item.key === data.keptUnread);
-        if (keptItem && !items.some((item) => item.key === keptItem.key)) items.push(keptItem);
-        shown = showThreads(items, run);
+        const refreshes = pages.map(({ source, page }) =>
+          startSourceRefresh(source, page.threads.map(toItem), page.next),
+        );
+        shown = showRefreshed(refreshes, run);
+        void checkOlderRows(refreshes, run, query, cacheKey);
       }
       cachePlace(cacheKey, shown);
       setData((draft) => {
         draft.loading = false;
         if (mode !== "more") draft.unsearchable = unsearchableAccounts(pages);
       });
+      if (mode === "more" && rowsUnchecked) void loadThreads("refresh");
     } catch (error) {
       if (disposed || run !== listRun) return;
       setData((draft) => {
