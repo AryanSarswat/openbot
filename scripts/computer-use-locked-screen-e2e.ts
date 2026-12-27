@@ -326,6 +326,7 @@ async function checkFinderFolders(
 }
 
 const GUEST = { pid: 6161, window_id: 601 };
+const FRONT_POINT = 'x: 1, y: 1, delivery_mode: "foreground"';
 const GUEST_TOKEN = "s0000060a:1";
 const FRONT = { ...GUEST, delivery_mode: "foreground" };
 const NOTHING_SENT = "OpenBot sent nothing: ";
@@ -340,6 +341,7 @@ class GuestDesktop {
   readable = true;
   activationShows = false;
   keyForwarder = "";
+  spaces = [4];
   windowReads = 0;
   readonly received: string[] = [];
   lastArgs: DynamicRecord = {};
@@ -382,7 +384,7 @@ class GuestDesktop {
 
   #guest(): DynamicRecord {
     const window = { ...GUEST, app_name: "UTM", title: "Guest" };
-    return { ...window, is_on_screen: this.shown === true, on_current_space: this.shown };
+    return { ...window, is_on_screen: this.shown === true, on_current_space: this.shown, space_ids: this.spaces };
   }
 
   #list(windows: DynamicRecord[]): DynamicRecord {
@@ -438,6 +440,21 @@ async function checkOtherDesktop(mac: LineClient, linux: LineClient, desktop: Gu
       },
     ],
     ["script with a window ID", "run_script", { script: script("{ pid: 6161, windowId: 601 }", "foreground") }],
+    [
+      "script with its window in variables",
+      "run_script",
+      { script: `const pid = 6161, window_id = 601; await cua.call("click", { pid, window_id, ${FRONT_POINT} });` },
+    ],
+    [
+      "script with an unclear window",
+      "run_script",
+      { script: `for (const id of [601]) await cua.call("click", { pid: 6161, window_id: id, ${FRONT_POINT} });` },
+    ],
+    [
+      "script with an app in a variable",
+      "run_script",
+      { script: `const name = "UTM"; ${script("name", "foreground")}` },
+    ],
     ["script with an app ID", "run_script", { script: script('"com.utmapp.UTM"', "foreground") }],
     [
       "script that calls a tool",
@@ -523,7 +540,7 @@ async function checkOtherDesktop(mac: LineClient, linux: LineClient, desktop: Gu
       assert.equal(answer.ok, false, `other desktop, ${name}: refused`);
       const error = String(answer.error);
       assert.ok(error.startsWith(NOTHING_SENT), `other desktop, ${name}: says that nothing was sent`);
-      for (const part of ["bring_to_front once", "list_windows", "ask the user", "scope desktop"])
+      for (const part of ["bring_to_front once", "list_windows", "ask the user", "scope desktop", "as numbers"])
         assert.ok(error.includes(part), `other desktop, ${name}: ${part}`);
     }
     results.push({ name: `other desktop, ${name}: ${passes ? "sent" : "withheld"}` });
@@ -552,9 +569,15 @@ async function checkOtherDesktop(mac: LineClient, linux: LineClient, desktop: Gu
   const keys = Array.from({ length: 20 }, () => ({ press_key: { key: "down" } }));
   await send(mac, "20 keys in one step list", "run_steps", steps(keys, { delivery_mode: "foreground" }), true);
   assert.equal(desktop.windowReads, 1, "one window read for a step list with one window");
+  const unclear = { script: script("name", "foreground") };
+  await send(mac, "script with an unclear window, no hidden window", "run_script", unclear, true);
   await sentFallback("a visible window keeps the foreground retry", fallback, true);
   desktop.shown = false;
   await send(linux, "click on another system", "click", click, true);
+  desktop.spaces = [];
+  await send(mac, "minimized window with no desktop", "click", click, true);
+  await send(mac, "script with an unclear window, one closed window", "run_script", unclear, true);
+  desktop.spaces = [4];
   desktop.shown = null;
   await send(mac, "desktop not known", "click", click, true);
   desktop.shown = false;

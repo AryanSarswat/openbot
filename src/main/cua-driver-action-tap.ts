@@ -1865,7 +1865,19 @@ export class CuaDriverActionTap {
   #desktopVerdict({ visibleInputs, sessionId }: ObservedRequest): Effect.Effect<DesktopVerdict> {
     const inputs = visibleInputs.map((input) => ({ ...input, window: this.#inputWindow(input, sessionId) }));
     const distinct = distinctInputs(inputs);
-    return Effect.forEach(distinct, (input) => this.#reachesOtherDesktop(input)).pipe(
+    const lists = new Map<string, unknown>();
+    const reaches = ({ window, typesText }: VisibleInput) => {
+      if (!window) return Effect.succeed(false);
+      const args = windowListArgs(window);
+      const key = JSON.stringify(args);
+      const read = lists.has(key) ? Effect.succeed(lists.get(key)) : this.#windowList(args);
+      return Effect.flatMap(read, (list) => {
+        lists.set(key, list);
+        const pid = pidOnAnotherDesktop(list, window);
+        return pid !== null && typesText ? this.#forwardsKeys(pid) : Effect.succeed(pid !== null);
+      });
+    };
+    return Effect.forEach(distinct, reaches).pipe(
       Effect.map((results) => {
         const missed = distinct.filter((_, at) => results[at]);
         if (missed.length === 0) return "send";
@@ -1877,16 +1889,6 @@ export class CuaDriverActionTap {
   #inputWindow({ elementToken, window }: VisibleInput, sessionId: string | null): TargetWindow | null {
     const element = this.#elementAction(elementOf("", { element_token: elementToken }, sessionId, 0));
     return element ? { pid: element.pid, windowId: element.windowId, app: null, title: null } : window;
-  }
-
-  #reachesOtherDesktop({ window, typesText }: VisibleInput): Effect.Effect<boolean> {
-    if (!window) return Effect.succeed(false);
-    return this.#windowList(windowListArgs(window)).pipe(
-      Effect.flatMap((list) => {
-        const pid = pidOnAnotherDesktop(list, window);
-        return pid !== null && typesText ? this.#forwardsKeys(pid) : Effect.succeed(pid !== null);
-      }),
-    );
   }
 
   #forwardsKeys(pid: number): Effect.Effect<boolean> {

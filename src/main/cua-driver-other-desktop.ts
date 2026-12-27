@@ -43,10 +43,12 @@ const TYPING_STEPS: ReadonlySet<string> = new Set(["type_text", "type"]);
 const READ_STEP = /^(?:get_|list_|zoom|verify_state)|screenshot/u;
 const ELEMENT_KEYS = ["element_token", "element_index", "role", "name", "label", "x"] as const;
 
+const ANY_WINDOW: TargetWindow = { pid: null, windowId: null, app: null, title: null };
+
 export const KEY_FORWARDER_APPS = ["com.apple.ScreenSharing", "com.apple.iphonesimulator"] as const;
 
 export const OTHER_DESKTOP_REFUSAL =
-  "OpenBot sent nothing: the target window is on another desktop (Space), so this input could go to a different app. Call bring_to_front once with the same pid and window_id, then call list_windows with that pid. Send the input again only when on_current_space is true for the window. If it stays false, stop and ask the user in one plain sentence to open the desktop with this window. Do not use scope desktop to go around this. When this was run_steps or run_script, nothing in it ran.";
+  "OpenBot sent nothing: the target window is on another desktop (Space), so this input could go to a different app. Call bring_to_front once with the same pid and window_id, then call list_windows with that pid. Send the input again only when on_current_space is true for the window. If it stays false, stop and ask the user in one plain sentence to open the desktop with this window. Do not use scope desktop to go around this. When this was run_steps or run_script, nothing in it ran. In run_script, write the pid and windowId of the window as numbers in cua.getApp.";
 
 export function visibleInputOf(tool: string, args: DynamicRecord): VisibleInput[] {
   if (!FOREGROUND_TOOLS.has(tool) || deliveryMode(args) !== FOREGROUND || !usesGlobalInput(tool, args)) return [];
@@ -79,12 +81,18 @@ export function visibleInputsOfSteps(args: DynamicRecord, readStep: (raw: unknow
 export function visibleInputsOfScript({ script }: DynamicRecord): VisibleInput[] {
   if (typeof script !== "string" || !/foreground/iu.test(script)) return [];
   const named = (pattern: RegExp) => Array.from(script.matchAll(pattern), ([, value]) => value);
-  const targets: DynamicRecord[] = [
-    ...named(/window_?id["'`]?\s*:\s*["'`]?(\d+)/giu).map((value) => ({ window_id: value })),
-    ...named(/\bpid["'`]?\s*:\s*["'`]?(\d+)/gu).map((value) => ({ pid: value })),
-    ...named(/\b(?:getApp|launch)\(\s*["'`]([^"'`]+)/gu).map((value) => ({ app: value })),
+  const windowIds = named(/win(?:dow)?_?(?:id)?["'`]?\s*[:=]\s*["'`]?(\d+)/giu);
+  const pids = named(/pid["'`]?\s*[:=]\s*["'`]?(\d+)/giu);
+  const apps = named(/\b(?:getApp|launch)\(\s*["'`]([^"'`]+)/gu);
+  const unclear =
+    windowIds.length === 0 && (/window_?id["'`]?\s*[:,}]/iu.test(script) || pids.length + apps.length === 0);
+  const targets = [
+    ...windowIds.map((value) => windowIn({ window_id: value })),
+    ...pids.map((value) => windowIn({ pid: value })),
+    ...apps.map((value) => windowIn({ app: value })),
+    ...(unclear ? [ANY_WINDOW] : []),
   ];
-  return targets.map((target) => inputOf("click", {}, windowIn(target), false));
+  return targets.map((target) => inputOf("click", {}, target, false));
 }
 
 export function distinctInputs(inputs: readonly VisibleInput[]): VisibleInput[] {
@@ -92,8 +100,9 @@ export function distinctInputs(inputs: readonly VisibleInput[]): VisibleInput[] 
   return [...new Map(byRoute).values()];
 }
 
-export function windowListArgs({ pid, app }: TargetWindow): DynamicRecord {
-  return { ...(pid === null ? {} : { pid }), ...(app === null ? {} : { app }) };
+export function windowListArgs(target: TargetWindow): DynamicRecord {
+  const { pid, app } = target;
+  return { ...(pid === null || namesOnlyPid(target) ? {} : { pid }), ...(app === null ? {} : { app }) };
 }
 
 export function pidOnAnotherDesktop(windowList: unknown, target: TargetWindow): number | null {
@@ -106,9 +115,14 @@ export function pidOnAnotherDesktop(windowList: unknown, target: TargetWindow): 
   const candidates = (named.length > 0 ? named : listed).filter(
     (window) => target.title === null || contains(window.title, target.title),
   );
-  if (candidates.some((window) => window.is_on_screen === true && window.on_current_space !== false)) return null;
-  const hidden = candidates.find((window) => window.on_current_space === false);
+  const isVisible = (window: DynamicRecord) => window.is_on_screen === true && window.on_current_space !== false;
+  if (target !== ANY_WINDOW && candidates.some(isVisible)) return null;
+  const hidden = candidates.find((window) => window.on_current_space === false && !hasNoDesktop(window));
   return hidden ? numberIn(hidden.pid) : null;
+}
+
+function hasNoDesktop({ space_ids: desktops }: DynamicRecord): boolean {
+  return Array.isArray(desktops) && desktops.length === 0;
 }
 
 export function windowsIn(windowList: unknown): DynamicRecord[] {

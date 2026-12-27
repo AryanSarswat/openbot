@@ -681,8 +681,11 @@ a visible match first, so the tap stops the call only when no match is visible a
 does not check steps after one with desktop scope, because that step can change the desktop. With
 `foreground_fallback`, the driver sends a refused background step again in the foreground by itself. When that
 retry would go to a hidden window, the tap sends the call with `foreground_fallback: false`, so background steps
-still run. The input of a `run_script` stays in the driver, so the tap reads the script text: when it has the word
-"foreground", the tap checks each `pid`, window ID and app name in it. A minimized window is also not on the screen, so the tap does not use `is_on_screen` alone.
+still run. The input of a `run_script` stays in the driver, so the tap reads the script text. When it has the
+word "foreground", the tap checks each `pid`, window ID and app name in it. When the text does not show which
+window it uses, the tap stops the script while any window is on another desktop. A minimized or closed
+window can have no desktop at all (`space_ids` is empty). It then also has `on_current_space: false`, and the tap
+does not count it.
 
 A failed `bring_to_front` with `target_visible_ordinary: false` gets `withUnshownWindowLead` before the driver
 message. It is not known why macOS sometimes stays on the old desktop: the driver has no call that changes it.
