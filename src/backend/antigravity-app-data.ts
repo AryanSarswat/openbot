@@ -223,15 +223,17 @@ interface FilesToCopy {
 async function filesToCopy(source: string, kept: ReadonlySet<string>): Promise<FilesToCopy> {
   const files: FilesToCopy = { bytes: 0, largest: null };
   const visit = async (folder: string): Promise<void> => {
-    for (const entry of await readdir(join(source, folder), { withFileTypes: true })) {
-      const path = join(folder, entry.name);
-      if (UNCOPIED_FOLDERS.has(path) || kept.has(path)) continue;
-      if (entry.isDirectory()) await visit(path);
-      if (!entry.isFile()) continue;
-      const size = (await entryAt(join(source, path)))?.size ?? 0;
-      files.bytes += size;
-      if (size > (files.largest?.size ?? 0)) files.largest = { path: join(source, path), size };
-    }
+    await Promise.all(
+      (await readdir(join(source, folder), { withFileTypes: true })).map(async (entry) => {
+        const path = join(folder, entry.name);
+        if (UNCOPIED_FOLDERS.has(path) || kept.has(path)) return;
+        if (entry.isDirectory()) return visit(path);
+        if (!entry.isFile()) return;
+        const size = (await entryAt(join(source, path)))?.size ?? 0;
+        files.bytes += size;
+        if (size > (files.largest?.size ?? 0)) files.largest = { path: join(source, path), size };
+      }),
+    );
   };
   await visit("");
   return files;
