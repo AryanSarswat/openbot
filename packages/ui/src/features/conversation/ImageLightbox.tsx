@@ -1078,6 +1078,11 @@ export function ImageLightbox(props: {
                             </p>
                           }
                         >
+                          <Show when={offset() === 0 && !loaded[entry.id] && !closing()}>
+                            <span class="image-loading-sign">
+                              <Spinner size="lg" />
+                            </span>
+                          </Show>
                           <div class="image-lightbox-photo-frame">
                             <img
                               ref={(element) => imageElements.set(entry.id, element)}
