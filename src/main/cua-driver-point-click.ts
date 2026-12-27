@@ -1,4 +1,5 @@
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
+import { MENU_STOPPED_REPORT } from "./cua-driver-structured-text";
 import type { OpenWindow, OpenWindows } from "./windows-open-windows";
 
 export const DRAG_TOOL = "drag";
@@ -85,7 +86,6 @@ function canMeanUnknownBrowser(names: readonly string[], open: OpenWindows): boo
 }
 
 const INTERRUPTED = "input interrupted: ";
-const INTERRUPTED_BY_MENU = "input interrupted: target opened a menu";
 const LOOK_FIRST =
   "The desktop changed at this click, so the driver could not confirm it. The click can have arrived: often the change is the list, menu or dialog that it opened. Do not click again before you look, because a second click can close it. Call get_window_state, and get_desktop_state when the window looks unchanged.";
 const STEPS_LEFT = " The steps after it did not run. Send only those in a new call, after you looked.";
@@ -99,7 +99,7 @@ function withInterruptedClick(result: DynamicRecord, clickedSteps: ClickedSteps)
   const said = steps ? steps[failed]?.message : content.find(isDynamicRecord)?.text;
   const click = clickedSteps.get(failed);
   if (!click || typeof said !== "string" || !said.includes(INTERRUPTED)) return result;
-  if (click.afterInput && said.includes(INTERRUPTED_BY_MENU)) return result;
+  if (click.afterInput && said.includes(MENU_STOPPED_REPORT)) return result;
   const hint = click.endsCall ? LOOK_FIRST : LOOK_FIRST + STEPS_LEFT;
   const sent = { effect: "unverifiable", hint };
   const ok = click.endsCall && !click.afterInput;
