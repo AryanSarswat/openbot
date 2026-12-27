@@ -20,7 +20,8 @@ const POSTED_PRESS =
 const DRIVER_DRAG_HINT = "The drag was posted but no drop was confirmed.";
 const CLICK_HINT =
   "The click was sent but nothing confirmed it. Read what changed before clicking again; a repeat can toggle or double-fire.";
-const STEP_LABEL = /^(\d+)\. drag /gmu;
+const STEP_LINE = /^(\d+)\. /u;
+const DRAG_STEP_LABEL = /^(\d+\. )drag /u;
 
 export function isBrowserUnknownToDriver(windowClass: string | null): boolean {
   return windowClass !== null && BROWSER_CLASS_UNKNOWN_TO_DRIVER.test(windowClass);
@@ -39,11 +40,13 @@ export function describedAsClick(answer: DynamicRecord, clickedSteps: ReadonlySe
   const { result } = answer;
   if (!isDynamicRecord(result)) return answer;
   const { content, structuredContent } = result;
+  const batch = isDynamicRecord(structuredContent) && Array.isArray(structuredContent.steps);
+  const describe = (text: string) => (batch ? stepLinesAsClick(text, clickedSteps) : textAsClick(text));
   return {
     ...answer,
     result: {
       ...result,
-      ...(Array.isArray(content) ? { content: content.map((item) => contentAsClick(item, clickedSteps)) } : {}),
+      ...(Array.isArray(content) ? { content: content.map((item) => contentAsClick(item, describe)) } : {}),
       ...(isDynamicRecord(structuredContent)
         ? { structuredContent: reportAsClick(structuredContent, clickedSteps) }
         : {}),
@@ -51,12 +54,20 @@ export function describedAsClick(answer: DynamicRecord, clickedSteps: ReadonlySe
   };
 }
 
-function contentAsClick<T>(item: T, clickedSteps: ReadonlySet<number>): T | DynamicRecord {
-  if (!isDynamicRecord(item) || typeof item.text !== "string") return item;
-  const text = item.text.replace(STEP_LABEL, (label, number: string) =>
-    clickedSteps.has(Number(number) - 1) ? `${number}. click ` : label,
-  );
-  return { ...item, text: textAsClick(text) };
+function contentAsClick<T>(item: T, describe: (text: string) => string): T | DynamicRecord {
+  return isDynamicRecord(item) && typeof item.text === "string" ? { ...item, text: describe(item.text) } : item;
+}
+
+function stepLinesAsClick(text: string, clickedSteps: ReadonlySet<number>): string {
+  let clicked = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      const step = STEP_LINE.exec(line)?.[1];
+      if (step !== undefined) clicked = clickedSteps.has(Number(step) - 1);
+      return clicked ? textAsClick(line.replace(DRAG_STEP_LABEL, "$1click ")) : line;
+    })
+    .join("\n");
 }
 
 function reportAsClick(report: DynamicRecord, clickedSteps: ReadonlySet<number>): DynamicRecord {

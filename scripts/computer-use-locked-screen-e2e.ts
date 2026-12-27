@@ -444,21 +444,30 @@ const DRAG_NOT_CONFIRMED =
 const DRAG_ON_TITLE_BAR =
   'the drag starts on the window\'s title bar (WM_NCHITTEST), and moving or resizing a top-level window requires the OS interactive move/resize loop, which posted mouse messages cannot drive. Re-issue the same drag with delivery_mode:"foreground".';
 
-function stepToolOf(step: unknown): string {
-  if (!isDynamicRecord(step)) return "";
-  return typeof step.tool === "string" ? step.tool : (Object.keys(step)[0] ?? "");
+function browserStep(raw: unknown, index: number): DynamicRecord {
+  const step = isDynamicRecord(raw) ? raw : {};
+  const tool = typeof step.tool === "string" ? step.tool : (Object.keys(step)[0] ?? "");
+  const args = isDynamicRecord(step.args) ? step.args : step[tool];
+  const refused = tool === "drag" && isDynamicRecord(args) && args.from_y === 1;
+  return {
+    index,
+    tool,
+    ok: !refused,
+    message: tool !== "drag" ? "clicked" : refused ? DRAG_ON_TITLE_BAR : POSTED_DRAG,
+  };
 }
 
 function browserInput(tool: unknown, args: DynamicRecord): DynamicRecord {
   if (tool === "run_steps") {
-    const tools = Array.isArray(args.steps) ? args.steps.map(stepToolOf) : [];
-    const said = (step: string) => (step === "drag" ? POSTED_DRAG : "clicked");
+    const steps = Array.isArray(args.steps) ? args.steps.map(browserStep) : [];
+    const lines = steps.map(
+      (step, at) => `${at + 1}. ${step.tool} ${step.ok ? "ok" : "ERROR (action)"}: ${step.message}`,
+    );
+    const ok = steps.every((step) => step.ok);
     return {
-      content: [text(["run_steps: ok", ...tools.map((step, at) => `${at + 1}. ${step} ok: ${said(step)}`)].join("\n"))],
-      structuredContent: {
-        ok: true,
-        steps: tools.map((step, index) => ({ index, tool: step, ok: true, message: said(step) })),
-      },
+      content: [text(["run_steps: done", ...lines].join("\n"))],
+      structuredContent: { ok, steps },
+      isError: !ok,
     };
   }
   if (tool !== "drag") return { content: [text("clicked")], structuredContent: { effect: "unverifiable" } };
@@ -568,6 +577,31 @@ async function checkPointClicks(
     "only the changed steps say click",
   );
   assert.ok(answer.texts[0]?.includes("\n1. click ok: ") && answer.texts[0].includes("\n2. drag ok: "), "step labels");
+
+  const refusedDrag = { drag: { from_x: 1, from_y: 1, to_x: 9, to_y: 9 } };
+  const refusedClick = { click: { x: 214, y: 1 } };
+  for (const [name, asked, changed, kept] of [
+    ["a refused drag after a click stays a drag", refusedDrag, refusedDrag, true],
+    [
+      "a refused click after a click says click",
+      refusedClick,
+      { tool: "drag", args: { ...press, from_y: 1, to_y: 1 } },
+      false,
+    ],
+  ] as const) {
+    const mixed = await sent(
+      name,
+      client,
+      "run_steps",
+      { ...YANDEX_WINDOW, observe, steps: [{ click: point }, asked] },
+      { name: "run_steps", args: { ...YANDEX_WINDOW, observe, steps: [{ tool: "drag", args: press }, changed] } },
+    );
+    const line = mixed.texts[0]?.split("\n")[2] ?? "";
+    assert.equal(line.includes(DRAG_ON_TITLE_BAR), kept, `${name}: text`);
+    assert.equal(line.startsWith(kept ? "2. drag ERROR" : "2. click ERROR"), true, `${name}: label`);
+    assert.equal(line.includes("Send the same click"), !kept, `${name}: advice`);
+    assert.equal(JSON.stringify(mixed.structured.steps).includes("Re-issue the same drag"), kept, `${name}: report`);
+  }
 
   const wait = { ...YANDEX_WINDOW, text: "Cart" };
   const elsewhere = { pid: 4242, window_id: 902 };
