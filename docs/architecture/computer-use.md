@@ -1030,6 +1030,29 @@ picture, the agent gets one more picture. A read that the agent asks for does no
 pinned driver takes only a picture here, the rewrite can go. Check it with
 `bun scripts/computer-use-locked-screen-e2e.ts`.
 
+### Windows clicks in a browser that the driver does not know
+
+The Windows driver knows a Chromium window only by the classes `Chrome_WidgetWin_*` and `CefBrowser*`
+(`is_chromium_target_window`, 0.78.0 to 0.87.0). Yandex Browser has the class `YandexBrowser_WidgetWin_1`.
+For such a window, a background click at a point goes to the smallest UI Automation button or link
+whose bounds contain the point. Chromium also gives bounds for a control that is scrolled out of view, so
+a click on the X of a tab can press a page button behind the tabs (#42710).
+
+So on Windows the tap (`src/main/cua-driver-point-click.ts`) reads the class of the target window. When the
+class ends in `_WidgetWin_<number>` and the driver does not know it, the tap sends a single left background
+`click` with `x,y` and a `window_id` as a `drag` from that point to the same point, with `duration_ms` 0 and
+one step. The driver posts it as one press and release to the child window at the point. A `run_steps` step gets
+the same change. The answer that the agent reads says click again, and the effect stays unverified. On a title
+bar or a window border, the driver refuses the drag and names the foreground click.
+
+A click with `capture_id` does not change, because `drag` cannot check that ID. The tap cannot change a click
+inside `run_script`. The agent instructions name both (`WINDOWS_UNKNOWN_BROWSER_RULE`). A window of another
+class that shows web content has the same fault in the driver, and the tap does not change its clicks.
+
+Check it with `bun scripts/computer-use-locked-screen-e2e.ts`. For each pinned driver, compare the texts of a
+posted drag with `POSTED_PRESS` and `DRIVER_DRAG_HINT`. When a pinned driver knows the class, or skips a
+control that is offscreen, the rule can go.
+
 ### Pictures while Windows is locked
 
 On Windows, the driver copies the area of a window from the screen when it cannot capture the window
