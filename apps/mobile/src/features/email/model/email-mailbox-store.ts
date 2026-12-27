@@ -110,6 +110,7 @@ interface CachedPlace {
   threads: EmailListItem[];
   sources: EmailListSource[];
   at: number;
+  checked: boolean;
 }
 
 interface CachedThread {
@@ -497,7 +498,8 @@ function createMailbox(serverId: string): EmailMailbox {
       {
         threads: [...shown],
         sources: sources.map((source) => ({ ...source })),
-        at: rowsUnchecked ? 0 : Date.now(),
+        at: Date.now(),
+        checked: !rowsUnchecked,
       },
       PLACE_CACHE_SIZE,
     );
@@ -558,7 +560,7 @@ function createMailbox(serverId: string): EmailMailbox {
     const items = newestFirst(pages.flatMap((page) => page.threads.map(toItem))).filter(
       (candidate) => !hidden.has(candidate.key) && placeMatches(place, candidate, null),
     );
-    remember(places, key, { threads: items, sources: targets, at: Date.now() }, PLACE_CACHE_SIZE);
+    remember(places, key, { threads: items, sources: targets, at: Date.now(), checked: true }, PLACE_CACHE_SIZE);
   }
 
   function warmPlace(host: MobileEmailHost, overview: EmailOverview, place: EmailPlace): Promise<void> {
@@ -613,18 +615,31 @@ function createMailbox(serverId: string): EmailMailbox {
     cacheKey: string | null,
   ): Promise<void> {
     let refreshes = started;
-    while (rowsUnchecked) {
+    const failedSources = new Set<EmailListSource>();
+    while (true) {
       const { threads: current, place } = get();
+      const open = refreshes.filter(
+        (refresh) => !failedSources.has(refresh.source) && !refreshedRows(current, refresh).checked,
+      );
+      if (open.length === 0) return;
       const reads = refreshes.map(async (refresh) => {
-        if (refreshedRows(current, refresh).checked) return refresh;
-        const page = await host.list(listInput(refresh.source, query, refresh.next, place));
-        return addOlderPage(refresh, page.threads.map(toItem), page.next);
+        if (!open.includes(refresh)) return refresh;
+        try {
+          const page = await host.list(listInput(refresh.source, query, refresh.next, place));
+          return addOlderPage(refresh, page.threads.map(toItem), page.next);
+        } catch {
+          failedSources.add(refresh.source);
+          return refresh;
+        }
       });
-      const read = await Promise.all(reads).catch(() => null);
-      if (read === null || run !== listRun) return;
-      refreshes = read;
+      refreshes = await Promise.all(reads);
+      if (run !== listRun) return;
       cachePlace(cacheKey, showRefreshed(refreshes, run));
     }
+  }
+
+  function resumeRefresh(): void {
+    if (rowsUnchecked) void loadThreads("refresh");
   }
 
   async function loadThreads(
@@ -651,7 +666,7 @@ function createMailbox(serverId: string): EmailMailbox {
       set({ failed: false, loading: false, unsearchable: [], updatedAt: cached.at });
       showThreads([...cached.threads], run);
       rowsUnchecked = false;
-      if (Date.now() - cached.at < PLACE_FRESH_MS) return "updated";
+      if (cached.checked && Date.now() - cached.at < PLACE_FRESH_MS) return "updated";
       mode = "refresh";
     }
     if (mode !== "more") rowsUnchecked = mode === "refresh";
@@ -698,12 +713,13 @@ function createMailbox(serverId: string): EmailMailbox {
       ];
       set({ loading: false, failed: false, updatedAt: Date.now(), ...(mode === "more" ? {} : { unsearchable }) });
       if (mode !== "more") void warmPlaces();
-      else if (rowsUnchecked) void loadThreads("refresh");
+      else resumeRefresh();
       return "updated";
     } catch (error) {
       if (run !== listRun) return "superseded";
       set({ loading: false, ...(mode === "reset" ? { failed: true } : {}) });
       if (mode !== "reset") failed(error);
+      if (mode === "more") resumeRefresh();
       return "failed";
     }
   }

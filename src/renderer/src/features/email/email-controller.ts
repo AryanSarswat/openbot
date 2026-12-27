@@ -79,6 +79,7 @@ interface CachedPlace {
   threads: EmailListItem[];
   sources: EmailListSource[];
   at: number;
+  checked: boolean;
 }
 
 interface CachedThread {
@@ -458,7 +459,8 @@ export function createEmailController(
       {
         threads: structuredClone([...shown]),
         sources: sources.map((source) => ({ ...source })),
-        at: rowsUnchecked ? 0 : Date.now(),
+        at: Date.now(),
+        checked: !rowsUnchecked,
       },
       PLACE_CACHE_SIZE,
     );
@@ -497,7 +499,7 @@ export function createEmailController(
     const items = newestFirst(pages.flatMap((page) => page.threads.map(toItem))).filter(
       (candidate) => !hidden.has(candidate.key) && placeMatches(place, candidate, null),
     );
-    remember(places, key, { threads: items, sources: targets, at: Date.now() }, PLACE_CACHE_SIZE);
+    remember(places, key, { threads: items, sources: targets, at: Date.now(), checked: true }, PLACE_CACHE_SIZE);
   }
 
   function warmPlace(overview: EmailOverview, place: EmailPlace, epoch: number): Promise<void> {
@@ -556,7 +558,7 @@ export function createEmailController(
     });
     const keptItem = current.find((item) => item.key === data.keptUnread);
     if (keptItem && !items.some((item) => item.key === keptItem.key)) items.push(keptItem);
-    return showThreads(items, run);
+    return showThreads(structuredClone(items), run);
   }
 
   async function checkOlderRows(
@@ -566,17 +568,26 @@ export function createEmailController(
     cacheKey: string | null,
   ): Promise<void> {
     let refreshes = started;
-    while (rowsUnchecked) {
+    const failedSources = new Set<EmailListSource>();
+    while (true) {
       flush();
       const current = snapshot(data.threads);
+      const open = refreshes.filter(
+        (refresh) => !failedSources.has(refresh.source) && !refreshedRows(current, refresh).checked,
+      );
+      if (open.length === 0) return;
       const reads = refreshes.map(async (refresh) => {
-        if (refreshedRows(current, refresh).checked) return refresh;
-        const page = await host.list(listInput(refresh.source, query, refresh.next, data.place));
-        return addOlderPage(refresh, page.threads.map(toItem), page.next);
+        if (!open.includes(refresh)) return refresh;
+        try {
+          const page = await host.list(listInput(refresh.source, query, refresh.next, data.place));
+          return addOlderPage(refresh, page.threads.map(toItem), page.next);
+        } catch {
+          failedSources.add(refresh.source);
+          return refresh;
+        }
       });
-      const read = await Promise.all(reads).catch(() => null);
-      if (read === null || disposed || run !== listRun) return;
-      refreshes = read;
+      refreshes = await Promise.all(reads);
+      if (disposed || run !== listRun) return;
       cachePlace(cacheKey, showRefreshed(refreshes, run));
     }
   }
@@ -611,7 +622,7 @@ export function createEmailController(
       showThreads(structuredClone(cached.threads), run);
       flush();
       rowsUnchecked = false;
-      if (Date.now() - cached.at < PLACE_FRESH_MS) return;
+      if (cached.checked && Date.now() - cached.at < PLACE_FRESH_MS) return;
       mode = "refresh";
     }
     if (mode !== "more") rowsUnchecked = mode === "refresh";
@@ -664,7 +675,6 @@ export function createEmailController(
         draft.loading = false;
         if (mode !== "more") draft.unsearchable = unsearchableAccounts(pages);
       });
-      if (mode === "more" && rowsUnchecked) void loadThreads("refresh");
     } catch (error) {
       if (disposed || run !== listRun) return;
       setData((draft) => {
@@ -673,6 +683,7 @@ export function createEmailController(
       });
       if (mode !== "reset") failed(error);
     }
+    if (mode === "more" && rowsUnchecked) void loadThreads("refresh");
   }
 
   async function loadOverview(): Promise<boolean> {
