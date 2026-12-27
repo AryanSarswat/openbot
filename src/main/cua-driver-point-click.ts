@@ -1,6 +1,6 @@
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { MENU_STOPPED_REPORT } from "./cua-driver-structured-text";
-import type { OpenWindow, OpenWindows } from "./windows-open-windows";
+import type { OpenWindows } from "./windows-open-windows";
 
 export const DRAG_TOOL = "drag";
 
@@ -23,17 +23,12 @@ const NAME_THE_WINDOW =
 const ONLY_THE_POINT =
   "OpenBot sent nothing: in this browser, a click at a point takes only pid, window_id, x and y, with no capture_id. Take a new picture with get_window_state, and send the click again with the x and y of that picture.";
 
-export interface ClickedStep {
-  endsCall: boolean;
-  afterInput: boolean;
-}
-
-export type ClickedSteps = ReadonlyMap<number, ClickedStep>;
+export type ClickedSteps = ReadonlyMap<number, { endsCall: boolean; afterInput: boolean }>;
 
 const isBrowserUnknownToDriver = (windowClass: string | null) =>
   windowClass !== null && BROWSER_CLASS_UNKNOWN_TO_DRIVER.test(windowClass);
 
-export function numberOf(value: unknown): number | null {
+function numberOf(value: unknown): number | null {
   const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
   return typeof number === "number" && Number.isFinite(number) ? number : null;
 }
@@ -43,46 +38,46 @@ function pressAtPoint(args: DynamicRecord): DynamicRecord | "unsupported" | null
   const { x: givenX, y: givenY, button = "left", count = 1, modifier = [], ...rest } = given;
   const x = numberOf(givenX);
   const y = numberOf(givenY);
-  if (x === null || y === null || (button !== "left" && button !== "middle") || count !== 1) return null;
+  if (x === null || y === null || (button !== "left" && button !== "middle") || numberOf(count) !== 1) return null;
   if (!Array.isArray(modifier) || modifier.length > 0 || rest.element_token !== undefined) return null;
   if (rest.coordinate_frame === "desktop" || (isDynamicRecord(rest.target) && rest.target.kind === "desktop"))
     return null;
   if ((rest.scope ?? "window") !== "window" || (rest.delivery_mode ?? "background") !== "background") return null;
   if (Object.keys(rest).some((key) => !SHARED_ARGUMENTS.has(key))) return "unsupported";
-  const pressed = button === "left" ? {} : { button };
-  return { ...rest, ...pressed, from_x: x, from_y: y, to_x: x, to_y: y, duration_ms: 0, steps: 1 };
-}
-
-export interface NamedWindow {
-  windowId: number | null;
-  pid: number | null;
-  names: readonly string[];
+  return { ...rest, button, from_x: x, from_y: y, to_x: x, to_y: y, duration_ms: 0, steps: 1 };
 }
 
 export function pointClick(
   args: DynamicRecord,
-  { windowId, pid, names }: NamedWindow,
+  window: DynamicRecord,
   open: OpenWindows,
 ): { press: DynamicRecord } | { refusal: string } | null {
   const press = pressAtPoint(args);
   if (press === null) return null;
+  const target = isDynamicRecord(window.target) ? window.target : {};
+  const pid = numberOf(window.pid) ?? numberOf(target.pid);
+  const windowId = numberOf(window.window_id) ?? numberOf(target.window_id);
   if (windowId === null && pid === null)
-    return canMeanUnknownBrowser(names, open) ? { refusal: NAME_THE_WINDOW } : null;
+    return canNameUnknownBrowser(window, open) ? { refusal: NAME_THE_WINDOW } : null;
   const inUnknownBrowser =
     windowId === null
-      ? open.visible().some((window) => window.pid === pid && isBrowserUnknownToDriver(window.windowClass))
+      ? open.visible().some((shown) => shown.pid === pid && isBrowserUnknownToDriver(shown.windowClass))
       : isBrowserUnknownToDriver(open.classOf(windowId));
   if (!inUnknownBrowser) return null;
   return press === "unsupported" ? { refusal: ONLY_THE_POINT } : { press };
 }
 
-function canMeanUnknownBrowser(names: readonly string[], open: OpenWindows): boolean {
-  const isNamed = ({ title }: OpenWindow) =>
-    names.every((name) => title.toLowerCase().includes(name.trim().toLowerCase()));
+function canNameUnknownBrowser({ app, window: title }: DynamicRecord, open: OpenWindows): boolean {
+  const has = (text: string, part: unknown) =>
+    typeof part !== "string" || text.toLowerCase().includes(part.trim().toLowerCase());
   const windows = open.visible();
-  const browsers = windows.filter(({ windowClass }) => isBrowserUnknownToDriver(windowClass));
-  if (browsers.length === 0) return false;
-  return browsers.some(isNamed) || !windows.some((window) => !browsers.includes(window) && isNamed(window));
+  const runs = windows.some((window) => has(window.app, app));
+  return windows.some(
+    (window) =>
+      isBrowserUnknownToDriver(window.windowClass) &&
+      (!runs || window.app === "" || has(window.app, app)) &&
+      has(window.title, title),
+  );
 }
 
 const INTERRUPTED = "input interrupted: ";

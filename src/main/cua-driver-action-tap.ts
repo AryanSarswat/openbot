@@ -43,15 +43,7 @@ import {
   UNFINISHED_INPUT_ANSWER,
 } from "./cua-driver-input-watch";
 import { takesWindowPicture, withoutLockedScreenPicture, writesPictureInScript } from "./cua-driver-locked-screen";
-import {
-  type ClickedStep,
-  type ClickedSteps,
-  DRAG_TOOL,
-  describedAsClick,
-  type NamedWindow,
-  numberOf,
-  pointClick,
-} from "./cua-driver-point-click";
+import { type ClickedSteps, DRAG_TOOL, describedAsClick, pointClick } from "./cua-driver-point-click";
 import { parseAnswerLine, rewriteCallAnswer } from "./cua-driver-structured-text";
 import { WindowControls } from "./cua-driver-window-controls";
 import type { LinuxDesktopShell } from "./linux-desktop-entry";
@@ -535,8 +527,7 @@ function withPointClicks(line: string, open: OpenWindows): PlacedClicks {
   if (parsed?.method !== "call" || !isDynamicRecord(parsed.args)) return unchanged;
   const { args } = parsed;
   if (parsed.name === CLICK_TOOL) {
-    const window = namedWindow(args);
-    const click = window.windowId === null && window.pid === null ? null : pointClick(args, window, open);
+    const click = pointClick(args, args, open);
     if (!click) return unchanged;
     if ("refusal" in click) return { ...unchanged, refusal: click.refusal };
     const changed = JSON.stringify({ ...parsed, name: DRAG_TOOL, args: click.press });
@@ -545,7 +536,7 @@ function withPointClicks(line: string, open: OpenWindows): PlacedClicks {
   if (parsed.name !== RUN_STEPS_TOOL || !Array.isArray(args.steps)) return unchanged;
   const mode = args.delivery_mode === FOREGROUND ? { delivery_mode: FOREGROUND } : {};
   let context = windowOf(args);
-  const clickedSteps = new Map<number, ClickedStep>();
+  const clickedSteps = new Map<number, { endsCall: boolean; afterInput: boolean }>();
   const steps: unknown[] = [];
   let actions = 0;
   for (const [index, raw] of args.steps.entries()) {
@@ -562,7 +553,7 @@ function withPointClicks(line: string, open: OpenWindows): PlacedClicks {
     const named = windowOf(step.args);
     context = named ?? context ?? target;
     if (step.tool !== CLICK_TOOL && (step.tool !== PRESS_STEP || step.args.key !== undefined)) continue;
-    const click = pointClick({ ...mode, ...step.args }, namedWindow(named ?? target ?? context ?? {}), open);
+    const click = pointClick({ ...mode, ...step.args }, named ?? target ?? context ?? {}, open);
     if (!click) continue;
     if ("refusal" in click) return { ...unchanged, refusal: click.refusal };
     const endsCall = index === args.steps.length - 1 && raw.expect === undefined;
@@ -577,13 +568,6 @@ function withPointClicks(line: string, open: OpenWindows): PlacedClicks {
 function windowOfChecks(checks: unknown): DynamicRecord | null {
   const windows = (Array.isArray(checks) ? checks : [checks]).filter(isDynamicRecord).map(windowOf);
   return windows.findLast((window) => window !== null) ?? null;
-}
-
-function namedWindow(args: DynamicRecord): NamedWindow {
-  const target = isDynamicRecord(args.target) ? args.target : {};
-  const pid = numberOf(args.pid) ?? numberOf(target.pid);
-  const windowId = numberOf(args.window_id) ?? numberOf(target.window_id);
-  return { pid, windowId, names: [args.app, args.window].filter((name) => typeof name === "string") };
 }
 
 const PICTURE_ONLY_READ = { include_accessibility_tree: false, include_screenshot: true };

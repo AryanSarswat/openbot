@@ -433,10 +433,10 @@ async function checkWindowControls(client: LineClient, otherClient: LineClient):
 
 const YANDEX_WINDOW = { pid: 4242, window_id: 901 };
 const OPEN_WINDOWS: Record<number, OpenWindow> = {
-  901: { pid: 4242, windowClass: "YandexBrowser_WidgetWin_1", title: "Cart - Yandex Browser" },
-  902: { pid: 4343, windowClass: "Chrome_WidgetWin_1", title: "Orders - Google Chrome" },
-  903: { pid: 4444, windowClass: "Notepad", title: "todo - Notepad" },
-  904: { pid: 4545, windowClass: "CefBrowserWindow", title: "Player" },
+  901: { pid: 4242, app: "browser.exe", windowClass: "YandexBrowser_WidgetWin_1", title: "Корзина — Яндекс Браузер" },
+  902: { pid: 4343, app: "chrome.exe", windowClass: "Chrome_WidgetWin_1", title: "Browser notes for Yandex" },
+  903: { pid: 4444, app: "notepad.exe", windowClass: "Notepad", title: "todo" },
+  904: { pid: 4545, app: "player.exe", windowClass: "CefBrowserWindow", title: "Player" },
 };
 
 function openWindows(shown: () => OpenWindow[]): OpenWindows {
@@ -505,7 +505,7 @@ async function checkPointClicks(
 ): Promise<DynamicRecord[]> {
   const results: DynamicRecord[] = [];
   const point = { x: 214, y: 30 };
-  const press = { from_x: 214, from_y: 30, to_x: 214, to_y: 30, duration_ms: 0, steps: 1 };
+  const press = { button: "left", from_x: 214, from_y: 30, to_x: 214, to_y: 30, duration_ms: 0, steps: 1 };
   const sent = async (name: string, from: LineClient, tool: string, args: DynamicRecord, expected: DynamicRecord) => {
     const answer = read(await from.call(tool, args));
     const { name: sentTool, args: sentArgs } = calls.at(-1) ?? {};
@@ -521,7 +521,7 @@ async function checkPointClicks(
     ["a click that names only the process", { pid: 4242, ...point }, { pid: 4242, ...press }],
     [
       "a click with numbers as text",
-      { pid: 4242, window_id: "901", x: "214", y: "30" },
+      { pid: 4242, window_id: "901", x: "214", y: "30", count: "1" },
       { pid: 4242, window_id: "901", ...press },
     ],
     ["a click in an unknown browser is one press at the point", click, { ...YANDEX_WINDOW, ...session, ...press }],
@@ -718,11 +718,11 @@ async function checkPointClicks(
     [
       "a step names the browser by title",
       "run_steps",
-      { steps: [{ click: { window: "cart", ...point } }] },
+      { steps: [{ click: { window: "корзина", ...point } }] },
       "window_id",
     ],
     [
-      "a step names an app that no title shows",
+      "a step names the browser by its process",
       "run_steps",
       { app: "browser", steps: [{ click: point }] },
       "window_id",
@@ -772,6 +772,12 @@ async function checkPointClicks(
       { observe, steps: [{ click: { target: { kind: "desktop" }, ...point } }] },
     ],
     ["a click that names only another process stays", client, "click", { pid: 4444, ...point }],
+    [
+      "a step that names another title stays",
+      client,
+      "run_steps",
+      { window: "notes", observe, steps: [{ click: point }] },
+    ],
     [
       "a step that names another app stays",
       client,

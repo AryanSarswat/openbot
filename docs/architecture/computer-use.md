@@ -1041,17 +1041,14 @@ For a class that ends in `_WidgetWin_<number>` and that the driver does not know
 (`src/main/cua-driver-point-click.ts`) sends a left or middle background click as a `drag` from the point to the same
 point. The driver posts it as one press and release. The answer still says click.
 
-- With only a `pid`, the tap looks for such a window of that process. With only `app` or `window`, it cannot know the
-  window that the driver takes. When the name can mean such a browser, it sends nothing and asks for `window_id`.
-- `drag` checks the desktop again after the press, so a click that opens a list or a menu arrives but answers
-  `input interrupted`. The tap reports it as sent and unverified. After an earlier step the same text can mean that
-  nothing was sent, so the answer stays an error.
-- `drag` cannot check a `capture_id`, so the tap refuses that click.
+- With only a `pid`, the tap looks for such a window of that process. With only `app` or `window`, the driver finds
+  the window by process name and title. When that can be such a browser, the tap sends nothing and asks for `window_id`.
+- `drag` checks the desktop again after the press, so a click that opens a list or a menu arrives but answers `input
+  interrupted`. The tap reports it as sent and unverified, but after an earlier step it can be unsent and stays an error.
 
-The tap cannot change a click inside `run_script` (`WINDOWS_UNKNOWN_BROWSER_RULE` names it) or in a window of another
-class that shows web content. Check it with `bun scripts/computer-use-locked-screen-e2e.ts`. For each pinned driver,
-compare its texts with `POSTED_PRESS`, `DRIVER_DRAG_HINT` and `INTERRUPTED`. When a pinned driver knows the class, or
-skips a control that is offscreen, the rule can go.
+The tap refuses a click with `capture_id`. It cannot change a click inside `run_script`, or in a window of another class
+that shows web content. Check it with `bun scripts/computer-use-locked-screen-e2e.ts`. For each pinned driver, compare
+its texts with `POSTED_PRESS`, `DRIVER_DRAG_HINT` and `INTERRUPTED`. When a pinned driver knows the class, the rule can go.
 
 ### Pictures while Windows is locked
 
