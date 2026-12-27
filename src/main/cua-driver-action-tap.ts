@@ -43,6 +43,13 @@ import {
   UNFINISHED_INPUT_ANSWER,
 } from "./cua-driver-input-watch";
 import { takesWindowPicture, withoutLockedScreenPicture, writesPictureInScript } from "./cua-driver-locked-screen";
+import {
+  goesToVisibleDesktop,
+  isOnAnotherDesktop,
+  OTHER_DESKTOP_REFUSAL,
+  type TargetWindow,
+  usesDesktopScope,
+} from "./cua-driver-other-desktop";
 import { parseAnswerLine, rewriteCallAnswer } from "./cua-driver-structured-text";
 import { WindowControls } from "./cua-driver-window-controls";
 import type { LinuxDesktopShell } from "./linux-desktop-entry";
@@ -100,6 +107,11 @@ export interface ComputerUseAgentSession {
   endedSessionKeys?: ReadonlySet<string>;
 }
 
+interface VisibleInput {
+  window: ObservedAction | null;
+  element: ElementTarget | null;
+}
+
 interface ObservedRequest {
   tool: string | null;
   list: boolean;
@@ -112,6 +124,7 @@ interface ObservedRequest {
   input: boolean;
   controls: boolean;
   element: ElementTarget | null;
+  visibleInputs: readonly VisibleInput[];
   readScope: WindowReadScope | null;
   limitMs: number | null;
 }
@@ -242,6 +255,7 @@ const NOTHING: ObservedRequest = {
   input: false,
   controls: false,
   element: null,
+  visibleInputs: [],
   readScope: null,
   limitMs: null,
 };
@@ -338,9 +352,15 @@ function readRequest(line: string, at: number, screenshotWidth: (windowId: numbe
     input: INPUT_TOOLS.has(tool),
     controls: CONTROL_TOOLS.has(tool),
     element: elementOf(tool, args, sessionId, at),
+    visibleInputs: readVisibleInput(tool, args, sessionId, at),
     readScope,
     limitMs: inputLimitMs(tool, args),
   };
+}
+
+function readVisibleInput(tool: string, args: DynamicRecord, sessionId: string | null, at: number): VisibleInput[] {
+  if (!goesToVisibleDesktop(tool, args)) return [];
+  return [{ window: readTarget(tool, args, at), element: elementOf(tool, args, sessionId, at) }];
 }
 
 function isVersionedSessionBegin({ args, session_id }: DynamicRecord): boolean {
@@ -366,11 +386,16 @@ function readSteps(
   at: number,
   screenshotWidth: (windowId: number) => number | null,
   sessionId: string | null,
-): Pick<ObservedRequest, "action" | "pointer" | "typesText" | "input" | "controls" | "element" | "limitMs"> {
+): Pick<
+  ObservedRequest,
+  "action" | "pointer" | "typesText" | "input" | "controls" | "element" | "visibleInputs" | "limitMs"
+> {
   let context = windowOf(args);
   let action: ObservedAction | null = null;
   let pointer: ObservedPointer | "unplaced" | null = null;
   let element: ElementTarget | null = null;
+  const visibleInputs: VisibleInput[] = [];
+  let usedDesktop = false;
   let typesText = false;
   let input = false;
   let controls = false;
@@ -392,11 +417,16 @@ function readSteps(
       element = stepElement;
       pointer = null;
     }
+    usedDesktop ||= usesDesktopScope(stepArgs);
+    if (!usedDesktop)
+      visibleInputs.push(
+        ...readVisibleInput(step.tool, { delivery_mode: args.delivery_mode, ...stepArgs }, sessionId, at),
+      );
     typesText ||= step.tool === TYPE_TEXT_TOOL;
     input ||= INPUT_TOOLS.has(step.tool);
     controls ||= CONTROL_TOOLS.has(step.tool);
   }
-  return { action, pointer, typesText, input, controls, element, limitMs: stepsLimitMs(tools) };
+  return { action, pointer, typesText, input, controls, element, visibleInputs, limitMs: stepsLimitMs(tools) };
 }
 
 function readStep(raw: unknown): { tool: string; args: DynamicRecord } | null {
@@ -688,6 +718,7 @@ class CallAnswerLines extends Transform {
   #answering: ExpectedAnswer | null = null;
   #held: Buffer[] = [];
   #heldBytes = 0;
+  #whenAnswered: (() => void) | null = null;
   readonly #answered: (tool: string, ms: number) => void;
   readonly #captured: (windowId: number, width: number) => void;
   readonly #refused: () => void;
@@ -754,6 +785,18 @@ class CallAnswerLines extends Transform {
     );
   }
 
+  afterAnswers(next: () => void): void {
+    this.#whenAnswered = next;
+    this.#continueAfterAnswers();
+  }
+
+  #continueAfterAnswers(): void {
+    const next = this.#whenAnswered;
+    if (!next || this.unanswered().length > 0) return;
+    this.#whenAnswered = null;
+    next();
+  }
+
   takeUnanswered(): PendingCall[] {
     const calls = this.unanswered();
     this.#answering = null;
@@ -808,6 +851,7 @@ class CallAnswerLines extends Transform {
         this.#answering = null;
         this.#line = null;
         this.#sendReplies();
+        this.#continueAfterAnswers();
       }
     }
     callback();
@@ -1058,6 +1102,7 @@ export class CuaDriverActionTap {
   #elementReading = false;
   readonly #appReads = new CuaDriverDaemonClient(() => this.#upstream, APP_READ_SESSION_ID);
   readonly #checksLaunches: boolean;
+  readonly #checksDesktop: boolean;
   readonly #openFinderFolders: OpenFinderFolders | null;
   readonly #limitsRecoveryReads: boolean;
   readonly #waylandShell: LinuxDesktopShell | null;
@@ -1079,6 +1124,7 @@ export class CuaDriverActionTap {
     this.#compact = compact;
     this.#foregroundInput = foregroundInput;
     this.#checksLaunches = platform === "win32";
+    this.#checksDesktop = platform === "darwin";
     this.#openFinderFolders = openFinderFolders;
     this.#limitsRecoveryReads = platform === "win32";
     this.#inputWatch = platform === "win32" ? new InputWatch(inputTickMs) : null;
@@ -1465,6 +1511,8 @@ export class CuaDriverActionTap {
     let checkedLaunch: CheckedLaunch | null = null;
     let callHeld = false;
     let callWaited = false;
+    let desktopHeld = false;
+    let onOtherDesktop: boolean | null = null;
     let begunConnectionId: string | null = null;
     const stopTypingWait = () => {
       if (typingWait) clearTimeout(typingWait);
@@ -1657,8 +1705,20 @@ export class CuaDriverActionTap {
       callWaited = true;
       drain();
     };
+    const checkDesktop = (targets: readonly TargetWindow[]) => {
+      desktopHeld = true;
+      answers.afterAnswers(() => {
+        Effect.runFork(
+          Effect.map(this.#anyOnAnotherDesktop(targets), (other) => {
+            onOtherDesktop = other;
+            desktopHeld = false;
+            drain();
+          }),
+        );
+      });
+    };
     const drain = () => {
-      while (waitingToType === null && !launchHeld && !callHeld) {
+      while (waitingToType === null && !launchHeld && !callHeld && !desktopHeld) {
         const piece = queue[0];
         if (!piece) return;
         if (piece.kind === "chunk") daemon.write(piece.text);
@@ -1687,6 +1747,19 @@ export class CuaDriverActionTap {
             void Effect.runPromise(wait).then(resumeAfterWait, resumeAfterWait);
             return;
           }
+          const targets = isStopped(agent) || onOtherDesktop !== null ? [] : this.#visibleInputWindows(request);
+          if (targets.length > 0) {
+            checkDesktop(targets);
+            return;
+          }
+          const withheld = onOtherDesktop === true && !isStopped(agent);
+          if (withheld) {
+            onOtherDesktop = null;
+            callWaited = false;
+            answers.reply(refusedAnswer(OTHER_DESKTOP_REFUSAL));
+            queue.shift();
+            continue;
+          }
           checkedLaunch = null;
           const locks = request.typesText && !isStopped(agent) && !skipTypingLock;
           if (locks && !this.#startTyping(agent, resumeTyping)) {
@@ -1697,6 +1770,7 @@ export class CuaDriverActionTap {
           }
           skipTypingLock = false;
           callWaited = false;
+          onOtherDesktop = null;
           launchHeld = launchLine !== null;
           const settle = launchHeld ? resumeAfterLaunch : locks ? this.#typingSettler() : undefined;
           send(piece.text, at, request, settle, launchLine);
@@ -1785,6 +1859,34 @@ export class CuaDriverActionTap {
     const snapshot = element ? this.#snapshots.get(snapshotKey(element.sessionId, element.snapshotId)) : undefined;
     if (!element || !snapshot) return null;
     return { tool: element.tool, pid: snapshot.pid, windowId: snapshot.windowId, at: element.at };
+  }
+
+  #visibleInputWindows({ visibleInputs }: ObservedRequest): TargetWindow[] {
+    if (!this.#checksDesktop) return [];
+    return visibleInputs.flatMap(({ window, element }) => {
+      const target = this.#elementAction(element) ?? window;
+      if (!target || target.pid === null || target.windowId === null) return [];
+      return [{ pid: target.pid, windowId: target.windowId }];
+    });
+  }
+
+  #anyOnAnotherDesktop(targets: readonly TargetWindow[]): Effect.Effect<boolean> {
+    const pids = [...new Set(targets.map(({ pid }) => pid))];
+    return Effect.forEach(pids, (pid) => this.#windowsOf(pid)).pipe(
+      Effect.map((lists) => targets.some((target) => lists.some((list) => isOnAnotherDesktop(list, target)))),
+    );
+  }
+
+  #windowsOf(pid: number): Effect.Effect<unknown> {
+    return this.#appReads.call("list_windows", { pid }, APP_READ_TIMEOUT_MS).pipe(
+      Effect.match({
+        onFailure: (failure) => {
+          logger.debug("Computer Use tap did not read the windows", { error: toLogValue(failure.cause) });
+          return null;
+        },
+        onSuccess: (answer) => (answer.ok ? answer.result : null),
+      }),
+    );
   }
 
   #placeOnElement(agent: AgentTap | null, session: DriverSession | null, element: ElementTarget): void {

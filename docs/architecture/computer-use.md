@@ -661,6 +661,24 @@ driver's own fields do not change. The driver finds the covering window from win
 it can be small or on purpose, and the text does not call the activation a failure. Remove the text
 when the pinned driver raises a covered window before a foreground click.
 
+On macOS, a window on another desktop (Space) can be the focused window of the front app while the screen
+shows a different desktop (#42435). The driver checks only the app and the focus before a foreground input. It
+then sends a pixel click, a drag, a key, a shortcut, or a click with a modifier key to the global input queue,
+so the visible desktop can get it, and the answer still says "exact window activated". Drivers 0.84.1 to 0.87.0
+all do this. So the tap reads `list_windows` of the target app before such an input
+(`src/main/cua-driver-other-desktop.ts`). When `on_current_space` is `false` for the exact `pid` and
+`window_id`, the tap sends nothing. The refusal tells the agent to call `bring_to_front` once, to read the
+window list, and to ask the user to open that desktop when the window stays hidden. The read starts after
+the earlier calls of the connection have their answers, so a click right after `bring_to_front` sees its
+result. The tap sends the input as before when the value is not known, the window is not in the list, or the
+read fails. It does not check background input, desktop scope, or an element press, a scroll and `type_text`,
+because the driver addresses these to the app. In `run_steps`, it checks each such input, but not after a
+step with desktop scope, because that step can change the desktop. `is_on_screen` is not used, because it is
+also `false` for a minimized window. A failed `bring_to_front` with `target_visible_ordinary: false` gets
+`withUnshownWindowLead` before the driver message. It is not known why macOS sometimes stays on the old desktop:
+the driver has no call that changes it. `bun scripts/computer-use-locked-screen-e2e.ts` checks this.
+Remove the check when the pinned driver refuses such an input.
+
 On GNOME Wayland without the driver's Shell helper, the driver lists only XWayland windows and the apps on
 the accessibility bus. The driver turns accessibility on for the session (`IsEnabled`) when it starts. Open
 GTK apps join the bus then. Chromium reads the setting only at some moments and does not watch it, so a
