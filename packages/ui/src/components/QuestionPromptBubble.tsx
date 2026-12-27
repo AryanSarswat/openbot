@@ -185,6 +185,7 @@ export function QuestionPromptBubble(props: QuestionPromptBubbleProps) {
   let holdTimer: number | undefined;
   let presentTimer: number | undefined;
   let resolutionPresentationPending = false;
+  let settling = false;
 
   const resolution = () => props.resolution ?? state.sent;
   const resolved = () => resolution() !== null;
@@ -328,11 +329,13 @@ export function QuestionPromptBubble(props: QuestionPromptBubbleProps) {
 
   async function finishSubmit(result: Record<string, string[]>, accepted: () => Promise<boolean>): Promise<void> {
     let completed = false;
+    settling = true;
     try {
       completed = await accepted();
     } catch {
       completed = false;
     }
+    settling = false;
     const reset = completed && props.resetOnSubmit;
     setState((draft) => {
       draft.submitting = false;
@@ -435,9 +438,24 @@ export function QuestionPromptBubble(props: QuestionPromptBubbleProps) {
     return true;
   }
 
-  onSettled(() => {
-    if (sent) void finishSubmit(sent.answers, sent.accepted);
-  });
+  function followSent({ answers, accepted }: SentQuestionAnswers): void {
+    if (settling || resolved()) return;
+    if (!state.submitting) {
+      stopAdvancing();
+      if (state.step !== total() - 1) goTo(total() - 1);
+      setState((draft) => {
+        Object.assign(draft, enteredAnswers(props.questions, answers), { holding: false, submitting: true });
+      });
+    }
+    void finishSubmit(answers, accepted);
+  }
+
+  createEffect(
+    () => props.sent,
+    (submitted) => {
+      if (submitted) untrack(() => followSent(submitted));
+    },
+  );
 
   onSettled(() =>
     props.registerComposerAnswer?.({
