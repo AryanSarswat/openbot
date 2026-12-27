@@ -86,7 +86,7 @@ Keep `index.ts` as the dispatcher and lifecycle module. Do not move these respon
 | `renderer-entry-hold.ts` | Lets the main page load while services start. It holds the entry script until the IPC handlers are registered, so no page code runs earlier |
 | `renderer-forwarders.ts` | Service events sent to the renderer |
 | `ipc/*-handlers.ts` | IPC endpoints by domain |
-| `start.ts` | The entry: loads `index.ts` and reports a damaged installation. It imports no installed package except `electron` |
+| `start.ts` | The entry: loads `index.ts` and reports a damaged installation. On Linux, a second start gives its request to the open app and stops before `index.ts` loads. It imports no installed package except `electron` |
 
 Keep `createApplicationServices` as one function that only constructs services. Event wiring,
 `registerIpcHandlers`, `loadRenderer` and `app.on("activate")` stay in `index.ts`. Register each
