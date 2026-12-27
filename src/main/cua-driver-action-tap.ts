@@ -536,10 +536,15 @@ function withPointClicks(line: string, windowClassOf: WindowClassOf): ForwardedC
   let context = windowOf(args);
   const clickedSteps = new Set<number>();
   const steps = args.steps.map((raw: unknown, index) => {
+    if (!isDynamicRecord(raw)) return raw;
+    context = windowOfChecks(raw.wait_for) ?? context;
     const step = readStep(raw);
-    if (!step || !isDynamicRecord(raw)) return raw;
+    if (!step) {
+      context = windowOfChecks(raw.expect) ?? context;
+      return raw;
+    }
     const named = windowOf(step.args);
-    if (named) context = named;
+    context = named ?? context ?? (isDynamicRecord(step.args.target) ? windowOf(step.args.target) : null);
     if (step.tool !== CLICK_TOOL) return raw;
     const placed = named || !context ? step.args : { ...context, ...step.args };
     const press = pressInUnknownBrowser(step.args, placed, windowClassOf);
@@ -550,6 +555,11 @@ function withPointClicks(line: string, windowClassOf: WindowClassOf): ForwardedC
   });
   if (clickedSteps.size === 0) return unchanged;
   return { line: JSON.stringify({ ...parsed, args: { ...args, steps } }), clickedSteps };
+}
+
+function windowOfChecks(checks: unknown): DynamicRecord | null {
+  const windows = (Array.isArray(checks) ? checks : [checks]).filter(isDynamicRecord).map(windowOf);
+  return windows.findLast((window) => window !== null) ?? null;
 }
 
 function pressInUnknownBrowser(

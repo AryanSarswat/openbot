@@ -569,6 +569,41 @@ async function checkPointClicks(
   );
   assert.ok(answer.texts[0]?.includes("\n1. click ok: ") && answer.texts[0].includes("\n2. drag ok: "), "step labels");
 
+  const wait = { ...YANDEX_WINDOW, text: "Cart" };
+  const elsewhere = { pid: 4242, window_id: 902 };
+  const target = { kind: "window", ...YANDEX_WINDOW };
+  const inherited: Array<[string, DynamicRecord, DynamicRecord[], DynamicRecord[]]> = [
+    [
+      "a step takes the window of its wait",
+      elsewhere,
+      [{ wait_for: wait, click: point }],
+      [{ wait_for: wait, tool: "drag", args: press }],
+    ],
+    [
+      "a step takes the window of an earlier check",
+      elsewhere,
+      [{ expect: [wait] }, { click: point }],
+      [{ expect: [wait] }, { tool: "drag", args: press }],
+    ],
+    [
+      "a step takes the window of the first target",
+      {},
+      [{ click: { target, ...point } }, { click: point }],
+      [
+        { tool: "drag", args: { target, ...press } },
+        { tool: "drag", args: press },
+      ],
+    ],
+  ];
+  for (const [name, window, asked, changed] of inherited)
+    await sent(
+      name,
+      client,
+      "run_steps",
+      { ...window, observe, steps: asked },
+      { name: "run_steps", args: { ...window, observe, steps: changed } },
+    );
+
   const other = (windowId: number) => ({ ...click, window_id: windowId });
   const unchanged: Array<[string, LineClient, string, DynamicRecord]> = [
     ["Chrome keeps its click", client, "click", other(902)],
@@ -590,6 +625,12 @@ async function checkPointClicks(
       client,
       "run_steps",
       { ...YANDEX_WINDOW, observe, steps: [{ click: other(902) }, { click: point }] },
+    ],
+    [
+      "a step after a wait for Chrome stays",
+      client,
+      "run_steps",
+      { ...YANDEX_WINDOW, observe, steps: [{ wait_for: { ...elsewhere, text: "Cart" }, click: point }] },
     ],
   ];
   for (const [name, from, tool, args] of unchanged) await sent(name, from, tool, args, { name: tool, args });
