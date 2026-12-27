@@ -394,6 +394,8 @@ async function checkOtherDesktop(mac: LineClient, linux: LineClient, desktop: Gu
   const results: DynamicRecord[] = [];
   const steps = (list: DynamicRecord[], extra: DynamicRecord = {}) => ({ ...GUEST, ...extra, steps: list });
   const pixel = { x: 10, y: 10 };
+  const script = (app: string, mode: string) =>
+    `const app = await cua.getApp(${app}); await app.click([10, 10], { delivery_mode: "${mode}" });`;
   await mac.call("get_window_state", GUEST);
   const withheld: Array<[string, string, DynamicRecord]> = [
     ["click at a point", "click", { ...FRONT, ...pixel }],
@@ -414,6 +416,35 @@ async function checkOtherDesktop(mac: LineClient, linux: LineClient, desktop: Gu
       "key that names the window and an unknown element",
       "press_key",
       { ...FRONT, element_token: "s0000099f:1", key: "a" },
+    ],
+    ["typing at a point", "type_text", { ...FRONT, ...pixel, text: "a" }],
+    [
+      "typing step at a point",
+      "run_steps",
+      steps([{ type: { ...pixel, text: "a" } }], { delivery_mode: "foreground" }),
+    ],
+    ["triple click step", "run_steps", steps([{ triple_click: pixel }], { delivery_mode: "foreground" })],
+    ["key step in capitals", "run_steps", steps([{ tool: "Enter" }], { delivery_mode: "foreground" })],
+    ["step with an empty field", "run_steps", steps([{ click: pixel, note: null }], { delivery_mode: "foreground" })],
+    ["step with an unknown name", "run_steps", steps([{ tap: pixel }], { delivery_mode: "foreground" })],
+    [
+      "step that takes the window of an earlier check",
+      "run_steps",
+      {
+        steps: [
+          { expect: [{ ...GUEST, text: "Continue" }] },
+          { press_key: { key: "tab", delivery_mode: "foreground" } },
+        ],
+      },
+    ],
+    ["script with a window ID", "run_script", { script: script("{ pid: 6161, windowId: 601 }", "foreground") }],
+    ["script with an app ID", "run_script", { script: script('"com.utmapp.UTM"', "foreground") }],
+    [
+      "script that calls a tool",
+      "run_script",
+      {
+        script: 'await cua.call("click", { "pid": 6161, "window_id": 601, x: 1, y: 1, delivery_mode: "foreground" });',
+      },
     ],
     ["step named after a key", "run_steps", steps([{ tool: "tab" }], { delivery_mode: "foreground" })],
     [
@@ -451,10 +482,25 @@ async function checkOtherDesktop(mac: LineClient, linux: LineClient, desktop: Gu
     ["scroll", "scroll", { ...FRONT, ...pixel, direction: "down" }],
     ["typing", "type_text", { ...FRONT, text: "a" }],
     [
+      "press step on an element",
+      "run_steps",
+      steps([{ press: { element_token: GUEST_TOKEN } }], { delivery_mode: "foreground" }),
+    ],
+    [
+      "steps that go to the app",
+      "run_steps",
+      steps([{ scroll: { direction: "down" } }, { set: { element_token: GUEST_TOKEN, value: "a" } }], {
+        delivery_mode: "foreground",
+      }),
+    ],
+    [
       "step list that names an app with a visible window",
       "run_steps",
       { app: "UTM", delivery_mode: "foreground", steps: [{ press_key: { key: "tab" } }] },
     ],
+    ["background script", "run_script", { script: script("{ pid: 6161, windowId: 601 }", "background") }],
+    ["script for a visible window", "run_script", { script: script("{ pid: 6161, windowId: 602 }", "foreground") }],
+    ["script for an app with a visible window", "run_script", { script: script('"UTM"', "foreground") }],
     ["desktop click", "click", { ...pixel, scope: "desktop" }],
     ["click on the desktop target", "click", { ...FRONT, ...pixel, target: { kind: "desktop" } }],
     [
@@ -498,6 +544,8 @@ async function checkOtherDesktop(mac: LineClient, linux: LineClient, desktop: Gu
   };
   await sentFallback("a background step list keeps no foreground retry", fallback, false);
   const presses = steps([{ click: { element_token: GUEST_TOKEN } }], { foreground_fallback: true });
+  const tripleClick = steps([{ triple_click: pixel }], { foreground_fallback: true });
+  await sentFallback("a background triple click keeps no foreground retry", tripleClick, false);
   await sentFallback("an element press keeps its foreground retry", presses, true);
   desktop.shown = true;
   desktop.windowReads = 0;

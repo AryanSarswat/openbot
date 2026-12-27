@@ -51,6 +51,7 @@ import {
   type TargetWindow,
   type VisibleInput,
   visibleInputOf,
+  visibleInputsOfScript,
   visibleInputsOfSteps,
   windowListArgs,
   windowsIn,
@@ -353,7 +354,7 @@ function readRequest(line: string, at: number, screenshotWidth: (windowId: numbe
     input: INPUT_TOOLS.has(tool),
     controls: CONTROL_TOOLS.has(tool),
     element: elementOf(tool, args, sessionId, at),
-    visibleInputs: visibleInputOf(tool, args),
+    visibleInputs: tool === RUN_SCRIPT_TOOL ? visibleInputsOfScript(args) : visibleInputOf(tool, args),
     readScope,
     limitMs: inputLimitMs(tool, args),
   };
@@ -373,6 +374,7 @@ const SESSION_TOOLS: ReadonlySet<string> = new Set([
 ]);
 const GET_CONFIG_TOOL = "get_config";
 const RUN_STEPS_TOOL = "run_steps";
+const RUN_SCRIPT_TOOL = "run_script";
 const TYPE_TEXT_TOOL = "type_text";
 const STEP_KEYS = new Set(["tool", "args", "wait_for", "expect", "timeout_ms"]);
 const WINDOW_KEYS = ["pid", "window_id", "app", "window"] as const;
@@ -421,7 +423,7 @@ function readStep(raw: unknown): { tool: string; args: DynamicRecord } | null {
     if (isDynamicRecord(raw.args)) return { tool: raw.tool, args: raw.args };
     return { tool: raw.tool, args: Object.fromEntries(Object.entries(raw).filter(([key]) => !STEP_KEYS.has(key))) };
   }
-  const named = Object.keys(raw).filter((key) => !STEP_KEYS.has(key));
+  const named = Object.keys(raw).filter((key) => !STEP_KEYS.has(key) && raw[key] !== null);
   const tool = named[0];
   if (named.length !== 1 || tool === undefined) return null;
   const args = raw[tool];

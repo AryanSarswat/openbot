@@ -21,22 +21,35 @@ interface Step {
 
 const FOREGROUND = "foreground";
 const BACKGROUND = "background";
-const POINT_TOOLS: ReadonlySet<string> = new Set(["click", "double_click", "right_click"]);
-const TYPING_TOOLS: ReadonlySet<string> = new Set(["type_text", "type"]);
-const KEY_STEP_NAMES =
-  "press key keypress return enter tab escape esc space backspace up down left right home end pageup pagedown".split(
-    " ",
-  );
-const KEY_AND_DRAG_TOOLS: ReadonlySet<string> = new Set(["drag", "press_key", "hotkey", ...KEY_STEP_NAMES]);
-const READ_STEP = /^(?:get_|list_|zoom)|screenshot/u;
+const FOREGROUND_TOOLS: ReadonlySet<string> = new Set([
+  "click",
+  "double_click",
+  "right_click",
+  "drag",
+  "press_key",
+  "hotkey",
+  "type_text",
+]);
+const APP_ADDRESSED_STEPS: ReadonlySet<string> = new Set([
+  "scroll",
+  "set_value",
+  "set",
+  "move_cursor",
+  "hover",
+  "mouse_move",
+]);
+const CLICK_STEPS: ReadonlySet<string> = new Set(["click", "double_click", "right_click", "triple_click"]);
+const TYPING_STEPS: ReadonlySet<string> = new Set(["type_text", "type"]);
+const READ_STEP = /^(?:get_|list_|zoom|verify_state)|screenshot/u;
+const ELEMENT_KEYS = ["element_token", "element_index", "role", "name", "label", "x"] as const;
 
 export const KEY_FORWARDER_APPS = ["com.apple.ScreenSharing", "com.apple.iphonesimulator"] as const;
 
 export const OTHER_DESKTOP_REFUSAL =
-  "OpenBot sent nothing: the target window is on another desktop (Space), so this input could go to a different app. Call bring_to_front once with the same pid and window_id, then call list_windows with that pid. Send the input again only when on_current_space is true for the window. If it stays false, stop and ask the user in one plain sentence to open the desktop with this window. Do not use scope desktop to go around this. When this was run_steps, no step ran.";
+  "OpenBot sent nothing: the target window is on another desktop (Space), so this input could go to a different app. Call bring_to_front once with the same pid and window_id, then call list_windows with that pid. Send the input again only when on_current_space is true for the window. If it stays false, stop and ask the user in one plain sentence to open the desktop with this window. Do not use scope desktop to go around this. When this was run_steps or run_script, nothing in it ran.";
 
 export function visibleInputOf(tool: string, args: DynamicRecord): VisibleInput[] {
-  if (deliveryMode(args) !== FOREGROUND || !usesGlobalInput(tool, args)) return [];
+  if (!FOREGROUND_TOOLS.has(tool) || deliveryMode(args) !== FOREGROUND || !usesGlobalInput(tool, args)) return [];
   const window = targetWindowIn(args) ?? windowIn(args);
   return [inputOf(tool, args, window && isExact(window) ? window : null, false)];
 }
@@ -47,7 +60,9 @@ export function visibleInputsOfSteps(args: DynamicRecord, readStep: (raw: unknow
   for (const raw of Array.isArray(args.steps) ? args.steps : []) {
     if (isDynamicRecord(raw) && isDynamicRecord(raw.wait_for)) context = windowIn(raw.wait_for) ?? context;
     const step = readStep(raw);
-    if (!step || READ_STEP.test(step.tool)) continue;
+    if (!step && isDynamicRecord(raw))
+      for (const check of [raw.expect].flat()) context = (isDynamicRecord(check) && windowIn(check)) || context;
+    if (!step || READ_STEP.test(step.tool.toLowerCase())) continue;
     if (usesDesktopScope(step.args)) break;
     const own = windowIn(step.args);
     const target = targetWindowIn(step.args);
@@ -59,6 +74,17 @@ export function visibleInputsOfSteps(args: DynamicRecord, readStep: (raw: unknow
     inputs.push(inputOf(step.tool, step.args, own && namesOnlyPid(own) ? null : window, onlyAsRetry));
   }
   return inputs;
+}
+
+export function visibleInputsOfScript({ script }: DynamicRecord): VisibleInput[] {
+  if (typeof script !== "string" || !/foreground/iu.test(script)) return [];
+  const named = (pattern: RegExp) => Array.from(script.matchAll(pattern), ([, value]) => value);
+  const targets: DynamicRecord[] = [
+    ...named(/window_?id["'`]?\s*:\s*["'`]?(\d+)/giu).map((value) => ({ window_id: value })),
+    ...named(/\bpid["'`]?\s*:\s*["'`]?(\d+)/gu).map((value) => ({ pid: value })),
+    ...named(/\b(?:getApp|launch)\(\s*["'`]([^"'`]+)/gu).map((value) => ({ app: value })),
+  ];
+  return targets.map((target) => inputOf("click", {}, windowIn(target), false));
 }
 
 export function distinctInputs(inputs: readonly VisibleInput[]): VisibleInput[] {
@@ -92,20 +118,30 @@ export function windowsIn(windowList: unknown): DynamicRecord[] {
     : [];
 }
 
-function inputOf(
-  tool: string,
-  { element_token: elementToken }: DynamicRecord,
-  window: TargetWindow | null,
-  onlyAsRetry: boolean,
-): VisibleInput {
-  return { window, elementToken, typesText: TYPING_TOOLS.has(tool), onlyAsRetry };
+function inputOf(tool: string, args: DynamicRecord, window: TargetWindow | null, onlyAsRetry: boolean): VisibleInput {
+  const { element_token: elementToken } = args;
+  const typesText = TYPING_STEPS.has(tool.toLowerCase()) && !namesPoint(args);
+  return { window, elementToken, typesText, onlyAsRetry };
 }
 
 function usesGlobalInput(tool: string, args: DynamicRecord): boolean {
-  if (usesDesktopScope(args)) return false;
-  if (KEY_AND_DRAG_TOOLS.has(tool) || TYPING_TOOLS.has(tool)) return true;
+  const step = tool.toLowerCase();
+  if (usesDesktopScope(args) || APP_ADDRESSED_STEPS.has(step)) return false;
+  if (!CLICK_STEPS.has(step) && !pressesElement(step, args)) return true;
   const holdsModifier = Array.isArray(args.modifier) && args.modifier.length > 0;
-  return POINT_TOOLS.has(tool) && (numberIn(args.x) !== null || holdsModifier);
+  return namesPoint(args) || holdsModifier;
+}
+
+function pressesElement(step: string, args: DynamicRecord): boolean {
+  return step === "press" && isUnset(args.key) && ELEMENT_KEYS.some((key) => !isUnset(args[key]));
+}
+
+function namesPoint({ x }: DynamicRecord): boolean {
+  return numberIn(x) !== null;
+}
+
+function isUnset(value: unknown): boolean {
+  return value === undefined || value === null;
 }
 
 function usesDesktopScope(args: DynamicRecord): boolean {
@@ -154,5 +190,5 @@ function numberIn(value: unknown): number | null {
 }
 
 function isTrue(value: unknown): boolean {
-  return value === true || value === "true";
+  return value === true || (typeof value === "string" && value.trim().toLowerCase() === "true");
 }
