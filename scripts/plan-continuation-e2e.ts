@@ -8636,7 +8636,16 @@ try {
               }
             : {}),
         };
-        const brief = plan({ steps: [], answer: `Built. ${plan(report)}`, holdUntil: release });
+        const notice = {
+          tool: "send_message",
+          arguments: { recipientAgentIds: [member.id], text: "The build starts.", expectsReply: false },
+        };
+        const brief = plan({
+          steps: [],
+          answer: `Built. ${plan(report)}`,
+          holdUntil: release,
+          ...(work === "thread" ? { calls: [notice] } : {}),
+        });
         const routine = work === "event" ? waitRoutine(worker.id, "Build event") : null;
         const ownWork: NonNullable<FakeTurn["calls"]>[number] = routine
           ? { tool: "await_event", arguments: { note: "Wait for the build.", routineId: routine.id } }

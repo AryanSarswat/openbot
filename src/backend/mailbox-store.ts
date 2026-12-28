@@ -2444,7 +2444,10 @@ export class MailboxStore {
   #reportedWithoutRequest(taskId: string, requestId: string): boolean {
     return this.#state.messages.some(
       (message) =>
-        message.senderTaskId === taskId && isOwnTaskReport(message) && !message.heldRequestIds?.includes(requestId),
+        message.senderTaskId === taskId &&
+        isOwnTaskReport(message) &&
+        this.#deliveriesOfMessage(message.id).some((sent) => sent.recipientAgentId === message.sender.agentId) &&
+        !message.heldRequestIds?.includes(requestId),
     );
   }
 

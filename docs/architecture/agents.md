@@ -2490,10 +2490,9 @@ of a reply. When Worker fails, Middle gets a blocked note and Lead gets the resu
 When that turn of Middle fails, Lead gets the blocked note (`answerFailedRequest`). A Stop or cancel by a
 person ends the wait with no note, so that no agent starts that work again. Lead always gets Middle's texts
 for earlier answers (`relayHeldAnswers`).
-The hold also covers work that Middle starts itself, also after a reply such as "I accept it" (#43722): a
-`start_task` thread, and, only for that request and in the finish check, a channel task and an open `await_event`
-wait (`countsOwnWork`). The turn that closes a wait sends the result, also a routine run in its own thread. When that
-turn also answers a person (`turnAnswersPerson`), Lead gets a note. A cancelled wait ends the hold with no note.
+A thread, a channel task or an event wait that Middle starts holds the request too, also after "I accept it" (#43722).
+The last two count only for that request and in the finish check (`countsOwnWork`). The turn that closes a wait sends
+the result. When a turn also answers a person (`turnAnswersPerson`), Lead gets a note and not its text.
 Requests can form a cycle when a request joined a running turn of its recipient, for example with **Steer**:
 then an answer to one request gives a result that starts the next one. So OpenBot follows each answer that a result
 reports back through the automatic results and failure notes that led to it. When all of them come from a result that
