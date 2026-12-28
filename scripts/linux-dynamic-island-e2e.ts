@@ -390,6 +390,11 @@ try {
   steps.push({ step: "a card with three questions keeps its answers when the island shuts", detail: threeAnswers });
 
   await leave(app, desktop);
+  await hoverOpen(app, desktop, island);
+  await untilOption(app, "Stable", "the first question of a card that asks again after its answers were sent");
+  await clickOn(app, desktop, island, optionByText("Stable"), "the Stable option");
+  await untilOption(app, "Linux");
+  await leave(app, desktop);
   await app.publish(REUSED_REQUEST);
   await hoverOpen(app, desktop, island);
   await untilOption(app, "Stable", "the first question of a new card with an old request number");

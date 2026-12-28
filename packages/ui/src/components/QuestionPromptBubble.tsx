@@ -272,9 +272,10 @@ export function QuestionPromptBubble(props: QuestionPromptBubbleProps) {
     return step > 0 || Object.keys(picks).length > 0 ? { step, picks } : undefined;
   }
 
-  createEffect(progressToKeep, (progress) => {
-    props.onProgressChange?.(progress);
-  });
+  createEffect(
+    () => ({ progress: progressToKeep(), keep: props.onProgressChange }),
+    ({ progress, keep }) => keep?.(progress),
+  );
 
   createEffect(
     () => props.elementRef,
