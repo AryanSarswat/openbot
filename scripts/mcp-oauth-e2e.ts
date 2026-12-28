@@ -783,6 +783,32 @@ async function main() {
     removedAppScopeStaysOut: "account:read billing:read",
   });
 
+  const signedInWithScope = signedInAgain(auth.base);
+  const unnamedScopeKept = await withOAuth(
+    mcpOAuthRecordSchema.parse({
+      ...signedInWithScope,
+      tokens: { ...signedInWithScope.tokens, scope: "account:read" },
+      neededScope: "billing:read",
+    }),
+    async (oauth, records) => {
+      assert.equal(await runCauseEffect(oauth.refreshAccessToken(mcpUrl, "access-new")), "access-rotated");
+      const renewed = records.get(mcpUrl)?.tokens?.scope;
+      const opened = Promise.withResolvers<string>();
+      const signIn = oauth.signIn(mcpUrl, async (url) => opened.resolve(url));
+      assert.ok(signIn);
+      assert.equal(await runCauseEffect(signIn.begin()), true);
+      const page = new URL(await opened.promise).searchParams;
+      oauth.receiveAuthorizationCode(page.get("state") ?? "", "grant");
+      await runCauseEffect(signIn.complete());
+      return { renewed, page: page.get("scope"), signedIn: records.get(mcpUrl)?.tokens?.scope };
+    },
+  );
+  assert.deepEqual(unnamedScopeKept, {
+    renewed: "account:read",
+    page: "account:read billing:read",
+    signedIn: "account:read billing:read",
+  });
+
   const proxy = await proxyCases(auth);
   const unfinished = await unfinishedSignInCases(auth);
   const network = await networkCases(auth);
@@ -812,6 +838,7 @@ async function main() {
     signOut,
     revokeRefused,
     neededScopeOnPage,
+    unnamedScopeKept,
     appScopeChange,
     unfinishedKept,
     ...proxy,

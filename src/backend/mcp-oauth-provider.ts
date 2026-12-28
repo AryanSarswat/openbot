@@ -1649,7 +1649,7 @@ class McpOAuthClientProvider implements OAuthClientProvider {
         const client = this.#registeredClient ?? (replaced ? authorized : undefined);
         yield* this.#save({
           ...(client ? { client } : {}),
-          tokens,
+          tokens: this.#withUnnamedScope(tokens),
           obtainedAt: Date.now(),
           lostAt: undefined,
           signInAskedAt: undefined,
@@ -1662,6 +1662,13 @@ class McpOAuthClientProvider implements OAuthClientProvider {
         this.#registeredClient = undefined;
       }),
     );
+  }
+
+  #withUnnamedScope(tokens: OAuthTokens): OAuthTokens {
+    if (tokens.scope !== undefined) return tokens;
+    const requested = this.#openedUrl ? new URL(this.#openedUrl).searchParams.get("scope") : null;
+    const scope = this.#exchangingCode ? requested : this.#record().tokens?.scope;
+    return scope ? { ...tokens, scope } : tokens;
   }
 
   readonly refresh = Effect.fn("McpOAuthClientProvider.refresh")(function* (
