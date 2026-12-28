@@ -317,6 +317,7 @@ try {
         agentName: "Test",
         coveringWindows: () => new Set(),
         toDesktop: (rect) => rect,
+        fromDesktop: (rect) => rect,
       });
       const point = (x: number, y: number) => ({ x: (x * 1000) / width, y: (y * 1000) / height });
       const action = async (command: AssistantAction, event?: string) => {

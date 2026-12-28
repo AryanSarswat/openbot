@@ -55,6 +55,7 @@ interface AssistantBridgeOptions extends AssistantPanel {
   driver: RemoteComputerUse;
   windows: () => Effect.Effect<unknown, unknown>;
   toDesktop: (rect: Rectangle) => Rectangle;
+  fromDesktop: (rect: Rectangle) => Rectangle;
   coveringWindows: () => Set<number>;
   translate: AppTranslate;
   createInk: (bounds: Rectangle) => BrowserWindow;
@@ -103,7 +104,7 @@ export interface AssistantSession extends Pick<ScreenAssistant, "command" | "clo
 }
 
 export function createScreenAssistant(options: AssistantBridgeOptions): AssistantSession {
-  const { workspace, display, panel, driver, windows, toDesktop, sharing, remote } = options;
+  const { workspace, display, panel, driver, windows, toDesktop, fromDesktop, sharing, remote } = options;
   const { serverId, glide } = workspace;
   const name = options.translate("agent.screenAsk.live.title");
   const modelChoice: ScreenAssistantPreparation = {
@@ -119,6 +120,7 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
     driver,
     windows,
     toDesktop,
+    fromDesktop,
     display,
     coveringWindows,
     target: { serverId, agentId: GLIDE_USAGE_ID },

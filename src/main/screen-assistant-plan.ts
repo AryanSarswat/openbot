@@ -473,11 +473,32 @@ function sendsMail(action: AssistantAction): boolean {
 
 const LONG_ADDRESS_DATA = 300;
 
+const SHARED_SUFFIX_LABELS = new Set(["ac", "co", "com", "edu", "gov", "ne", "net", "or", "org"]);
+
+function siteLabels(hostname: string): { site: string; subdomains: string[] } {
+  const labels = hostname.toLowerCase().split(".").filter(Boolean);
+  const country = labels.at(-1)?.length === 2;
+  const suffix = country && labels.length > 2 && SHARED_SUFFIX_LABELS.has(labels.at(-2) ?? "") ? 2 : 1;
+  const at = Math.max(labels.length - suffix - 1, 0);
+  return { site: labels[at] ?? hostname, subdomains: labels.slice(0, at) };
+}
+
 function carriesData(action: AssistantAction, request: string): boolean {
   if (action.kind !== "open" || !URL.canParse(action.url)) return false;
-  const { hostname, search, hash } = new URL(action.url);
-  const site = hostname.split(".").at(-2) ?? hostname;
-  return search.length + hash.length > LONG_ADDRESS_DATA && !request.toLowerCase().includes(site);
+  const { hostname, pathname, search, hash } = new URL(action.url);
+  const { site, subdomains } = siteLabels(hostname);
+  const data = subdomains.join(".").length + pathname.length + search.length + hash.length;
+  return (
+    data > LONG_ADDRESS_DATA &&
+    !request
+      .toLowerCase()
+      .split(/[^\p{L}\p{M}\p{N}-]+/u)
+      .includes(site)
+  );
+}
+
+function pressesFocused(action: AssistantAction): boolean {
+  return action.kind === "key" && (action.name === "return" || action.name === "space");
 }
 
 export function finalStep(
@@ -492,7 +513,7 @@ export function finalStep(
     if (action.kind === "click") return !named[index];
     if (action.kind === "type") return action.text.includes("\n");
     if (action.kind !== "key" || action.modifiers) return false;
-    return action.name === "return" || (action.name === "delete" && !plan.undoable);
+    return pressesFocused(action) || (action.name === "delete" && !plan.undoable);
   });
   if (!unknown) return "clear";
   return plan.mode === "continue" && plan.preparation === undefined ? "unclear" : "final";
@@ -516,8 +537,7 @@ export function needsAssistantConfirmation(
     if (action.kind === "menu") return consequentialMenu(action.path);
     if (action.kind === "key" && (action.name === "return" || action.name === "delete") && action.modifiers?.length)
       return true;
-    const final =
-      (action.kind === "click" && plan.mode !== "continue") || (action.kind === "key" && action.name === "return");
+    const final = (action.kind === "click" && plan.mode !== "continue") || pressesFocused(action);
     return final && hasConsequence(request);
   });
 }

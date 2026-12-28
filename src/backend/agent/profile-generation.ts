@@ -346,7 +346,7 @@ const threadSettings = Effect.fnUntraced(function* (
     config: mode === "text" ? { ...config, ...TEXT_PROMPT_CONFIG } : config,
     ...(outputSchema ? { outputSchema } : {}),
     ...(claudeSettingsFolder ? { claudeSettingsFolder } : {}),
-    ...(mode === "screen" && client.provider === "claude" && !outputSchema ? { streamAnswer: true } : {}),
+    ...(mode === "screen" && client.provider === "claude" ? { streamAnswer: true } : {}),
     ...(mode === "screen" && client.provider === "codex" ? { serviceTier: model.fastServiceTier ?? null } : {}),
   };
 });

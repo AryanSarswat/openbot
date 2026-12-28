@@ -35,15 +35,6 @@ export function testDriverOptions(runtime: CuaDriverRuntime): ConstructorParamet
 
 export const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
-export function median(values: number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? (sorted[middle] ?? 0)
-    : Math.round(((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2);
-}
-
 export function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }

@@ -7,8 +7,6 @@ import { translateFor } from "@openbot/i18n";
 import { sourceText } from "@openbot/i18n/source";
 import { redactSecrets } from "@openbot/logging";
 import { Effect } from "effect";
-import { formattedScreenAnswer } from "../src/backend/agent/screen-answer-format";
-import { screenAssistantPrompt, withAssistantImage } from "../src/backend/agent/screen-assistant-model";
 import type { RemoteComputerUse } from "../src/main/client-computer-use";
 import { readWindows } from "../src/main/computer-use-target-window";
 import type { CuaDriverDaemonClient } from "../src/main/cua-driver-daemon-client";
@@ -277,6 +275,7 @@ export async function testCanvas(
         display,
         coveringWindows: () => new Set(),
         toDesktop: (r) => r,
+        fromDesktop: (r) => r,
         agentName: "Test",
         permitted: () => !page.isClosed(),
       });
@@ -322,19 +321,9 @@ export async function testCanvas(
             }
             assert.ok(image && report.requests <= 8);
             const start = performance.now();
-            const answer = yield* withAssistantImage(image, (paths) =>
-              formattedScreenAnswer(provider, (schema) =>
-                live.clients.generate(
-                  provider,
-                  model,
-                  redactSecrets(screenAssistantPrompt(provider, prompt)),
-                  undefined,
-                  paths,
-                  schema,
-                  "screen",
-                ),
-              ),
-            ).pipe(Effect.mapError(() => new Error("The model request failed.")));
+            const answer = yield* live
+              .answer(prompt, image)
+              .pipe(Effect.mapError(() => new Error("The model request failed.")));
             const text = redactSecrets(answer);
             const plan = assistantPlan(text, size);
             report.decisions.push({
@@ -513,11 +502,12 @@ export async function testCanvas(
             edits: { ...line.edits, items: line.edits.items.map((item) => ({ ...item, y: cy + 130, y2: cy + 130 })) },
           };
           await page.evaluate(() => window.testDrawing?.skipLine(2));
+          const lowerStart = (await events()).length;
           const failed = await turn("Draw a lower line.", lower, lower, { mode: "done", reply: recovery });
           assert.equal(failed.error, null);
           assert.equal(failed.reply?.text, recovery);
           assert.match(prompts.at(-1) ?? "", /did not change as expected/u);
-          assert.equal((await events()).slice(before).filter((event) => event.startsWith("click ")).length, 1);
+          assert.equal((await events()).slice(lowerStart).filter((event) => event.startsWith("click ")).length, 2);
           assert.equal((await turn("Try the line now.", lower)).error, null);
           assert.equal((await events()).slice(before).filter((event) => event.startsWith("line ")).length, 2);
           report.checkedLines = true;

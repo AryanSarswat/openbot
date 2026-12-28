@@ -72,6 +72,7 @@ export function ScreenAskSurface() {
   let tasks: ReturnType<typeof screenSessionTasks> | undefined;
   let revision = 0;
   let sendingMessage: Promise<string> | undefined;
+  let running: Promise<boolean> | undefined;
   const [state, setState] = createStore<QuestionState>({
     agentId: "",
     draft: "",
@@ -333,7 +334,25 @@ export function ScreenAskSurface() {
     }
   }
 
-  async function submit(value: string, spoken = false): Promise<boolean> {
+  async function submitSpoken(text: string): Promise<boolean> {
+    const current = revision;
+    while (running) await running;
+    if (current !== revision) return false;
+    if (!state.stopping) return submit(text, true);
+    if (!state.draft) setDraft(text);
+    void resizeSession(false);
+    return false;
+  }
+
+  function submit(value: string, spoken = false): Promise<boolean> {
+    if (running) return Promise.resolve(false);
+    running = send(value, spoken).finally(() => {
+      running = undefined;
+    });
+    return running;
+  }
+
+  async function send(value: string, spoken: boolean): Promise<boolean> {
     const text = value.trim();
     const serverId = workspace()?.serverId;
     const { agentId, selection } = state;
@@ -601,7 +620,7 @@ export function ScreenAskSurface() {
                 <ScreenSessionBar
                   session={active}
                   stopping={state.stopping}
-                  onCommand={(text) => submit(text, true)}
+                  onCommand={submitSpoken}
                   onStop={stopSessionTask}
                   onClose={close}
                   onError={() => void resizeSession(false)}

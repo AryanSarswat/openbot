@@ -263,6 +263,14 @@ try {
     outcomes.claude = ["exit"];
     check("One stopped process does not change the provider.", [await ask(), asked], [SONNET, ["claude", "claude"]]);
   });
+  await withService(async (ask) => {
+    outcomes.claude = ["exit", "exit"];
+    check(
+      "Two stopped Claude processes change the provider to GPT.",
+      [await ask(), asked],
+      [TERRA, ["claude", "claude", "codex"]],
+    );
+  });
   await withService(async (_ask, refused) => {
     outcomes.claude = [{ message: "getaddrinfo ENOTFOUND api.example.com" }];
     check(

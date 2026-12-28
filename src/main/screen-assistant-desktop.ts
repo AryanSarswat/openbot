@@ -5,6 +5,7 @@ import { sourceText } from "@openbot/i18n/source";
 import { containsSecret, createOpenBotLogger, redactSecrets } from "@openbot/logging";
 import { Effect, Fiber, Option, Result } from "effect";
 import type { Point, Rectangle } from "electron";
+import { ClientComputerFailed } from "../backend/agent/client-computer-tools";
 import { type RemoteComputerUse, type RemoteComputerUseAgent, remoteComputerUseId } from "./client-computer-use";
 import { type DriverWindow, readWindows } from "./computer-use-target-window";
 import { type AppMenus, macAppMenus } from "./mac-app-menu";
@@ -36,6 +37,7 @@ export interface AssistantDesktopOptions {
   menus?: AppMenus;
   windows: () => Effect.Effect<unknown, unknown>;
   toDesktop: (rect: Rectangle) => Rectangle;
+  fromDesktop: (rect: Rectangle) => Rectangle;
   coveringWindows: () => ReadonlySet<number>;
   display: Rectangle;
   target: ChatWindowTarget;
@@ -783,7 +785,7 @@ export class ScreenAssistantDesktop {
       );
       return yield* press.pipe(
         Effect.retry({ times: 1, while: staleElement }),
-        Effect.mapError((error) => (error instanceof Error ? error : driverFailure(error))),
+        Effect.mapError((error) => (error instanceof ClientComputerFailed ? driverFailure(error) : error)),
       );
     }
     const activeNavigation =
@@ -829,18 +831,19 @@ export class ScreenAssistantDesktop {
       if (shortcut && (yield* (this.#options.menus ?? macAppMenus).press(pid, action.path))) return current;
       return yield* this.#call("invoke_menu", { ...target, path: [...action.path] });
     }
-    const { display, driver } = this.#options;
+    const { display, driver, fromDesktop } = this.#options;
     if (action.kind === "frame") {
       const origin = gridToDesktop(display, action);
       const width = Math.floor((display.width * (action.x2 - action.x)) / 1000);
       const height = Math.floor((display.height * (action.y2 - action.y)) / 1000);
       if (width < 120 || height < 80) return yield* Effect.fail(refused());
+      const frame = fromDesktop({ x: Math.round(origin.x), y: Math.round(origin.y), width, height });
       return yield* this.#call("set_window_frame", {
         ...target,
-        x: Math.round(origin.x),
-        y: Math.round(origin.y),
-        width,
-        height,
+        x: frame.x,
+        y: frame.y,
+        width: frame.width,
+        height: frame.height,
       });
     }
     const previous =

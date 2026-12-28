@@ -69,10 +69,8 @@ const watchedAttempt = Effect.fn("ScreenAnswer.attempt")(function* <A, E>(
         fiber.interruptUnsafe();
       });
       const joined = Fiber.join(fiber).pipe(
-        Effect.map((value) => ({ value, lost: false })),
-        Effect.catch((failure) =>
-          isLost(failure) ? Effect.succeed({ value: null, lost: true }) : Effect.fail(failure),
-        ),
+        Effect.map((value) => ({ value, lost: null })),
+        Effect.catch((lost) => (isLost(lost) ? Effect.succeed({ value: null, lost }) : Effect.fail(lost))),
       );
       const answer = yield* restore(Effect.raceFirst(joined, silence.pipe(Effect.as(null)))).pipe(
         Effect.onInterrupt(() => stop),
@@ -80,7 +78,7 @@ const watchedAttempt = Effect.fn("ScreenAnswer.attempt")(function* <A, E>(
       if (answer) return { ...answer, started, written, lastMethod };
       yield* stop;
       yield* restore(Effect.raceFirst(Fiber.await(fiber).pipe(Effect.asVoid), Effect.sleep(stopMs)));
-      return { value: null, lost: false, started, written, lastMethod };
+      return { value: null, lost: null, started, written, lastMethod };
     }),
   );
 });
@@ -89,10 +87,12 @@ export const answerWithinLimit = Effect.fn("ScreenAnswer.withinLimit")(function*
   request: ScreenAnswerRequest<A, E>,
 ) {
   const limits = request.limits ?? SCREEN_ANSWER_LIMITS;
+  let lastLost: E | null = null;
   for (const [index, firstOutputMs] of limits.firstOutputMs.entries()) {
     const asked = performance.now();
     const { value, lost, started, written, lastMethod } = yield* watchedAttempt(request, firstOutputMs, limits);
     if (value !== null) return value;
+    lastLost = lost;
     logger.warn(lost ? "The model process stopped before an answer." : "The model gave no answer in time.", {
       attempt: index + 1,
       of: limits.firstOutputMs.length,
@@ -103,5 +103,6 @@ export const answerWithinLimit = Effect.fn("ScreenAnswer.withinLimit")(function*
     });
     if (written) break;
   }
+  if (lastLost !== null) return yield* Effect.fail(lastLost);
   return yield* new ProfileGenerationFailed({ cause: new Error(sourceText("error.computerUse.noAnswer")) });
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
-import { mkdirSync, mkdtempSync, rmdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { type AgentModelOption, SCREEN_ASSISTANT_QUEUE_LIMIT, type ScreenAssistantView } from "@openbot/contracts/ipc";
@@ -25,7 +25,8 @@ import { ScreenAssistant } from "../src/main/screen-assistant";
 import { ScreenAssistantDesktop } from "../src/main/screen-assistant-desktop";
 import { observeInk } from "../src/main/screen-assistant-ink-stream";
 import { assistantPlan } from "../src/main/screen-assistant-plan";
-import { type FixtureInput, fixtureDesktop, noMenus, untilEvent } from "./screen-assistant-e2e-support";
+import { writeReport } from "./channel-e2e-support";
+import { buttonTree, type FixtureInput, fixtureDesktop, noMenus, untilEvent } from "./screen-assistant-e2e-support";
 
 const directory = ".openbot-build/screen-assistant";
 mkdirSync(directory, { recursive: true });
@@ -68,32 +69,21 @@ let cursorLookups = 0;
 let controls: { name: string; offset?: number; disabled?: boolean; role?: string }[] = [];
 let nextControls: typeof controls | undefined;
 let truncated = false;
-function elements() {
-  const snapshot = `s${version.toString(16).padStart(8, "0")}`;
-  const rows = controls.map(({ name, offset = 0, disabled, role }, i) => ({
-    element_index: i + 1,
-    element_token: `${snapshot}:${i + 1}`,
-    title: name,
-    label: name,
-    role: role ?? "AXButton",
-    actions: ["AXPress"],
-    enabled: !disabled,
-    frame: { x: -710 + offset, y: 500, w: 140, h: 88 },
-  }));
-  return {
+const elements = () =>
+  buttonTree({
     pid: target.pid,
-    window_id: target.window_id,
-    window_title: title,
-    window_bounds: target.bounds,
-    snapshot_id: snapshot,
-    ui_tree_revision: version,
+    windowId: target.window_id,
+    title,
+    bounds: target.bounds,
+    revision: version,
     truncated,
-    elements_complete: false,
-    returned_element_count: rows.length,
-    total_element_count: rows.length,
-    elements: rows,
-  };
-}
+    buttons: controls.map(({ name, offset = 0, disabled, role }) => ({
+      title: name,
+      enabled: !disabled,
+      ...(role ? { role } : {}),
+      frame: { x: -710 + offset, y: 500, w: 140, h: 88 },
+    })),
+  }).structuredContent;
 let changeDuringRead = false;
 let permissionRequest = false;
 let dragRejected = false;
@@ -271,6 +261,7 @@ const desktop = new ScreenAssistantDesktop({
   permitted: () => sharing,
   openPage: (url: string) => links.open(url),
   toDesktop: (rect) => rect,
+  fromDesktop: (rect) => rect,
   coveringWindows: () => new Set(),
 });
 const option = (provider: "codex" | "claude", id: string): AgentModelOption => ({
@@ -589,6 +580,10 @@ async function checkEverydayCommands() {
   assert.deepEqual(await sentBy("Click the Search button."), ["click 1"]);
   assert.equal(inputRefused, false);
   assert.equal(received.length, staleAt + 1);
+  permissionRequest = true;
+  assert.equal((await turn("Click the Search button.")).error, sourceText("error.computerUse.permissionRequest"));
+  assert.equal(permissionRequest, false);
+  assert.equal(received.length, staleAt + 1);
   controls = [];
   inputRefused = true;
   const refusedAt = received.length;
@@ -859,21 +854,16 @@ async function checkEarlyDrawing() {
   assert.equal(drags(cleared), 3);
   checked("Stop ends an early drawing. Later parts of that answer send no input.");
 
-  const noInput = async (text: string, items: DynamicRecord[], summary: string, ...replies: DynamicRecord[]) => {
-    const from = received.length;
-    const release = await hold(text, drawing(items, summary));
-    stream(items.slice(0, 1), summary);
-    await new Promise((resolve) => setImmediate(resolve));
-    plans.push(...replies);
-    return { from, release };
-  };
-  const consequential = await noInput("Connect the two labels.", sides, "Send the document.");
+  const unsentStart = received.length;
+  const releaseDocument = await hold("Connect the two labels.", drawing(sides, "Send the document."));
+  stream(sides.slice(0, 1), "Send the document.");
+  await new Promise((resolve) => setImmediate(resolve));
   plans.push(...Array.from({ length: 6 }, () => drawing(sides, "Send the document.")));
-  consequential.release();
+  releaseDocument();
   await idle();
   plans.length = 0;
   assert.ok(latest().error);
-  assert.equal(received.length, consequential.from);
+  assert.equal(received.length, unsentStart);
   const flowStart = received.length;
   change();
   const flow = await turn(
@@ -1838,13 +1828,20 @@ try {
   say("No.", true);
   before = received.length;
   const finishLetter = "Finish the letter";
+  const longData = "a".repeat(301);
   for (const [request, ...steps] of [
     ["Send a letter to Alex.", openLetter, openLetter],
     ["Send a letter to Alex.", actions(finishLetter, { kind: "key", name: "return" })],
+    ["Send a letter to Alex.", actions(finishLetter, { kind: "key", name: "space" })],
     ["Send a letter to Alex.", actions(finishLetter, { kind: "type", text: "Bye\n" })],
     ["Wyślij list do Alex.", actions(finishLetter, { kind: "type", text: "Pa\n" })],
     ["Clean up the screen.", actions("Clean up", { kind: "key", name: "q", modifiers: ["cmd"] })],
-    ["Find a song.", actions("Find a song", { kind: "open", url: `https://example.com/?q=${"a".repeat(301)}` })],
+    ...[
+      `https://example.com/?q=${longData}`,
+      `https://example.com/${longData}`,
+      `https://${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.example.com/${"d".repeat(140)}`,
+      `https://evil.co.uk/?q=${longData}`,
+    ].map((url) => ["Find a cover song.", actions("Find a song", { kind: "open", url })] as const),
   ] as const) {
     const asked = await turn(request, ...steps);
     assert.ok(asked.confirmation, `${request} ${JSON.stringify(steps[0])}`);
@@ -1852,11 +1849,11 @@ try {
     say("No.", true);
   }
   checked(
-    "A final request asks before an unmarked click, Return or a line break, even with a neutral summary. Quit and an address with much data also ask.",
+    "A final request asks before an unmarked click, Return, Space or a line break, even with a neutral summary. Quit and an address with much data also ask.",
   );
   const weak = await turn("Send it.", send);
   assert.ok(weak.confirmation);
-  for (const words of ["So, right.", "Perfect.", "Oh well, okay maybe."]) await judged(words, "ignore");
+  for (const words of ["So, right.", "Perfect.", "Oh well, okay maybe.", "いいです。"]) await judged(words, "ignore");
   assert.deepEqual(latest().confirmation, weak.confirmation);
   assert.equal(received.length, before);
   plans.push({ silent: true, withoutPicture: true });
@@ -2102,6 +2099,7 @@ try {
   const pacingRequests = requests.length;
   say("Go faster!", true);
   say("Slow down.", true);
+  assert.equal(latest().queued, 0);
   assert.equal(requests.length, pacingRequests);
   await run(assistant.stop());
   assert.equal(latest().busy, false);
@@ -2794,6 +2792,27 @@ try {
   assert.equal(answerArrow.marks.at(-1)?.kind, "arrow");
   assert.equal(answerArrow.marks.at(-1)?.color, "#ffe34a");
   assert.equal(answerArrow.reply, null);
+  await turn("Point to Export.", { mode: "ask", reply: "Do you mean the blue button?" });
+  plans.push(selectedPoint);
+  say("Yes.", true);
+  await idle();
+  assert.equal(plans.length, 0);
+  assert.equal(latest().error, null);
+  assert.equal(latest().marks.at(-1)?.kind, "pointer");
+  assert.match(requests.at(-1) ?? "", /"question":"Do you mean the blue button\?","answer":"Yes."/u);
+  const releaseTool = await hold("Which tool is selected?", { mode: "done", reply: "The pen." });
+  say("Point to Export.");
+  assert.equal(latest().queued, 1);
+  plans.push(selectedPoint);
+  title = "Other tab";
+  releaseTool();
+  await idle();
+  title = "Draft";
+  assert.equal(plans.length, 0);
+  assert.equal(latest().error, null);
+  assert.equal(latest().marks.at(-1)?.kind, "pointer");
+  assert.equal(received.length, approvedAt);
+  checked("A spoken yes answers a pointing question. A queued pointing request uses the window that is in front then.");
   await turn("Point to Export.", { mode: "ask", reply: "Which one?" });
   assert.ok((await rejectedTurn("Left.", send)).error);
   await turn("Point to Export.", { mode: "ask", reply: "Which one?" });
@@ -4080,22 +4099,14 @@ try {
   for (const socket of sockets) socket.destroy();
   await new Promise<void>((resolve) => daemon.close(() => resolve()));
   rmdirSync(work);
-  const path = join(directory, "report.json");
-  writeFileSync(
-    path,
-    `${JSON.stringify(
-      {
-        ...report,
-        screenshots,
-        strips,
-        steps: requests.length,
-        actions: received.map((v) => v.name),
-        ended,
-        releaseCount,
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  const path = writeReport("screen-assistant", {
+    ...report,
+    screenshots,
+    strips,
+    steps: requests.length,
+    actions: received.map((v) => v.name),
+    ended,
+    releaseCount,
+  });
   process.stdout.write(`${path}\n`);
 }

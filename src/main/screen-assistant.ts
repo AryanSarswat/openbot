@@ -695,7 +695,7 @@ export class ScreenAssistant {
       return;
     }
     const text = redactSecrets(command.text.trim());
-    if (voiceFiller(text, Boolean(this.#pendingRequest || this.#pending))) {
+    if (voiceFiller(text, Boolean(this.#pendingRequest || this.#pending || this.#pointQuestion))) {
       logger.info("Glide ignored a voice filler.", { chars: text.length });
       this.#sentence.skip(command.utteranceId);
       if (command.utteranceId !== undefined) this.#speech.forget(command.utteranceId);
@@ -1282,7 +1282,7 @@ export class ScreenAssistant {
     if (target === "locate") {
       this.#hidePointer();
       if (!sharing()) return yield* Effect.fail(new Error(sourceText("error.computerUse.findTarget")));
-      const window = desktop.available() ? yield* this.#front(true) : null;
+      const window = desktop.available() ? yield* this.#front(false) : null;
       if (annotation.kind === "pointer" && this.#options.observe?.()) trackWindow = window;
       if (previous?.window && (!window || !sameAssistantWindow(previous.window, window)))
         return yield* Effect.fail(windowChanged());

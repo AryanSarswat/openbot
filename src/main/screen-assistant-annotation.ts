@@ -40,8 +40,7 @@ export function targetFor(text: string, surface: AnnotationSurface): ScreenAnnot
       name,
     )
   ) {
-    const point = surface.cursor();
-    return { x: (1000 * (point.x - display.x)) / display.width, y: (1000 * (point.y - display.y)) / display.height };
+    return desktopToGrid(display, surface.cursor());
   }
   if (/^(?:it|that|there|right there|that (?:point|spot|location)|last (?:point|mark))$/u.test(name)) return "last";
   if (/^(?:your (?:cursor|pointer)|where you pointed)$/u.test(name)) return "pointer";
@@ -119,13 +118,15 @@ export function outlineMark(
   const panel = surface.panel();
   if (panel && left < panel.x + panel.width && top < panel.y + panel.height && right > panel.x && bottom > panel.y)
     return null;
+  const start = desktopToGrid(display, { x: left, y: top });
+  const end = desktopToGrid(display, { x: right, y: bottom });
   return {
     id,
     kind: outline.kind,
-    x: (1000 * (left - display.x)) / display.width,
-    y: (1000 * (top - display.y)) / display.height,
-    x2: (1000 * (right - display.x)) / display.width,
-    y2: (1000 * (bottom - display.y)) / display.height,
+    x: start.x,
+    y: start.y,
+    x2: end.x,
+    y2: end.y,
     ...(outline.color ? { color: outline.color } : {}),
   };
 }

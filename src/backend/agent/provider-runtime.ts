@@ -1449,8 +1449,7 @@ export class ProviderRuntime implements ProviderPort {
     provider: AgentProvider,
   ) {
     yield* this.ensureProvider(provider);
-    if (this.#modelCatalog.answered(provider)) return;
-    if (yield* this.#modelCatalog.relist(provider, { quiet: true })) this.#setStatus({});
+    yield* this.#listModelsWhileOthersStart(provider);
   }).bind(this);
 
   readonly listModelsBeforeFirstRefresh = Effect.fn("ProviderRuntime.listModelsBeforeFirstRefresh")(function* (

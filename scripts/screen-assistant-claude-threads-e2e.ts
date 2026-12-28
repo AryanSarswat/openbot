@@ -4,13 +4,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentModelOption } from "@openbot/contracts/ipc";
+import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
 import { ProfileClients } from "../src/backend/agent/profile-clients";
 import type { GenerationObserver } from "../src/backend/agent/profile-generation";
 import { formattedScreenAnswer } from "../src/backend/agent/screen-answer-format";
-import { answerWithinLimit, isNoScreenAnswer } from "../src/backend/agent/screen-answer-limit";
+import { answerWithinLimit } from "../src/backend/agent/screen-answer-limit";
 import { screenInkObserver } from "../src/backend/agent/screen-assistant-ink";
-import { isLostProvider } from "../src/backend/agent/screen-provider-health";
+import { isLostProvider, screenFailure } from "../src/backend/agent/screen-provider-health";
 import { WarmGenerations } from "../src/backend/agent/warm-generations";
 import { ClaudeAgentClient } from "../src/backend/claude-client";
 import { observeInk } from "../src/main/screen-assistant-ink-stream";
@@ -177,9 +178,10 @@ const limited = (request: string, limits = LIMITS) =>
     }),
   );
 const requested = () => events().filter((event) => event.startsWith("use ")).length;
-const unanswered = async (request: string) => {
-  const failure = await Effect.runPromise(Effect.flip(limited(request)));
-  assert.ok(isNoScreenAnswer(failure), String(failure));
+const unanswered = async (request: string, otherProvider = false) => {
+  const failure = screenFailure(await Effect.runPromise(Effect.flip(limited(request))));
+  assert.equal(failure.text, sourceText("error.computerUse.noAnswer"));
+  assert.equal(failure.otherProvider, otherProvider);
 };
 const checks: string[] = [];
 const check = (name: string, passed: boolean) => {
@@ -269,8 +271,8 @@ try {
   assert.match(await Effect.runPromise(limited("REQUEST-crash")), /REQUEST-crash/u);
   check("After Claude stops during a request, a new process answers.", requested() === asked + 2);
   asked = requested();
-  await unanswered("REQUEST-gone");
-  check("When Claude stops two times, the request ends with the no-answer message.", requested() === asked + 2);
+  await unanswered("REQUEST-gone", true);
+  check("When Claude stops two times, the request permits another provider.", requested() === asked + 2);
   assert.match(await step("REQUEST-again"), /REQUEST-again/u);
   const before = clients.length;
   await Effect.runPromise(owner.stop());

@@ -44,6 +44,7 @@ import {
 import { createTalkControl } from "../voice-talk-mode";
 import { createVoiceTap, screenCommandWav, type VoiceTap } from "../voice-tap";
 import type { VoiceSend } from "./composer-actions";
+import { announceGlideListening } from "./glide-listening";
 import { LEVEL_INTERVAL_MS, quietLevels } from "./live-voice-levels";
 import { usesUnsavedDefaultModel } from "./voice-store";
 
@@ -226,6 +227,9 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
   const elapsedMs = (since: number) => Math.max(0, Math.round(performance.now() - since));
   const acceptingSpeech = () => step === "listening" || (quick && step === "transcribing");
 
+  const glideListening = deps.screenCommand ? announceGlideListening() : undefined;
+  glideListening?.set(!muted);
+
   const setUnheard = (unheard: boolean) =>
     setState((draft) => {
       draft.unheard = unheard;
@@ -235,10 +239,12 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
   const speaking = (current: Turn) => current.spoke || releaseWhenListening || talk.holding();
 
   const talk = createTalkControl({
-    modeChanged(push) {
+    muted: () => muted,
+    applyMute,
+    toggleMute,
+    modeChanged() {
       releaseWhenListening = false;
       setUnheard(false);
-      if (muted !== push) applyMute(push);
     },
     pressed() {
       releaseWhenListening = false;
@@ -286,6 +292,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
 
   function setMuted(next: boolean): void {
     muted = next;
+    glideListening?.set(!next);
     setState((draft) => {
       draft.muted = next;
     });
@@ -1440,6 +1447,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       duration_ms: elapsedMs(startedAt),
       turn_count: sentTurns,
     });
+    glideListening?.close();
     endedGeneration = generation;
     generation += 1;
     stopReplyStart();
@@ -1475,7 +1483,6 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     downloadProgress: () => state.downloadProgress,
     levels: () => (phase() === "speaking" ? (reading()?.levels ?? state.levels) : state.levels),
     speaking: () => state.speaking && !state.muted,
-    toggleMute,
     interrupt,
     dispose,
   };

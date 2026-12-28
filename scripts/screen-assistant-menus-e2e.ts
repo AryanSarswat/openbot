@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { ScreenAssistantView } from "@openbot/contracts/ipc";
+import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { translateFor } from "@openbot/i18n";
 import { Effect } from "effect";
 import { type AppMenus, macAppMenus } from "../src/main/mac-app-menu";
@@ -40,6 +41,7 @@ let buttonNames = ["Search"];
 let accepts = true;
 let menuReads = 0;
 let modelRequests = 0;
+let answer: DynamicRecord = { mode: "done", reply: "The model answered." };
 let view: ScreenAssistantView | undefined;
 
 const menus: AppMenus = {
@@ -80,6 +82,7 @@ const assistant = new ScreenAssistant({
         windows: [{ pid, title, window_id: windowId, app_name: appName, bounds: display, z_index: 1 }],
       }),
     display,
+    fromDesktop: ({ x, y, width, height }) => ({ x: x * 1.5, y: y * 1.5, width: width * 1.5, height: height * 1.5 }),
     nativeButtons: () => true,
     permitted: () => true,
   }),
@@ -91,7 +94,7 @@ const assistant = new ScreenAssistant({
   encode: () => ({ size: display, jpeg: "fixture" }),
   step: () => {
     modelRequests++;
-    return Effect.succeed({ model: "fixture", text: JSON.stringify({ mode: "done", reply: "The model answered." }) });
+    return Effect.succeed({ model: "fixture", text: JSON.stringify(answer) });
   },
   preview: () => {},
   publish: (next) => {
@@ -178,6 +181,18 @@ async function checkRules() {
   assert.deepEqual(inputs.at(-1)?.args.path, ["File", "Print…"]);
   assert.equal(refused.models, 0);
   checks.push("When the silent press is not possible, the driver chooses the same command.");
+
+  answer = {
+    mode: "done",
+    summary: "Resize the window",
+    actions: [{ kind: "frame", x: 100, y: 40, x2: 500, y2: 440 }],
+  };
+  const resized = await say("Make this window smaller");
+  assert.equal(resized.error, null);
+  assert.deepEqual(resized.tools, ["set_window_frame"]);
+  const { x, y, width, height } = inputs.at(-1)?.args ?? {};
+  assert.deepEqual([x, y, width, height], [150, 60, 600, 600]);
+  checks.push("On a scaled display, a window gets its new size in the units of the driver.");
 }
 
 async function startTarget(binary: string, ...args: string[]) {

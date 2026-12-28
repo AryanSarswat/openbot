@@ -83,10 +83,6 @@ export class ModelCatalog {
     return this.#models.find((model) => model.provider === provider && model.id === id);
   }
 
-  answered(provider: AgentProvider): boolean {
-    return this.#listedProviders.has(provider);
-  }
-
   source(provider: AgentProvider): ProviderModelSource | undefined {
     const source = this.#sources.get(provider);
     return source ? structuredClone(source) : undefined;

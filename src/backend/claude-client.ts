@@ -4674,13 +4674,14 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
           this.#closeThinkingBoundary(runtime);
           if (delta.text) this.#separateEndedReply(runtime);
           this.#bufferText(runtime, delta.text);
-          if (runtime.config.streamAnswer) this.#emitUnfinishedAnswer(runtime, event.index, delta.text);
+          if (runtime.config.streamAnswer && !runtime.config.outputSchema)
+            this.#emitUnfinishedAnswer(runtime, event.index, delta.text);
         } else if (delta.type === "thinking_delta" && isString(delta.thinking)) {
           const turn = this.#outputTurn(runtime);
           if (turn.modelStep === "idle") turn.modelStep = "working";
           this.#appendThinking(runtime, this.#streamThinkingBlock(runtime, event.index, false), delta.thinking);
         } else if (delta.type === "input_json_delta" && isString(delta.partial_json)) {
-          if (runtime.config.outputSchema) this.#emitUnfinishedAnswer(runtime, event.index, delta.partial_json);
+          if (runtime.config.streamAnswer) this.#emitUnfinishedAnswer(runtime, event.index, delta.partial_json);
         }
       }
       return;

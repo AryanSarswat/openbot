@@ -84,7 +84,21 @@ export async function modelClients(provider: Provider) {
     },
     ownerFor: (requested) => (requested === provider ? owner : null),
   });
-  return { clients, model };
+  const answer = (prompt: string, image: string | undefined) =>
+    withAssistantImage(image, (paths) =>
+      formattedScreenAnswer(provider, (schema) =>
+        clients.generate(
+          provider,
+          model,
+          redactSecrets(screenAssistantPrompt(provider, prompt)),
+          undefined,
+          paths,
+          schema,
+          "screen",
+        ),
+      ),
+    );
+  return { clients, model, answer };
 }
 
 export async function listedAssistantModel(client: AgentClient) {
@@ -144,7 +158,7 @@ export async function testForm({
     }
   };
   assert.equal((await capture()).status, "hidden");
-  const { clients, model } = await modelClients(provider);
+  const { clients, model, answer } = await modelClients(provider);
   const decisions: { mode: string; ms: number; inputs: string[]; status: string }[] = [];
   let status = "hidden";
   let stage = "initial";
@@ -175,20 +189,8 @@ export async function testForm({
         assert.ok(size);
         const began = performance.now();
         stage = "model";
-        const answer = yield* withAssistantImage(image, (paths) =>
-          formattedScreenAnswer(provider, (schema) =>
-            clients.generate(
-              provider,
-              model,
-              redactSecrets(screenAssistantPrompt(provider, prompt)),
-              undefined,
-              paths,
-              schema,
-              "screen",
-            ),
-          ),
-        );
-        const text = redactSecrets(answer);
+        const decided = yield* answer(prompt, image);
+        const text = redactSecrets(decided);
         const plan = assistantPlan(text, size);
         stage = "decision";
         assert.ok(plan && !plan.edits && !plan.marks?.length && !plan.repeat);
@@ -509,19 +511,7 @@ export async function testQueue(
             });
           }
           const called = performance.now();
-          return withAssistantImage(image, (paths) =>
-            formattedScreenAnswer(provider, (schema) =>
-              live.clients.generate(
-                provider,
-                model,
-                redactSecrets(screenAssistantPrompt(provider, prompt)),
-                undefined,
-                paths,
-                schema,
-                "screen",
-              ),
-            ),
-          ).pipe(
+          return live.answer(prompt, image).pipe(
             Effect.map((text) => {
               row.modelMs = elapsed(called);
               const reply = parseAnswerLine(redactSecrets(text));

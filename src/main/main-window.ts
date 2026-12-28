@@ -1335,6 +1335,10 @@ export function computerUseDesktopRect(rect: Rectangle): Rectangle {
   return process.platform === "win32" ? screen.screenToDipRect(null, rect) : rect;
 }
 
+export function computerUseScreenRect(rect: Rectangle): Rectangle {
+  return process.platform === "win32" ? screen.dipToScreenRect(null, rect) : rect;
+}
+
 export function computerUseCoveringWindowIds(): Set<number> {
   const ids = new Set<number>();
   for (const window of BrowserWindow.getAllWindows()) {

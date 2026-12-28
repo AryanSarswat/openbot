@@ -12,14 +12,8 @@ import { RemoteComputerUse } from "../src/main/client-computer-use";
 import { type DriverWindow, readWindows } from "../src/main/computer-use-target-window";
 import { CuaDriverDaemonClient } from "../src/main/cua-driver-daemon-client";
 import { writeReport } from "./channel-e2e-support";
-import {
-  median,
-  message,
-  PINNED_DRIVER,
-  pause,
-  testDriverOptions,
-  testDriverRuntime,
-} from "./glide-driver-e2e-support";
+import { spread } from "./dev-automation/bench-stats";
+import { message, PINNED_DRIVER, pause, testDriverOptions, testDriverRuntime } from "./glide-driver-e2e-support";
 
 const DRIVER = process.argv.find((arg) => arg.startsWith("--driver="))?.slice(9) ?? PINNED_DRIVER;
 const ROUNDS = Number(process.argv.find((arg) => arg.startsWith("--rounds="))?.slice(9) ?? 6);
@@ -131,8 +125,9 @@ async function main(): Promise<void> {
           case: name,
           passed: rows.filter((row) => row.ok).length,
           total: rows.length,
-          medianMs: median(rows.map((row) => row.clickMs)),
-          landedMedianMs: median(rows.flatMap((row) => (row.landedMs === undefined ? [] : [row.landedMs]))),
+          medianMs: spread(rows.map((row) => row.clickMs))?.median ?? null,
+          landedMedianMs:
+            spread(rows.flatMap((row) => (row.landedMs === undefined ? [] : [row.landedMs])))?.median ?? null,
         };
       }),
     );

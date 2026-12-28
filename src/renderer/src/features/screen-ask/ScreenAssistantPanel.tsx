@@ -26,7 +26,6 @@ import {
   untrack,
 } from "solid-js";
 import { currentDevicePlatform } from "../../send-shortcut-preference";
-import { announceGlideListening } from "../conversation/stores/glide-listening";
 import { createVoiceConversation } from "../conversation/stores/voice-conversation-store";
 import { useVoiceTalkKey } from "../conversation/voice-talk-key";
 import { changeGlidePreferences, glidePreferences } from "./glide-preference";
@@ -102,7 +101,6 @@ export function ScreenAssistantPanel(props: {
       return command({ kind: "say", text, voice: true, ...(state.sharing && utteranceId ? { utteranceId } : {}) });
     },
   });
-  const stopListening = untrack(() => props.workspace.glide.input) === "type" ? undefined : announceGlideListening();
   const microphoneBlocked = () =>
     currentDevicePlatform() === "darwin" && !state.error && voice.error() === t("composer.voice.blocked");
   const confirmation = () => view()?.confirmation;
@@ -223,7 +221,6 @@ export function ScreenAssistantPanel(props: {
     if (ended) return;
     ended = true;
     voice.dispose();
-    stopListening?.();
   }
   onCleanup(end);
   createEffect(

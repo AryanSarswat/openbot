@@ -49,9 +49,11 @@ export function fixtureDesktop({
   AssistantDesktopOptions,
   "display" | "menus" | "nativeButtons" | "permitted" | "windows" | "openPage" | "linkBrowser"
 > &
+  Partial<Pick<AssistantDesktopOptions, "fromDesktop">> &
   Pick<AssistantDesktopOptions["driver"], "windowWidth" | "windowElements"> & { inputs: FixtureInput[] }) {
   return new ScreenAssistantDesktop({
     menus: noMenus,
+    fromDesktop: (rect) => rect,
     ...options,
     driver: {
       available: () => true,
@@ -83,12 +85,18 @@ export function buttonTree(window: {
   title: string;
   bounds: Rectangle;
   revision: number;
-  buttons: { title: string; enabled: boolean; frame: { x: number; y: number; w: number; h: number } }[];
+  truncated?: boolean;
+  buttons: {
+    title: string;
+    enabled: boolean;
+    role?: string;
+    frame: { x: number; y: number; w: number; h: number };
+  }[];
 }) {
   const snapshot = treeSnapshot(window.revision);
   const elements = window.buttons.map((button, index) => ({
-    ...button,
     role: "AXButton",
+    ...button,
     actions: ["AXPress"],
     element_index: index + 1,
     element_token: `${snapshot}:${index + 1}`,
@@ -101,7 +109,7 @@ export function buttonTree(window: {
       window_bounds: window.bounds,
       snapshot_id: snapshot,
       ui_tree_revision: window.revision,
-      truncated: false,
+      truncated: window.truncated ?? false,
       elements,
       returned_element_count: elements.length,
       total_element_count: elements.length,

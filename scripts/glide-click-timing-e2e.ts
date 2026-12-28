@@ -10,14 +10,8 @@ import { readWindows } from "../src/main/computer-use-target-window";
 import { CuaDriverDaemonClient } from "../src/main/cua-driver-daemon-client";
 import { type AssistantDesktopOptions, ScreenAssistantDesktop } from "../src/main/screen-assistant-desktop";
 import { writeReport } from "./channel-e2e-support";
-import {
-  median,
-  message,
-  PINNED_DRIVER,
-  pause,
-  testDriverOptions,
-  testDriverRuntime,
-} from "./glide-driver-e2e-support";
+import { spread } from "./dev-automation/bench-stats";
+import { message, PINNED_DRIVER, pause, testDriverOptions, testDriverRuntime } from "./glide-driver-e2e-support";
 
 const APP = "TextEdit";
 const DOCUMENT = "Glide click timing.txt";
@@ -131,6 +125,7 @@ async function main(): Promise<void> {
       agentName: "Test",
       coveringWindows: () => new Set(),
       toDesktop: (rect) => rect,
+      fromDesktop: (rect) => rect,
     });
     const glideClick = async () =>
       Effect.runPromise(desktop.perform({ kind: "click", x: 500, y: 700 }, await Effect.runPromise(desktop.front())));
@@ -225,7 +220,7 @@ async function main(): Promise<void> {
         variant,
         passed: rows.filter((row) => row.ok).length,
         total: rows.length,
-        medianMs: median(rows.filter((row) => row.ok).map((row) => row.clickMs)),
+        medianMs: spread(rows.filter((row) => row.ok).map((row) => row.clickMs))?.median ?? null,
         widthReads: rows.map((row) => row.widthReads),
         refusals: rows.map((row) => row.refusals),
       };

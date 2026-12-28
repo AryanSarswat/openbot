@@ -12,12 +12,13 @@ import { redactSecrets } from "@openbot/logging";
 import { Effect } from "effect";
 import { toollessTurn } from "../src/backend/agent/profile-generation";
 import { redactScreenAnswer, screenInkObserver, screenInkSnapshot } from "../src/backend/agent/screen-assistant-ink";
-import type { AgentClient, DiagnosticOrigin } from "../src/backend/agent-client";
+import type { AgentClient } from "../src/backend/agent-client";
 import { redactMcpValues } from "../src/backend/mcp-redaction";
-import type { AppServerNotification, AppServerRequest, ResponseDecoder } from "../src/backend/protocol";
+import type { ResponseDecoder } from "../src/backend/protocol";
 import { observeInk } from "../src/main/screen-assistant-ink-stream";
 import { type AssistantPlan, assistantPlan } from "../src/main/screen-assistant-plan";
 import { writeReport } from "./channel-e2e-support";
+import type { AgentClientEvents } from "./provider-fakes/agent-stand-in";
 
 const size = { width: 1600, height: 900 };
 function streamedInkMarks(prefix: string, canvas: typeof size) {
@@ -50,15 +51,7 @@ const named = [
 const checks: string[] = [];
 const streams: { format: string; snapshots: number; replyBytes: number; markBytes: number[] }[] = [];
 
-class DrawingReplay
-  extends EventEmitter<{
-    notification: [notification: AppServerNotification];
-    request: [request: AppServerRequest];
-    exit: [error: Error];
-    diagnostic: [message: string, origin?: DiagnosticOrigin];
-  }>
-  implements AgentClient
-{
+class DrawingReplay extends EventEmitter<AgentClientEvents> implements AgentClient {
   readonly provider = "codex";
   readonly running = true;
   readonly start = () => assert.fail("Unexpected client start.");
