@@ -649,6 +649,8 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   ): Effect.fn.Return<ThreadMcpTools> {
     if (!this.running) return "pending";
     if (this.cliVersion !== undefined && !codexReportsThreadMcpTools(this.cliVersion)) return "unreadable";
+    if (this.#mcpStartups.get(threadId)?.get(serverKey) === "starting")
+      return this.#failedMcpServers.get(threadId)?.has(serverKey) ? "retrying" : "starting";
     const listed = yield* Effect.result(
       this.#send(
         "mcpServerStatus/list",
@@ -666,8 +668,12 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     }
     const server = listed.success.data.find((row) => row.name === serverKey);
     if (!server) return [];
-    if (server.toolsError || (server.runtimeStatus && server.runtimeStatus !== "connected")) return "pending";
-    return Object.values(server.tools).map((tool) => tool.name);
+    if (server.runtimeStatus === "disabled") return "off";
+    if (server.runtimeStatus === "starting" || server.runtimeStatus === "notStarted") return "starting";
+    const tools = Object.values(server.tools).map((tool) => tool.name);
+    const connected = !server.toolsError && (!server.runtimeStatus || server.runtimeStatus === "connected");
+    if (connected) return tools;
+    return tools.length > 0 ? "pending" : "failed";
   }).bind(this);
 
   #observeMcpStartupStatus(method: string, params: unknown): void {

@@ -642,6 +642,7 @@ export interface TurnHooks {
     failedTurnImages?: readonly string[],
     refusedFiles?: readonly string[],
   ): Effect.Effect<void, TurnOperationFailed>;
+  forgetKeptToolPromises(agentId: string, externalThreadId: string): void;
   keepRefusedSound(agentId: string, externalThreadId: string): void;
   forgetRefusedInput(agentId: string, externalThreadId: string): void;
   listAgents(): AgentSummary[];
@@ -5875,6 +5876,7 @@ export class TurnLifecycle {
       const refusedSound = refusesUnreadableSound(running?.client.provider, refusedFailure);
       if (status === "completed") this.#hooks.forgetRefusedInput(agentId, threadId);
       else if (refusedSound) this.#hooks.keepRefusedSound(agentId, threadId);
+      this.#hooks.forgetKeptToolPromises(agentId, threadId);
       const block = this.#safetyBlockedTurns.get(turnId);
       this.#safetyBlockedTurns.delete(turnId);
       const safetyFailure = block

@@ -405,6 +405,7 @@ import {
 import {
   decodeDynamicIslandAction,
   decodeDynamicIslandGeometry,
+  decodeDynamicIslandLayout,
   decodeDynamicIslandPreference,
   decodeDynamicIslandPresentation,
   decodeDynamicIslandPublishWakeToken,
@@ -1144,6 +1145,8 @@ const openbotApi: OpenBotDesktopApi = {
     preference: decodeDynamicIslandPreference,
     presentation: decodeDynamicIslandPresentation,
     geometry: decodeDynamicIslandGeometry,
+    getLayout: decodeDynamicIslandLayout,
+    layout: decodeDynamicIslandLayout,
     getBuiltInDisplayGeometry: decodeDynamicIslandGeometry,
     performAction: decodeVoid,
     performHaptic: decodeVoid,
@@ -1151,6 +1154,7 @@ const openbotApi: OpenBotDesktopApi = {
     openBrowserTakeover: decodeVoid,
     setInteractive: decodeVoid,
     setInputRegion: decodeVoid,
+    drag: decodeVoid,
     setXWayland: decodeVoid,
   }),
   computerUse: bridgeGroup(IPC_ENDPOINTS.computerUse, {
