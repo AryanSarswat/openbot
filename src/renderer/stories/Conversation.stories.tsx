@@ -1085,7 +1085,6 @@ function MockedConversation(props: {
         }
       : {},
   );
-  if (props.liveVoice === "gemini") void mock.api.voice.setGeminiLiveKey({ key: "story-key" });
   const controller = createConversationController({ onTypingChange: props.args.onTypingChange });
   const previewUrls = new Set<string>();
   let storyFrameElement: HTMLDivElement | undefined;
