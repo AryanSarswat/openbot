@@ -336,6 +336,8 @@ try {
     assert.equal(await readText(alternative(named, htmlPart(page))), words);
     assert.equal(await readText(plainPart(`${page}\r\n${footer}`)), withFooter);
     assert.equal(await readText(mixed(plainPart(page), plainPart(footer))), withFooter);
+    const question = "Ann <ann@host.test> says that </html> is missing.";
+    assert.equal(await readText(plainPart(`<body><p>Shop</p></body>\n${question}`)), `Shop\n\n${question}`);
     assert.equal(
       await readText(mixed(plainPart(page), plainPart(footer), plainPart(footer))),
       `${withFooter}\n${footer}`,
@@ -362,6 +364,9 @@ try {
       "<me@host.test> wrote this.",
       `See this:\n${page}`,
       `<head>\n<script src="a.js"></script>\nThis does not work. This does:\n${page}`,
+      ...['<script src="a.js">', "<style>.a {}", "<title>Shop", "<!-- note", '<a href="x>link'].map(
+        (open) => `<html><body><h1>Shop</h1>${open}</body></html>\nWhy is it empty? Do I need </style> or -->?`,
+      ),
     ])
       assert.equal(await readText(plainPart(text)), text);
   });

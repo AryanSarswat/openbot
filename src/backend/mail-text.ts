@@ -29,10 +29,12 @@ export function plainAsHtml(text: string): string {
 const XML_DECLARATION = /^<\?xml\b[^>]*>\s*/iu;
 const PAGE_START = /^<(?:!doctype\s+html|html|head|body)(?=[\s>])[^>]*>\s*<\/?[a-z]/iu;
 const MAX_PAGES = 20;
-const PAGE_OPENING = /^(?:<!doctype\s+html(?=[\s>])[^>]*>\s*)?(?:<html(?=[\s>])[^>]*>)?/iu;
-const NEXT_OPENING = /<(?:!doctype\s+html|html)(?=[\s>])/iu;
-const HTML_CLOSING = /<\/html\s*>/iu;
-const BODY_CLOSING = /<\/body\s*>/iu;
+const OPEN_TAG = /<\/?[a-z]/iuy;
+const WHOLE_TAG = /<(!doctype|\/?[a-z][^\s/>]*)[^"'>]*(?:(?:"[^"]*"|'[^']*')[^"'>]*)*>/iuy;
+const PAGE_CLOSING = /<\/(?:html|body)\s*>/iu;
+const WRITTEN_ADDRESS = /@|^(?:https?|mailto):/u;
+const HIDES_ITS_TEXT =
+  /^(?:script|style|title|textarea|noscript|iframe|xmp|noembed|noframes|template|select|plaintext)$/u;
 
 function pageSource(text: string): string {
   const start = text.trimStart().replace(XML_DECLARATION, "");
@@ -43,13 +45,48 @@ export function startsAsHtmlPage(text: string): boolean {
   return PAGE_START.test(pageSource(text));
 }
 
+function matchAt(pattern: RegExp, text: string, at: number): RegExpExecArray | null {
+  pattern.lastIndex = at;
+  return pattern.exec(text);
+}
+
+function pageLength(text: string): number | null {
+  let bodyEnd: number | null = null;
+  let previous = "";
+  let at = text.indexOf("<");
+  while (at !== -1) {
+    let end = at + 1;
+    const tag = matchAt(WHOLE_TAG, text, at);
+    if (text.startsWith("<!--", at)) {
+      const close = text.indexOf("-->", at + 4);
+      if (close === -1) return bodyEnd;
+      end = close + 3;
+    } else if (tag) {
+      const name = (tag[1] ?? "").toLowerCase();
+      end = at + tag[0].length;
+      const opensAgain =
+        (name === "!doctype" && previous !== "") || (name === "html" && previous !== "" && previous !== "!doctype");
+      if (opensAgain || WRITTEN_ADDRESS.test(name)) return bodyEnd;
+      if (HIDES_ITS_TEXT.test(name)) {
+        const close = matchAt(new RegExp(`</${name}\\s*>`, "giu"), text, end);
+        if (!close) return bodyEnd;
+        end = close.index + close[0].length;
+      }
+      previous = name;
+    } else if (matchAt(OPEN_TAG, text, at)) return bodyEnd;
+    if (PAGE_CLOSING.test(text.slice(at + 1, end))) return bodyEnd;
+    if (previous === "/html") return end;
+    if (previous === "/body") bodyEnd ??= end;
+    at = text.indexOf("<", end);
+  }
+  return bodyEnd;
+}
+
 function firstPage(text: string): string | null {
-  if (!startsAsHtmlPage(text)) return null;
-  const closing = HTML_CLOSING.exec(text) ?? BODY_CLOSING.exec(text);
-  if (!closing) return null;
-  const page = text.slice(0, closing.index + closing[0].length);
-  const opensAgain = NEXT_OPENING.test(pageSource(page).replace(PAGE_OPENING, ""));
-  return opensAgain || !htmlToText(page) ? null : page;
+  const length = startsAsHtmlPage(text) ? pageLength(text) : null;
+  if (length === null) return null;
+  const page = text.slice(0, length);
+  return htmlToText(page) ? page : null;
 }
 
 export function htmlOfPlainPage(text: string): string | null {
