@@ -518,15 +518,15 @@ agent gets the value with a note. A navigation that did not arrive by then is st
 A page that sends requests all the time never has 100 ms without a request, so each action took the
 full 800 ms and then 150 ms (#43525). When such steady traffic was there before the action, requests
 that look like it hold the wait for at most 300 ms, and they do not start the 150 ms again. Traffic
-is steady when the same document had 20 request starts or ends in 2 seconds in which no agent action
-ran, with 3 or more in at least 3 of the 4 half seconds. One burst does not do that, and one short
+is steady when the same document started 10 requests in 2 seconds in which no agent action ran, with
+2 or more in at least 3 of the 4 half seconds. One burst does not do that, and one short
 stall of the computer does not prevent it. So a page load, the agent's own steps and a poll every 300 ms do not
 start it. `BrowserPageRequests` then keeps the patterns of these requests (host and path, with `*`
 for a path part that has a digit, and saves apart from reads) and the longest time that each one was
 open. It learns them again after each 2 seconds with no agent action. A request
 that the action starts keeps the normal wait, up to 800 ms, when its pattern is new, or when it is
 open 100 ms longer than usual. An open `POST`, `PUT` or `PATCH` and a new document always keep it.
-The state ends at a new document, or when fewer than 10 events in 2 seconds match the patterns. On
+The state ends at a new document, or when fewer than 10 starts and ends in 2 seconds match the patterns. On
 such a page, an agent can still read the page too early when an action asks for data at an address
 that the background traffic also uses, and that traffic is usually as slow as the answer.
 

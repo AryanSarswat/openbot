@@ -3,11 +3,11 @@ const SENDING_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
 const REQUEST_KEEP_MS = 60_000;
 const FINISHED_PRUNE_SIZE = 256;
 const STEADY_TRAFFIC_MS = 2_000;
-const STEADY_TRAFFIC_EVENTS = 20;
+const STEADY_TRAFFIC_STARTS = 10;
 const STEADY_TRAFFIC_KEEP_EVENTS = 10;
 const STEADY_SLICE_MS = 500;
 const STEADY_SLICES = 3;
-const STEADY_SLICE_EVENTS = 3;
+const STEADY_SLICE_STARTS = 2;
 const USUAL_OPEN_MARGIN_MS = 100;
 const TRAFFIC_KEEP_MS = 5_000;
 
@@ -38,6 +38,7 @@ interface TrafficEvent {
   readonly at: number;
   readonly pattern: string;
   readonly openMs: number;
+  readonly starts: boolean;
 }
 
 type UsualOpenMs = ReadonlyMap<string, number>;
@@ -76,7 +77,7 @@ export class BrowserPageRequests {
     const awaited = sends || redirectsAwaited || details.resourceType === "mainFrame";
     const request = { url: details.url, pattern: trafficPattern(details.url, awaited), startedAt: now, awaited };
     requests.open.set(details.id, request);
-    noteTraffic(requests, request, now);
+    noteTraffic(requests, request, now, true);
     if (!sends) return;
     requests.sending.add(details.id);
     requests.sentAt = now;
@@ -92,7 +93,7 @@ export class BrowserPageRequests {
     const now = Date.now();
     requests.open.delete(details.id);
     requests.finished.set(request.url, now);
-    noteTraffic(requests, request, now);
+    noteTraffic(requests, request, now, false);
     if (requests.finished.size > FINISHED_PRUNE_SIZE) pruneFinished(requests.finished, now);
   }
 
@@ -177,10 +178,10 @@ function trafficPattern(url: string, awaited: boolean): string {
   );
 }
 
-function noteTraffic(requests: ContentsRequests, request: OpenRequest, now: number): void {
+function noteTraffic(requests: ContentsRequests, request: OpenRequest, now: number, starts: boolean): void {
   requests.changedAt = now;
   const { traffic } = requests;
-  traffic.push({ at: now, pattern: request.pattern, openMs: now - request.startedAt });
+  traffic.push({ at: now, pattern: request.pattern, openMs: now - request.startedAt, starts });
   while (now - (traffic[0]?.at ?? now) > TRAFFIC_KEEP_MS) traffic.shift();
 }
 
@@ -209,14 +210,15 @@ function isSpread(events: readonly TrafficEvent[], from: number): boolean {
     const slice = Math.floor((event.at - from) / STEADY_SLICE_MS);
     slices.set(slice, (slices.get(slice) ?? 0) + 1);
   }
-  return [...slices.values()].filter((count) => count >= STEADY_SLICE_EVENTS).length >= STEADY_SLICES;
+  return [...slices.values()].filter((count) => count >= STEADY_SLICE_STARTS).length >= STEADY_SLICES;
 }
 
 function backgroundBefore(requests: ContentsRequests, actionStartedAt: number): UsualOpenMs | undefined {
   const from = actionStartedAt - STEADY_TRAFFIC_MS;
   if (from < Math.max(requests.documentSince, requests.actionSettledAt)) return undefined;
   const events = requests.traffic.filter((event) => event.at >= from && event.at < actionStartedAt);
-  if (events.length < STEADY_TRAFFIC_EVENTS || !isSpread(events, from)) return undefined;
+  const starts = events.filter((event) => event.starts);
+  if (starts.length < STEADY_TRAFFIC_STARTS || !isSpread(starts, from)) return undefined;
   const usual = new Map<string, number>();
   const note = (pattern: string, openMs: number) => usual.set(pattern, Math.max(usual.get(pattern) ?? 0, openMs));
   for (const event of events) note(event.pattern, event.openMs);
