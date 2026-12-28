@@ -30,7 +30,7 @@ export interface AssistantDesktopOptions {
     | "releaseSession"
     | "finishActions"
   > &
-    Partial<Pick<RemoteComputerUse, "browserState">>;
+    Partial<Pick<RemoteComputerUse, "browserState" | "browserCdp">>;
   nativeButtons?: () => boolean;
   frontmostApp?: (pid: number) => boolean;
   wheelReversed?: (pid: number) => Effect.Effect<boolean>;
@@ -144,7 +144,10 @@ const permissionRequest = () => new Error(sourceText("error.computerUse.permissi
 export const promptInTheWay = () => new Error(sourceText("error.computerUse.promptInTheWay"));
 const KEPT_WIDTH_MS = 30_000;
 const BROWSER_CONTEXT_MS = 2_000;
+const BROWSER_MISS_MS = 30_000;
 const MAX_BROWSER_TABS = 12;
+const chromiumBrowser =
+  /^(?:google chrome(?: (?:beta|dev|canary|for testing))?|chrome|chromium|arc|dia|comet|brave|brave browser|microsoft edge(?: (?:beta|dev|canary))?|msedge|opera|vivaldi)$/iu;
 
 function safeBrowserUrl(raw: unknown): string | undefined {
   if (typeof raw !== "string" || !URL.canParse(raw)) return undefined;
@@ -157,27 +160,60 @@ function safeBrowserUrl(raw: unknown): string | undefined {
   return redactSecrets(parsed.toString()).slice(0, 240);
 }
 
-function parseBrowserContext(raw: unknown): AssistantBrowserContext | null {
+interface BrowserTargetBinding {
+  targetId: string;
+  activeTabId: string | null;
+  tabs: Map<number, string>;
+}
+
+const READ_PAGE_EXPRESSION =
+  "(document.body && typeof document.body.innerText === 'string' ? document.body.innerText : '').replace(/\\s+/g, ' ').trim().slice(0, 4000)";
+
+function parseBrowserContext(raw: unknown): {
+  context: AssistantBrowserContext;
+  binding: BrowserTargetBinding | null;
+} | null {
   if (!isDynamicRecord(raw) || !Array.isArray(raw.tabs)) return null;
-  const tabs: Array<{ title: string; active: boolean }> = [];
+  const tabs: Array<{ id: number; title: string; active: boolean }> = [];
+  const bindingTabs = new Map<number, string>();
+  const targetId = typeof raw.target_id === "string" && raw.target_id.trim() ? raw.target_id : null;
   let activeUrl: string | undefined;
   let activeTitle: string | undefined;
+  let activeTabId: string | null = null;
   for (const entry of raw.tabs) {
     if (!isDynamicRecord(entry)) continue;
     const title = typeof entry.title === "string" ? redactSecrets(entry.title.trim()).slice(0, 100) : "";
     const active = entry.active === true;
+    const rawTabId = typeof entry.tab_id === "string" && entry.tab_id.trim() ? entry.tab_id : null;
     if (active) {
       activeUrl = safeBrowserUrl(entry.url);
       if (title) activeTitle = title;
+      if (rawTabId) activeTabId = rawTabId;
     }
-    if (title && tabs.length < MAX_BROWSER_TABS) tabs.push({ title, active });
+    if (title && tabs.length < MAX_BROWSER_TABS) {
+      const id = tabs.length + 1;
+      tabs.push({ id, title, active });
+      if (rawTabId) bindingTabs.set(id, rawTabId);
+    }
   }
   if (!activeUrl && !tabs.length) return null;
   return {
-    ...(activeUrl ? { url: activeUrl } : {}),
-    ...(activeTitle ? { title: activeTitle } : {}),
-    ...(tabs.length ? { tabs } : {}),
+    context: {
+      ...(activeUrl ? { url: activeUrl } : {}),
+      ...(activeTitle ? { title: activeTitle } : {}),
+      ...(tabs.length ? { tabs } : {}),
+    },
+    binding: targetId ? { targetId, activeTabId, tabs: bindingTabs } : null,
   };
+}
+
+function extractCdpString(raw: unknown): string | null {
+  if (!isDynamicRecord(raw)) return null;
+  const outer = isDynamicRecord(raw.result) ? raw.result : raw;
+  const inner = isDynamicRecord(outer.result) ? outer.result : outer;
+  if (typeof inner.value === "string") return inner.value;
+  if (typeof raw.value === "string") return raw.value;
+  return null;
 }
 function missingScreenshot({ message }: { message: string }) {
   return message.includes("get_window_state(") && /screenshot/iu.test(message);
@@ -266,7 +302,12 @@ export class ScreenAssistantDesktop {
   readonly #options: AssistantDesktopOptions;
   #agent: RemoteComputerUseAgent;
   #scrollSize: (PreparedClick & { expires: number; reversed: boolean }) | null = null;
-  #browserCache: { key: string; value: AssistantBrowserContext | null; expires: number } | null = null;
+  #browserCache: {
+    key: string;
+    value: AssistantBrowserContext | null;
+    binding: BrowserTargetBinding | null;
+    expires: number;
+  } | null = null;
   #keptWidth: (PreparedClick & { expires: number }) | null = null;
   #passedPopover: number | null = null;
   #coveredAreas: Rectangle[] = [];
@@ -738,14 +779,40 @@ export class ScreenAssistantDesktop {
     this: ScreenAssistantDesktop,
     target: AssistantTarget,
   ) {
-    if (!this.#options.driver.browserState || !isBrowserWindow(target) || !this.available()) return null;
+    if (!this.#options.driver.browserState || !chromiumBrowser.test(target.appName.trim()) || !this.available())
+      return null;
     const key = `${target.pid}:${target.windowId}:${target.title}`;
     if (this.#browserCache && this.#browserCache.key === key && this.#browserCache.expires > performance.now())
       return this.#browserCache.value;
     const raw = yield* this.#options.driver.browserState(this.#agent, target.pid, target.windowId);
-    const value = parseBrowserContext(raw);
-    this.#browserCache = { key, value, expires: performance.now() + BROWSER_CONTEXT_MS };
+    const parsed = parseBrowserContext(raw);
+    const value = parsed?.context ?? null;
+    this.#browserCache = {
+      key,
+      value,
+      binding: parsed?.binding ?? null,
+      expires: performance.now() + (value ? BROWSER_CONTEXT_MS : BROWSER_MISS_MS),
+    };
     return value;
+  }).bind(this);
+
+  readonly readBrowserPage = Effect.fn("ScreenAssistant.readBrowserPage")(function* (
+    this: ScreenAssistantDesktop,
+    target: AssistantTarget,
+  ) {
+    if (!this.#options.driver.browserCdp || !isBrowserWindow(target) || !this.available()) return null;
+    yield* this.browserContext(target);
+    const binding = this.#browserCache?.binding;
+    if (!binding?.activeTabId) return null;
+    const raw = yield* this.#options.driver.browserCdp(
+      this.#agent,
+      binding.targetId,
+      binding.activeTabId,
+      "Runtime.evaluate",
+      { expression: READ_PAGE_EXPRESSION, returnByValue: true },
+    );
+    const text = extractCdpString(raw);
+    return text ? redactSecrets(text).slice(0, 4000) : null;
   }).bind(this);
 
   readonly navigationWithoutField = Effect.fn("ScreenAssistant.navigationWithoutField")(function* (
@@ -812,7 +879,7 @@ export class ScreenAssistantDesktop {
     const scrollSize = shortcut && action.kind === "scroll" ? this.#scrollSize : null;
     this.#scrollSize = null;
     if (action.kind === "wait") return yield* Effect.sleep(action.ms);
-    if (action.kind === "inspect") return;
+    if (action.kind === "inspect" || action.kind === "readPage") return;
     if (action.kind === "launch" || action.kind === "focus")
       return yield* this.#activate(action.app, action.kind === "launch");
     if (action.kind === "open") {
@@ -895,6 +962,30 @@ export class ScreenAssistantDesktop {
         return yield* Effect.fail(refused());
       yield* this.#call("type_text", { ...input, text: action.text, literal: true });
       return current;
+    }
+    if (action.kind === "tab") {
+      const binding = this.#browserCache?.binding;
+      const tabId = binding?.tabs.get(action.id);
+      if (binding && tabId && this.#options.driver.browserCdp) {
+        const result = yield* this.#options.driver.browserCdp(
+          this.#agent,
+          binding.targetId,
+          tabId,
+          "Page.bringToFront",
+          {},
+        );
+        if (result !== null) {
+          this.#browserCache = null;
+          return current;
+        }
+      }
+      if (action.id <= 8) {
+        const modifier = process.platform === "darwin" ? "cmd" : "ctrl";
+        yield* this.#call("press_key", { ...input, key: String(action.id), modifiers: [modifier] });
+        this.#browserCache = null;
+        return current;
+      }
+      return yield* Effect.fail(refused());
     }
     if (action.kind === "menu") {
       if (shortcut && (yield* (this.#options.menus ?? macAppMenus).press(pid, action.path))) return current;

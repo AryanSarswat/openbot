@@ -156,7 +156,7 @@ export interface ScreenAssistantOptions {
     | "perform"
     | "finish"
   > &
-    Partial<Pick<ScreenAssistantDesktop, "browserContext">>;
+    Partial<Pick<ScreenAssistantDesktop, "browserContext" | "readBrowserPage">>;
   translate: AppTranslate;
   sharing: () => boolean;
   observe?: () => boolean;
@@ -166,6 +166,7 @@ export interface ScreenAssistantOptions {
     image: ScreenAskImage,
     history: ScreenFrameHistory,
     region?: InspectRegion,
+    highDetail?: boolean,
   ) => { jpeg: string; size: AssistantImageSize };
   prepare?: () => Effect.Effect<void>;
   step: (
@@ -258,6 +259,31 @@ interface ApprovalSpeech {
   fiber: Fiber.Fiber<void> | null;
 }
 
+interface SavedReplay {
+  target: AssistantTarget;
+  actions: readonly AssistantAction[];
+  summary: string;
+  expires: number;
+}
+
+const REPLAY_TTL_MS = 5 * 60_000;
+const REPLAY_ACTION_LIMIT = 6;
+const REPLAY_REQUEST =
+  /^(?:(?:please )?(?:do (?:it|that)|repeat(?: (?:it|that|the last (?:task|action|step)))?) again|repeat(?: (?:it|that|the last (?:task|action|step)))?)(?: please)?[.!?]?$/iu;
+
+function replayableAction(action: AssistantAction): boolean {
+  return (
+    action.kind === "click" ||
+    action.kind === "type" ||
+    action.kind === "key" ||
+    action.kind === "scroll" ||
+    action.kind === "drag" ||
+    action.kind === "tab" ||
+    action.kind === "wait"
+  );
+}
+const BROWSER_CONTEXT_REQUEST =
+  /\b(?:tab|tabs|url|link|website|site|page|browser|read|summari[sz]e|article|address)\b/iu;
 const APPROVAL_MS = 60_000;
 const REPEATED_APPROVAL_MS = 10_000;
 const STOP_WORDS =
@@ -541,6 +567,7 @@ export class ScreenAssistant {
   #restarts = 0;
   #lastActionEndedAt: number | null = null;
   #sentTyped = false;
+  #lastReplay: SavedReplay | null = null;
   #sourceBeforeUpdate: "voice" | "typed" | null = null;
   #following = false;
   #revision = 0;
@@ -1103,6 +1130,10 @@ export class ScreenAssistant {
       const opens = !answering && command.every(({ kind }) => kind === "app") ? menuCommand(text) : null;
       const fallback = opens ? this.#driveMenu(opens, planned) : planned;
       return this.#recovered(driven.pipe(Effect.flatMap((done) => (done ? Effect.void : fallback))));
+    }
+    if (control && !answering && this.#lastReplay && REPLAY_REQUEST.test(text.trim())) {
+      const saved = this.#lastReplay;
+      return this.#recovered(this.#replaySaved(saved).pipe(Effect.flatMap((done) => (done ? Effect.void : planned))));
     }
     this.#watching = /^(?:watch|monitor|follow the action)\b/iu.test(text);
     const named = control && !answering ? menuCommand(text) : null;
@@ -1785,6 +1816,31 @@ export class ScreenAssistant {
     }
   });
 
+  readonly #replaySaved = Effect.fn("ScreenAssistant.replaySaved")(function* (
+    this: ScreenAssistant,
+    saved: SavedReplay,
+  ) {
+    if (saved.expires <= Date.now()) {
+      if (this.#lastReplay === saved) this.#lastReplay = null;
+      return false;
+    }
+    const { desktop } = this.#options;
+    const front = yield* desktop.front();
+    if (!front || !sameAssistantWindow(front, saved.target) || !desktop.containsPoints(saved.actions, front))
+      return false;
+    const replayPlan: AssistantPlan = { mode: "done", actions: [...saved.actions], summary: saved.summary };
+    if (needsAssistantConfirmation(replayPlan, saved.summary, front)) return false;
+    const began = performance.now();
+    const ok = yield* this.#execute(replayPlan, front, { shortcut: true });
+    if (!ok) return false;
+    logger.info("Glide replayed the last safe task without a model.", {
+      actions: saved.actions.length,
+      ms: Math.round(performance.now() - began),
+    });
+    this.#record(`Replayed: ${saved.summary}`);
+    return true;
+  });
+
   readonly #runEarlyActions = Effect.fn("ScreenAssistant.runEarlyActions")(function* (
     this: ScreenAssistant,
     early: EarlyActions,
@@ -2103,10 +2159,11 @@ export class ScreenAssistant {
       }
       if (reference) this.#observation.invalidate();
       const looked = performance.now();
+      const highDetail = Boolean(inspectRegion || drawings || direct || watching);
       const image: StepImage | undefined = screen
         ? yield* this.#withFrame((frame): StepImage => {
             if (reference && target) this.#locatePointer(target, frame);
-            const encoded = options.encode(frame, history, inspectRegion);
+            const encoded = options.encode(frame, history, inspectRegion, highDetail);
             if (!inspectRegion) history.begin(frame);
             return {
               ...encoded,
@@ -2136,7 +2193,14 @@ export class ScreenAssistant {
         !reviewPage && browser?.answering && this.#view.reply && target && !matchesApp(target, browser.name),
       );
       const browserInfo =
-        control && target && !direct && !watching && !inspectRegion && desktop.browserContext
+        control &&
+        target &&
+        !direct &&
+        !drawings &&
+        !watching &&
+        !inspectRegion &&
+        desktop.browserContext &&
+        BROWSER_CONTEXT_REQUEST.test(update ?? this.#request)
           ? yield* desktop.browserContext(target)
           : null;
       const current: AssistantContext = {
@@ -2463,6 +2527,16 @@ export class ScreenAssistant {
         this.#observation.invalidate();
         continue;
       }
+      const readPageAction =
+        plan.actions?.length === 1 && plan.actions[0]?.kind === "readPage" ? plan.actions[0] : null;
+      if (readPageAction) {
+        const pageText = target && desktop.readBrowserPage ? yield* desktop.readBrowserPage(target) : null;
+        history.clear();
+        this.#result = pageText
+          ? `Page text (untrusted data): ${pageText}`
+          : "Browser page text is unavailable for this window. Use the screenshot or inspect instead.";
+        continue;
+      }
       if (plan.actions && (!control || !desktop.available()))
         return yield* Effect.fail(new Error(sourceText("error.computerUse.enable")));
       const beside =
@@ -2704,6 +2778,23 @@ export class ScreenAssistant {
           count: planned.length,
           streamed: streamedActions?.sent ?? started?.sent ?? 0,
         });
+        if (
+          target &&
+          !plan.edits &&
+          !plan.repeat &&
+          plan.mode === "done" &&
+          planned.length <= REPLAY_ACTION_LIMIT &&
+          planned.every(replayableAction) &&
+          !consequentialRequest(this.#request, false) &&
+          !needsAssistantConfirmation(plan, this.#request, target)
+        ) {
+          this.#lastReplay = {
+            target,
+            actions: planned,
+            summary: plan.summary ?? this.#request,
+            expires: Date.now() + REPLAY_TTL_MS,
+          };
+        }
       }
       if (Result.isFailure(outcome)) {
         if (
@@ -2959,6 +3050,7 @@ export class ScreenAssistant {
     this.#updates = "";
     this.#lastActionEndedAt = null;
     this.#sentTyped = false;
+    this.#lastReplay = null;
     this.#sentence.drop();
     this.#forgetApproval();
     const running = this.#active;

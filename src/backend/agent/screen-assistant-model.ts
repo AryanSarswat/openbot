@@ -40,6 +40,8 @@ const actionChoices = [
   object({ kind: kind("menu"), path: strings }),
   object({ kind: kind("frame"), ...position, ...end }),
   object({ kind: kind("inspect"), ...position, ...end }),
+  object({ kind: kind("tab"), id: integer }),
+  object({ kind: kind("readPage") }),
   object({ kind: kind("wait"), ms: integer }),
 ];
 

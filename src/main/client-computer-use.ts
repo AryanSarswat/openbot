@@ -317,6 +317,30 @@ export class RemoteComputerUse {
     );
   }
 
+  browserCdp(
+    agent: RemoteComputerUseAgent,
+    targetId: string,
+    tabId: string,
+    method: string,
+    params: DynamicRecord = {},
+  ) {
+    return this.#invoke(agent, "browser_cdp", {
+      target_id: targetId,
+      tab_id: tabId,
+      method,
+      params,
+    }).pipe(
+      Effect.map((answer) =>
+        answer.ok && isDynamicRecord(answer.result) && answer.result.isError !== true
+          ? answer.result.structuredContent
+          : null,
+      ),
+      Effect.timeoutOption(3_000),
+      Effect.map((option) => (option._tag === "Some" ? option.value : null)),
+      Effect.catch(() => Effect.succeed(null)),
+    );
+  }
+
   windowWidth(agent: RemoteComputerUseAgent, pid: number, windowId: number) {
     return this.#invoke(agent, "get_window_state", {
       pid,

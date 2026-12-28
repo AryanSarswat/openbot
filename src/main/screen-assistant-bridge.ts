@@ -69,7 +69,7 @@ const logger = createOpenBotLogger("screen-assistant");
 const REPLY_CLOSE_MS = 400;
 const CURSOR_REST_MS = 2_000;
 
-function encodeDisplay(image: ScreenAskImage, history: ScreenFrameHistory, region?: InspectRegion) {
+function encodeDisplay(image: ScreenAskImage, history: ScreenFrameHistory, region?: InspectRegion, highDetail = false) {
   const frame = region ? image : history.appendTo(image);
   const { bgra, width, height } = frame;
   try {
@@ -89,11 +89,18 @@ function encodeDisplay(image: ScreenAskImage, history: ScreenFrameHistory, regio
       totalHeight = logicalHeight;
     }
     const sourceSize = source.getSize();
-    for (const [limit, quality] of [
-      [1440, 75],
-      [1280, 56],
-      [960, 42],
-    ] as const) {
+    const tiers: readonly (readonly [number, number])[] =
+      region || highDetail
+        ? [
+            [1440, 75],
+            [1280, 56],
+            [960, 42],
+          ]
+        : [
+            [1152, 62],
+            [960, 48],
+          ];
+    for (const [limit, quality] of tiers) {
       const resize = sourceSize.width > sourceSize.height ? { width: limit } : { height: limit };
       const scaled =
         Math.max(sourceSize.width, sourceSize.height) > limit ? source.resize({ ...resize, quality: "good" }) : source;

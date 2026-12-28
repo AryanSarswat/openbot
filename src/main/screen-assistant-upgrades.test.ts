@@ -415,7 +415,7 @@ describe("Glide upgrades", () => {
     });
   });
 
-  it("extracts redacted browser URL and tabs from get_browser_state", async () => {
+  it("extracts redacted browser URL and tabs from get_browser_state and supports CDP tab switch and readPage", async () => {
     const target = {
       pid: 42,
       windowId: 7,
@@ -423,6 +423,7 @@ describe("Glide upgrades", () => {
       bounds: { x: 0, y: 0, width: 1200, height: 800 },
       title: "Docs",
     };
+    const cdpCalls: Array<{ targetId: string; tabId: string; method: string }> = [];
     const desktop = new ScreenAssistantDesktop({
       driver: {
         available: () => true,
@@ -433,17 +434,35 @@ describe("Glide upgrades", () => {
           Effect.succeed({
             target_id: "t1",
             tabs: [
-              { tab_id: "1", title: "Docs", url: "https://user:pass@example.com/guide?token=abc", active: true },
-              { tab_id: "2", title: "Inbox", url: "https://mail.example.com", active: false },
+              { tab_id: "tab-a", title: "Docs", url: "https://user:pass@example.com/guide?token=abc", active: true },
+              { tab_id: "tab-b", title: "Inbox", url: "https://mail.example.com", active: false },
             ],
           }),
+        browserCdp: (_agent, targetId, tabId, method) => {
+          cdpCalls.push({ targetId, tabId, method });
+          if (method === "Runtime.evaluate")
+            return Effect.succeed({ result: { value: "Account status OK token=secret123456" } });
+          return Effect.succeed({ ok: true });
+        },
         call: () => Effect.succeed({ text: "", image: null }),
         launchApp: () => Effect.succeed(null),
         stop: () => Effect.succeed(false),
         releaseSession: () => Effect.void,
         finishActions: () => undefined,
       },
-      windows: () => Effect.succeed([]),
+      windows: () =>
+        Effect.succeed({
+          windows: [
+            {
+              pid: target.pid,
+              window_id: target.windowId,
+              app_name: target.appName,
+              title: target.title,
+              bounds: target.bounds,
+              z_index: 0,
+            },
+          ],
+        }),
       toDesktop: (r) => r,
       fromDesktop: (r) => r,
       coveringWindows: () => new Set(),
@@ -455,8 +474,20 @@ describe("Glide upgrades", () => {
     const info = await Effect.runPromise(desktop.browserContext(target));
     expect(info?.url).toBe("https://example.com/guide?token=[redacted]");
     expect(info?.tabs).toEqual([
-      { title: "Docs", active: true },
-      { title: "Inbox", active: false },
+      { id: 1, title: "Docs", active: true },
+      { id: 2, title: "Inbox", active: false },
     ]);
+
+    const readText = await Effect.runPromise(desktop.readBrowserPage(target));
+    expect(readText).toContain("Account status OK");
+    expect(readText).not.toContain("secret123456");
+
+    await Effect.runPromise(desktop.perform({ kind: "tab", id: 2 }, target));
+    expect(cdpCalls.some((call) => call.method === "Page.bringToFront" && call.tabId === "tab-b")).toBe(true);
+
+    const parsedTab = assistantPlan(JSON.stringify({ mode: "done", actions: [["tab", 2]], summary: "Switch tab" }));
+    expect(parsedTab?.actions).toEqual([{ kind: "tab", id: 2 }]);
+    const parsedRead = assistantPlan(JSON.stringify({ mode: "continue", actions: [["readPage"]] }));
+    expect(parsedRead?.actions).toEqual([{ kind: "readPage" }]);
   });
 });
