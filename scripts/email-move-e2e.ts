@@ -28,43 +28,13 @@ interface Behavior {
   refusesFetchAfterMove: boolean;
 }
 
-interface MessagePart {
-  type: "plain" | "html";
-  text: string;
-  name?: string;
-}
-
 interface Message {
   flags: string;
-  kind: "alternative" | "mixed";
-  parts: MessagePart[];
+  source: string;
 }
 
-function sourceOf({ kind, parts }: Message): string {
-  const body = ({ type, text, name }: MessagePart) =>
-    `Content-Type: text/${type}; charset=utf-8${name ? `; name="${name}"` : ""}\r\n\r\n${text}`;
-  const [only] = parts;
-  if (only && parts.length === 1) return body(only);
-  const inner = parts.map((part) => `--A\r\n${body(part)}\r\n`).join("");
-  return `Content-Type: multipart/${kind}; boundary="A"\r\n\r\n${inner}--A--\r\n`;
-}
-
-function structureOf({ kind, parts }: Message): string {
-  const inner = parts.map(
-    ({ type, text, name }) =>
-      `("TEXT" "${type}" ("CHARSET" "utf-8"${name ? ` "NAME" "${name}"` : ""}) NIL NIL "8BIT" ${text.length} ${text.split("\n").length})`,
-  );
-  return inner.length === 1 ? inner.join("") : `(${inner.join("")} "${kind}")`;
-}
-
-function fetchedContent(message: Message, request: string): string {
-  const literal = (name: string, text: string) => `${name} {${text.length}}\r\n${text}`;
-  const source = sourceOf(message);
-  const items = [`FLAGS (${message.flags})`, `RFC822.SIZE ${source.length}`, `BODYSTRUCTURE ${structureOf(message)}`];
-  if (request.includes("BODY.PEEK[]")) items.push(literal("BODY[]<0>", source));
-  for (const [index, part] of message.parts.entries())
-    if (request.includes(`BODY.PEEK[${index + 1}]`)) items.push(literal(`BODY[${index + 1}]<0>`, part.text));
-  return ` ${items.join(" ")}`;
+function fetchedContent({ flags, source }: Message): string {
+  return ` FLAGS (${flags}) RFC822.SIZE ${source.length} BODY[]<0> {${source.length}}\r\n${source}`;
 }
 
 const USUAL: Behavior = { confirmsMoves: true, ignoresMoves: false, refusesFetchAfterMove: false };
@@ -103,7 +73,7 @@ class MailServer {
     let open: FolderName = "INBOX";
     let view: number[] = [];
     let moved = false;
-    const write = (line: string) => socket.write(`${line}\r\n`);
+    const write = (line: string) => socket.write(`${line}\r\n`, "latin1");
     const answer = (line: string) => {
       const [tag = "", ...words] = line.split(" ");
       const command = words[0]?.toUpperCase() === "UID" ? `UID ${words[1]?.toUpperCase()}` : words[0]?.toUpperCase();
@@ -133,7 +103,7 @@ class MailServer {
         for (const [index, uid] of view.entries()) {
           if (!wanted.has(uid)) continue;
           const message = this.messages.get(uid);
-          const content = message ? fetchedContent(message, line) : "";
+          const content = message ? fetchedContent(message) : "";
           write(`* ${index + 1} FETCH (UID ${uid}${content})`);
         }
       }
@@ -228,12 +198,22 @@ async function move(
   );
 }
 
-async function readText(
-  parts: MessagePart[],
-  { flags = "", kind = "alternative" }: Partial<Pick<Message, "flags" | "kind">> = {},
-): Promise<string | null> {
+function plainPart(text: string, charset = "; charset=utf-8"): string {
+  return `Content-Type: text/plain${charset}\r\n\r\n${text}`;
+}
+
+function htmlPart(text: string): string {
+  return `Content-Type: text/html; charset=utf-8\r\n\r\n${text}`;
+}
+
+function multipart(kind: "alternative" | "mixed", parts: string[]): string {
+  const inner = parts.map((part) => `--A\r\n${part}\r\n`).join("");
+  return `Content-Type: multipart/${kind}; boundary="A"\r\n\r\n${inner}--A--\r\n`;
+}
+
+async function readText(source: string, flags = ""): Promise<string | null> {
   mail.reset({ INBOX: [1] });
-  mail.messages.set(1, { flags, kind, parts });
+  mail.messages.set(1, { flags, source });
   return Effect.runPromise(
     Effect.gen(function* () {
       const client = yield* connectImap({ account, password: "move-password" }, false);
@@ -302,25 +282,40 @@ try {
     assert.deepEqual(await move("Junk", [1], "Junk"), { refs: [{ folderPath: "Junk", uid: 1 }] });
     assert.deepEqual(mail.commands, []);
   });
-  await step("a page in the plain text part reads as words, and a draft or a sentence stays as written", async () => {
+  await step("a page in the plain text part reads as words", async () => {
     const styles = ".row { color: #333; }\r\n".repeat(200);
     const pageOf = (words: string) =>
       `<!DOCTYPE html><html><head><style>${styles}</style></head><body>${words}</body></html>`;
     const page = pageOf("<p>Your parcel arrives on Friday.</p>");
-    const plain = (text: string): MessagePart => ({ type: "plain", text });
-    const html = (text: string): MessagePart => ({ type: "html", text });
     const words = "Your parcel arrives on Friday.";
-    const mixed = { kind: "mixed" } as const;
     const footer = "Leave: <https://list.test/u>\nThank you";
-    assert.equal(await readText([plain(page)]), words);
-    assert.equal(await readText([plain(pageOf("<p>Code 0000</p>")), html(page)]), words);
-    assert.equal(await readText([plain(page), html("<html><body></body></html>")]), words);
-    assert.equal(await readText([plain(page), html("<p>Shop list</p>")], mixed), `${words}\nShop list`);
-    assert.equal(await readText([plain(page), plain(footer)], mixed), `${words}\n${footer}`);
-    assert.equal(await readText([{ ...plain(page), name: "body.html" }]), words);
-    assert.equal(await readText([plain(page)], { flags: "\\Draft" }), page.replaceAll("\r\n", "\n"));
-    for (const text of ["<body> tags are missing on our site.", "<me@host.test> wrote this.", `See this:\n${page}`])
-      assert.equal(await readText([plain(text)]), text.replaceAll("\r\n", "\n"));
+    const other = pageOf("<p>Code 0000</p>");
+    assert.equal(await readText(plainPart(page)), words);
+    assert.equal(await readText(`Subject: No type\r\n\r\n${page}`), words);
+    assert.equal(await readText(plainPart(page, '; name="body.html"')), words);
+    assert.equal(await readText(plainPart(`${page}\r\n${footer}`)), `${words}\n\n${footer}`);
+    assert.equal(await readText(multipart("alternative", [plainPart(other), htmlPart(page)])), words);
+    const empty = htmlPart("<html><body></body></html>");
+    assert.equal(await readText(multipart("alternative", [plainPart(page), empty])), words);
+    const list = await readText(multipart("mixed", [plainPart(page), htmlPart("<p>Shop list</p>")]));
+    assert.deepEqual(list?.split(/\n+/u), [words, "Shop list"]);
+    assert.equal(await readText(multipart("mixed", [plainPart(page), plainPart(footer)])), `${words}\n\n${footer}`);
+    assert.equal(await readText(plainPart(pageOf("<p>arriv\xe9 \xe0 Orl\xe9ans</p>"), "")), "arrivé à Orléans");
+  });
+  await step("a draft, a sentence and a piece of code stay as written", async () => {
+    const page = "<html><body><p>My own code</p></body></html>";
+    assert.equal(await readText(plainPart(page), "\\Draft"), page);
+    for (const text of [
+      "<body> tags are missing on our site.",
+      "<body> tags are missing on our site, see <https://site.test/a>.",
+      "<body> and </body> tags are broken on our site.\nPlease call me on Monday.",
+      "<head> section of our site is missing the title.\n\nAnn <ann@host.test>",
+      '<head>\n<script src="a.js"></script>\nI pasted this code and nothing shows. Can you help?',
+      "<!DOCTYPE html> is missing in the <head> of our page.",
+      "<me@host.test> wrote this.",
+      `See this:\n${page}`,
+    ])
+      assert.equal(await readText(plainPart(text)), text);
   });
   passed = true;
 } finally {

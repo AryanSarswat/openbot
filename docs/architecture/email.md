@@ -556,15 +556,15 @@ their client sees.
   peer ignores both fields.
   When a thread is larger than one WebRTC frame, the host first removes `html` and `inline` from the
   oldest messages, and then removes messages. Such a message shows its plain text.
-- Some senders put an HTML page in the `text/plain` part, or give no content type. When the plain
-  text starts with `<!doctype html`, `<html`, `<head` or `<body` (after spaces, comments and an XML declaration) and has
-  a second tag (`isHtmlPage` in `src/backend/mail-text.ts`), the host reads the message as an HTML
-  mail. It reads the parts one by one (`withPagesAsHtml`): a page gives its readable text and its
-  HTML, but the `text/html` part of the same `multipart/alternative` is used instead when it has
-  words. Other plain text parts stay plain text. When the parts do not cover the body (a text part
-  with a file name, or a forwarded message inside), the host converts the text of the full parse
-  instead (`withPageAsHtml`). The list preview reads the same HTML. A draft keeps its text, because
-  the composer edits it.
+- Some senders put an HTML page in the `text/plain` part, or give no content type. The plain text is
+  a page (`htmlOfPlainPage` in `src/backend/mail-text.ts`) when it starts with `<!doctype html`,
+  `<html`, `<head` or `<body` (after spaces, comments and an XML declaration), has the next tag
+  directly after that, has a closing `</html>` or `</body>`, and gives words. The host then reads
+  the message as an HTML mail: `text` has the words of the page, and the text after the page stays
+  as written. When the `text/html` part has other words, the host uses that part, also when the page
+  is not closed. A sentence or a piece of code that is not a full page does not change. The list
+  preview uses the same rule on the first 16 KB. A draft keeps its text, because the composer edits
+  it.
 - Desktop, web and mobile clean the HTML again with `packages/brand/src/email-html.ts`. This removes
   scripts, frames, forms, embedded objects, SVG, `meta`, `base` and `link`, all `on*` attributes, and
   each link that is not `http`, `https` or `mailto`. Each client shows the HTML in an `iframe` with

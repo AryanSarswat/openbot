@@ -1,4 +1,4 @@
-import { decodeEntities, replaceTags, withoutComments, withoutElements } from "./html-text";
+import { decodeEntities, escapeHtml, replaceTags, withoutComments, withoutElements } from "./html-text";
 
 const BLOCK_TAGS =
   /<\s*(?:\/\s*)?(?:p|div|br|tr|li|ul|ol|table|h[1-6]|blockquote|section|article|header|footer|hr|pre)\b[^>]*>/giu;
@@ -22,13 +22,28 @@ export function htmlToText(html: string): string {
   );
 }
 
-const HTML_PAGE_START = /^<(?:!doctype\s+html|html|head|body)(?=[\s>])[^>]*>[\s\S]*?<\/?[a-z]/iu;
+export function plainAsHtml(text: string): string {
+  return `<div>${escapeHtml(text).replace(/\r?\n/gu, "<br>")}</div>`;
+}
 
 const XML_DECLARATION = /^<\?xml\b[^>]*>\s*/iu;
+const PAGE_START = /^<(?:!doctype\s+html|html|head|body)(?=[\s>])[^>]*>\s*<\/?[a-z]/iu;
+const PAGE_END = /<\/(?:html|body)\s*>/giu;
 
-export function isHtmlPage(text: string): boolean {
+export function startsAsHtmlPage(text: string): boolean {
   const start = text.trimStart().replace(XML_DECLARATION, "");
-  return start.startsWith("<") && HTML_PAGE_START.test(withoutComments(start).trimStart());
+  return start.startsWith("<") && PAGE_START.test(withoutComments(start).trimStart());
+}
+
+export function htmlOfPlainPage(text: string): string | null {
+  if (!startsAsHtmlPage(text)) return null;
+  const last = [...text.matchAll(PAGE_END)].at(-1);
+  if (!last) return null;
+  const end = last.index + last[0].length;
+  const page = text.slice(0, end);
+  if (!htmlToText(page)) return null;
+  const rest = text.slice(end).trim();
+  return rest ? page + plainAsHtml(rest) : page;
 }
 
 export function collapseBlankLines(text: string): string {

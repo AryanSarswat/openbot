@@ -2,11 +2,11 @@ import type { EmailListFlag, EmailPerson } from "@openbot/contracts/ipc";
 import { EMAIL_LIMITS } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
 import type { FetchMessageObject, FetchQueryObject, MailboxObject, MessageAddressObject, SearchObject } from "imapflow";
-import { htmlToText, isHtmlPage } from "../../backend/mail-text";
+import { htmlOfPlainPage, htmlToText, startsAsHtmlPage } from "../../backend/mail-text";
 import { type BoundedCache, type MessageCacheScope, mailboxKey, messageKey } from "./email-cache";
 import { emailError } from "./email-errors";
 import type { ImapSession } from "./email-imap";
-import { hasAttachments, htmlPagePart, partText, type TextPart, textPart } from "./email-structure";
+import { hasAttachments, htmlAlternative, partText, type TextPart, textPart } from "./email-structure";
 import { messageIds, parseHeaderBlock, previewText } from "./email-text";
 import type { ListedMessage } from "./email-threads";
 
@@ -173,6 +173,7 @@ export function searchesText(session: ImapSession, folderPath: string, kind: Tex
 const fetchPartTexts = Effect.fn("EmailList.partTexts")(function* (
   session: ImapSession,
   wanted: ReadonlyMap<number, TextPart>,
+  maxLengthOf: (html: boolean) => number,
 ) {
   const groups = new Map<string, { key: string; html: boolean; parts: Map<number, TextPart> }>();
   for (const [uid, part] of wanted) {
@@ -183,7 +184,7 @@ const fetchPartTexts = Effect.fn("EmailList.partTexts")(function* (
   }
   const texts = new Map<number, string>();
   for (const { key, html, parts } of groups.values()) {
-    const maxLength = html ? HTML_PREVIEW_BYTES : PREVIEW_BYTES;
+    const maxLength = maxLengthOf(html);
     const fetched = yield* session.call((client) =>
       client.fetchAll([...parts.keys()], { uid: true, bodyParts: [{ key, start: 0, maxLength }] }, { uid: true }),
     );
@@ -196,6 +197,11 @@ const fetchPartTexts = Effect.fn("EmailList.partTexts")(function* (
   return texts;
 });
 
+function pageWords(text: string, isCut: boolean): string {
+  const page = htmlOfPlainPage(text) ?? (isCut ? text : null);
+  return page === null ? text : htmlToText(page);
+}
+
 const fetchPreviews = Effect.fn("EmailList.previews")(function* (
   session: ImapSession,
   messages: readonly FetchMessageObject[],
@@ -205,16 +211,20 @@ const fetchPreviews = Effect.fn("EmailList.previews")(function* (
     const part = textPart(message.bodyStructure);
     if (part) parts.set(message.uid, part);
   }
-  const texts = yield* fetchPartTexts(session, parts);
+  const texts = yield* fetchPartTexts(session, parts, (html) => (html ? HTML_PREVIEW_BYTES : PREVIEW_BYTES));
   const pages = new Map<number, TextPart>();
   for (const { uid, bodyStructure, flags } of messages) {
     const part = parts.get(uid);
-    if (part && !part.html && !flags?.has("\\Draft") && isHtmlPage(texts.get(uid) ?? ""))
-      pages.set(uid, htmlPagePart(bodyStructure, part));
+    if (part && !part.html && !flags?.has("\\Draft") && startsAsHtmlPage(texts.get(uid) ?? ""))
+      pages.set(uid, htmlAlternative(bodyStructure, part) ?? part);
   }
-  const pageTexts = yield* fetchPartTexts(session, pages);
-  const readable = (uid: number, text: string) => (pages.has(uid) ? pageTexts.get(uid) || htmlToText(text) : text);
-  return new Map([...texts].map(([uid, text]) => [uid, previewText(readable(uid, text))]));
+  const pageTexts = yield* fetchPartTexts(session, pages, () => HTML_PREVIEW_BYTES);
+  for (const [uid, page] of pages) {
+    const read = pageTexts.get(uid);
+    if (read) texts.set(uid, page.html ? read : pageWords(read, page.size > HTML_PREVIEW_BYTES));
+    else texts.set(uid, pageWords(texts.get(uid) ?? "", (parts.get(uid)?.size ?? 0) > PREVIEW_BYTES));
+  }
+  return new Map([...texts].map(([uid, text]) => [uid, previewText(text)]));
 });
 
 export interface ListedPage {
