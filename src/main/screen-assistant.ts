@@ -48,6 +48,7 @@ import {
   inputFollowsInOrder,
   isBrowserWindow,
   keyboardFollow,
+  matchesApp,
   needsSystemPointer,
   type PreparedClick,
   pointsOf,
@@ -2049,11 +2050,7 @@ export class ScreenAssistant {
           : undefined;
       if (reviewPage && !browser?.answering) return;
       const checkOpen =
-        !reviewPage &&
-        browser?.answering &&
-        this.#view.reply &&
-        target &&
-        target.appName.toLowerCase() !== browser.name.toLowerCase();
+        !reviewPage && browser?.answering && this.#view.reply && target && !matchesApp(target, browser.name);
       const current: AssistantContext = {
         request: this.#request,
         source: this.#source,

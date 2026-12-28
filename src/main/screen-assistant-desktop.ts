@@ -97,20 +97,26 @@ export function needsSystemPointer(action: AssistantAction): boolean {
 const logger = createOpenBotLogger("screen-assistant");
 const opposite = { up: "down", down: "up", left: "right", right: "left" } as const;
 const sensitiveApp =
-  /(?:securityagent|terminal|iterm|powershell|command prompt|cmd\.exe|script editor|automator|keychain access|passwords|1password|bitwarden|authenticator|lastpass|dashlane|keepass|proton pass|nordpass|enpass|console|konsole|warp|wezterm|tabby|alacritty|kitty|ghostty|hyper|system settings|system preferences|^settings$|activity monitor|disk utility|task manager|regedit|registry editor|systemeinstellungen|ustawienia systemowe|réglages système|ajustes del sistema|ajustes do sistema|definições do sistema|impostazioni di sistema|systeeminstellingen|sistem ayarları|pengaturan sistem|системные настройки|إعدادات النظام|הגדרות המערכת|システム設定|시스템 설정|系统设置|系統設定|การตั้งค่าระบบ)/iu;
+  /(?:securityagent|terminal|iterm|powershell|^pwsh|command prompt|^cmd(?:\.exe)?$|script editor|automator|keychain access|passwords|1password|bitwarden|authenticator|lastpass|dashlane|keepass|proton pass|nordpass|enpass|console|konsole|warp|wezterm|tabby|alacritty|kitty|ghostty|hyper|system settings|system preferences|systemsettings|^settings$|^(?:control|mmc)(?:\.exe)?$|credentialuibroker|^consent(?:\.exe)?$|activity monitor|disk utility|task manager|taskmgr|regedit|registry editor|systemeinstellungen|ustawienia systemowe|réglages système|ajustes del sistema|ajustes do sistema|definições do sistema|impostazioni di sistema|systeeminstellingen|sistem ayarları|pengaturan sistem|системные настройки|إعدادات النظام|הגדרות המערכת|システム設定|시스템 설정|系统设置|系統設定|การตั้งค่าระบบ)/iu;
 const browserApp =
   /^(?:safari|safari technology preview|google chrome(?: (?:beta|dev|canary|for testing))?|chrome|chromium|arc|dia|comet|zen|zen browser|firefox|mozilla firefox|brave|brave browser|microsoft edge(?: (?:beta|dev|canary))?|msedge|opera|vivaldi|orion|browser)$/iu;
 const appAliases = new Map([
   ["chrome", "google chrome"],
   ["edge", "microsoft edge"],
+  ["msedge", "microsoft edge"],
   ["brave", "brave browser"],
   ["vs code", "visual studio code"],
   ["vscode", "visual studio code"],
+  ["code", "visual studio code"],
   ["word", "microsoft word"],
+  ["winword", "microsoft word"],
   ["excel", "microsoft excel"],
   ["powerpoint", "microsoft powerpoint"],
+  ["powerpnt", "microsoft powerpoint"],
   ["outlook", "microsoft outlook"],
+  ["olk", "microsoft outlook"],
   ["teams", "microsoft teams"],
+  ["ms-teams", "microsoft teams"],
   ["zoom", "zoom.us"],
 ]);
 const systemDialogApp = "UserNotificationCenter";
@@ -182,8 +188,13 @@ export function retitledWindow(a: AssistantTarget, b: AssistantTarget): boolean 
   return a.pid === b.pid && a.windowId === b.windowId && a.appName === b.appName && sameRectangle(a.bounds, b.bounds);
 }
 
-function matchesApp(target: AssistantTarget, name: string) {
-  return target.appName.toLowerCase().replace(/\.app$/u, "") === name.toLowerCase().replace(/\.app$/u, "");
+function productName(name: string): string {
+  const program = name.toLowerCase().replace(/\.(?:app|exe)$/u, "");
+  return appAliases.get(program) ?? program;
+}
+
+export function matchesApp(target: AssistantTarget, name: string): boolean {
+  return productName(target.appName) === productName(name);
 }
 
 export function isBrowserWindow({ appName }: AssistantTarget): boolean {
@@ -499,10 +510,7 @@ export class ScreenAssistantDesktop {
     const names = [name, appAliases.get(name)].flatMap((item) => item ?? []);
     if (names.some((item) => sensitiveApp.test(item) || /openbot/iu.test(item))) return null;
     const window = (yield* this.#windows()).find(
-      (item) =>
-        item.pid !== process.pid &&
-        !sensitiveApp.test(item.appName) &&
-        names.some((wanted) => matchesApp(item, wanted)),
+      (item) => item.pid !== process.pid && !sensitiveApp.test(item.appName) && matchesApp(item, name),
     );
     if (window) return { kind: "focus" as const, app: window.appName };
     if (!launch) return null;

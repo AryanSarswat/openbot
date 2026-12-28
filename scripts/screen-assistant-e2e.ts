@@ -3741,6 +3741,34 @@ try {
   checked(
     "After Glide opens a page, it waits for the browser. It brings a browser that stays behind another app to the front once, but not over a password manager.",
   );
+  const windowsDesktop = (program: string) =>
+    fixtureDesktop({
+      inputs: [],
+      windowWidth: () => Effect.die("Unexpected coordinate input."),
+      windowElements: () => Effect.die("Unexpected element read."),
+      windows: () =>
+        Effect.succeed({
+          windows: [{ pid: 5300, app_name: program, window_id: 53, bounds: display, title: "Window", z_index: 1 }],
+        }),
+      display,
+      nativeButtons: () => false,
+      permitted: () => true,
+      openPage: () => Effect.die("Unexpected page."),
+      linkBrowser: () => "Microsoft Edge",
+    });
+  for (const [program, name] of [
+    ["msedge.exe", "edge"],
+    ["msedge.exe", "microsoft edge"],
+    ["Code.exe", "vs code"],
+    ["WINWORD.EXE", "word"],
+    ["notepad.exe", "notepad"],
+  ] as const) {
+    assert.deepEqual(await run(windowsDesktop(program).appAction(name, false)), { kind: "focus", app: program });
+  }
+  for (const program of ["SystemSettings.exe", "Taskmgr.exe", "pwsh.exe", "cmd.exe", "CredentialUIBroker.exe"]) {
+    assert.equal(await run(windowsDesktop(program).appAction(program.toLowerCase(), false)), null);
+  }
+  checked("Glide finds a Windows program by its product name. It does not use Windows system programs or shells.");
   const twoDisplays = async (raiseWorks: boolean, windowHere: boolean) => {
     const inputs: FixtureInput[] = [];
     const elsewhere = { ...display, x: display.x + display.width };
