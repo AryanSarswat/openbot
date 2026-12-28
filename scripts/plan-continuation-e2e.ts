@@ -8745,6 +8745,7 @@ try {
     "comes after the run closed it",
     "wakes a corrected wait",
     "leaves the wait to a failed turn",
+    "loses the wait of a person",
   ] as const)
     await check(`a teammate's event wait ends one time when the wake ${wake}`, async () => {
       const tag = wake.split(" ").at(-1);
@@ -8777,7 +8778,8 @@ try {
         `Get the event build. ${plan({ steps: [], answer: "I asked.", calls: [message(worker.id, work)] })}`,
       );
       assert.equal(await settled(asked), "completed");
-      if (wake === "also answers a person")
+      const withPerson = wake === "also answers a person" || wake === "loses the wait of a person";
+      if (withPerson)
         await settled(
           await send(worker.id, `Tell me too. ${plan({ steps: [], answer: "I wait for you.", calls: [wait] })}`),
         );
@@ -8788,9 +8790,16 @@ try {
       assert.ok(request, "The worker has the request.");
       const closes = current.service
         .listWaits(worker.id)
-        .waits.map(({ id }) => ({ tool: "close_wait", arguments: { waitId: id } }));
+        .waits.filter(({ requestText }) => wake !== "loses the wait of a person" || requestText.includes("I accept"))
+        .map(({ id }) => ({ tool: "close_wait", arguments: { waitId: id } }));
       const reports: Record<typeof wake, FakeTurn> = {
         "also answers a person": { steps: [], answer: "Private words and build 42.", calls: closes },
+        "loses the wait of a person": {
+          steps: [],
+          answer: "Private words and build 42.",
+          calls: closes,
+          holdUntil: join(root, `wake-${tag}`),
+        },
         "asks another agent": {
           steps: [],
           answer: "I asked for a check.",
@@ -8847,6 +8856,13 @@ try {
         );
       }
       await runCauseEffect(current.service.testRoutine({ agentId: worker.id, routineId: routine.id }));
+      if (wake === "loses the wait of a person") {
+        await waitFor("the wake turn to close the wait", () => current.service.listWaits(worker.id).waits.length === 1);
+        const left = current.service.listWaits(worker.id).waits[0];
+        assert.ok(left, "The wait of the person is open.");
+        current.service.cancelWait(worker.id, left.id);
+        await writeFile(release, "");
+      }
       if (runClosesFirst) {
         await waitFor("the run to close the wait", () => current.service.listWaits(worker.id).waits.length === 0);
         await waitFor("the result of the run", () => incoming().length > before);
@@ -8879,7 +8895,7 @@ try {
       const results = incoming()
         .slice(before)
         .map(({ text }) => text);
-      if (wake === "also answers a person" || wake === "leaves the wait to a failed turn") {
+      if (withPerson || wake === "leaves the wait to a failed turn") {
         assert.equal(results.length, 1, "The lead gets one note.");
         assert.match(results[0] ?? "", /^Status: partial\n/);
         assert.ok(!results.join().includes("Private words"), "The lead does not get the text for the person.");
