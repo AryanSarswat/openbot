@@ -49,6 +49,7 @@ import {
   CHANNEL_TASK_WAITS_CAPABILITY,
   CHANNEL_TASK_WAITS_V2_CAPABILITY,
   CHANNEL_TASK_WAITS_V3_CAPABILITY,
+  CHANNEL_TASK_WAITS_V4_CAPABILITY,
   CONVERSATION_DELTA_ITEM_TYPE_CAPABILITY,
   encodeTeamCapabilitiesV10,
   expandTeamCapabilitiesV10,
@@ -243,7 +244,7 @@ const MAXIMUM_PENDING_SYNC_CONTROLS = 256;
 const INLINE_COMPATIBILITY_REQUEST_ID = "auth-compatibility";
 const MAXIMUM_BUFFERED_EVENT_CHARACTERS = 32 * 1024 * 1024;
 const MAXIMUM_KEPT_RESPONSES = 1_000;
-const INLINE_FILE_BODY_PEER_BUDGET_BYTES = 256 * 1024;
+const INLINE_FILE_BODY_PEER_BUDGET_BYTES = 2 * 1024 * 1024;
 const MAXIMUM_KEPT_RESPONSE_CHARACTERS = 4 * 1024 * 1024;
 const MAXIMUM_DESKTOP_STREAMS = 6;
 const EXPORT_START_ROUTES: ReadonlySet<string> = new Set([
@@ -1228,6 +1229,7 @@ export class TeamWebRtcHostPeer {
             channelTaskWaits: peerCapabilities.has(CHANNEL_TASK_WAITS_CAPABILITY),
             channelTaskWaitsV2: peerCapabilities.has(CHANNEL_TASK_WAITS_V2_CAPABILITY),
             channelTaskWaitsV3: peerCapabilities.has(CHANNEL_TASK_WAITS_V3_CAPABILITY),
+            channelTaskWaitsV4: peerCapabilities.has(CHANNEL_TASK_WAITS_V4_CAPABILITY),
             channelTaskStarts: peerCapabilities.has(CHANNEL_TASK_STARTS_CAPABILITY),
             channelStoppedWork: peerCapabilities.has(CHANNEL_STOPPED_WORK_CAPABILITY),
             mcpManyServers: peerCapabilities.has(MCP_MANY_SERVERS_CAPABILITY),

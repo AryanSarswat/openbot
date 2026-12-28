@@ -156,6 +156,7 @@ export const messages = {
   "mobile.agent.info.addMemory": "Nova memória",
   "mobile.agent.info.routinePaused": "Em pausa",
   "mobile.agent.info.noRoutines": "Nenhuma rotina ainda.",
+  "mobile.agent.info.webhooksForAdmins": "Só o proprietário do servidor ou um administrador vê as rotinas de webhook.",
   "mobile.agent.info.addRoutine": "Nova rotina",
   "mobile.agent.info.skillsUnsupported":
     "Este anfitrião não oferece suporte a habilidades. Atualize o OpenBot no anfitrião.",
@@ -253,7 +254,7 @@ export const messages = {
   "mobile.agent.webhook.secretUrlHint":
     "Dê esta URL a um remetente que não pode criar a assinatura do OpenBot, como o Tally ou o Gumroad. Ela aceita qualquer corpo JSON ou um corpo de formulário.",
   "mobile.agent.webhook.copyFailed": "Não foi possível copiar. Tente de novo.",
-  "mobile.agent.webhook.rotate": "Regenerar segredo de assinatura",
+  "mobile.agent.webhook.newSecret": "Novo segredo",
   "mobile.agent.webhook.events": "Eventos",
   "mobile.agent.webhook.filterEvents": "Filtrar eventos",
   "mobile.agent.webhook.eventsAll": "Todos os eventos",
@@ -469,6 +470,19 @@ export const messages = {
   "mobile.agent.backupModels.withProvider": "{model} · {provider}",
   "mobile.agent.backupModels.note":
     "Quando um limite de uso para {name} depois de começar a trabalhar, {name} continua o mesmo trabalho no primeiro modelo disponível da ordem. Volta para {model} quando o limite termina, ou 10 minutos após um erro do provedor.",
+  "mobile.agent.backupModels.copy": "Copiar para agentes com {model}",
+  "mobile.agent.backupModels.copyTitle": {
+    one: "Copiar para {count} agente?",
+    many: "Copiar para {count} agentes?",
+    other: "Copiar para {count} agentes?",
+  },
+  "mobile.agent.backupModels.copyDescription":
+    "Isto substitui os modelos de reserva destes agentes pela lista de {name}. O modelo próprio deles não muda.",
+  "mobile.agent.backupModels.copyConfirm": "Copiar lista",
+  "mobile.agent.backupModels.copyReading": "Verificando os agentes…",
+  "mobile.agent.backupModels.copyNone": "Nenhum outro agente com {model} precisa desta lista.",
+  "mobile.agent.backupModels.copyUnread": "Não foi possível verificar {names}.",
+  "mobile.agent.backupModels.copyFailed": "Não foi possível copiar para {names}: {reason}",
   "mobile.agent.busyMessage.label": "Durante o trabalho",
   "mobile.agent.busyMessage.footer":
     "O que acontece com uma mensagem sua ou de outro agente que chega enquanto o agente trabalha. Fila a guarda até o fim do turno. Orientar a entrega ao agente durante o turno. Enquanto o agente trabalha na solicitação de outro agente, sua mensagem espera na fila.",
@@ -500,6 +514,7 @@ export const messages = {
   "mobile.agent.autoContinue.label": "Continuar trabalho inacabado",
   "mobile.agent.autoContinue.footer":
     "Depois de uma resposta, o OpenBot verifica se o pedido foi concluído e pode iniciar o agente de novo. Quando desativado, o agente para após a resposta.",
+  "mobile.agent.compactionSize.provider": "Igual ao provedor",
   "mobile.agent.planCard.label": "Mostrar o plano antes de tarefas longas",
   "mobile.agent.planCard.footer":
     "Antes de uma tarefa longa, o agente mostra o plano. Ele começa após 10 s ou quando você toca em Iniciar.",

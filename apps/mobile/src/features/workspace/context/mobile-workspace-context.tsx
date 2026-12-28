@@ -27,6 +27,7 @@ import {
 } from "@openbot/contracts/team-protocol/agent-backup-models-v1";
 import { AGENT_BUILTIN_MEMORY_CAPABILITY } from "@openbot/contracts/team-protocol/agent-builtin-memory-v1";
 import { agentColorsEvent } from "@openbot/contracts/team-protocol/agent-colors-v1";
+import { AGENT_COMPACTION_SIZE_CAPABILITY } from "@openbot/contracts/team-protocol/agent-compaction-size-v1";
 import { AGENT_CREATE_OPERATION_CAPABILITY } from "@openbot/contracts/team-protocol/agent-create-operation-v1";
 import { AGENT_DEFAULTS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-defaults-v1";
 import { AGENT_EMAIL_SEND_CAPABILITY } from "@openbot/contracts/team-protocol/agent-email-send-v1";
@@ -383,7 +384,11 @@ import {
 } from "@/features/workspace/model/pending-approvals";
 import { NO_PROMPT_SUGGESTIONS, reducePromptSuggestions } from "@/features/workspace/model/prompt-suggestions";
 import { type QueryScope, queryKeys } from "@/features/workspace/model/query-keys";
-import { createDownloadQueue, SMALL_DOWNLOADS_IN_FLIGHT } from "@/features/workspace/model/request-lanes";
+import {
+  COPY_DOWNLOADS_IN_FLIGHT,
+  createDownloadQueue,
+  SMALL_DOWNLOADS_IN_FLIGHT,
+} from "@/features/workspace/model/request-lanes";
 import {
   hasCapability,
   requireCapability,
@@ -1073,6 +1078,9 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
   }, [directoryRefresh]);
 
   const [attachmentDownloads] = useState(() => createDownloadQueue(SMALL_DOWNLOADS_IN_FLIGHT));
+  const [attachmentCopyDownloads] = useState(() =>
+    createDownloadQueue(COPY_DOWNLOADS_IN_FLIGHT, COPY_DOWNLOADS_IN_FLIGHT, true),
+  );
   const [largeAttachmentDownloads] = useState(() => createDownloadQueue());
   const syncWrites = useRef<MobileServerSync | null>(null);
   const request = useCallback(
@@ -2537,6 +2545,11 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
           refreshUnsettledRows(event.page.agentId, serverId);
           persistServer(serverId);
         }
+      } else if (event.type === "agent-input-resolved") {
+        if (event.kind === "prompt" && conversationStore.get(event.agentId)) {
+          conversationStore.noteClosedQuestion(event.agentId, event.requestId);
+          refreshUnsettledRows(event.agentId, serverId);
+        }
       } else if (event.type === "conversation-invalidated") {
         if (
           conversationStore.get(event.agentId) &&
@@ -2741,7 +2754,9 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
         queryClient,
         queryScope,
         capabilities: serverCapabilities.current,
+        keptCapabilities: keptCapabilities.current,
         attachmentDownloads,
+        attachmentCopyDownloads,
         largeAttachmentDownloads,
         synced: syncCollections,
       }),
@@ -2752,6 +2767,7 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
       queryClient,
       queryScope,
       attachmentDownloads,
+      attachmentCopyDownloads,
       largeAttachmentDownloads,
       syncCollections,
     ],
@@ -3746,6 +3762,12 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
         canAddMarketplaceAgents: (serverId) => administers(serverId, AGENT_INSTALL_CAPABILITY),
         canUpdateMarketplaceAgents: (serverId) => administers(serverId, AGENT_UPDATE_CAPABILITY),
         canManageEvents: (serverId) => administers(serverId, EVENTS_CAPABILITY),
+        webhookRoutinesHidden: (serverId) => {
+          const role = servers.find((candidate) => candidate.id === serverId)?.role;
+          return (
+            Boolean(role) && !canAdministerServer(role) && hasCapability(capabilities, serverId, EVENTS_CAPABILITY)
+          );
+        },
         canManageMissedRuns: (serverId) =>
           administers(serverId, EVENTS_CAPABILITY) && administers(serverId, ROUTINE_RECOVERY_CAPABILITY),
         canUseOnceRoutines: (serverId) => hasCapability(capabilities, serverId, ROUTINES_ONCE_CAPABILITY),
@@ -3768,6 +3790,7 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
         canManageAgentNewChat: (serverId) => administers(serverId, AGENT_NEW_CHAT_CAPABILITY),
         canManageAgentPlanCard: (serverId) => administers(serverId, AGENT_PLAN_CARD_CAPABILITY),
         canManageAgentAutoContinue: (serverId) => administers(serverId, AGENT_AUTO_CONTINUE_CAPABILITY),
+        canManageAgentCompactionSize: (serverId) => administers(serverId, AGENT_COMPACTION_SIZE_CAPABILITY),
         canManageAgentEmailSend: (serverId) => administers(serverId, AGENT_EMAIL_SEND_CAPABILITY),
         canManageAgentBuiltinMemory: (serverId) => administers(serverId, AGENT_BUILTIN_MEMORY_CAPABILITY),
         canManageAgentMemorySource: (serverId) => administers(serverId, AGENT_MEMORY_SOURCE_CAPABILITY),

@@ -206,6 +206,7 @@ type TeamApiAgentMethods = Pick<
   | "resolveAvatar"
   | "readConversation"
   | "readConversationFor"
+  | "readConversationHeaderFor"
   | "readConversationMetadataFor"
   | "readConversationPageFor"
   | "searchConversationMessages"
@@ -261,7 +262,6 @@ type TeamApiAgentMethods = Pick<
 >;
 
 export type TeamApiAgents = TeamApiAgentMethods & {
-  readConversationHeaderFor?: AgentService["readConversationHeaderFor"];
   studioHistory?: AgentService["studioHistory"];
   runningTurnSteps?: AgentService["runningTurnSteps"];
   studioShare?: AgentService["studioShare"];

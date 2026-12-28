@@ -148,6 +148,7 @@ export const messages = {
   "mobile.agent.info.addMemory": "メモリーを追加",
   "mobile.agent.info.routinePaused": "一時停止中",
   "mobile.agent.info.noRoutines": "ルーティンはまだありません。",
+  "mobile.agent.info.webhooksForAdmins": "Webhook ルーティンを表示できるのはサーバーの所有者または管理者だけです。",
   "mobile.agent.info.addRoutine": "ルーティンを追加",
   "mobile.agent.info.skillsUnsupported": "このホストはスキルに対応していません。ホストの OpenBot を更新してください。",
   "mobile.agent.info.noSkills": "スキルはまだありません。",
@@ -242,7 +243,7 @@ export const messages = {
   "mobile.agent.webhook.secretUrlHint":
     "OpenBot の署名を作成できない送信元（Tally や Gumroad など）には、この URL を渡します。任意の JSON 本文またはフォーム形式の本文を受け付けます。",
   "mobile.agent.webhook.copyFailed": "コピーできませんでした。もう一度お試しください。",
-  "mobile.agent.webhook.rotate": "署名シークレットを再生成",
+  "mobile.agent.webhook.newSecret": "新規作成",
   "mobile.agent.webhook.events": "イベント",
   "mobile.agent.webhook.filterEvents": "イベントを絞り込む",
   "mobile.agent.webhook.eventsAll": "すべてのイベント",
@@ -453,6 +454,15 @@ export const messages = {
   "mobile.agent.backupModels.withProvider": "{model} · {provider}",
   "mobile.agent.backupModels.note":
     "作業の開始後に利用上限で {name} が止まると、{name} は順序の中で最初に使えるモデルで同じ作業を続けます。上限が解除されると、またはプロバイダーのエラーから 10 分後に {model} に戻ります。",
+  "mobile.agent.backupModels.copy": "{model} のエージェントにコピー",
+  "mobile.agent.backupModels.copyTitle": { other: "{count} 個のエージェントにコピーしますか？" },
+  "mobile.agent.backupModels.copyDescription":
+    "これらのエージェントのバックアップモデルを {name} のリストに置き換えます。エージェント自身のモデルは変わりません。",
+  "mobile.agent.backupModels.copyConfirm": "リストをコピー",
+  "mobile.agent.backupModels.copyReading": "エージェントを確認中…",
+  "mobile.agent.backupModels.copyNone": "{model} を使うほかのエージェントに、このリストは必要ありません。",
+  "mobile.agent.backupModels.copyUnread": "{names} を確認できませんでした。",
+  "mobile.agent.backupModels.copyFailed": "{names} にコピーできませんでした: {reason}",
   "mobile.agent.busyMessage.label": "作業中",
   "mobile.agent.busyMessage.footer":
     "エージェントの作業中に届いた、あなたや他のエージェントからのメッセージの扱いです。「キュー」ではターンが終わるまで保持します。「方向を修正」ではターン中にエージェントに渡します。エージェントが別のエージェントの依頼を処理している間は、あなたのメッセージはキューで待機します。",
@@ -484,6 +494,7 @@ export const messages = {
   "mobile.agent.autoContinue.label": "未完了の作業を続ける",
   "mobile.agent.autoContinue.footer":
     "返信のあと、OpenBotが依頼の完了を確認し、エージェントを再開することがあります。オフにすると、エージェントは返信後に停止します。",
+  "mobile.agent.compactionSize.provider": "プロバイダーと同じ",
   "mobile.agent.planCard.label": "長いタスクの前に計画を表示",
   "mobile.agent.planCard.footer":
     "長いタスクの前に、エージェントが計画を表示します。10 秒後、または開始を押すと始まります。",

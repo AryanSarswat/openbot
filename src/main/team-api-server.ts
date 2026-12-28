@@ -47,6 +47,7 @@ import {
 } from "@openbot/contracts/team-protocol/agent-backup-models-v1";
 import { AGENT_BUILTIN_MEMORY_CAPABILITY } from "@openbot/contracts/team-protocol/agent-builtin-memory-v1";
 import { AGENT_COLORS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-colors-v1";
+import { AGENT_COMPACTION_SIZE_CAPABILITY } from "@openbot/contracts/team-protocol/agent-compaction-size-v1";
 import { AGENT_DEFAULTS_CAPABILITY } from "@openbot/contracts/team-protocol/agent-defaults-v1";
 import { AGENT_EMAIL_SEND_CAPABILITY } from "@openbot/contracts/team-protocol/agent-email-send-v1";
 import { AGENT_FAST_MODE_CAPABILITY } from "@openbot/contracts/team-protocol/agent-fast-mode-v1";
@@ -190,6 +191,7 @@ import {
   CHANNEL_TASK_WAITS_CAPABILITY,
   CHANNEL_TASK_WAITS_V2_CAPABILITY,
   CHANNEL_TASK_WAITS_V3_CAPABILITY,
+  CHANNEL_TASK_WAITS_V4_CAPABILITY,
   COMPUTER_ACTIVITY_CAPABILITY,
   CONNECTORS_CAPABILITY,
   CONVERSATION_DELTA_ITEM_TYPE_CAPABILITY,
@@ -695,6 +697,7 @@ import {
   routeAgentAutoContinue,
   routeAgentBackupModels,
   routeAgentBuiltinMemory,
+  routeAgentCompactionSize,
   routeAgentDefaults,
   routeAgentEmailSend,
   routeAgentFastMode,
@@ -1359,6 +1362,7 @@ export class TeamApiServer {
       client.close(1001, "Server stopped");
     }
     this.#eventClients.clear();
+    this.#channelWaitsMarks.clear();
     this.#workflowPresence.clear();
     this.#pendingLegacyConversationReads.clear();
     this.#localTypingAgentId = null;
@@ -1753,11 +1757,13 @@ export class TeamApiServer {
 
   async #handle(request: IncomingMessage, response: ServerResponse) {
     const method = request.method ?? "GET";
+    const protocol = requestProtocol(request);
+    const capabilities = requestCapabilities(request);
     this.#responseRoutes.set(response, {
       method,
       path: "/",
-      protocol: requestProtocol(request),
-      capabilities: requestCapabilities(request),
+      protocol,
+      capabilities,
     });
     try {
       response.setHeader("Cache-Control", "no-store");
@@ -1767,13 +1773,13 @@ export class TeamApiServer {
       this.#responseRoutes.set(response, {
         method,
         path: url.pathname,
-        protocol: requestProtocol(request),
-        capabilities: requestCapabilities(request),
+        protocol,
+        capabilities,
         ifRevision: conditionalReadRevisionFromEntityTag(request.headers["if-none-match"]),
       });
 
       if (method === "GET" && url.pathname === TEAM_API_ROUTES.compatibility) {
-        return this.#json(response, 200, this.#protocolSupport(requestProtocol(request)));
+        return this.#json(response, 200, this.#protocolSupport(protocol));
       }
 
       if (this.#options.remoteScreen?.handlesHttp(url)) {
@@ -1783,7 +1789,7 @@ export class TeamApiServer {
 
       const protocolIssue = this.#protocolIssue(request);
       if (protocolIssue) return this.#json(response, protocolIssue.status, protocolIssue.body);
-      if (!answersWithoutAgentList(method, url.pathname) && this.#refusesLargeAgentLists(requestCapabilities(request)))
+      if (!answersWithoutAgentList(method, url.pathname) && this.#refusesLargeAgentLists(capabilities))
         return this.#json(response, 426, {
           error: sourceText("error.team.clientUpdateRequired"),
           code: "client_update_required",
@@ -1865,7 +1871,7 @@ export class TeamApiServer {
       }
       if (isClientUse(method, url.pathname))
         this.#recordClientUse(authenticated.sessionId, authenticated.member.id, requestClientKind(request));
-      const context = this.#requestContext(request, response, url, token, authenticated);
+      const context = this.#requestContext(request, response, url, token, authenticated, protocol, capabilities);
       if (
         ((method === "GET" && url.pathname === TEAM_API_ROUTES.agents.all) ||
           (method === "POST" &&
@@ -1891,6 +1897,10 @@ export class TeamApiServer {
         return provider !== null && isPeerHiddenProvider(provider, context.protocol);
       };
 
+      if (url.pathname === TEAM_API_ROUTES.agents.all || url.pathname.startsWith(`${TEAM_API_ROUTES.agents.all}/`)) {
+        if ((await this.#routeAgents(context, hidden)) === "handled") return;
+        return this.#json(response, 404, { error: sourceText("error.team.routeNotFound") });
+      }
       if ((await this.#routeTeam(context)) === "handled") return;
       if ((await this.#routeRemoteScreen(context)) === "handled") return;
       if ((await this.#routeDirect(context)) === "handled") return;
@@ -1995,6 +2005,7 @@ export class TeamApiServer {
       if ((await routeAgentNewChat(context, this.#options.admin, hidden)) === "handled") return;
       if ((await routeAgentPlanCard(context, this.#options.admin, hidden)) === "handled") return;
       if ((await routeAgentAutoContinue(context, this.#options.admin, hidden)) === "handled") return;
+      if ((await routeAgentCompactionSize(context, this.#options.admin, hidden)) === "handled") return;
       if ((await routeAgentEmailSend(context, this.#options.admin, hidden)) === "handled") return;
       if ((await routeAgentBuiltinMemory(context, this.#options.admin, hidden)) === "handled") return;
       if ((await routeAgentMemorySource(context, this.#options.admin, hidden)) === "handled") return;
@@ -3500,6 +3511,7 @@ export class TeamApiServer {
       const directTypingRecipientId = connection.directTypingRecipientId;
       connection.directTypingRecipientId = null;
       this.#eventClients.delete(client);
+      if (this.#eventClients.size === 0) this.#channelWaitsMarks.clear();
       this.#workflowPresence.leave(connection);
       if (sessionId && ![...this.#eventClients.values()].some((other) => other.sessionId === sessionId)) {
         this.#options.liveActivityPush?.disconnected(sessionId);
@@ -3866,6 +3878,7 @@ export class TeamApiServer {
       channelTaskWaits: route.capabilities.has(CHANNEL_TASK_WAITS_CAPABILITY),
       channelTaskWaitsV2: route.capabilities.has(CHANNEL_TASK_WAITS_V2_CAPABILITY),
       channelTaskWaitsV3: route.capabilities.has(CHANNEL_TASK_WAITS_V3_CAPABILITY),
+      channelTaskWaitsV4: route.capabilities.has(CHANNEL_TASK_WAITS_V4_CAPABILITY),
       channelTaskStarts: route.capabilities.has(CHANNEL_TASK_STARTS_CAPABILITY),
       channelStoppedWork: route.capabilities.has(CHANNEL_STOPPED_WORK_CAPABILITY),
       mcpManyServers: route.capabilities.has(MCP_MANY_SERVERS_CAPABILITY),
@@ -3987,7 +4000,7 @@ export class TeamApiServer {
     const key = [
       resolved ? `${resolved.id}\n${resolved.role}` : "",
       String(protocol),
-      [...capabilities].sort().join(","),
+      capabilityCacheKey(capabilities),
     ].join("\n");
     const memo = this.#dispatchHiddenAgentIdsMemo();
     const known = memo.get(key);
@@ -4169,7 +4182,7 @@ export class TeamApiServer {
     for (const change of changes) {
       if (change === "all") this.#sync.changedAll();
       else if (change === CHANNEL_WAITS_SYNC_CHANGE) {
-        if (this.#eventClients.size === 0) continue;
+        if (!this.#hasChannelWaitSubscriber()) continue;
         const queuedChannels = this.#options.channels?.store.channelIdsWithTaskInState(["queued"]) ?? [];
         for (const channelId of queuedChannels) {
           this.#sync.changed(`${CHANNEL_PAGE_META_SYNC_COLLECTION.name}:${channelId}`);
@@ -4204,14 +4217,29 @@ export class TeamApiServer {
   }
 
   #signalSyncLog(event: AgentEvent): void {
+    if (this.#eventClients.size === 0) return;
     const change = syncLogChange(event);
     if (!change) return;
     this.#sync.changedLog(change.log);
     this.#sync.changed(change.meta);
-    if (event.type === "channels-changed" && this.#channelWaitsChanged(event.channelId)) {
-      this.#sync.changed(CHANNEL_PAGE_META_SYNC_COLLECTION.name);
-      this.#sync.changedLog(CHANNEL_MESSAGES_SYNC_LOG.name);
+    if (
+      event.type === "channels-changed" &&
+      this.#hasChannelWaitSubscriber() &&
+      this.#channelWaitsChanged(event.channelId)
+    ) {
+      const queuedChannels = this.#options.channels?.store.channelIdsWithTaskInState(["queued"]) ?? [];
+      for (const channelId of queuedChannels) {
+        this.#sync.changed(`${CHANNEL_PAGE_META_SYNC_COLLECTION.name}:${channelId}`);
+        this.#sync.changedLog(`${CHANNEL_MESSAGES_SYNC_LOG.name}:${channelId}`);
+      }
     }
+  }
+
+  #hasChannelWaitSubscriber(): boolean {
+    return (
+      this.#sync.hasBaseSubscriber(CHANNEL_PAGE_META_SYNC_COLLECTION.name) ||
+      this.#sync.hasBaseSubscriber(CHANNEL_MESSAGES_SYNC_LOG.name)
+    );
   }
 
   #channelWaitsChanged(channelId: string): boolean {
@@ -4224,10 +4252,11 @@ export class TeamApiServer {
 
   #syncViewer(connection: EventClientState): SyncHubViewer<TeamSyncViewer> {
     const member = this.#connectionMember(connection);
+    const protocol = eventProtocol(connection.capabilities);
     const viewer: TeamSyncViewer = {
       member,
-      protocol: eventProtocol(connection.capabilities),
-      hiddenAgentIds: this.hiddenAgentIds(eventProtocol(connection.capabilities), connection.capabilities, member),
+      protocol,
+      hiddenAgentIds: this.hiddenAgentIds(protocol, connection.capabilities, member),
       capabilities: connection.capabilities,
     };
     return teamSyncViewer(viewer);
@@ -4507,6 +4536,7 @@ export class TeamApiServer {
         if (capability === AGENT_NEW_CHAT_CAPABILITY) return this.#options.admin?.agentHost !== undefined;
         if (capability === AGENT_PLAN_CARD_CAPABILITY) return this.#options.admin?.agentHost !== undefined;
         if (capability === AGENT_AUTO_CONTINUE_CAPABILITY) return this.#options.admin?.agentHost !== undefined;
+        if (capability === AGENT_COMPACTION_SIZE_CAPABILITY) return this.#options.admin?.agentHost !== undefined;
         if (capability === AGENT_EMAIL_SEND_CAPABILITY) return this.#options.admin?.agentHost !== undefined;
         if (capability === AGENT_BUILTIN_MEMORY_CAPABILITY) return this.#options.admin?.agentHost !== undefined;
         if (capability === AGENT_MEMORY_SOURCE_CAPABILITY) return this.#options.admin?.agentHost !== undefined;
@@ -4795,14 +4825,16 @@ export class TeamApiServer {
     url: URL,
     token: string,
     authenticated: { member: TeamMemberSummary; sessionId: string; sessionExpiresAt: string },
+    protocol: number,
+    capabilities: Set<string>,
   ): TeamApiRequestContext {
     return {
       request,
       response,
       method: request.method ?? "GET",
       url,
-      protocol: requestProtocol(request),
-      capabilities: requestCapabilities(request),
+      protocol,
+      capabilities,
       member: authenticated.member,
       token,
       sessionId: authenticated.sessionId,
@@ -4826,10 +4858,25 @@ export class TeamApiServer {
   }
 }
 
+const capabilityKeyCache = new WeakMap<ReadonlySet<string>, string>();
+
+function capabilityCacheKey(capabilities: ReadonlySet<string>): string {
+  const cached = capabilityKeyCache.get(capabilities);
+  if (cached !== undefined) return cached;
+  const key = [...capabilities].sort().join(",");
+  capabilityKeyCache.set(capabilities, key);
+  return key;
+}
+
 function sameAgentFields(left: AgentSummary, right: AgentSummary): boolean {
-  const fields = Object.entries(left);
-  const others = new Map<string, unknown>(Object.entries(right));
-  return fields.length === others.size && fields.every(([name, value]) => Object.is(others.get(name), value));
+  if (left === right) return true;
+  if (!isDynamicRecord(left) || !isDynamicRecord(right)) return false;
+  const leftKeys = Object.keys(left);
+  if (leftKeys.length !== Object.keys(right).length) return false;
+  for (const key of leftKeys) {
+    if (!Object.hasOwn(right, key) || !Object.is(left[key], right[key])) return false;
+  }
+  return true;
 }
 
 function requestClientKind(request: IncomingMessage): TeamClientUseKind {
@@ -4997,8 +5044,9 @@ function syncChanges(event: AgentEvent): readonly SyncChange[] {
     case "usage-limit-reached":
       return [agentRowSyncChange(event.agentId), CHANNEL_WAITS_SYNC_CHANGE];
     case "runtime-snapshot":
-    case "host-turn-limits-changed":
       return [CHANNEL_WAITS_SYNC_CHANGE];
+    case "host-turn-limits-changed":
+      return [{ name: CHANNEL_PAGE_META_SYNC_COLLECTION.name, log: CHANNEL_MESSAGES_SYNC_LOG.name }];
     default:
       return [];
   }

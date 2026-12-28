@@ -458,6 +458,7 @@ interface ChatMessageListProps {
   focusMessageId?: string | null;
   focusUnread?: boolean;
   focusPending?: boolean;
+  detached?: boolean;
   onFocusPlaced?: () => void;
 }
 
@@ -1657,6 +1658,12 @@ function useKeptValue<T>(value: T, same: (kept: T, next: T) => boolean): T {
   return value;
 }
 
+function sameIdSet(kept: ReadonlySet<string>, next: ReadonlySet<string>): boolean {
+  if (kept.size !== next.size) return false;
+  for (const id of next) if (!kept.has(id)) return false;
+  return true;
+}
+
 function samePlacedPages(kept: PlacedChatPages, next: PlacedChatPages): boolean {
   return keptPlacedChatPages(kept, next) === kept;
 }
@@ -2323,6 +2330,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   focusMessageId: requestedFocusId = null,
   focusUnread = false,
   focusPending = false,
+  detached = false,
   onFocusPlaced,
   swipeGesture,
   pullShift,
@@ -2378,7 +2386,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   const textReveal = useLoopingMotionPreference("textReveal");
   const animateActivity = isFocused && online;
   const animateMessages = animateActivity && appActive;
-  const watchesArrivals = animateMessages && historyState === "ready" && !catchingUp;
+  const watchesArrivals = animateMessages && historyState === "ready" && !catchingUp && !detached;
   const replyHaptics = useReplyHaptics(watchesArrivals && motion.responseVisible);
   const conversationKey = JSON.stringify([target.serverId, target.kind, target.id]);
   const replySession = useMemo(
@@ -2827,7 +2835,10 @@ export const ChatMessageList = memo(function ChatMessageList({
     );
   const { responseStyle, responseVisible } = motion;
   const promptController = questionForm?.messageId ? questionForm : undefined;
-  const responseIds = useMemo(() => new Set(rows.slice(tailIndex + 1).map((row) => row.id)), [rows, tailIndex]);
+  const responseIds = useKeptValue(
+    useMemo(() => new Set(rows.slice(tailIndex + 1).map((row) => row.id)), [rows, tailIndex]),
+    sameIdSet,
+  );
   const firstUserId = tailIndex === 0 && !hasOlder ? (rows[0]?.id ?? null) : null;
   const openBranchSource = useLatest(onOpenBranchSource);
   const canOpenBranchSource = Boolean(onOpenBranchSource);

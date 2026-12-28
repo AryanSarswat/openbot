@@ -29,6 +29,7 @@ import {
   decodeAgentAutoContinueSettings,
   decodeAgentBackupModelSettings,
   decodeAgentBuiltinMemorySettings,
+  decodeAgentCompactionSizeSettings,
   decodeAgentDefaultsOverview,
   decodeAgentHostSettings,
   decodeAgentNewChatSettings,
@@ -58,6 +59,7 @@ import { AGENT_AUTO_CONTINUE_ROUTES } from "@openbot/contracts/team-protocol/age
 import { AGENT_BACKGROUND_WORK_STOP_CAPABILITY } from "@openbot/contracts/team-protocol/agent-background-work-v1";
 import { AGENT_BACKUP_MODELS_ROUTES } from "@openbot/contracts/team-protocol/agent-backup-models-v1";
 import { AGENT_BUILTIN_MEMORY_ROUTES } from "@openbot/contracts/team-protocol/agent-builtin-memory-v1";
+import { AGENT_COMPACTION_SIZE_ROUTES } from "@openbot/contracts/team-protocol/agent-compaction-size-v1";
 import { AGENT_DEFAULTS_ROUTES } from "@openbot/contracts/team-protocol/agent-defaults-v1";
 import { AGENT_DELETE_PROVIDER_HISTORY_CAPABILITY } from "@openbot/contracts/team-protocol/agent-delete-provider-history-v1";
 import { AGENT_FAST_MODE_CAPABILITY } from "@openbot/contracts/team-protocol/agent-fast-mode-v1";
@@ -177,6 +179,7 @@ import { WHATSAPP_AGENT_CONNECTOR_CAPABILITY } from "@openbot/contracts/team-pro
 import { WHATSAPP_CONNECTOR_CAPABILITY } from "@openbot/contracts/team-protocol/whatsapp-connector-v1";
 import { WORKFLOWS_CAPABILITY } from "@openbot/contracts/team-protocol/workflows-v1";
 import { runTeamRequest } from "@openbot/team-client";
+import { bytesToBase64 } from "@openbot/team-client/base64";
 import { eventChannelIn, withSideThreadSummaries } from "@openbot/team-client/channel-notifications";
 import { createVisibleMessageSearch } from "@openbot/team-client/conversation-visibility";
 import {
@@ -1478,6 +1481,8 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
       (providerSettings()?.connection?.connectKind(provider) ?? null) !== null
     );
   };
+  const imageCopiesSupported = () =>
+    workspace.state.synced ? workspace.state.capabilities.includes(ATTACHMENT_PREVIEW_CAPABILITY) : undefined;
   const runtime = createWebConversationRuntime(
     workspace.runtime,
     () => workspace.state.host?.hostId ?? "",
@@ -1503,7 +1508,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
       workspace.state.capabilities.includes(capability) && canAdministerServer(workspace.state.host?.role),
     () => storageCalls,
     () => marketplaceCalls.skills,
-    () => (workspace.state.synced ? workspace.state.capabilities.includes(ATTACHMENT_PREVIEW_CAPABILITY) : undefined),
+    imageCopiesSupported,
     workspace.onHostResync,
   );
   const sidebarPublishAgent = createPublishAgent(
@@ -1600,6 +1605,15 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
         hostRequest(serverId)("POST", AGENT_AUTO_CONTINUE_ROUTES.settings, decodeAgentAutoContinueSettings, {
           agentId,
         }),
+      getAgentCompactionSize: (agentId, serverId) =>
+        hostRequest(serverId)("POST", AGENT_COMPACTION_SIZE_ROUTES.settings, decodeAgentCompactionSizeSettings, {
+          agentId,
+        }),
+      updateAgentCompactionSize: ({ agentId, compactChatsAt }, serverId) =>
+        hostRequest(serverId)("POST", AGENT_COMPACTION_SIZE_ROUTES.update, decodeAgentCompactionSizeSettings, {
+          agentId,
+          compactChatsAt,
+        }),
       updateAgentAutoContinue: ({ agentId, autoContinue }, serverId) =>
         hostRequest(serverId)("POST", AGENT_AUTO_CONTINUE_ROUTES.update, decodeAgentAutoContinueSettings, {
           agentId,
@@ -1623,6 +1637,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
       updateAgentAdminSettings: (input, serverId) =>
         runTeamRequest(updateAgentAdminSettings(hostRequest(serverId), input)),
     }),
+    (reload, serverId) => providerAdmin.readAccounts(reload, serverId),
   );
   const conversationAgent = createMemo(() => {
     const selected = workspace.selected();
@@ -1794,7 +1809,10 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     hostId: () => workspace.state.host?.hostId,
     attachmentMedia: workflowMedia,
     previewMedia: workflowPreviews,
-    download: (attachmentId) => workspace.runtime.download(attachmentId),
+    download: async (attachmentId) => {
+      const file = await workspace.runtime.download(attachmentId);
+      return file.bytes ? { base64: bytesToBase64(file.bytes) } : file;
+    },
     saveFile: createWebFileSaver(),
     syncedList: async () => (await workspace.runtime.syncedWorkflows?.()) ?? null,
   });
@@ -4589,7 +4607,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                                 levels={hostAgentLevels}
                                 onShowInChat={(agentId, messageId) => void openMessage(agentId, messageId)}
                                 onOpenUrl={(url) => void openWebLink(url)}
-                                mediaSource={runtime.attachmentMedia}
+                                mediaSource={runtime.attachmentMedia.withCopies}
                                 opensFiles={false}
                                 onPlayGame={playGameAction()}
                               />
@@ -5387,7 +5405,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                       failureText={remoteAgentError}
                       responseStyle={responseStyle()}
                       turnStepLines={workspace.stepLines()}
-                      mediaSource={runtime.attachmentMedia}
+                      mediaSource={runtime.attachmentMedia.withCopies}
                       files={{
                         accepted: () => workspace.state.capabilities.includes(AGENT_THREAD_FILES_CAPABILITY),
                         limit: attachmentLimit,
@@ -5797,8 +5815,10 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                   mediaApproval={mediaApproval}
                   agentAutoApproves={remoteAgentAdmin.autoApproves()}
                   remoteBackupModelsLoaded={remoteAgentAdmin.backupModels() !== undefined}
+                  backupModelCalls={remoteAgentAdmin.backupModelCalls()}
                   remotePlanCardLoaded={remoteAgentAdmin.quickAcknowledgement() !== undefined}
                   remoteAutoContinueLoaded={remoteAgentAdmin.autoContinue() !== undefined}
+                  remoteCompactionSizeLoaded={remoteAgentAdmin.compactChatsAt() !== undefined}
                   remoteBuiltinMemoryLoaded={remoteAgentAdmin.memory() !== undefined}
                   remoteComputerUseLoaded={remoteAgentAdmin.computerUse() !== undefined}
                   remoteNewChatLoaded={remoteAgentAdmin.allowNewChat() !== undefined}

@@ -192,6 +192,7 @@ import {
   type BusyMessageMode,
   browserElementNotes,
   browserHttpSignInPrompts,
+  CHANNEL_WAIT_SERVICE_NAME_LIMIT,
   COMPUTER_USE_MCP_SERVER_ID,
   COMPUTER_USE_MCP_SERVER_NAME,
   CONTEXT_RESET_ITEM_TYPE,
@@ -2094,6 +2095,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         servesModel: (modelId) => this.#endpoints.serves(modelId, "opencode"),
         codexTurnContext: new TurnContext(),
         claudeTurnContext: new TurnContext(),
+        claudeCompactWindow: (agentId) =>
+          (agentId === undefined ? undefined : this.#store.get(agentId)?.compactChatsAt) ??
+          credentials.claudeCompactWindow?.(agentId) ??
+          null,
         waitsForPerson: (threadId, turnId) => this.#attention.hasAttentionForTurn(threadId, turnId),
         endsQuietWithCallText: (threadId, turnId, answer) => this.#turn.endsQuietWithCallText(threadId, turnId, answer),
         judgeUnfinishedReply: (threadId, turnId, reply, notice) =>
@@ -2821,6 +2826,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.#conversation.workingTaskSnapshots(agentId).some((snapshot) => snapshot.activeTurnId))),
       usageLimited: (agentId) => this.#channelHeld(agentId),
       queueHold: (agentId, channelId) => publicHold(this.#drain.taskHold(agentId, channelLane(channelId))),
+      silentService: (turnId) => {
+        const service = this.#silentTurns.channelService(turnId);
+        return service && this.#mcp.redact(service).slice(0, CHANNEL_WAIT_SERVICE_NAME_LIMIT);
+      },
       retry: (agentId) => this.#usageLimits.retry(agentId),
       skipAtLimit: (task) => {
         const agentId =
@@ -3029,6 +3038,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       candidates: () => this.#turn.silentTurns(),
       running: () => this.#turn.hasRunningTurns(),
       changed: () => this.#emitRuntimeSnapshot(),
+      channelChanged: (channelId) => this.channels.serviceSilenceChanged(channelId),
       noticeAfterMs: options.turnSilenceNoticeMs,
     });
     this.#usageLimits = new UsageLimitGate({
@@ -6937,6 +6947,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const activeSession = this.#store.activeProviderSession(agent.id);
     if (providerChanged || previous?.model !== agent.model || previous?.reasoningEffort !== agent.reasoningEffort)
       this.#compaction.dropPreparedCompactions(agent.id);
+    if (previous && previous.compactChatsAt !== agent.compactChatsAt) this.#compaction.compactionSizeChanged();
     if (previousChoice && !sameAgentModelChoice(previousChoice, agentModelChoice(agent)))
       this.#routines.resumeFixed(agent.id);
     if (previous && providerChanged) {

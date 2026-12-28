@@ -470,6 +470,10 @@ with the kind (`message`), and the host checks it on the tasks as they are after
 kind, the message becomes a new task of each owner, or of the lead for stopped work. An addition, a new request, a
 question about the work and an unclear message are routed by area. For a routine run or a message from another agent, the
 prompt has none of this: no rule, no kinds and no extra task fields. Thus these do not stop or correct the work of a person.
+The prompt lists only active tasks (queued, running or waiting). Paused and failed tasks stay in the
+channel until a person continues or cancels them, so a list with them can fill the prompt (#43603). A typed "continue"
+finds stopped work before routing. When the prompt is over `ROUTING_PROMPT_CHARACTERS`, the oldest active tasks are left out
+first. The list keeps at least half of the limit when it needs it, and then the member descriptions get shorter.
 An existing task that routing selects keeps its instruction, and the new message is its follow-up.
 Each selected owner or existing task adds one channel message from the lead, so the selection is
 visible and the user can correct it. Deterministic selection adds no message, and a lead that selects
@@ -743,6 +747,16 @@ these fields. A peer with only `channel-task-waits-v1` gets no `resource` wait a
 wait without names, as before. The host leaves out the names of agents that the viewer cannot see.
 When the active assignments of a channel change, the other channels with a queued task that reserves
 a resource are read again, so the note stays current.
+
+A running task gets the wait `service-silent` when its model service sent nothing for the time after
+which the agent's own chat shows "No answer yet" (#43602): a third of the time limit of the turn, and
+at least 2 minutes (`turn-silence.ts`), so 10 minutes for a custom provider that runs in OpenCode. `service` is the name of the custom provider, or of the provider. An open
+tool, a question, a retry or subagent work is not silence. `SilentTurns` checks each 5 seconds and
+publishes the channel when the silence starts or ends. The turn does not go in `silentTurns` of the
+runtime snapshot, which is only for the agent's own chat. The desktop, the web client and the phone show
+the text above the composer. Only a peer with `channel-task-waits-v4` gets it: the codecs of v1 to v3
+refuse a wait of a task that is not queued. Only the client sends this name. The routing of a request by
+the lead is not a turn of a task, so its 2 minutes show no such text.
 
 `taskWaits` leaves out a task that waits because its owner, or the lead that must route it, is at a
 usage limit (#24399). Each client makes this note itself, from the agent usage limits that it already

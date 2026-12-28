@@ -3045,6 +3045,13 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         await api.agent.updateAgent(input);
         return api.agent.getAgentAutoContinue(input.agentId);
       },
+      getAgentCompactionSize: async (agentId) => ({
+        compactChatsAt: requireMockAgent(agentId).compactChatsAt ?? null,
+      }),
+      updateAgentCompactionSize: async (input) => {
+        await api.agent.updateAgent(input);
+        return api.agent.getAgentCompactionSize(input.agentId);
+      },
       getAgentEmailSend: async (agentId) => {
         requireMockAgent(agentId);
         const { enabled } = await api.email.settings();
@@ -3491,6 +3498,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
           liveVoice,
           spokenVoice,
           memorySource,
+          compactChatsAt,
           ...updates
         } = input;
         const updated: ClientAgentSummary = withAgentVoiceChange(
@@ -3515,6 +3523,8 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         else if (chatColor) updated.chatColor = chatColor;
         if (memorySource === null) delete updated.memorySource;
         else if (memorySource) updated.memorySource = memorySource;
+        if (compactChatsAt === null) delete updated.compactChatsAt;
+        else if (compactChatsAt) updated.compactChatsAt = compactChatsAt;
         if (updates.fastMode !== undefined && !(updates.fastMode && updates.ultrafast)) delete updated.ultrafast;
         if (!updated.fastMode) delete updated.ultrafast;
         agents = agents.map((agent) => (agent.id === updated.id ? updated : agent));
