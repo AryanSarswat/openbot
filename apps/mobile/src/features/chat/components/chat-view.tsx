@@ -1322,7 +1322,6 @@ export function ChatView({
           <View className="flex-1" importantForAccessibility={attachments.menuOpen ? "no-hide-descendants" : "auto"}>
             <KeyboardGestureArea
               style={{ flex: 1 }}
-              textInputNativeID="chat-composer-input"
               interpolator="ios"
               enableSwipeToDismiss={!(isAndroid && suggestionsOpen)}
             >

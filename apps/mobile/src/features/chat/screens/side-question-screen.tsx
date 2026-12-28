@@ -204,12 +204,7 @@ function SideQuestionChat({ target }: { target: AgentChatTarget }) {
   return (
     <View className="flex-1" style={{ backgroundColor: chatBackground }}>
       <ChatBackdropLayer variant="chat" active={isFocused} />
-      <KeyboardGestureArea
-        style={{ flex: 1 }}
-        textInputNativeID="chat-composer-input"
-        interpolator="ios"
-        enableSwipeToDismiss
-      >
+      <KeyboardGestureArea style={{ flex: 1 }} interpolator="ios" enableSwipeToDismiss>
         <ChatHeader
           target={target}
           kicker={target.name}
