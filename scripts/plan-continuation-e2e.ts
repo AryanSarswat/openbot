@@ -8880,39 +8880,57 @@ try {
     return { turns: 2 };
   });
 
-  await check("a person's message in a working thread does not replace the result of an accepted request", async () => {
-    const lead = await createAgent("Threadlead");
-    const worker = await createAgent("Threadworker");
-    const release = join(root, "accepted-thread-person");
-    const report = plan({ steps: [], answer: "Build 42 is good." });
-    const brief = plan({ steps: [], answer: `Built. ${report}`, holdUntil: release });
-    const task = { tool: "start_task", arguments: { title: "Build", brief } };
-    const work = plan({ steps: [], answer: "It runs.", calls: [task, accepts("I accept it.")] });
-    const asked = await send(
-      lead.id,
-      `Get the thread build. ${plan({ steps: [], answer: "I asked.", calls: [asksAgent(worker.id, work)] })}`,
-    );
-    assert.equal(await settled(asked), "completed");
-    await waitFor("the acceptance", () => queuesEnded(lead.id, worker.id));
-    const taskId = current.service.listTasks(worker.id).tasks[0]?.id;
-    assert.ok(taskId, "The thread is open.");
-    const person = await send(
-      worker.id,
-      `Only for me. ${plan({ steps: [], answer: `Private words. ${plan({ steps: [], answer: "Private report." })}` })}`,
-      taskId,
-    );
-    const texts = () =>
-      current.service
-        .listQueue(lead.id)
-        .deliveries.filter(({ sender }) => sender.kind === "agent" && sender.agentId === worker.id)
-        .map(({ text }) => text);
-    await writeFile(release, "");
-    assert.equal(await settled(person), "completed");
-    await waitFor("the result", () => texts().length === 2 && queuesEnded(lead.id, worker.id));
-    assert.ok(texts()[1]?.includes("Built."), "The lead gets the answer of the thread.");
-    assert.ok(!texts().join().includes("Private"), "The lead does not get the text for the person.");
-    return { results: texts().length };
-  });
+  for (const message of ["waits, accepted", "waits, not accepted", "joins the turn"] as const)
+    await check(`a person's message in a working thread stays private and ${message}`, async () => {
+      const tag = message.replace(/[^a-z]/g, "");
+      const accepted = message !== "waits, not accepted";
+      const joins = message === "joins the turn";
+      const lead = await createAgent(`Threadlead${tag}`);
+      const worker = await createAgent(`Threadworker${tag}`);
+      const release = join(root, `accepted-thread-person-${tag}`);
+      const report = plan({ steps: [], answer: "Build 42 is good." });
+      const brief = plan({
+        steps: [],
+        answer: `Built. ${report}`,
+        holdUntil: release,
+        ...(joins ? { takesSteer: true } : {}),
+      });
+      const task = { tool: "start_task", arguments: { title: "Build", brief } };
+      const work = plan({
+        steps: [],
+        answer: "It runs.",
+        calls: accepted ? [task, accepts("I accept it.")] : [task],
+      });
+      const asked = await send(
+        lead.id,
+        `Get the thread build. ${plan({ steps: [], answer: "I asked.", calls: [asksAgent(worker.id, work)] })}`,
+      );
+      assert.equal(await settled(asked), "completed");
+      await waitFor("the acceptance", () => queuesEnded(lead.id, worker.id));
+      const taskId = current.service.listTasks(worker.id).tasks[0]?.id;
+      assert.ok(taskId, "The thread is open.");
+      const person = await send(
+        worker.id,
+        `Only for me. ${plan({ steps: [], answer: `Private words. ${plan({ steps: [], answer: "Private report." })}` })}`,
+        taskId,
+      );
+      const texts = () =>
+        current.service
+          .listQueue(lead.id)
+          .deliveries.filter(({ sender }) => sender.kind === "agent" && sender.agentId === worker.id)
+          .map(({ text }) => text);
+      await waitFor("the message to join or to wait", () => {
+        const delivery = current.mailbox.getDelivery(person)?.delivery;
+        return joins ? delivery?.status === "running" : delivery?.steerFallback !== undefined;
+      });
+      await writeFile(release, "");
+      assert.equal(await settled(person), "completed");
+      await waitFor("the result", () => texts().length === (accepted ? 2 : 1) && queuesEnded(lead.id, worker.id));
+      assert.equal(texts().at(-1)?.includes("Built."), !joins, "The lead gets the answer of the thread.");
+      assert.ok(texts().at(-1)?.includes("Ask the teammate for the result"), "The lead knows how to go on.");
+      assert.ok(!texts().join().includes("Private"), "The lead does not get the text for the person.");
+      return { results: texts().length };
+    });
 
   report.passed = true;
 } catch (error) {

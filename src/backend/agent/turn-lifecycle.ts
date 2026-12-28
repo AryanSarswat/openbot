@@ -7956,9 +7956,7 @@ export class TurnLifecycle {
         this.#mailbox.heldByTask(agentId, requestId, finishedTaskIds)
       )
         continue;
-      const forOthers =
-        this.#mailbox.hasReplyFrom(agentId, requestId) &&
-        deliveries.some(({ delivery }) => this.#mailbox.isReportForPerson(delivery.messageId));
+      const forOthers = deliveries.some(({ delivery }) => this.#mailbox.isReportForPerson(delivery.messageId));
       const result = forOthers
         ? [this.#mailbox.lastReportForRequest(agentId, requestId), TEXT_FOR_OTHERS_NOTE].filter(Boolean).join("\n\n")
         : text;
