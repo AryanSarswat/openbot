@@ -2030,7 +2030,9 @@ attempt number: OpenCode does not say how many attempts it makes. A rate limit c
 for the provider's retry-after time, up to 15 minutes for each attempt, so without this status the chat
 showed only that it waited (#22155). The first output after it replaces the status. When OpenCode gives up, a
 `provider.internal` error shows `error.provider.opencodeProviderFailed`, also when its text matches
-no OpenCode 1 pattern (#10129).
+no OpenCode 1 pattern (#10129). A custom endpoint that answers with an HTTP error shows the same text
+when the error body has a network error of its upstream, such as `ENOTFOUND`. A request that got no answer
+(`provider.transport`) still says that OpenBot cannot reach the endpoint (#35775).
 
 At each rate-limit retry the ACP client also sends `openbot/rateLimitRetry`. When an Automatic backup
 model or a pooled account can take the turn, `TurnLifecycle` stops the OpenCode turn and moves its
@@ -2063,15 +2065,19 @@ version with `--version`. OpenBot never searches `PATH`, because the Antigravity
 `agy_acp_server` from the ACP registry; an install of it is not used (`legacyExecutableNames`), and
 `antigravityTakesStateFolders` (1.5.3 and later) gates the accounts after the first.
 
-The CLI drops each `resource_link` item of an MCP tool result, so an app tool that answers only with a
-file link gives the model an empty output (checked with 1.5.19 and 1.6.4, #18884). For Antigravity
-agents, the sign-in proxy (`resourceLinksAsText`) and the stdio relay (`mcpResourceLinksAsText` in the
-flavor) send the item as text, with the JSON that `openbot.tool_call` gives
-(`src/backend/mcp-resource-links.ts`). The model still loses the links of an HTTP server with no
-sign-in or with its own `Authorization` header, of the GitHub connector, of a stdio server of a
-**Workspace only** agent, and of a JSON answer over 1 MB (`JSON_REWRITE_LIMIT`).
-`bun run test:mcp-resource-links --agy=<path>` checks this with a real CLI. Remove the change when the
-CLI passes these links on.
+The CLI drops each `resource_link` item and the `structuredContent` of an MCP tool result. An app tool
+that answers only with a file link, or with a status line beside its data, then gives the model no link
+and no data (links checked with 1.5.19 and 1.6.4, #18884; data checked with 1.6.4, #18698). For
+Antigravity agents, the sign-in proxy (`resultsAsText`) and the stdio relay (`mcpResultsAsText` in the
+flavor) send both as text, with the JSON that `openbot.tool_call` gives
+(`src/backend/mcp-result-text.ts`). The data goes in one more text item, and only when the text of the
+result does not have it already: the same fields as JSON, or the bare value that the MCP SDKs send for
+`{ "result": value }`. Computer Use is left out, because its driver relay adds its own shorter copy.
+The model still loses the links and the data of an HTTP server with no sign-in or with its own
+`Authorization` header, of the GitHub connector, of a stdio server of a **Workspace only** agent, and
+of a JSON answer over 1 MB (`JSON_REWRITE_LIMIT`); `openbot.tool_call` gives them where it can run the
+tool. `bun run test:mcp-resource-links --agy=<path>` checks this with a real CLI. Remove the change when
+the CLI passes both on.
 
 For each `session/list`, the CLI opens every saved chat file at the same time, also the files of other
 folders. With thousands of chats it passes the thread limit of a process and stops
@@ -2486,6 +2492,10 @@ accepts it, so the turn gets a plan-limit hold until the reset time from the tex
 time and keeps the message queued. The flavor shows it with `error.provider.antigravityQuotaLocked`,
 which does not tell the user to choose another Gemini model, because the lock can cover it too
 (#18869).
+
+A custom ACP agent can run the same CLI, in any version and behind a wrapper with any name. Thus
+`customReportedFailure` in `src/backend/acp-flavor.ts` ends its turn as a usage limit when the whole
+reply is one of these notices. A reply that has other text stays a reply (#16928).
 
 Antigravity 1.3.0 to 1.4.5 send ACP `usage_update` after each model step: `used` is the size of
 the last model call, and `size` is the model's context window. The adapter turns it into
