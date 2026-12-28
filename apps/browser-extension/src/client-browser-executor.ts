@@ -50,6 +50,7 @@ const USER_CONTROL_ENDED =
   "The person took control of this tab and then gave it back. They may have changed the page. This action did not run. Take a new snapshot before you act on this tab again.";
 const USER_CONTROL_HELD =
   "The person still controls this tab, so this action did not run. Do not act on this tab now. To wait more, call a browser tool on this tab again: it waits until the person gives control back.";
+const NOT_TEXT_INPUTS = ["hidden", "button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color"];
 const TERMINAL_MULTILINE_ERROR =
   "Cannot type multiple lines in this terminal because it can lose line breaks. Nothing was typed. To run independent commands, use type with submit: true for each complete single-line command. Keep multiline commands intact for manual entry.";
 
@@ -820,12 +821,7 @@ export async function runCommand(
         if (looksLikeGrant(url)) await context.allow("sign-in", url, command.key);
         await attachForInput(id);
         if (typesText(command.key)) {
-          const { field, frame } = await focusedIn(id);
-          await allowFrame(url, frame, command.key, context);
-          const site = frameSite(frame, url);
-          if (field.password === true) await context.allow("password", site, command.key);
-          else if (field.payment === true || (await focusInClosedShadow(id, frame)))
-            await context.allow("payment", site, command.key);
+          await allowFocusedField(id, url, command.key, context);
         }
         agentControls(id);
         return result(`Pressed ${command.key}.`, (await afterAction(id, () => pressKey(id, command.key))).tab);
@@ -1160,7 +1156,7 @@ async function locate(
   const interactive = purpose === "select" ? "select" : INTERACTIVE;
   const frame = frameOf(id, target);
   const gone = `No element matches ${targetWords(target)}. Take a new snapshot.`;
-  const input = { target, focus, interactive, purpose, multiline };
+  const input = { target, focus, interactive, purpose, multiline, notText: NOT_TEXT_INPUTS };
   const value: DynamicRecord = await inPage(id, pageLocate, input, frame).catch((error: unknown) => {
     if (!frame || endsCommand(error)) throw error;
     return { found: false, reason: gone };
@@ -1233,6 +1229,15 @@ async function click(
   return result(`Clicked ${found.label}.${movedText(from, tab)}${files}`, tab);
 }
 
+async function allowFocusedField(id: number, url: string, detail: string, context: CommandContext): Promise<void> {
+  const { field, frame } = await focusedIn(id);
+  await allowFrame(url, frame, detail, context);
+  const site = frameSite(frame, url);
+  if (field.password === true) await context.allow("password", site, detail);
+  else if (field.payment === true || (await focusInClosedShadow(id, frame)))
+    await context.allow("payment", site, detail);
+}
+
 async function focusAllowedField(
   id: number,
   url: string,
@@ -1259,6 +1264,8 @@ async function focusAllowedField(
       "failed",
       `${found.label} did not take the focus, so nothing was typed. Read the page, then type into the text field itself.`,
     );
+  const drawnEditor = indirect && !found.payment;
+  if (drawnEditor) await allowFocusedField(id, url, found.label, context);
   if (multiline && (await focusedIn(id)).field.terminal === true)
     throw new BrowserCommandError("failed", TERMINAL_MULTILINE_ERROR);
   return { found, frame };
@@ -1375,13 +1382,13 @@ function typesText(key: string): boolean {
 }
 
 async function focusedIn(id: number): Promise<{ field: DynamicRecord; frame: Frame | undefined }> {
-  let field = await inPage(id, focusedField, {});
+  let field = await inPage(id, focusedField, { notText: NOT_TEXT_INPUTS });
   let frame: Frame | undefined;
   const frames = field.frame === true ? await listFrames(id) : new Map<string, Frame>();
   for (let depth = 0; field.frame === true && depth < MAX_FRAMES; depth++) {
     const owner = await focusedNode(id, frame).catch(quiet);
     const inner = owner && isString(owner.frameId) ? frames.get(owner.frameId) : undefined;
-    const next = inner ? await inPage(id, focusedField, {}, inner).catch(quiet) : null;
+    const next = inner ? await inPage(id, focusedField, { notText: NOT_TEXT_INPUTS }, inner).catch(quiet) : null;
     if (!inner || !next) break;
     field = next;
     frame = inner;
@@ -1419,7 +1426,7 @@ async function focusInClosedShadow(tabId: number, frame: Frame | undefined): Pro
   return Array.isArray(roots) && roots.some((root) => isDynamicRecord(root) && root.shadowRootType === "closed");
 }
 
-function focusedField() {
+function focusedField(input: { notText: string[] }) {
   let field = document.activeElement;
   while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
   const tokens = (field?.getAttribute("autocomplete") ?? "").split(/\s+/);
@@ -1429,9 +1436,9 @@ function focusedField() {
     payment: frame || field instanceof HTMLObjectElement || tokens.some((token) => token.startsWith("cc-")),
     terminal: field?.matches("textarea.xterm-helper-textarea") === true,
     text:
-      field instanceof HTMLInputElement ||
-      field instanceof HTMLTextAreaElement ||
-      (field instanceof HTMLElement && field.isContentEditable),
+      field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement
+        ? !field.disabled && !field.readOnly && !input.notText.includes(field.type)
+        : field instanceof HTMLElement && field.isContentEditable,
     frame,
   };
 }
@@ -1929,6 +1936,7 @@ function pageLocate(input: {
   interactive: string;
   purpose: "click" | "type" | "select";
   multiline: boolean;
+  notText: string[];
 }) {
   const { target } = input;
   const visible = (element: Element) => {
@@ -1965,12 +1973,11 @@ function pageLocate(input: {
       : nameOf(element);
   const searchName = input.purpose === "click" ? shownName : nameOf;
   const fields = "input, textarea, select, [contenteditable=''], [contenteditable=true]";
-  const notText = ["hidden", "button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color"];
   const isTextField = (node: Element) =>
     node instanceof HTMLTextAreaElement
       ? !node.disabled && !node.readOnly
       : node instanceof HTMLInputElement
-        ? !notText.includes(node.type) && !node.disabled && !node.readOnly
+        ? !input.notText.includes(node.type) && !node.disabled && !node.readOnly
         : node instanceof HTMLElement && node.isContentEditable;
   const fieldIn = (root: Element | ShadowRoot) => {
     if (input.purpose !== "type") return root.querySelector(fields);
@@ -2124,7 +2131,15 @@ function pageLocate(input: {
     while (host.parentElement?.isContentEditable) host = host.parentElement;
     return host.innerText;
   };
-  const focused = input.focus && (field instanceof HTMLCanvasElement || holdsFocus(field));
+  const hiddenInputHasFocus = () => {
+    let active = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    if (!active) return false;
+    const box = active.getBoundingClientRect();
+    const outside = box.right <= 0 || box.bottom <= 0 || box.left >= innerWidth || box.top >= innerHeight;
+    return outside || box.width < 4 || box.height < 4 || getComputedStyle(active).opacity === "0";
+  };
+  const focused = input.focus && (field instanceof HTMLCanvasElement ? hiddenInputHasFocus() : holdsFocus(field));
   const typed = new WeakRef(field);
   let received = false;
   if (input.purpose === "type" && focused)
