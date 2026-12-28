@@ -146,6 +146,10 @@ function isPrivateWindow({ appName }: AssistantTarget): boolean {
 
 export class DriverRefusal extends Error {}
 
+function actionWait(waitForChange: boolean | undefined) {
+  return process.platform !== "darwin" || waitForChange ? {} : { post_action_wait: "none" };
+}
+
 export class TextFieldLeft extends Error {}
 
 function driverFailure({ message }: { message: string }) {
@@ -779,7 +783,7 @@ export class ScreenAssistantDesktop {
             ui_tree_revision: verified.revision,
             action: "press",
             delivery_mode: "background",
-            ...(waitForChange ? {} : { post_action_wait: "none" }),
+            ...actionWait(waitForChange),
           }),
         ),
       );
@@ -804,7 +808,7 @@ export class ScreenAssistantDesktop {
     const input = {
       ...target,
       delivery_mode: direct ? "background" : "foreground",
-      ...(waitForChange ? {} : { post_action_wait: "none" }),
+      ...actionWait(waitForChange),
     };
     if (action.kind === "key") {
       const { name: key, modifiers } = action;

@@ -29,6 +29,7 @@ import {
   type Input,
   Menu,
   type MenuItemConstructorOptions,
+  type Point,
   type Rectangle,
   type RenderProcessGoneDetails,
   screen,
@@ -1331,12 +1332,20 @@ export function computerUseDisplays(): HighlightDisplay[] {
   return screen.getAllDisplays().map((display) => ({ id: display.id, bounds: display.bounds }));
 }
 
+function rectThroughCorners({ x, y, width, height }: Rectangle, convert: (point: Point) => Point): Rectangle {
+  const start = convert({ x, y });
+  const end = convert({ x: x + width, y: y + height });
+  return { x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y };
+}
+
 export function computerUseDesktopRect(rect: Rectangle): Rectangle {
-  return process.platform === "win32" ? screen.screenToDipRect(null, rect) : rect;
+  if (process.platform === "win32") return screen.screenToDipRect(null, rect);
+  return process.platform === "linux" ? rectThroughCorners(rect, (point) => screen.screenToDipPoint(point)) : rect;
 }
 
 export function computerUseScreenRect(rect: Rectangle): Rectangle {
-  return process.platform === "win32" ? screen.dipToScreenRect(null, rect) : rect;
+  if (process.platform === "win32") return screen.dipToScreenRect(null, rect);
+  return process.platform === "linux" ? rectThroughCorners(rect, (point) => screen.dipToScreenPoint(point)) : rect;
 }
 
 export function computerUseCoveringWindowIds(): Set<number> {
@@ -1350,7 +1359,7 @@ export function computerUseCoveringWindowIds(): Set<number> {
 }
 
 export function computerUseDesktopPoint(point: ComputerUseCursorPoint): ComputerUseCursorPoint {
-  if (process.platform !== "win32") return point;
+  if (process.platform === "darwin") return point;
   const { dragFrom } = point;
   return {
     ...point,

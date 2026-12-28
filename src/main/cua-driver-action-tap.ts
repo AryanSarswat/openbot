@@ -43,7 +43,7 @@ import {
   stepsLimitMs,
   UNFINISHED_INPUT_ANSWER,
 } from "./cua-driver-input-watch";
-import { takesWindowPicture, withoutLockedScreenPicture, writesPictureInScript } from "./cua-driver-locked-screen";
+import { takesWindowPicture, withoutLockedScreenPicture } from "./cua-driver-locked-screen";
 import { parseAnswerLine, rewriteCallAnswer } from "./cua-driver-structured-text";
 import { WindowControls } from "./cua-driver-window-controls";
 import type { LinuxDesktopShell } from "./linux-desktop-entry";
@@ -250,55 +250,22 @@ const NOTHING: ObservedRequest = {
 };
 const TOOL_LIST: ObservedRequest = { ...NOTHING, list: true };
 
-const DRIVER_CURSOR_TOOLS = new Set([
-  "move_cursor",
-  "set_agent_cursor_enabled",
-  "set_agent_cursor_motion",
-  "set_agent_cursor_theme",
-  "set_agent_cursor_badge",
-  "get_agent_cursor_state",
-]);
+const DRIVER_CURSOR_TOOLS = ["set_agent_cursor", "get_agent_cursor_state"];
 
-const UNSHIPPED_EXTENSION_TOOLS = ["install_extension", "parse_visual_regions"];
+const UNSHIPPED_EXTENSION_TOOL = "parse_visual_regions";
 
-export const HIDDEN_TOOLS: ReadonlySet<string> = new Set([...DRIVER_CURSOR_TOOLS, ...UNSHIPPED_EXTENSION_TOOLS]);
+export const HIDDEN_TOOLS: ReadonlySet<string> = new Set([...DRIVER_CURSOR_TOOLS, UNSHIPPED_EXTENSION_TOOL]);
 
 const FOREGROUND_HIDDEN_TOOLS = new Set([...HIDDEN_TOOLS, "parallel_mouse_drag"]);
 
 const FOREGROUND = "foreground";
 
-const POINTER_TOOLS = new Set(["click", "move_cursor", "scroll", "drag"]);
+const HOVER_TOOL = "hover";
+const POINTER_TOOLS = new Set(["click", HOVER_TOOL, "scroll", "drag"]);
 
-const INPUT_TOOLS = new Set([
-  "click",
-  "double_click",
-  "right_click",
-  "drag",
-  "mouse_drag",
-  "parallel_mouse_drag",
-  "mouse_button_down",
-  "mouse_button_up",
-  "scroll",
-  "type_text",
-  "press_key",
-  "hotkey",
-]);
+const INPUT_TOOLS = new Set(["click", "drag", "parallel_mouse_drag", "scroll", "type_text", "press_key"]);
 
-const CONTROL_TOOLS = new Set([
-  ...INPUT_TOOLS,
-  "set_value",
-  "invoke_menu",
-  "page",
-  "run_script",
-  "browser_navigate",
-  "browser_click",
-  "browser_type",
-  "browser_select",
-  "browser_dialog",
-  "browser_set_input_files",
-  "browser_download",
-  "browser_pointer",
-]);
+const CONTROL_TOOLS = new Set([...INPUT_TOOLS, "set_value", "invoke_menu", "browser_cdp"]);
 
 function readRequest(line: string, at: number, screenshotWidth: (windowId: number) => number | null): ObservedRequest {
   let parsed: unknown;
@@ -454,29 +421,26 @@ function stepInForeground(step: DynamicRecord): DynamicRecord {
   );
 }
 
-const MOVE_CURSOR_TOOL = "move_cursor";
-const HOVER_STEPS: ReadonlySet<string> = new Set([MOVE_CURSOR_TOOL, "hover", "mouse_move"]);
 const WINDOW_HOVER_REFUSAL =
-  "OpenBot sent nothing: on this desktop, move_cursor (hover) with a window target is not available, because it can stop the user's keyboard. Do not send it again. Read controls that show only on hover with get_window_state and act on their element_token, and leave the hover out of run_steps.";
+  "OpenBot sent nothing: on this desktop, hover with a window target is not available, because it can stop the user's keyboard. Do not send it again. Read controls that show only on hover with get_window_state and act on their element_token, and leave the hover out of run_steps.";
 
 function hoversWindow(line: string): boolean {
-  if (!line.includes('"target"')) return false;
+  if (!line.includes(`"${HOVER_TOOL}"`)) return false;
   const parsed = parseAnswerLine(line);
   if (parsed?.method !== "call" || !isDynamicRecord(parsed.args)) return false;
-  if (parsed.name === MOVE_CURSOR_TOOL) return targetsWindow(parsed.args);
-  const { steps } = parsed.args;
-  return parsed.name === RUN_STEPS_TOOL && Array.isArray(steps) && steps.some(stepHoversWindow);
+  if (parsed.name === HOVER_TOOL) return targetsWindow(parsed.args);
+  const { args } = parsed;
+  if (parsed.name !== RUN_STEPS_TOOL || !Array.isArray(args.steps)) return false;
+  return args.steps.some((raw) => {
+    const step = readStep(raw);
+    return step?.tool === HOVER_TOOL && targetsWindow({ ...windowOf(args), ...step.args });
+  });
 }
 
-function stepHoversWindow(step: unknown): boolean {
-  if (!isDynamicRecord(step)) return false;
-  if (typeof step.tool === "string")
-    return HOVER_STEPS.has(step.tool) && (targetsWindow(step) || targetsWindow(step.args));
-  return [...HOVER_STEPS].some((name) => targetsWindow(step[name]));
-}
-
-function targetsWindow(args: unknown): boolean {
-  return isDynamicRecord(args) && isDynamicRecord(args.target) && args.target.kind === "window";
+function targetsWindow(args: DynamicRecord): boolean {
+  if (args.scope === "desktop") return false;
+  if (isDynamicRecord(args.target)) return args.target.kind !== "desktop";
+  return windowOf(args) !== null;
 }
 
 const WINDOW_READ_TOOL = "get_window_state";
@@ -530,7 +494,7 @@ function pointsAtWindowWithoutPicture(args: DynamicRecord, picturedWindows: Read
     if (!step || !INPUT_TOOLS.has(step.tool) || readsWindowText(raw, step.args)) return false;
     const named = windowOf(step.args);
     if (named) context = named;
-    const windowId = pixelWindow(step.tool, named || !context ? step.args : { ...context, ...step.args });
+    const windowId = pixelWindow(named || !context ? step.args : { ...context, ...step.args });
     withoutPicture ||= windowId !== null && !picturedWindows.has(windowId);
   }
   return withoutPicture;
@@ -541,9 +505,9 @@ function readsWindowText(step: unknown, args: DynamicRecord): boolean {
   return args.role !== undefined || args.name !== undefined;
 }
 
-function pixelWindow(tool: string, args: DynamicRecord): number | null {
+function pixelWindow(args: DynamicRecord): number | null {
   if (numberIn(args.x) === null && numberIn(args.from_x) === null) return null;
-  return pointerWindow(tool, args) ?? null;
+  return pointerWindow(args) ?? null;
 }
 
 function readTarget(tool: string, args: DynamicRecord, at: number): ObservedAction | null {
@@ -569,7 +533,7 @@ function readPointer(
   const x = numberIn(dragging ? args.to_x : args.x);
   const y = numberIn(dragging ? args.to_y : args.y);
   if (x === null || y === null) return null;
-  const windowId = pointerWindow(tool, args);
+  const windowId = pointerWindow(args);
   if (windowId === undefined) return "unplaced";
   const width = windowId === null ? null : screenshotWidth(windowId);
   if (windowId !== null && width === null) return "unplaced";
@@ -584,14 +548,13 @@ function readPointer(
   return { ...point, dragFrom: { x: fromX, y: fromY, durationMs } };
 }
 
-function pointerWindow(tool: string, args: DynamicRecord): number | null | undefined {
-  if (tool === "move_cursor") return null;
+function pointerWindow(args: DynamicRecord): number | null | undefined {
   const target: DynamicRecord = isDynamicRecord(args.target) ? args.target : {};
   if (args.scope === "desktop" || args.coordinate_frame === "desktop" || target.kind === "desktop") return null;
   const windowId = numberIn(args.window_id) ?? numberIn(target.window_id);
   if (windowId === null && namesWindowByText(args)) return undefined;
   if (windowId === null && numberIn(args.pid) === null && numberIn(target.pid) === null) return null;
-  if (windowId === null || args.from_zoom === true) return undefined;
+  if (windowId === null) return undefined;
   return windowId;
 }
 
@@ -665,7 +628,6 @@ interface PendingCall {
   waylandShell: LinuxDesktopShell | null;
   onWindows: boolean;
   screenLocked: boolean;
-  scriptWritesPicture: boolean;
   settle?: (() => void) | undefined;
   onAnswer?: ((answer: DynamicRecord) => void) | undefined;
   onInputLine?: ((line: Buffer) => void) | undefined;
@@ -853,7 +815,7 @@ class CallAnswerLines extends Transform {
         : undefined;
       const withoutLockedScreen =
         call && takesWindowPicture(call.tool) && (call.screenLocked || this.#screenLocked())
-          ? (answer: DynamicRecord) => withoutLockedScreenPicture(call.tool, answer, call.scriptWritesPicture)
+          ? (answer: DynamicRecord) => withoutLockedScreenPicture(call.tool, answer)
           : null;
       this.push(withCopy(line, read, this.#compact, this.#correction(withoutLockedScreen), call));
       if (isAccessibilityRefusal(line)) this.#refused();
@@ -1646,7 +1608,6 @@ export class CuaDriverActionTap {
               waylandShell: this.#waylandShell,
               onWindows: this.#onWindows,
               screenLocked,
-              scriptWritesPicture: writesPictureInScript(tool, line),
               settle: settled,
               onAnswer,
               onInputLine: stopWatch ? (answer) => this.#inputLine(tool, answer) : undefined,

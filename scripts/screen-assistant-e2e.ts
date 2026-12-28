@@ -2263,7 +2263,8 @@ try {
   const ordered = await turn(named, three);
   assert.equal(ordered.error, null);
   const rapidPointer = tap.sessions().find((item) => item.pointer?.tool === "click")?.pointer;
-  assert.ok(rapidPointer?.rapid);
+  assert.ok(rapidPointer);
+  assert.equal(rapidPointer.rapid === true, process.platform === "darwin");
   assert.deepEqual(
     received.slice(sequenceAt).map((item) => item.name),
     ["click", "click", "click"],
@@ -2448,7 +2449,8 @@ try {
     completed.map(({ name, args }) => args.key ?? args.text ?? name),
     ["click", "click", "click", "right", "down", "Summer", "left"],
   );
-  assert.ok(completed.every(({ args }) => args.post_action_wait === "none"));
+  const actionWait = process.platform === "darwin" ? "none" : undefined;
+  assert.ok(completed.every(({ args }) => args.post_action_wait === actionWait));
   for (const { name, args } of completed)
     assert.equal(
       args.delivery_mode,
@@ -3037,7 +3039,8 @@ try {
   assert.equal(press.args.x, undefined);
   assert.equal(cursorLookups, lookedUp);
   const targetCursor = tap.sessions().find((item) => item.pointer?.tool === "click")?.pointer;
-  assert.ok(targetCursor?.rapid);
+  assert.ok(targetCursor);
+  assert.equal(targetCursor.rapid === true, process.platform === "darwin");
   assert.deepEqual([targetCursor.x, targetCursor.y, targetCursor.screenshotWidth], [864, 464, 1440]);
   assert.equal(requests.length, beforeLocal);
   assert.equal(screenshots, beforeFrames);
