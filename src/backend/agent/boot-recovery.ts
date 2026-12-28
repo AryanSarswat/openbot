@@ -454,7 +454,14 @@ export class BootRecovery {
     }
     const others = ids.filter((id) => id !== delivery.id && this.#orphanedDeliveryIds.delete(id));
     for (const id of others) this.#recoveringDeliveryIds.add(id);
-    return yield* this.#followWholeRun(delivery, agent, ids, outlook(agent, threadId, ids)).pipe(
+    const placedOn = outlook(agent, threadId, ids).pipe(
+      Effect.map((found) => {
+        if (found !== "continues" || this.#hooks.threadAgent(saved, threadId).runnerId === agent.runnerId) return found;
+        this.#hooks.runLeft?.(agent, ids);
+        return "ended" as const;
+      }),
+    );
+    return yield* this.#followWholeRun(delivery, agent, ids, placedOn).pipe(
       Effect.onExit((exit) =>
         Effect.sync(() => {
           const continues = Exit.isSuccess(exit) && exit.value === "continues";

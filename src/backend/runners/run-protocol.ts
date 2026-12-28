@@ -1,6 +1,6 @@
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v1";
-import { getString } from "../protocol";
+import { getRecord, getString } from "../protocol";
 
 const CLAUDE_THREAD = "session";
 
@@ -53,6 +53,20 @@ const TAKEN_MESSAGES = /"user_message_uuids?":(\[[^\]]*\]|"[^"]*")/gu;
 const MESSAGE_ID = /[\w-]{8,}/gu;
 export const CLAUDE_LIFECYCLE = '{"type":"command_lifecycle"';
 const CLAUDE_REPLY = /^\{"type":"(?:assistant|stream_event)".*"parent_tool_use_id":null/su;
+
+export function claudeInitializeId(line: string): string | null {
+  if (!line.includes('"initialize"')) return null;
+  const message = parseLine(line);
+  return message?.type === "control_request" && getString(getRecord(message, "request"), "subtype") === "initialize"
+    ? getString(message, "request_id")
+    : null;
+}
+
+export function claudeAnswerId(line: string): string | null {
+  return line.startsWith('{"type":"control_response"')
+    ? getString(getRecord(parseLine(line), "response"), "request_id")
+    : null;
+}
 
 export function steeredMessage(provider: RunnerProviderId, line: string): TurnStart | null {
   if (provider !== "codex" || !line.includes('"turn/steer"')) return null;

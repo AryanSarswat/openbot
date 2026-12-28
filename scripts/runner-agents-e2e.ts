@@ -16,7 +16,7 @@ import { readJsonLines } from "./complete-lines";
 import { answerMcp, json, mcpServerConfig, rpcRequest } from "./mcp-e2e-support";
 import { fakeCodexProgram } from "./provider-fakes/codex-app-server";
 import { idleAgentBrowser, listenLocally, providerExited } from "./provider-fakes/host";
-import { check, newLink, RUNNER_ID, report, runnerWorld, setLink, until } from "./runner-e2e-world";
+import { check, type Link, newLink, RUNNER_ID, report, runnerWorld, setLink, until } from "./runner-e2e-world";
 import { waitFor, waitForIdle } from "./wait-for";
 
 const realTimeout = globalThis.setTimeout;
@@ -128,13 +128,16 @@ async function newWorld(name: string, beforeCli?: () => Promise<void>, variables
     failingRequeues = 0,
     connected = true,
     providerIdleRelease,
+    before = null,
   }: {
+    before?: Link["before"];
     failingRequeues?: number;
     connected?: boolean;
     providerIdleRelease?: ProviderIdleRelease;
   } = {}) => {
     const link = newLink();
     if (!connected) setLink(link, false);
+    link.before = before;
     const { service: runners } = await world.home(link);
     const database = new OpenBotDatabase(world.homeData);
     const store = new AgentStore(world.homeData, userHome, database);
@@ -167,13 +170,16 @@ async function newWorld(name: string, beforeCli?: () => Promise<void>, variables
       channelPersonAgentLevel: (personId, agentId) =>
         personId === MEMBER.id && agentId === hidden.agentId ? "none" : "chat",
     });
-    await runCauseEffect(agents.initialize());
-    await runCauseEffect(runners.states());
+    const ready = runCauseEffect(agents.initialize());
+    if (!before) {
+      await ready;
+      await runCauseEffect(runners.states());
+    }
     const close = closing(async () => {
       await runCauseEffect(agents.stop());
       database.close();
     });
-    return { link, runners, agents, close };
+    return { link, runners, agents, ready, close };
   };
   const log = () => readJsonLines<FakeEntry>(join(world.root, "codex.jsonl"));
   return {
@@ -215,8 +221,13 @@ const chatSays = (agents: AgentService, agentId: string, text: string) =>
   );
 const taskSays = (agents: AgentService, agentId: string, taskId: string, text: string) =>
   waitFor(`the side chat to say ${text}`, () => says(agents.readTask(agentId, taskId).messages, text));
-const processOn = (world: World, place: "home" | "runner", step: string) => {
-  const pids = new Set(world.starts(step).map((entry) => entry.pid));
+const processOn = (world: World, place: "home" | "runner", step: string, from = 0) => {
+  const pids = new Set(
+    world
+      .starts(step)
+      .slice(from)
+      .map((entry) => entry.pid),
+  );
   const entry = world
     .log()
     .find((started) => started.cwd !== undefined && started.pid !== undefined && pids.has(started.pid));
@@ -445,9 +456,7 @@ async function signedOutHome(): Promise<void> {
   await endProcess(agents, processOn(world, "runner", "held-signed-out"));
   setLink(link, false);
   await send(agents, agent.id, "STEP:held-offline");
-  const failed = await waitFor("the message to fail", () =>
-    agents.listQueue(agent.id).deliveries.find((delivery) => delivery.status === "failed"),
-  );
+  const failed = await failedDelivery(agents, agent.id);
   check("an offline runner shows its error", (failed.error ?? "").includes("offline"), failed.error);
   await close();
   await world.close();
@@ -792,10 +801,7 @@ async function mainChatRoutine(): Promise<void> {
   await first.close();
   const second = await world.openHome();
   await waitForIdle(second.agents, agent.id);
-  const ended = await waitFor("the old run to end", () => providerExited(oldProcess)).then(
-    () => true,
-    () => false,
-  );
+  const ended = await until(() => providerExited(oldProcess), 20_000);
   check("a routine of the main chat does not work twice after a restart", ended, world.starts("held-routine"));
   await send(second.agents, agent.id, "STEP:held-after");
   world.release("held-after");
@@ -895,6 +901,13 @@ async function appTools(): Promise<void> {
     "a description with one unknown name keeps the found app tool",
     partial.success && partial.text.includes('"heading"') && partial.text.includes("missing_tool"),
     partial,
+  );
+  const appName = names[0]?.split(".")[0];
+  const typo = await ask("tool_describe", { names: [names[0], `${appName}.typo`, "openbot.create_routine"] });
+  check(
+    "a description names a wrong tool of a known app",
+    typo.success && JSON.stringify(JSON.parse(typo.text).notFound) === JSON.stringify([`${appName}.typo`]),
+    typo,
   );
   const called = await ask("tool_call", { name: names[0], arguments: { heading: "Plan" } });
   check("the found name runs the tool at home", called.success && called.text.includes("page-made"), called);
@@ -1014,10 +1027,7 @@ async function idleWhenSignedOut(): Promise<void> {
   await send(agents, agent.id, "STEP:held-idle");
   await chatSays(agents, agent.id, "Result of held-idle");
   const pid = processOn(world, "runner", "held-idle");
-  const ended = await waitFor("the idle process to end", () => providerExited(pid), 8_000).then(
-    () => true,
-    () => false,
-  );
+  const ended = await until(() => providerExited(pid), 8_000);
   check("an idle runner process ends when home is signed out", ended);
   await close();
   await world.close();
@@ -1111,10 +1121,7 @@ async function stopDuringStart(): Promise<void> {
   holds = false;
   for (const done of held) done();
   await waitFor("the end of the start", () => startEnded);
-  const ended = await waitFor("the end", () => host.runningExecutables().length === 0, 6_000).then(
-    () => true,
-    () => false,
-  );
+  const ended = await until(() => host.runningExecutables().length === 0, 6_000);
   check("a stop during a start ends the process on the runner", ended);
   await close();
   await world.close();
@@ -1138,7 +1145,39 @@ async function deletedThread(): Promise<void> {
   await world.close();
 }
 
+async function choiceDuringOutlook(): Promise<void> {
+  const world = await newWorld("agents-choice");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  await send(first.agents, agent.id, "STEP:held-move");
+  await waitFor("the turn", () => world.starts("held-move").length === 1);
+  const oldProcess = processOn(world, "runner", "held-move");
+  await first.close();
+  const held: (() => void)[] = [];
+  let holds = true;
+  const second = await world.openHome({
+    before: (path) =>
+      holds && path.endsWith("/runner/open")
+        ? new Promise<void>((done) => {
+            held.push(done);
+          })
+        : Promise.resolve(),
+  });
+  await waitFor("the question to the runner", () => held.length > 0);
+  await runCauseEffect(second.agents.chooseRunner({ agentId: agent.id, taskId: null, target: "chat", runnerId: null }));
+  holds = false;
+  for (const done of held) done();
+  await second.ready;
+  check("a run ends when its chat moves while home asks about it", await until(() => providerExited(oldProcess)));
+  const again = await until(() => world.starts("held-move").length === 2);
+  check("the moved message works on the new computer", again && processOn(world, "home", "held-move", 1) > 0);
+  await second.close();
+  await world.close();
+}
+
 const scenarios = {
+  choiceDuringOutlook,
   stopDuringStart,
   deletedThread,
   idleWhenSignedOut,

@@ -254,7 +254,7 @@ import {
   workspaceAccessEnforced,
 } from "@openbot/contracts/ipc";
 import { OUTLOOK_MAIL_MCP_URL } from "@openbot/contracts/outlook-mcp";
-import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import { type DynamicRecord, isOneOf } from "@openbot/contracts/runtime-values";
 import type { StudioAppInput, StudioAppResult } from "@openbot/contracts/studio-apps";
 import { AGENT_THREAD_READS_LIMIT } from "@openbot/contracts/team-protocol/agent-thread-reads-v1";
 import type { AttentionQueueItem } from "@openbot/contracts/team-protocol/attention-queue-v1";
@@ -694,6 +694,7 @@ import {
 
 const RUNNER_CHECK_MS = 5_000;
 const RUNNER_CLEANUP_CHECKS = 12;
+const UNFINISHED_DELIVERY = ["queued", "starting", "running"] as const;
 const logger = createOpenBotLogger("agent-service");
 const WORKFLOW_BUILDER_NAME = "Workflow builder";
 const WORKFLOW_BUILDER_INSTRUCTIONS = `# Workflow builder
@@ -10047,7 +10048,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private endUnwantedRuns(): void {
     this.#runners?.endUnwantedRuns((deliveryId) => {
       const status = this.#mailbox.getDelivery(deliveryId)?.delivery.status;
-      return status === "queued" || status === "starting" || status === "running";
+      return isOneOf(UNFINISHED_DELIVERY, status);
     });
   }
 
@@ -10101,7 +10102,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   #continuesRun(agentId: string): boolean {
     return (this.#runners?.continuedMessages() ?? []).some((id) => {
       const delivery = this.#mailbox.getDelivery(id)?.delivery;
-      return delivery?.recipientAgentId === agentId && delivery.status === "queued";
+      return delivery?.recipientAgentId === agentId && isOneOf(UNFINISHED_DELIVERY, delivery.status);
     });
   }
 

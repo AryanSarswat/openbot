@@ -1,7 +1,7 @@
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v1";
 import { getRecord, getString } from "../protocol";
-import { CLAUDE_LIFECYCLE, parseLine, TurnTracker, turnStart } from "./run-protocol";
+import { CLAUDE_LIFECYCLE, claudeInitializeId, parseLine, TurnTracker, turnStart } from "./run-protocol";
 
 const UNCERTAIN_CALL =
   "OpenBot restarted while this call ran, so its result is not known. It can have taken effect. Check that before you call it again.";
@@ -85,12 +85,8 @@ class ClaudeAttach implements RunAttach {
       if (!line.includes("control_")) continue;
       const message = parseLine(line);
       const id = getString(getRecord(message, "response"), "request_id");
-      if (
-        input &&
-        message?.type === "control_request" &&
-        getString(getRecord(message, "request"), "subtype") === "initialize"
-      )
-        initializeId = getString(message, "request_id");
+      const asked = input ? claudeInitializeId(line) : null;
+      if (asked !== null) initializeId = asked;
       else if (input && message?.type === "control_response" && id !== null) this.#closed.add(id);
       else if (!input && message?.type === "control_cancel_request" && isString(message.request_id))
         this.#closed.add(message.request_id);
@@ -101,13 +97,10 @@ class ClaudeAttach implements RunAttach {
 
   input(line: string): AttachStep {
     if (line.startsWith('{"type":"user"')) return this.#prompt(line);
-    if (!line.includes('"initialize"')) return sends(line);
-    const message = parseLine(line);
-    if (message?.type !== "control_request" || getString(getRecord(message, "request"), "subtype") !== "initialize")
-      return sends(line);
+    const asked = claudeInitializeId(line);
     const answer = this.#initialized;
-    if (!answer || !isDynamicRecord(answer.response)) return sends(line);
-    return receives(JSON.stringify({ ...answer, response: { ...answer.response, request_id: message.request_id } }));
+    if (asked === null || !answer || !isDynamicRecord(answer.response)) return sends(line);
+    return receives(JSON.stringify({ ...answer, response: { ...answer.response, request_id: asked } }));
   }
 
   output(line: string): readonly string[] {

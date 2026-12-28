@@ -78,6 +78,7 @@ async function newWorld(name: string) {
       .flatMap((path) => readFileSync(path, "utf8").trim().split("\n"));
   return {
     ...world,
+    initializes: (agentId: string) => inputs(agentId).filter((line) => line.includes('"initialize"')).length,
     prompts: (agentId: string) =>
       inputs(agentId).filter((line) => line.includes('"turn/start"') || line.startsWith('{"type":"user"')).length,
     open: async () => {
@@ -819,7 +820,33 @@ async function claudeChats({ open, gate, openGate, homeRoot, runnerRoot }: World
   check("it comes home after the last chat", existsSync(head));
 }
 
+async function lateInitializeAnswer({ open, gate, openGate, initializes }: World): Promise<void> {
+  const before = await open();
+  const session = randomUUID();
+  const [first, second] = [randomUUID(), randomUUID()];
+  const old = await before.start("claude", "agent-hello", session);
+  send(old, claudeInitialize("late-1"));
+  send(old, claudeTurn(session, first, [{ say: "one" }]));
+  await old.lines.until('"one"');
+  await old.lines.until("late-1");
+  const steps = [{ say: "two" }, { gate: gate("hello") }, { say: "three" }];
+  send(old, claudeTurn(session, second, steps));
+  await old.lines.until('"two"');
+  before.crash();
+  const home = await open();
+  await outlook(home, session, second);
+  home.service.continueRun([second]);
+  const next = await home.start("claude", "agent-hello", session);
+  send(next, claudeInitialize("init-2"));
+  await next.lines.until("init-2");
+  send(next, claudeTurn(session, second, steps));
+  openGate("hello");
+  await next.lines.until('"three"');
+  check("a late first answer of Claude is kept for the next start of home", initializes("agent-hello") === 1);
+}
+
 const scenarios = {
+  lateInitializeAnswer,
   lateStartAnswer,
   claimStops,
   undecidedRun,

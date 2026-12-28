@@ -6,7 +6,7 @@ import {
   type RunnerProviderId,
   type RunnerStream,
 } from "@openbot/contracts/team-protocol/runner-v1";
-import { steeredMessage, TurnTracker } from "./run-protocol";
+import { claudeAnswerId, claudeInitializeId, steeredMessage, TurnTracker } from "./run-protocol";
 
 const LONG_LINE_BYTES = 65_536;
 const LINE_HEAD_BYTES = 400;
@@ -42,6 +42,8 @@ export class ProcessJournal {
   #seen = 0;
   #sent = 0;
   #prologueEnd: number | null = null;
+  #initializeId: string | null = null;
+  readonly #initializeAnswer = new Set<number>();
   #unseenBytes = 0;
   #closed = false;
 
@@ -82,6 +84,7 @@ export class ProcessJournal {
 
   input(line: Buffer): void {
     const text = line.toString("utf8");
+    if (this.#provider === "claude") this.#initializeId ??= claudeInitializeId(text);
     const start = this.#turns.input(text);
     if (start) this.#startTurn(start.thread, start.message);
     const steered = steeredMessage(this.#provider, text);
@@ -91,6 +94,14 @@ export class ProcessJournal {
 
   output(stream: "stdout" | "stderr", line: Buffer): void {
     if (this.#closed || line.length === 0) return;
+    if (stream === "stdout" && this.#answersInitialize(line)) {
+      const first = this.#nextSeq;
+      this.#addSegment();
+      this.#append(stream, line);
+      for (let seq = first; seq < this.#nextSeq; seq += 1) this.#initializeAnswer.add(seq);
+      this.#addSegment();
+      return;
+    }
     this.#append(stream, line);
     if (stream !== "stdout") return;
     const change = this.#showsNoTurn(line) ? null : this.#turns.output(line.toString("utf8"));
@@ -128,6 +139,14 @@ export class ProcessJournal {
     rmSync(this.#folder, { recursive: true, force: true });
   }
 
+  #answersInitialize(line: Buffer): boolean {
+    return (
+      this.#initializeId !== null &&
+      this.#initializeAnswer.size === 0 &&
+      claudeAnswerId(line.toString("utf8")) === this.#initializeId
+    );
+  }
+
   #showsNoTurn(line: Buffer): boolean {
     return (
       this.#provider === "codex" &&
@@ -156,7 +175,9 @@ export class ProcessJournal {
       if (run.endSeq !== null && run.endSeq <= this.#seen) this.#threads.delete(thread);
     const kept = Math.min(...[...this.#threads.values()].map((run) => run.startSeq), this.#seen + 1);
     const prologueEnd = this.#prologueEnd ?? 0;
-    this.#entries = this.#entries.filter((entry) => entry.seq <= prologueEnd || entry.seq >= kept);
+    this.#entries = this.#entries.filter(
+      (entry) => entry.seq <= prologueEnd || entry.seq >= kept || this.#initializeAnswer.has(entry.seq),
+    );
     const used = new Set(this.#entries.map((entry) => entry.segment));
     this.#segments = this.#segments.filter((segment) => {
       if (used.has(segment)) return true;

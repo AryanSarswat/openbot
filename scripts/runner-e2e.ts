@@ -896,6 +896,17 @@ async function files(): Promise<void> {
     twice === "[/Users/ada/OpenBot/x.md](/Users/ada/OpenBot/x.md)",
     twice,
   );
+  const spaced = "C:\\Users\\ada\\OpenBot\\Runner\\h1\\Shared\\Q3 Reports\\May sales.xlsx";
+  check(
+    "a Windows path with spaces changes to its end",
+    windows.toHome(spaced) === "/Users/ada/OpenBot/Shared/Q3 Reports/May sales.xlsx",
+    windows.toHome(spaced),
+  );
+  check(
+    "a Windows path in a text changes only to its end",
+    windows.toHome(`Open "${spaced}" or D:\\other\\file`).endsWith("D:\\other\\file"),
+    windows.toHome(`Open "${spaced}" or D:\\other\\file`),
+  );
   const back = windows.lineToHome(JSON.stringify({ path: "C:\\Users\\ada\\OpenBot\\Runner\\h1\\Agents\\a\\b.txt" }));
   check("paths change back from a Windows runner", JSON.parse(back).path === "/Users/ada/OpenBot/Agents/a/b.txt", back);
   check(

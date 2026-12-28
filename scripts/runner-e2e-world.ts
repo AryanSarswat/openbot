@@ -72,7 +72,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     else if (steps[0]?.answerAfter) void gate(steps[0].answerAfter).then(begin);
     else begin();
   } else if (message.method === undefined && answers.has(message.id)) answers.get(message.id)(message.result);
-  else if (message.type === "control_request") send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { pid: process.pid } } });
+  else if (message.type === "control_request") setTimeout(send, message.request_id.startsWith("late-") ? 300 : 0, { type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { pid: process.pid } } });
   else if (message.type === "control_response") answers.get(message.response.request_id)?.(message.response.response);
   else if (message.type === "user") void work("session", "", JSON.parse(message.message.content));
 }).on("close", () => process.exit(0));

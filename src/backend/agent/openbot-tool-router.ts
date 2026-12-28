@@ -1277,8 +1277,16 @@ export class OpenBotToolRouter {
               if (!agentId) throw new Error("The calling OpenBot agent is unknown.");
               const apps = yield* this.#appToolsAtHome(client, agentId, params);
               if (request.signal?.aborted || !client.running) return;
+              const missingAppTools = apps?.missing ?? [];
               if (apps?.onlyApps) {
-                client.respond(request.id, openBotToolResult({ mcpTools: RUNNER_DEFERRED_MCP_NOTE, ...apps.found }));
+                client.respond(
+                  request.id,
+                  openBotToolResult({
+                    mcpTools: RUNNER_DEFERRED_MCP_NOTE,
+                    ...apps.found,
+                    ...(missingAppTools.length > 0 ? { notFound: missingAppTools } : {}),
+                  }),
+                );
                 return;
               }
               let result: ReturnType<typeof discoverTools>;
@@ -1286,13 +1294,17 @@ export class OpenBotToolRouter {
                 this.#requireAgent(agentId);
                 result = discoverTools(apps?.params ?? params, client.provider);
               } catch (error) {
-                if (error instanceof UnknownToolNamesError && apps && apps.found.appTools.length > 0) {
+                if (
+                  error instanceof UnknownToolNamesError &&
+                  apps &&
+                  apps.found.appTools.length + missingAppTools.length > 0
+                ) {
                   client.respond(
                     request.id,
                     openBotToolResult({
                       mcpTools: RUNNER_DEFERRED_MCP_NOTE,
                       ...apps.found,
-                      notFound: error.names,
+                      notFound: [...missingAppTools, ...error.names],
                       note: error.message,
                     }),
                   );
@@ -1319,7 +1331,13 @@ export class OpenBotToolRouter {
                 ("notFound" in result && Array.isArray(result.notFound) && mayNameMcpTool(result.notFound))
                   ? this.#deferredMcpNote(client, threadId, params.turnId)
                   : null;
-              const found = { ...result, ...(deferredMcp ? { mcpTools: deferredMcp } : {}), ...apps?.found };
+              const notFound = "notFound" in result && Array.isArray(result.notFound) ? result.notFound : [];
+              const found = {
+                ...result,
+                ...(deferredMcp ? { mcpTools: deferredMcp } : {}),
+                ...apps?.found,
+                ...(missingAppTools.length > 0 ? { notFound: [...missingAppTools, ...notFound] } : {}),
+              };
               client.respond(
                 request.id,
                 openBotToolResult(signIns.length > 0 ? { ...found, mcpServers: signIns } : found),
@@ -1903,8 +1921,14 @@ export class OpenBotToolRouter {
       "error" in list ? [{ server, error: this.#mcpServers.redact(list.error) }] : [],
     );
     const builtIn = names.filter((name) => findAgentMcpTool(servers, name) === null);
+    const missing = names.filter((name) => {
+      const wanted = findAgentMcpTool(servers, name);
+      const list = lists.find(({ config }) => config === wanted?.config)?.list;
+      return wanted && list && !("error" in list) && !list.result.some((tool) => tool.name === wanted.tool);
+    });
     return {
       onlyApps: params.tool === "tool_describe" && builtIn.length === 0,
+      missing,
       params: params.tool === "tool_describe" ? { ...params, arguments: { names: builtIn } } : params,
       found: { appTools, ...(unavailableApps.length > 0 ? { unavailableApps } : {}) },
     };
