@@ -3569,6 +3569,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
   });
   const usageLimitsShown = () => workspace.state.capabilities.includes(AGENT_USAGE_LIMIT_CAPABILITY);
   const usageLimited = (choice: AgentModelChoice) => hostUsageLimits()?.usageLimited(choice) === true;
+  const heldModels = () => hostUsageLimits()?.heldModels() ?? { usageLimitedModels: [], failedModels: [] };
   const providerFailed = (choice: AgentModelChoice) =>
     hostUsageLimits()?.providerFailed(choice, workspace.state.selectedId) === true;
   const heldAgent = () => {
@@ -3587,6 +3588,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     modelOptions: models,
     providers: () => providerAdmin.status().providers,
     limited: usageLimited,
+    heldModels,
     startsOnBackup: (agentId) => hostUsageLimits()?.startsOnBackup(agentId) === true,
     update: async (agentId, updates) => {
       await updateRemoteAgent(remoteAgentAdmin, { agentId, ...updates }, workspace.runtime.updateAgent);
@@ -3601,6 +3603,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     modelOptions: models,
     providers: () => providerAdmin.status().providers,
     limited: usageLimited,
+    heldModels,
   });
   const usageLimitWait = createMemo(() => usageLimitWaitFor(heldAgent(), usageLimitAsk() !== undefined));
   trackUsageLimitShown(() => {
@@ -3632,6 +3635,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     });
   });
   const channelEnvironment: Omit<ChannelConversationEnvironment, "channelId"> = {
+    heldModels,
     isOwnSender: (senderId) =>
       isReaderAuthor(senderId, {
         memberId: workspace.state.memberId,
@@ -4673,37 +4677,40 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                       </Match>
                       <Match when={page() === "game-studio"}>
                         <Show when={target().id} keyed>
-                          {(serverId) => (
-                            <LatePage onClose={closeHostPage}>
-                              <GameStudioScreen
-                                draft={gameStudioDraft()}
-                                ready={gameStudioReady(serverId)}
-                                models={models()}
-                                status={providerAdmin.status()}
-                                preference={creationPreference()}
-                                customProviders={providerSettings()?.customProviders}
-                                agentNames={workspace.profiles().map((agent) => agent.name)}
-                                runtime={runtime}
-                                create={(input) => workspace.runtime.createAgent(input)}
-                                projects={workspace.state.studioProjects}
-                                states={studioProjectStates()}
-                                port={webStudioProjectPort(
-                                  workspace,
-                                  serverId,
-                                  mediaApproval,
-                                  (agentId) => controller.promptSuggestions[composerDraftKey({ agentId, serverId })],
-                                  (id) =>
-                                    studioLimit(hostUsageLimits()?.usageLimits() ?? {}, id, () =>
-                                      usageLimitAskFor(workspace.state.studioProjects.find((agent) => agent.id === id)),
-                                    ),
-                                  () => studioSpeed(serverId),
-                                )}
-                                onConnect={connectGameStudioProvider()}
-                                server={server()}
-                                onCreated={workspace.rememberStudioProject}
-                              />
-                            </LatePage>
-                          )}
+                          {(serverId) => {
+                            const port = webStudioProjectPort(
+                              workspace,
+                              serverId,
+                              mediaApproval,
+                              (agentId) => controller.promptSuggestions[composerDraftKey({ agentId, serverId })],
+                              (id) =>
+                                studioLimit(hostUsageLimits()?.usageLimits() ?? {}, id, () =>
+                                  usageLimitAskFor(workspace.state.studioProjects.find((agent) => agent.id === id)),
+                                ),
+                              () => studioSpeed(serverId),
+                            );
+                            return (
+                              <LatePage onClose={closeHostPage}>
+                                <GameStudioScreen
+                                  draft={gameStudioDraft()}
+                                  ready={gameStudioReady(serverId)}
+                                  models={models()}
+                                  status={providerAdmin.status()}
+                                  preference={creationPreference()}
+                                  customProviders={providerSettings()?.customProviders}
+                                  agentNames={workspace.profiles().map((agent) => agent.name)}
+                                  runtime={runtime}
+                                  create={(input) => workspace.runtime.createAgent(input)}
+                                  projects={workspace.state.studioProjects}
+                                  states={studioProjectStates()}
+                                  port={port}
+                                  onConnect={connectGameStudioProvider()}
+                                  server={server()}
+                                  onCreated={workspace.rememberStudioProject}
+                                />
+                              </LatePage>
+                            );
+                          }}
                         </Show>
                       </Match>
                       <Match when={page() === "email"}>
@@ -5433,6 +5440,9 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                         workspace.state.takeovers.some(
                           (request) => request.agentId === task.agentId && request.threadId === task.threadId,
                         )
+                      }
+                      compactingThread={(threadId) =>
+                        workspace.state.threadContextStates[threadId]?.compaction?.status === "running"
                       }
                       onOpenInChat={(task) => {
                         agentThreads()?.tabs.open(task.agentId, task.id);

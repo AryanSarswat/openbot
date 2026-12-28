@@ -1950,6 +1950,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     },
     gameStudio: {
       history: async () => ({ kind: "versions", items: [], canRestore: true, busy: false, older: false }),
+      exportRemoteWeb: async () => ({ kind: "saved", name: "index.html" }),
       share: async ({ kind, agentId }) => {
         if (kind === "share")
           sharedGames.set(agentId, {
@@ -1992,6 +1993,8 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       engine: async () => IDLE_GAME_ENGINE,
       build: async () => undefined,
       saveApp: async () => ({ kind: "saved", name: "My app.app" }),
+      exportWeb: async () => ({ kind: "saved", name: "My app.html" }),
+      openExport: async () => undefined,
       onEngineStatus: () => () => {},
       openWindow: async () => undefined,
       closeWindow: async () => undefined,

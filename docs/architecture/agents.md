@@ -399,7 +399,8 @@ run, so a person can start a run that waits at a limit on another model. #3409 a
 of the agent with the model of the run. `DrainScheduler` uses that copy for the holds, the provider
 process and the turn of the routine's lane, so a run on another provider can work beside the main chat.
 An agent with its own provider process (Workspace only, an added account or withheld GitHub access) has
-one process. A run on another provider then waits until the other turns end, and the main chat waits for the run.
+one process for each provider and account that its work uses. So a thread or routine on another account or
+provider works beside the main chat and the other threads, up to the thread limits (#43153).
 
 `RoutineModels.lastRunAgent` gives the model that the last run started on. Use it, and not the agent,
 to find the session, the provider process or a running turn of a routine thread.
@@ -1957,8 +1958,8 @@ The frozen `agent-tasks-v1` wire carries 1 to 4, so the host sends a higher limi
 descriptor has `concurrentTurns: false` (custom ACP agents) gets 1, and its chat and tasks run one
 turn at a time. Other task messages wait with a `hold` reason: `task-limit`, `agent-restarting`,
 `usage-limit`, `server-busy`, `agent-busy` or `one-turn`. `agent-restarting` means that a restart of the
-provider, or of the agent's own process after an MCP server change, waits for the running tasks. A thread that waits because the agent's own process serves another
-account or has older settings gets `agent-busy`, because it waits for the agent's own work (#41521). The server-wide `TurnSlots` limit is
+provider, or of the agent's own process after an MCP server change, waits for the running tasks. A thread that waits because the agent's own process for its
+account has older settings gets `agent-busy`, because it waits for the agent's own work (#41521). The server-wide `TurnSlots` limit is
 separate: `MemoryHold.turnLimit` gives the `turnLimit` that an owner or admin chose (1 to
 `HOST_TURN_LIMIT_MAX`, 128, also above the automatic value, or `"unlimited"` for no limit), else the
 memory value of a server (2, 8 or 16), else no limit on a desktop computer. Low memory still holds a new turn. Server Settings > General
@@ -2178,7 +2179,10 @@ new provider only stopped for idleness (`ProviderRuntime.wakesAfterIdleStop`), a
 agent chose is saved at once and the CLI starts in the background; a failed start then shows at the next
 message. Any other change waits for the start, and is queued when the agent became busy during that wait
 (#40622, `scripts/opencode-idle-wake-send-e2e.ts`). A
-queued change that fails on an idle agent, such as for a provider that is now off, is removed. A
+queued change that fails on an idle agent, such as for a provider that is now off, is removed. A model that a
+person picks on the usage-limit card waits the same way, with `leaveUsageLimit`: the agent still goes back to its
+own model after the reset, and the change is removed when the limit ends first (#43582). While a change to a model
+with usage left waits, the held messages give the reason `model-change`, not `usage-limit`, and the card is hidden. A
 joined server's client queues the same change on `agent-pending-runtime-v1` (see
 [team-api.md](team-api.md)). An update that also changes other fields, a move to a backup model, a
 request on the released agent route (its released protocol has no `pendingRuntime`), and the
@@ -2376,6 +2380,16 @@ run opened counts for the main chat and for the thread of the routine, because t
 the main chat (#40604). This rule is only for the finish check: `AgentWaits.#requestChatOf` still decides
 where a wake goes. The check gets the note and the request of each open wait, so work that no wait covers
 continues.
+The finish check does not know the active routines of the agent. Before, the agent said that a routine does the rest
+later, the check continued it again and again, and the chat showed the stop line while the routine did the work
+(#40479). So when the check wants to continue a request from a person, or an open plan step, and the agent has active
+routines, a second short question asks if a routine does all of that open work later (`routine-rest-check.ts`). It
+gets the request, the answers, the open work, and the schedule and task of the 20 active routines that changed last.
+On yes, the turn ends with no extra line. It also names work that the agent can do now (`leftNow`); then the agent
+continues. No answer in 15 seconds, or an error, continues as before. The question is separate because a list of
+routines in the finish check itself made the check models ask for more work in requests that have nothing to do with a
+routine. A paused routine, one with no run before its end time, and one that OpenBot runs less often because it fails
+do not count. A routine run gets no such question, because it would wait for its own next run.
 
 The user can turn all of this off for one agent: "Continue unfinished work" in the agent settings, Advanced
 (`autoContinue`, on by default, #13789). `#continuesAlone` in `turn-lifecycle.ts` reads it when a turn ends. When it
@@ -2476,8 +2490,13 @@ caller's queued requests to the target, in its main chat and in its threads
 turn drains the queue as it completes. It does not stop a thread that starts or runs.
 When the target is still starting a turn, it cancels them before it waits for the start, and again
 after the wait, because a start that fails puts its request back in the queue. It keeps the caller's
-answers, because the target can hold them (see below). Then it queues a notice from the caller with `expectsReply` false. The notice
-starts one short turn on an idle target, so the provider thread records why the work stopped.
+answers, because the target can hold them (see below). The stop sends no message and starts no turn, so the target is idle after it, unless
+other work waits (#8361). The hidden `<openbot_stop>` note (`openBotStopNote`) goes before the next
+prompt of that provider thread. It names the caller and its message, gives the reason as collaborator
+input, and says not to resume the work without a new request. The chat does not show it. The note is in
+memory only: a restart before the next prompt loses it, and the interrupted request does not run again.
+Before this change, the stop queued a message for the target. `INTERRUPT_NOTICE_END` in `mailbox-store.ts`
+still finds the messages that an older version stored.
 
 An agent can start a side thread in a teammate: `openbot.send_message` with `newThreadTitle` and one
 recipient (#7559). `AgentTasks.startForTeammate` creates the thread in the recipient's task list, with the

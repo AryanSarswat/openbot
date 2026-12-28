@@ -107,7 +107,13 @@ import type { ConversationRuntime } from "./conversation-runtime";
 import type { StoppedMediaJob, StoppedMediaNotMade } from "./credit-media-tools";
 import { type AcknowledgedRequest, HANDOFF_START, isPastedTextFile } from "./delivery-content";
 import type { DeltaBuffer } from "./delta-buffer";
-import { type OpenBotStop, openBotStopNote, type StopNote, stoppedMediaNote } from "./developer-instructions";
+import {
+  type AgentStop,
+  type OpenBotStop,
+  openBotStopNote,
+  type StopNote,
+  stoppedMediaNote,
+} from "./developer-instructions";
 import type { FailureContext, FailureSignal } from "./failure-signal";
 import {
   completedFormLine,
@@ -224,6 +230,7 @@ import {
   type RoutineReportCheckResult,
 } from "./routine-report-check";
 import type { RoutineReport } from "./routine-report-retries";
+import { type ActiveRoutine, ROUTINE_REST_CHECK_DEADLINE_MS, type RoutineRestCheckInput } from "./routine-rest-check";
 import { outcomeOfAction, outcomeOfTool, type RoutineRunOutcome, strongerOutcome } from "./routine-run-outcome";
 import type { SilentTurnCandidate } from "./silent-turns";
 import { type SkillLoad, skillLoads, skillLoadTokens } from "./skill-loads";
@@ -649,6 +656,8 @@ export interface TurnHooks {
   ): Effect.Effect<RoutineReportCheckResult | null, unknown>;
   skipsFinishCheck?(agentId: string): boolean;
   requestTimezone?(deliveryId: string): { timezone: string; userTimezone: boolean };
+  activeRoutines?(agentId: string): readonly ActiveRoutine[];
+  checkRoutineRest?(agentId: string, input: RoutineRestCheckInput): Effect.Effect<boolean, unknown>;
   awaitsChannelResult(agentId: string, taskId: string | null, turnIds: ReadonlySet<string> | null): boolean;
   briefedTaskWorks(agentId: string, taskId: string | null, turnIds: ReadonlySet<string> | null): boolean;
   workflowRunWorks(agentId: string, taskId: string | null, turnIds: ReadonlySet<string> | null): boolean;
@@ -715,6 +724,7 @@ export interface TurnHooks {
   modelAnswered(agentId: string, threadId: string, turnId: string): void;
   stoppedMedia(threadId: string, turnId: string): readonly StoppedMediaJob[];
   userStoppedTask(taskId: string, turnId: string): boolean;
+  isStopping(): boolean;
   newChatRequested(agentId: string): boolean;
   hasOpenWait(agentId: string, deliveryIds: readonly string[]): boolean;
   nextTurnWaits(client: AgentClient, externalThreadId: string, turnId: string): boolean;
@@ -778,7 +788,10 @@ function keepBounded<V>(map: Map<string, V>, key: string, value: V): void {
   rememberNewestEntry(map, key, value, TURN_TIMING_LIMIT);
 }
 
-type FinishCheckOutcome = { kind: "gap"; gap: string } | { kind: "ends" | "noVerdict" | "waitsForUser" };
+type FinishCheckOutcome =
+  | { kind: "gap"; gap: string }
+  | { kind: "noVerdict"; openWork?: readonly string[] }
+  | { kind: "ends" | "waitsForUser" };
 
 const CHECK_ENDS: FinishCheckOutcome = { kind: "ends" };
 
@@ -1152,6 +1165,18 @@ export class TurnLifecycle {
     );
   }
 
+  selfStartedOrigins(turnId: string): readonly string[] | null {
+    const running = this.#runningTurns.get(turnId);
+    if (!running || !this.selfStartedTurn(turnId)) return null;
+    const recorded = this.#selfStartedOrigins.get(turnId)?.origins ?? [];
+    const origins = new Set([...running.reports.values(), ...running.continues, ...recorded]);
+    for (const origin of origins) {
+      if (origins.size >= REQUEST_SEARCH_TURN_LIMIT) break;
+      for (const earlier of this.#selfStartedOrigins.get(origin)?.origins ?? []) origins.add(earlier);
+    }
+    return [...origins];
+  }
+
   hasThreadBackgroundWork(agentId: string, threadId: string): boolean {
     const matches = (id: string) => this.#conversation.publicThreadId(agentId, id) === threadId;
     for (const [id, work] of this.#waitingThreads) if (work.agentId === agentId && matches(id)) return true;
@@ -1201,12 +1226,12 @@ export class TurnLifecycle {
     return [...threads];
   }
 
-  markAgentStop(turnId: string): void {
-    this.#openBotStops.set(turnId, "agent");
+  markAgentStop(turnId: string, stop: AgentStop): void {
+    this.#openBotStops.set(turnId, stop);
   }
 
   isStoppedByAgent(turnId: string): boolean {
-    return this.#openBotStops.get(turnId) === "agent";
+    return typeof this.#openBotStops.get(turnId) === "object";
   }
 
   forgetOpenBotStop(turnId: string): void {
@@ -1337,6 +1362,22 @@ export class TurnLifecycle {
     if (this.#stopNotes.get(threadId) === sent) this.#stopNotes.delete(threadId);
     const movedFrom = this.#movedWorkThread(threadId);
     if (movedFrom && this.#movedWorkNotes.get(movedFrom) === sent) this.#movedWorkNotes.delete(movedFrom);
+  }
+
+  #leftForRestartRecovery(
+    agentId: string,
+    threadId: string,
+    turnId: string,
+    reported: string,
+    quietStop: boolean,
+  ): boolean {
+    return (
+      reported === "interrupted" &&
+      !quietStop &&
+      !this.#openBotStops.has(turnId) &&
+      this.#hooks.isStopping() &&
+      !this.#hooks.turnStopped(agentId, this.#taskForThread(agentId, threadId), turnId)
+    );
   }
 
   #keepStopNote(agentId: string, threadId: string, turnId: string, status: string): TurnEndReason | null {
@@ -1479,6 +1520,10 @@ export class TurnLifecycle {
 
   turnSession(turnId: string): string | undefined {
     return this.#runningTurns.get(turnId)?.threadId;
+  }
+
+  runsTurnsOf(client: AgentClient): boolean {
+    return [...this.#runningTurns.values()].some((turn) => turn.client === client);
   }
 
   turnClient(turnId: string): AgentClient | undefined {
@@ -2185,7 +2230,8 @@ export class TurnLifecycle {
     onlyStopsPlan: boolean,
     nextTurnWaits: () => boolean,
   ): Effect.Effect<FinishCheckOutcome> {
-    const { continuations, earlierGaps, openStep } = pending;
+    const { continuations, earlierGaps, openSteps = [] } = pending;
+    const openStep = openSteps[0];
     const check = this.#hooks.checkFinish;
     if (!check) return Effect.succeed(NO_VERDICT);
     const redact = (text: string) => redactText(this.#hooks.redactMcp(text));
@@ -2360,7 +2406,10 @@ export class TurnLifecycle {
             return CHECK_ENDS;
           }
           if (pending.elseStops || !awaitsTeammate || result.verdict !== "continue" || !stepMustWait(result))
-            return NO_VERDICT;
+            return {
+              kind: "noVerdict",
+              openWork: [...openSteps.map(redact), finishCheckGap(result)].filter((work) => work !== null),
+            };
         }
         if (result.verdict === "continue" && result.otherSubject === true) {
           logger.info("A finish check asked for work on an earlier topic of the chat, so the request ends.", {
@@ -2399,6 +2448,13 @@ export class TurnLifecycle {
         });
         return CHECK_ENDS;
       }),
+      Effect.flatMap((outcome) => {
+        const openWork = outcome.kind === "gap" ? [outcome.gap] : outcome.kind === "noVerdict" ? outcome.openWork : [];
+        if (!requestFromUser || !openWork?.length) return Effect.succeed(outcome);
+        return Effect.raceFirst(this.#routineDoesRest(agentId, input, openWork), aborted).pipe(
+          Effect.map((ends) => (ends || !mayContinue() ? CHECK_ENDS : outcome)),
+        );
+      }),
       Effect.catchCause((cause) =>
         Effect.sync(() => {
           logger.warn("The finish check of a turn failed.", { error: Cause.squash(cause) });
@@ -2407,6 +2463,45 @@ export class TurnLifecycle {
       ),
     );
   }
+
+  readonly #routineDoesRest = Effect.fn("TurnLifecycle.routineDoesRest")(
+    function* (
+      this: TurnLifecycle,
+      agentId: string,
+      { request, earlierAnswers, answer, clock }: FinishCheckInput,
+      openWork: readonly string[],
+    ) {
+      const check = this.#hooks.checkRoutineRest;
+      const active = yield* Effect.try(() => this.#hooks.activeRoutines?.(agentId) ?? []);
+      if (!check || active.length === 0) return false;
+      const redact = (text: string) => redactText(this.#hooks.redactMcp(text));
+      const routines = active.map((routine) => ({
+        ...routine,
+        name: redact(routine.name),
+        task: redact(routine.task),
+      }));
+      return yield* check(agentId, {
+        request,
+        ...(earlierAnswers ? { earlierAnswers } : {}),
+        answer,
+        openWork,
+        routines,
+        ...(clock ? { clock } : {}),
+      }).pipe(Effect.timeoutOrElse({ duration: ROUTINE_REST_CHECK_DEADLINE_MS, orElse: () => Effect.succeed(false) }));
+    },
+    (effect, agentId) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            logger.warn("Could not check if a routine does the rest of a request.", {
+              agentId,
+              error: Cause.squash(cause),
+            });
+            return false;
+          }),
+        ),
+      ),
+  ).bind(this);
 
   readonly #addHiddenRoutineReport = Effect.fn("TurnLifecycle.addHiddenRoutineReport")(function* (
     this: TurnLifecycle,
@@ -4255,6 +4350,7 @@ export class TurnLifecycle {
         this.#releaseQuietAnswers(turnId);
         if (turn?.handledCommand === true) keepBounded(this.#handledCommandTurns, turnId, true);
         const reported = getString(turn, "status") ?? "completed";
+        if (this.#leftForRestartRecovery(agentId, threadId, turnId, reported, turn?.quietStop === true)) return;
         if (
           reported === "interrupted" &&
           turn?.quietStop === true &&
@@ -7149,6 +7245,8 @@ export class TurnLifecycle {
     this.#releaseQuietAnswers(turnId);
     const running = this.#runningTurns.get(turnId);
     const runningThreadId = running?.threadId ?? threadId;
+    const stoppedSession = running?.threadId ?? this.#store.activeProviderSession(agentId)?.externalSessionId;
+    if (stoppedSession && this.isStoppedByAgent(turnId)) this.#keepStopNote(agentId, stoppedSession, turnId, terminal);
     if (running) this.#keepTurnTiming(turnId, running);
     this.#showKeptSafetyBlock(agentId, runningThreadId, turnId);
     this.#runningTurns.delete(turnId);
