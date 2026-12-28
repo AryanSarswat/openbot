@@ -126,6 +126,20 @@ export function bodyParts(structure: MessageStructureObject | undefined): BodyPa
   return partsOf(bodySections(structure), holdsForwardedBody(structure));
 }
 
+function isNamedText(node: MessageStructureObject): boolean {
+  return /^text\/(?:plain|html)$/iu.test(node.type) && node.disposition?.toLowerCase() !== "attachment";
+}
+
+export function hasEveryBodyPart(structure: MessageStructureObject | undefined): boolean {
+  const { text, complete } = bodyParts(structure);
+  if (!structure || !complete || text.length === 0) return false;
+  let missing = false;
+  walk(structure, (node) => {
+    if (isNamedText(node) && isAttachmentNode(node)) missing = true;
+  });
+  return !missing;
+}
+
 export function htmlPagePart(structure: MessageStructureObject | undefined, page: TextPart): TextPart {
   const section = structure && bodySections(structure).find(({ plain }) => plain.some(({ key }) => key === page.key));
   return section?.html[0] ?? { ...page, html: true };
@@ -192,15 +206,20 @@ export function partText(message: FetchMessageObject, part: TextPart): string | 
 
 export function withPagesAsHtml(message: FetchMessageObject, { sections, forwards }: BodyParts): BodyParts {
   const read = sections.map((section): BodySection => {
-    if (!section.plain.some((part) => isHtmlPage(partSource(message, part) ?? ""))) return section;
+    const plain = section.plain.map((part) => ({ ...part, html: isHtmlPage(partSource(message, part) ?? "") }));
+    if (!plain.some((part) => part.html)) return section;
     const hasWords = section.html.some((part) => partText(message, part));
-    return { plain: [], html: hasWords ? section.html : section.plain.map((part) => ({ ...part, html: true })) };
+    return { plain: [], html: hasWords ? section.html : plain };
   });
   return partsOf(read, forwards);
+}
+
+export function plainAsHtml(text: string): string {
+  return `<div>${escapeHtml(text).replace(/\r?\n/gu, "<br>")}</div>`;
 }
 
 export function partHtml(message: FetchMessageObject, part: TextPart): string | null {
   const text = partSource(message, part);
   if (text === null || part.html) return text;
-  return `<div>${escapeHtml(text).replace(/\r?\n/gu, "<br>")}</div>`;
+  return plainAsHtml(text);
 }

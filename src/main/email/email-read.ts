@@ -15,9 +15,11 @@ import {
   type BodyParts,
   bodyParts,
   contentIdOf,
+  hasEveryBodyPart,
   inlinePartsOf,
   partHtml,
   partText,
+  plainAsHtml,
   type TextPart,
   withPagesAsHtml,
 } from "./email-structure";
@@ -67,6 +69,20 @@ function parsedAttachments(email: Email): EmailAttachment[] {
 function bodyText(email: Email): string {
   if (email.text?.trim()) return collapseBlankLines(email.text);
   return email.html ? htmlToText(email.html) : "";
+}
+
+const PAGE_END = "</html>";
+
+function pageAndRestAsHtml(text: string): string {
+  const end = text.toLowerCase().lastIndexOf(PAGE_END);
+  if (end === -1) return text;
+  const rest = text.slice(end + PAGE_END.length).trim();
+  return text.slice(0, end + PAGE_END.length) + (rest ? plainAsHtml(rest) : "");
+}
+
+function withPageAsHtml(email: Email): Email {
+  const words = htmlToText(email.html ?? "");
+  return { ...email, text: "", html: words && !isHtmlPage(words) ? email.html : pageAndRestAsHtml(email.text ?? "") };
 }
 
 function templateOf(email: Email): Pick<EmailMessage, "template"> {
@@ -146,9 +162,10 @@ const parseFull = Effect.fn("EmailRead.full")(function* (
     try: () => import("postal-mime"),
     catch: () => emailError("server"),
   });
-  const email = yield* Effect.tryPromise({ try: () => PostalMime.parse(raw), catch: () => emailError("server") });
-  if (fetched.bodyStructure && isHtmlPage(email.text ?? "") && !isDraftMessage(own, folderPath, fetched))
-    return yield* readTextOnly(session, folderPath, fetched, own);
+  const parsed = yield* Effect.tryPromise({ try: () => PostalMime.parse(raw), catch: () => emailError("server") });
+  const isPage = isHtmlPage(parsed.text ?? "") && !isDraftMessage(own, folderPath, fetched);
+  if (isPage && hasEveryBodyPart(fetched.bodyStructure)) return yield* readTextOnly(session, folderPath, fetched, own);
+  const email = isPage ? withPageAsHtml(parsed) : parsed;
   const base = baseMessage(folderPath, fetched, own);
   const fromParsed = email.from && !email.from.group ? person(email.from) : base.from;
   const body = clip(bodyText(email), EMAIL_LIMITS.text);

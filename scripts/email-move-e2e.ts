@@ -31,6 +31,7 @@ interface Behavior {
 interface MessagePart {
   type: "plain" | "html";
   text: string;
+  name?: string;
 }
 
 interface Message {
@@ -40,7 +41,8 @@ interface Message {
 }
 
 function sourceOf({ kind, parts }: Message): string {
-  const body = ({ type, text }: MessagePart) => `Content-Type: text/${type}; charset=utf-8\r\n\r\n${text}`;
+  const body = ({ type, text, name }: MessagePart) =>
+    `Content-Type: text/${type}; charset=utf-8${name ? `; name="${name}"` : ""}\r\n\r\n${text}`;
   const [only] = parts;
   if (only && parts.length === 1) return body(only);
   const inner = parts.map((part) => `--A\r\n${body(part)}\r\n`).join("");
@@ -49,8 +51,8 @@ function sourceOf({ kind, parts }: Message): string {
 
 function structureOf({ kind, parts }: Message): string {
   const inner = parts.map(
-    ({ type, text }) =>
-      `("TEXT" "${type}" ("CHARSET" "utf-8") NIL NIL "8BIT" ${text.length} ${text.split("\n").length})`,
+    ({ type, text, name }) =>
+      `("TEXT" "${type}" ("CHARSET" "utf-8"${name ? ` "NAME" "${name}"` : ""}) NIL NIL "8BIT" ${text.length} ${text.split("\n").length})`,
   );
   return inner.length === 1 ? inner.join("") : `(${inner.join("")} "${kind}")`;
 }
@@ -315,6 +317,7 @@ try {
     assert.equal(await readText([plain(page), html("<html><body></body></html>")]), words);
     assert.equal(await readText([plain(page), html("<p>Shop list</p>")], mixed), `${words}\nShop list`);
     assert.equal(await readText([plain(page), plain(footer)], mixed), `${words}\n${footer}`);
+    assert.equal(await readText([{ ...plain(page), name: "body.html" }]), words);
     assert.equal(await readText([plain(page)], { flags: "\\Draft" }), page.replaceAll("\r\n", "\n"));
     for (const text of ["<body> tags are missing on our site.", "<me@host.test> wrote this.", `See this:\n${page}`])
       assert.equal(await readText([plain(text)]), text.replaceAll("\r\n", "\n"));

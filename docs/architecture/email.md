@@ -554,8 +554,10 @@ their client sees.
   a second tag (`isHtmlPage` in `src/backend/mail-text.ts`), the host reads the message as an HTML
   mail. It reads the parts one by one (`withPagesAsHtml`): a page gives its readable text and its
   HTML, but the `text/html` part of the same `multipart/alternative` is used instead when it has
-  words. Other plain text parts stay plain text. The list preview reads the same HTML. A draft keeps
-  its text, because the composer edits it.
+  words. Other plain text parts stay plain text. When the parts do not cover the body (a text part
+  with a file name, or a forwarded message inside), the host converts the text of the full parse
+  instead (`withPageAsHtml`). The list preview reads the same HTML. A draft keeps its text, because
+  the composer edits it.
 - Desktop, web and mobile clean the HTML again with `packages/brand/src/email-html.ts`. This removes
   scripts, frames, forms, embedded objects, SVG, `meta`, `base` and `link`, all `on*` attributes, and
   each link that is not `http`, `https` or `mailto`. Each client shows the HTML in an `iframe` with
