@@ -1114,7 +1114,6 @@ export const ChatComposer = memo(function ChatComposer({
                   >
                     <TextInput
                       ref={inputRef}
-                      nativeID="chat-composer-input"
                       accessibilityLabel={fieldLabel ?? t("mobile.chat.composer.messageAgent", { name: agentName })}
                       accessibilityHint={
                         shownSuggestion
