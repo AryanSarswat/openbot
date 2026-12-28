@@ -10,6 +10,7 @@ import { Effect, Result } from "effect";
 import { moveMessages } from "../src/main/email/email-apply";
 import { listFolders } from "../src/main/email/email-folders";
 import { closeImap, connectImap, failureContext, imapSession } from "../src/main/email/email-imap";
+import { readArrivalMessage } from "../src/main/email/email-read";
 import { type E2eStep, makeStep } from "./e2e-report";
 
 const OUT = resolve(import.meta.dirname, "../.openbot-build/email-move-e2e");
@@ -25,6 +26,43 @@ interface Behavior {
   confirmsMoves: boolean;
   ignoresMoves: boolean;
   refusesFetchAfterMove: boolean;
+}
+
+interface MessagePart {
+  type: "plain" | "html";
+  text: string;
+}
+
+interface Message {
+  flags: string;
+  kind: "alternative" | "mixed";
+  parts: MessagePart[];
+}
+
+function sourceOf({ kind, parts }: Message): string {
+  const body = ({ type, text }: MessagePart) => `Content-Type: text/${type}; charset=utf-8\r\n\r\n${text}`;
+  const [only] = parts;
+  if (only && parts.length === 1) return body(only);
+  const inner = parts.map((part) => `--A\r\n${body(part)}\r\n`).join("");
+  return `Content-Type: multipart/${kind}; boundary="A"\r\n\r\n${inner}--A--\r\n`;
+}
+
+function structureOf({ kind, parts }: Message): string {
+  const inner = parts.map(
+    ({ type, text }) =>
+      `("TEXT" "${type}" ("CHARSET" "utf-8") NIL NIL "8BIT" ${text.length} ${text.split("\n").length})`,
+  );
+  return inner.length === 1 ? inner.join("") : `(${inner.join("")} "${kind}")`;
+}
+
+function fetchedContent(message: Message, request: string): string {
+  const literal = (name: string, text: string) => `${name} {${text.length}}\r\n${text}`;
+  const source = sourceOf(message);
+  const items = [`FLAGS (${message.flags})`, `RFC822.SIZE ${source.length}`, `BODYSTRUCTURE ${structureOf(message)}`];
+  if (request.includes("BODY.PEEK[]")) items.push(literal("BODY[]<0>", source));
+  for (const [index, part] of message.parts.entries())
+    if (request.includes(`BODY.PEEK[${index + 1}]`)) items.push(literal(`BODY[${index + 1}]<0>`, part.text));
+  return ` ${items.join(" ")}`;
 }
 
 const USUAL: Behavior = { confirmsMoves: true, ignoresMoves: false, refusesFetchAfterMove: false };
@@ -43,11 +81,13 @@ function uidsOf(set: string): number[] {
 class MailServer {
   readonly folders = new Map<FolderName, number[]>();
   readonly commands: string[] = [];
+  readonly messages = new Map<number, Message>();
   behavior = USUAL;
   #nextUid = 100;
 
   reset(folders: Partial<Record<FolderName, number[]>>, behavior: Partial<Behavior> = {}): void {
     this.commands.length = 0;
+    this.messages.clear();
     this.behavior = { ...USUAL, ...behavior };
     for (const name of Object.keys(FOLDERS)) if (isFolder(name)) this.folders.set(name, [...(folders[name] ?? [])]);
   }
@@ -88,7 +128,12 @@ class MailServer {
         this.commands.push(command);
         if (moved && this.behavior.refusesFetchAfterMove) return done("NO not now");
         const wanted = new Set(uidsOf(words[2] ?? ""));
-        for (const [index, uid] of view.entries()) if (wanted.has(uid)) write(`* ${index + 1} FETCH (UID ${uid})`);
+        for (const [index, uid] of view.entries()) {
+          if (!wanted.has(uid)) continue;
+          const message = this.messages.get(uid);
+          const content = message ? fetchedContent(message, line) : "";
+          write(`* ${index + 1} FETCH (UID ${uid}${content})`);
+        }
       }
       if (command === "UID MOVE") {
         this.commands.push(command);
@@ -181,6 +226,23 @@ async function move(
   );
 }
 
+async function readText(
+  parts: MessagePart[],
+  { flags = "", kind = "alternative" }: Partial<Pick<Message, "flags" | "kind">> = {},
+): Promise<string | null> {
+  mail.reset({ INBOX: [1] });
+  mail.messages.set(1, { flags, kind, parts });
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const client = yield* connectImap({ account, password: "move-password" }, false);
+      const session = imapSession(client, failureContext(account));
+      const read = yield* readArrivalMessage(session, { folderPath: "INBOX", uid: 1, messageId: null }, account);
+      yield* closeImap(client);
+      return read?.text ?? null;
+    }),
+  );
+}
+
 const steps: E2eStep[] = [];
 const step = makeStep(steps, { deadlineMs: 20_000 });
 let passed = false;
@@ -237,6 +299,25 @@ try {
     mail.reset({ Junk: [1] });
     assert.deepEqual(await move("Junk", [1], "Junk"), { refs: [{ folderPath: "Junk", uid: 1 }] });
     assert.deepEqual(mail.commands, []);
+  });
+  await step("a page in the plain text part reads as words, and a draft or a sentence stays as written", async () => {
+    const styles = ".row { color: #333; }\r\n".repeat(200);
+    const pageOf = (words: string) =>
+      `<!DOCTYPE html><html><head><style>${styles}</style></head><body>${words}</body></html>`;
+    const page = pageOf("<p>Your parcel arrives on Friday.</p>");
+    const plain = (text: string): MessagePart => ({ type: "plain", text });
+    const html = (text: string): MessagePart => ({ type: "html", text });
+    const words = "Your parcel arrives on Friday.";
+    const mixed = { kind: "mixed" } as const;
+    const footer = "Leave: <https://list.test/u>\nThank you";
+    assert.equal(await readText([plain(page)]), words);
+    assert.equal(await readText([plain(pageOf("<p>Code 0000</p>")), html(page)]), words);
+    assert.equal(await readText([plain(page), html("<html><body></body></html>")]), words);
+    assert.equal(await readText([plain(page), html("<p>Shop list</p>")], mixed), `${words}\nShop list`);
+    assert.equal(await readText([plain(page), plain(footer)], mixed), `${words}\n${footer}`);
+    assert.equal(await readText([plain(page)], { flags: "\\Draft" }), page.replaceAll("\r\n", "\n"));
+    for (const text of ["<body> tags are missing on our site.", "<me@host.test> wrote this.", `See this:\n${page}`])
+      assert.equal(await readText([plain(text)]), text.replaceAll("\r\n", "\n"));
   });
   passed = true;
 } finally {

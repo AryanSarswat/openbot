@@ -2,7 +2,7 @@ import type { EmailAttachment, EmailInlinePart } from "@openbot/contracts/ipc";
 import { EMAIL_INLINE_PICTURE_TYPES, EMAIL_LIMITS } from "@openbot/contracts/ipc";
 import type { FetchMessageObject, MessageStructureObject } from "imapflow";
 import { escapeHtml } from "../../backend/html-text";
-import { htmlToText } from "../../backend/mail-text";
+import { htmlToText, isHtmlPage } from "../../backend/mail-text";
 import { decodePart } from "./email-text";
 
 export interface TextPart {
@@ -78,6 +78,8 @@ interface BodySection {
 }
 
 export interface BodyParts {
+  sections: BodySection[];
+  forwards: boolean;
   text: TextPart[];
   html: TextPart[];
   complete: boolean;
@@ -105,18 +107,28 @@ function holdsForwardedBody(structure: MessageStructureObject): boolean {
   return bodyNodes(structure).some((node) => node.type.toLowerCase() === "message/rfc822");
 }
 
-export function bodyParts(structure: MessageStructureObject | undefined): BodyParts {
-  if (!structure) return { text: [], html: [], complete: false };
-  const sections = bodySections(structure);
+function partsOf(sections: BodySection[], forwards: boolean): BodyParts {
   const text = sections.flatMap((section) => (section.plain.length > 0 ? section.plain : section.html));
   const html = sections.some((section) => section.html.length > 0)
     ? sections.flatMap((section) => (section.html.length > 0 ? section.html : section.plain))
     : [];
   return {
+    sections,
+    forwards,
     text: text.slice(0, MAX_BODY_PARTS),
     html: html.slice(0, MAX_BODY_PARTS),
-    complete: text.length <= MAX_BODY_PARTS && html.length <= MAX_BODY_PARTS && !holdsForwardedBody(structure),
+    complete: text.length <= MAX_BODY_PARTS && html.length <= MAX_BODY_PARTS && !forwards,
   };
+}
+
+export function bodyParts(structure: MessageStructureObject | undefined): BodyParts {
+  if (!structure) return { sections: [], forwards: false, text: [], html: [], complete: false };
+  return partsOf(bodySections(structure), holdsForwardedBody(structure));
+}
+
+export function htmlPagePart(structure: MessageStructureObject | undefined, page: TextPart): TextPart {
+  const section = structure && bodySections(structure).find(({ plain }) => plain.some(({ key }) => key === page.key));
+  return section?.html[0] ?? { ...page, html: true };
 }
 
 export function contentIdOf(value: string | undefined): string {
@@ -176,6 +188,15 @@ export function partText(message: FetchMessageObject, part: TextPart): string | 
   const text = partSource(message, part);
   if (text === null) return null;
   return part.html ? htmlToText(text) : text;
+}
+
+export function withPagesAsHtml(message: FetchMessageObject, { sections, forwards }: BodyParts): BodyParts {
+  const read = sections.map((section): BodySection => {
+    if (!section.plain.some((part) => isHtmlPage(partSource(message, part) ?? ""))) return section;
+    const hasWords = section.html.some((part) => partText(message, part));
+    return { plain: [], html: hasWords ? section.html : section.plain.map((part) => ({ ...part, html: true })) };
+  });
+  return partsOf(read, forwards);
 }
 
 export function partHtml(message: FetchMessageObject, part: TextPart): string | null {

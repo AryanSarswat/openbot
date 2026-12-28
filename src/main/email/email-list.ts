@@ -2,10 +2,11 @@ import type { EmailListFlag, EmailPerson } from "@openbot/contracts/ipc";
 import { EMAIL_LIMITS } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
 import type { FetchMessageObject, FetchQueryObject, MailboxObject, MessageAddressObject, SearchObject } from "imapflow";
+import { htmlToText, isHtmlPage } from "../../backend/mail-text";
 import { type BoundedCache, type MessageCacheScope, mailboxKey, messageKey } from "./email-cache";
 import { emailError } from "./email-errors";
 import type { ImapSession } from "./email-imap";
-import { hasAttachments, partText, type TextPart, textPart } from "./email-structure";
+import { hasAttachments, htmlPagePart, partText, type TextPart, textPart } from "./email-structure";
 import { messageIds, parseHeaderBlock, previewText } from "./email-text";
 import type { ListedMessage } from "./email-threads";
 
@@ -169,20 +170,18 @@ export function searchesText(session: ImapSession, folderPath: string, kind: Tex
     );
 }
 
-const fetchPreviews = Effect.fn("EmailList.previews")(function* (
+const fetchPartTexts = Effect.fn("EmailList.partTexts")(function* (
   session: ImapSession,
-  messages: readonly FetchMessageObject[],
+  wanted: ReadonlyMap<number, TextPart>,
 ) {
   const groups = new Map<string, { key: string; html: boolean; parts: Map<number, TextPart> }>();
-  for (const message of messages) {
-    const part = textPart(message.bodyStructure);
-    if (!part) continue;
+  for (const [uid, part] of wanted) {
     const id = `${part.key}\n${part.html}`;
     const group = groups.get(id) ?? { key: part.key, html: part.html, parts: new Map<number, TextPart>() };
-    group.parts.set(message.uid, part);
+    group.parts.set(uid, part);
     groups.set(id, group);
   }
-  const previews = new Map<number, string>();
+  const texts = new Map<number, string>();
   for (const { key, html, parts } of groups.values()) {
     const maxLength = html ? HTML_PREVIEW_BYTES : PREVIEW_BYTES;
     const fetched = yield* session.call((client) =>
@@ -191,10 +190,31 @@ const fetchPreviews = Effect.fn("EmailList.previews")(function* (
     for (const message of fetched) {
       const part = parts.get(message.uid);
       const text = part ? partText(message, part) : null;
-      if (text !== null) previews.set(message.uid, previewText(text));
+      if (text !== null) texts.set(message.uid, text);
     }
   }
-  return previews;
+  return texts;
+});
+
+const fetchPreviews = Effect.fn("EmailList.previews")(function* (
+  session: ImapSession,
+  messages: readonly FetchMessageObject[],
+) {
+  const parts = new Map<number, TextPart>();
+  for (const message of messages) {
+    const part = textPart(message.bodyStructure);
+    if (part) parts.set(message.uid, part);
+  }
+  const texts = yield* fetchPartTexts(session, parts);
+  const pages = new Map<number, TextPart>();
+  for (const { uid, bodyStructure, flags } of messages) {
+    const part = parts.get(uid);
+    if (part && !part.html && !flags?.has("\\Draft") && isHtmlPage(texts.get(uid) ?? ""))
+      pages.set(uid, htmlPagePart(bodyStructure, part));
+  }
+  const pageTexts = yield* fetchPartTexts(session, pages);
+  const readable = (uid: number, text: string) => (pages.has(uid) ? pageTexts.get(uid) || htmlToText(text) : text);
+  return new Map([...texts].map(([uid, text]) => [uid, previewText(readable(uid, text))]));
 });
 
 export interface ListedPage {

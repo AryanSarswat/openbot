@@ -22,6 +22,15 @@ export function htmlToText(html: string): string {
   );
 }
 
+const HTML_PAGE_START = /^<(?:!doctype\s+html|html|head|body)(?=[\s>])[^>]*>[\s\S]*?<\/?[a-z]/iu;
+
+const XML_DECLARATION = /^<\?xml\b[^>]*>\s*/iu;
+
+export function isHtmlPage(text: string): boolean {
+  const start = text.trimStart().replace(XML_DECLARATION, "");
+  return start.startsWith("<") && HTML_PAGE_START.test(withoutComments(start).trimStart());
+}
+
 export function collapseBlankLines(text: string): string {
   return text
     .replace(/\r\n?/gu, "\n")

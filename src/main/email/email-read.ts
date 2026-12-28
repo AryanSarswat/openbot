@@ -4,7 +4,7 @@ import { canSendFromEmailAddress, EMAIL_LIMITS, ownsEmailAddress } from "@openbo
 import { Effect } from "effect";
 import type { FetchMessageObject, FetchQueryObject, MessageStructureObject, SearchObject } from "imapflow";
 import type { Address, Attachment, Email } from "postal-mime";
-import { collapseBlankLines, htmlToText } from "../../backend/mail-text";
+import { collapseBlankLines, htmlToText, isHtmlPage } from "../../backend/mail-text";
 import { type BoundedCache, type MessageCacheScope, mailboxKey, messageKey } from "./email-cache";
 import { emailError } from "./email-errors";
 import type { ImapSession } from "./email-imap";
@@ -12,12 +12,14 @@ import { messageParents, messageTime, person } from "./email-list";
 import type { EmailError } from "./email-operations";
 import {
   attachmentsOf,
+  type BodyParts,
   bodyParts,
   contentIdOf,
   inlinePartsOf,
   partHtml,
   partText,
   type TextPart,
+  withPagesAsHtml,
 } from "./email-structure";
 import { clip, mailHtml, messageIds, parseHeaderBlock } from "./email-text";
 
@@ -100,6 +102,10 @@ function richOf(
 
 type ReadOwner = EmailOwner & { sentFolder: string | null; draftsFolder: string | null };
 
+function isDraftMessage(own: ReadOwner, folderPath: string, fetched: FetchMessageObject): boolean {
+  return folderPath === own.draftsFolder || (fetched.flags?.has("\\Draft") ?? false);
+}
+
 function isOutgoing(own: ReadOwner, folderPath: string, address: string): boolean {
   if (ownsEmailAddress(own, address)) return true;
   return folderPath === own.sentFolder && canSendFromEmailAddress(own, address);
@@ -130,6 +136,7 @@ function baseMessage(folderPath: string, fetched: FetchMessageObject, own: ReadO
 }
 
 const parseFull = Effect.fn("EmailRead.full")(function* (
+  session: ImapSession,
   folderPath: string,
   fetched: FetchMessageObject,
   raw: Buffer,
@@ -140,6 +147,8 @@ const parseFull = Effect.fn("EmailRead.full")(function* (
     catch: () => emailError("server"),
   });
   const email = yield* Effect.tryPromise({ try: () => PostalMime.parse(raw), catch: () => emailError("server") });
+  if (fetched.bodyStructure && isHtmlPage(email.text ?? "") && !isDraftMessage(own, folderPath, fetched))
+    return yield* readTextOnly(session, folderPath, fetched, own);
   const base = baseMessage(folderPath, fetched, own);
   const fromParsed = email.from && !email.from.group ? person(email.from) : base.from;
   const body = clip(bodyText(email), EMAIL_LIMITS.text);
@@ -202,17 +211,22 @@ function joinParts(texts: readonly (string | null)[]): string {
   return texts.filter((text) => text !== null).join("\n");
 }
 
+function shownHtmlParts(parts: BodyParts): TextPart[] {
+  const size = parts.html.reduce((sum, part) => sum + part.size, 0);
+  return size <= ENCODED_HTML_LIMIT ? parts.html : [];
+}
+
 const readTextOnly = Effect.fn("EmailRead.textOnly")(function* (
   session: ImapSession,
   folderPath: string,
   fetched: FetchMessageObject,
   own: ReadOwner,
 ) {
-  const parts = bodyParts(fetched.bodyStructure);
-  const htmlSize = parts.html.reduce((sum, part) => sum + part.size, 0);
-  const htmlParts = htmlSize <= ENCODED_HTML_LIMIT ? parts.html : [];
-  const wanted = wantedParts(parts.text, htmlParts);
+  const sent = bodyParts(fetched.bodyStructure);
+  const wanted = wantedParts(sent.text, shownHtmlParts(sent));
   const partFetch = yield* fetchParts(session, fetched.uid, [...wanted.values()]);
+  const parts = partFetch && !isDraftMessage(own, folderPath, fetched) ? withPagesAsHtml(partFetch, sent) : sent;
+  const htmlParts = shownHtmlParts(parts);
   const text = joinParts(parts.text.map((part) => partFetch && partText(partFetch, part)));
   const html = mailHtml(joinParts(htmlParts.map((part) => partFetch && partHtml(partFetch, part))));
   const body = clip(text.trim() ? collapseBlankLines(text) : htmlToText(html ?? ""), EMAIL_LIMITS.text);
@@ -279,7 +293,7 @@ const readSources = Effect.fn("EmailRead.sources")(function* (
     for (const source of sources) {
       const fetched = meta.get(source.uid);
       if (!fetched || !source.source) continue;
-      const message = yield* parseFull(folderPath, fetched, source.source, own);
+      const message = yield* parseFull(session, folderPath, fetched, source.source, own);
       read.push({ message, messageId: messageIds(fetched.envelope?.messageId)[0] ?? null, at: messageTime(fetched) });
     }
   }
@@ -307,7 +321,7 @@ const readUnknown = Effect.fn("EmailRead.unknown")(function* (
   const rest: FetchMessageObject[] = [];
   for (const item of fetched) {
     if (item.source && wholeSource(item.source))
-      read.push(readOf(item, yield* parseFull(folderPath, item, item.source, own)));
+      read.push(readOf(item, yield* parseFull(session, folderPath, item, item.source, own)));
     else if ((item.size ?? 0) <= FULL_SOURCE_LIMIT) rest.push(item);
     else read.push(readOf(item, yield* readTextOnly(session, folderPath, item, own)));
   }
