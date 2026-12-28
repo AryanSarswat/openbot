@@ -153,6 +153,11 @@ function readNotes(peer: AcpPeer, sessionId: string, text: string): string | nul
     updateSteps(peer, sessionId, "done");
     return "";
   }
+  if (reader.kind === "SPLITTHOUGHT") {
+    peer.say(sessionId, "Let me look.");
+    peer.update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "" } });
+    return "The notes say hello.";
+  }
   if (reader.kind === "PLANTHOUGHT" || reader.kind === "COMMANDTHOUGHT") {
     const toolCallId = `background-${reader.kind}`;
     if (reader.kind === "PLANTHOUGHT")
