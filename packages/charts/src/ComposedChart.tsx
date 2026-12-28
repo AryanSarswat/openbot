@@ -168,6 +168,7 @@ export function ComposedChart(props: ComposedChartProps) {
             thickness,
             from: frame.value(segment.from),
             to: frame.value(segment.to),
+            growth: frame.value(segment.to) - frame.value(segment.from),
             outer: segment.outer,
           };
         }),

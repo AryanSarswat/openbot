@@ -26,6 +26,7 @@ export type BarGeometry = Readonly<{
   thickness: number;
   from: number;
   to: number;
+  growth: number;
   outer: boolean;
 }>;
 
@@ -97,20 +98,23 @@ export function mixBars(from: BarShape, to: BarShape, progress: number): BarShap
         thickness: lerp(start.thickness, target.thickness, progress),
         from: lerp(start.from, target.from, progress),
         to: lerp(start.to, target.to, progress),
+        growth: lerp(start.growth, target.growth, progress),
       };
     }),
   };
 }
 
-export function stackSpans(bars: readonly BarGeometry[], baseline: number): Span[] {
-  const placed = bars.map((bar) => {
-    const side = Math.sign((bar.from + bar.to) / 2 - baseline);
-    const reach = Math.max(Math.abs(bar.from - baseline), Math.abs(bar.to - baseline));
-    return { stack: `${bar.band}:${side}`, side, reach };
+export function stackSpans(bars: readonly BarGeometry[]): Span[] {
+  const stackOf = (bar: BarGeometry) => `${bar.band}:${Math.sign(bar.growth)}`;
+  const edges = new Map<string, { low: number; high: number }>();
+  for (const bar of bars) {
+    const { low, high } = edges.get(stackOf(bar)) ?? { low: bar.from, high: bar.from };
+    edges.set(stackOf(bar), { low: Math.min(low, bar.from, bar.to), high: Math.max(high, bar.from, bar.to) });
+  }
+  return bars.map((bar) => {
+    const { low, high } = edges.get(stackOf(bar)) ?? { low: bar.from, high: bar.to };
+    return bar.growth > 0 ? { from: low, to: high } : { from: high, to: low };
   });
-  const reaches = new Map<string, number>();
-  for (const { stack, reach } of placed) reaches.set(stack, Math.max(reaches.get(stack) ?? 0, reach));
-  return placed.map(({ stack, side }) => ({ from: baseline, to: baseline + side * (reaches.get(stack) ?? 0) }));
 }
 
 export function barPath(horizontal: boolean, crossStart: number, thickness: number, bar: Span, stack: Span): string {

@@ -207,9 +207,10 @@ export function BarChart(props: BarChartProps) {
       bars: segments.map((segment) => {
         const center = frame.centers[segment.band] ?? 0;
         const offset = stacked() ? 0 : segment.slot * (thickness + GROUP_GAP);
-        let from = frame.value(segment.from);
+        const start = frame.value(segment.from);
         const to = frame.value(segment.to);
-        if (segment.inner) from += Math.sign(to - from) * STACK_GAP;
+        const growth = to - start;
+        const from = segment.inner ? start + Math.sign(growth) * STACK_GAP : start;
         return {
           id: `${segment.band}:${segment.series.key}`,
           band: segment.band,
@@ -219,6 +220,7 @@ export function BarChart(props: BarChartProps) {
           thickness,
           from,
           to,
+          growth,
           outer: segment.outer,
         };
       }),
@@ -235,7 +237,7 @@ export function BarChart(props: BarChartProps) {
   const bars = createMemo((): Bar[] => {
     const frame = layout();
     const drawn = shape().bars.filter((bar) => Math.abs(bar.to - bar.from) >= 0.5 && bar.thickness > 0);
-    const spans = stacked() ? stackSpans(drawn, frame.baseline) : drawn;
+    const spans = stacked() ? stackSpans(drawn) : drawn;
     return drawn.map((bar, index) => {
       const delay = Math.min(bar.band * GROW_STAGGER, GROW_STAGGER_MAX);
       const originCross = bar.crossStart + bar.thickness / 2;
