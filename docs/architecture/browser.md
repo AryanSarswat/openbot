@@ -527,12 +527,15 @@ that each one was open. It learns them again after each 2 seconds with no agent 
 These requests keep the normal wait, up to 800 ms:
 
 - a request with a new pattern, or one that is open 100 ms longer than usual for its pattern;
-- a request that starts while the action runs, or up to 25 ms after it or after the end of such a
-  request, when its pattern usually takes more than 150 ms. A faster answer arrives in the 300 ms;
+- a request that starts while the action runs, or up to 50 ms after it, when its pattern usually takes
+  more than 150 ms. A faster answer arrives in the 300 ms;
+- a request that starts up to 50 ms after the end of a request that this list holds, such as the list
+  that a page loads after a save. A fast background request does not start such a chain;
 - an open `POST`, `PUT` or `PATCH`, and a new document.
 
 The state ends at a new document, or when fewer than 10 starts and ends in 2 seconds match the
-patterns. The requests that start with an action do not count for this. On such a page, an agent can
+patterns. Requests that start with an action do not count for this when their pattern is usually slow.
+A page that asks again as soon as each slow answer arrives keeps most of the old wait. On such a page, an agent can
 still read the page too early when the page itself waits before it asks for the data (a delayed
 search), at an address that the slow background traffic also uses.
 
