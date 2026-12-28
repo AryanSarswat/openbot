@@ -423,8 +423,12 @@ export class BootRecovery {
         this.#laneOf(delivery),
         Effect.gen({ self: this }, function* () {
           const outlook = yield* this.#followRun(delivery, batchIds);
-          if (outlook === "waits") this.#orphanedDeliveryIds.add(delivery.id);
-          else if (outlook !== "continues")
+          if (outlook === "waits") {
+            this.#orphanedDeliveryIds.add(delivery.id);
+            return;
+          }
+          this.#awaitedRuns.delete(delivery.id);
+          if (outlook !== "continues")
             yield* this.#reconcileOrphanedDelivery(delivery, batchIds, goneProvider === null);
         }),
       );
@@ -477,7 +481,7 @@ export class BootRecovery {
       this.#awaitedRuns.add(delivery.id);
       return found;
     }
-    this.#awaitedRuns.delete(delivery.id);
+    for (const id of ids) this.#awaitedRuns.delete(id);
     if (found !== "continues") return found;
     this.#hooks.runContinues?.(ids, new Set(ids.filter((id) => this.#mailbox.steeredIntoOtherWork(id))));
     yield* this.#mailbox.requeueForRun(ids).pipe(toBootRecoveryFailed);

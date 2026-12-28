@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { AGENT_PROVIDERS, isAgentRuntimeSnapshot } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
+import type { ProviderIdleRelease } from "../src/backend/agent/provider-runtime";
 import type { AgentService } from "../src/backend/agent-service";
 import { CodexAppServerClient } from "../src/backend/app-server-client";
 import { runCauseEffect } from "../src/backend/effect-boundary";
@@ -13,7 +14,7 @@ import { StoredStateFailure } from "../src/backend/stored-state-effects";
 import { readJsonLines } from "./complete-lines";
 import { answerMcp, json, mcpServerConfig, rpcRequest } from "./mcp-e2e-support";
 import { fakeCodexProgram } from "./provider-fakes/codex-app-server";
-import { idleAgentBrowser } from "./provider-fakes/host";
+import { idleAgentBrowser, listenLocally, providerExited } from "./provider-fakes/host";
 import { check, newLink, RUNNER_ID, report, runnerWorld, setLink, until } from "./runner-e2e-world";
 import { waitFor, waitForIdle } from "./wait-for";
 
@@ -38,7 +39,7 @@ const fs = require("node:fs");
 threads = process.pid * 1000;
 turns = process.pid * 1000;
 const onRunner = process.cwd().includes("/Runner/");
-log({ pid: process.pid, cwd: process.cwd() });
+log({ pid: process.pid, cwd: process.cwd(), argv: process.argv.slice(2), noProxy: process.env.NO_PROXY });
 const whenReleased = (step, run) => {
   if (fs.existsSync(${JSON.stringify(root)} + "/release-" + step)) return run();
   setTimeout(() => whenReleased(step, run), 15);
@@ -85,6 +86,8 @@ interface FakeEntry {
   readonly model?: string;
   readonly instructions?: string;
   readonly processId?: string;
+  readonly argv?: readonly string[];
+  readonly noProxy?: string;
   readonly result?: { readonly success: boolean; readonly contentItems: readonly { readonly text: string }[] };
 }
 
@@ -98,11 +101,12 @@ function closing(close: () => Promise<void>): () => Promise<void> {
   return once;
 }
 
-async function newWorld(name: string, beforeCli?: () => Promise<void>) {
+async function newWorld(name: string, beforeCli?: () => Promise<void>, variables: Record<string, string> = {}) {
   const world = await runnerWorld(name, {
     enabled: () => true,
     role: () => "owner",
     program,
+    variables,
     ...(beforeCli ? { beforeCli } : {}),
   });
   const userHome = join(world.root, "home");
@@ -117,7 +121,15 @@ async function newWorld(name: string, beforeCli?: () => Promise<void>) {
     import("../src/backend/openbot-database"),
   ]);
   const hidden: { agentId: string | null } = { agentId: null };
-  const openHome = async (failingRequeues = 0, connected = true) => {
+  const openHome = async ({
+    failingRequeues = 0,
+    connected = true,
+    providerIdleRelease,
+  }: {
+    failingRequeues?: number;
+    connected?: boolean;
+    providerIdleRelease?: ProviderIdleRelease;
+  } = {}) => {
     const link = newLink();
     if (!connected) setLink(link, false);
     const { service: runners } = await world.home(link);
@@ -143,6 +155,7 @@ async function newWorld(name: string, beforeCli?: () => Promise<void>) {
         runners,
       },
       browser: idleAgentBrowser,
+      ...(providerIdleRelease ? { providerIdleRelease } : {}),
       preferredProvider: "codex",
       offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "codex"),
       timezone: () => "UTC",
@@ -321,7 +334,7 @@ async function homeRestart(): Promise<void> {
   await waitFor("both turns", () => world.starts("held-main").length === 1 && world.starts("held-side").length === 1);
   await first.close();
   setLink(first.link, false);
-  const second = await world.openHome(1);
+  const second = await world.openHome({ failingRequeues: 1 });
   const moved = await runCauseEffect(
     second.agents.chooseRunner({ agentId: agent.id, taskId: null, target: "chat", runnerId: null }),
   ).then(
@@ -706,6 +719,12 @@ async function steeredTeammate(): Promise<void> {
   await first.close();
   setLink(first.link, false);
   const second = await world.openHome();
+  await waitFor("the turn to continue", () =>
+    second.agents
+      .listQueue(ada.id)
+      .deliveries.some((delivery) => delivery.status === "running" && delivery.id !== queued.id),
+  );
+  check("a continued turn with two messages waits for no runner", !second.agents.awaitsRunner(ada.id, null));
   world.release("held-long");
   await chatSays(second.agents, ada.id, "Result of held-long");
   await waitForIdle(second.agents, ada.id);
@@ -770,7 +789,7 @@ async function mainChatRoutine(): Promise<void> {
   await first.close();
   const second = await world.openHome();
   await waitForIdle(second.agents, agent.id);
-  const ended = await waitFor("the old run to end", () => !alive(oldProcess)).then(
+  const ended = await waitFor("the old run to end", () => providerExited(oldProcess)).then(
     () => true,
     () => false,
   );
@@ -794,7 +813,7 @@ async function waitingLane(): Promise<void> {
   await waitFor("the turn", () => world.starts("held-main").length === 1);
   await first.close();
   setLink(first.link, false);
-  const second = await world.openHome(0, false);
+  const second = await world.openHome({ connected: false });
   await waitFor("the main chat to wait", () => second.agents.awaitsRunner(agent.id, null));
   check("only the chat with the lost run waits for its runner", !second.agents.awaitsRunner(agent.id, taskId));
   setLink(second.link, true);
@@ -833,12 +852,10 @@ async function appTools(): Promise<void> {
       answerMcp(response, message, "notes", tools);
     });
   });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const address = server.address();
-  if (!address || typeof address === "string") throw new Error("The app has no port.");
+  const app = await listenLocally(server);
   const world = await newWorld("agents-apps");
   const { agents, close } = await world.openHome();
-  const config = mcpServerConfig({ name: "Notes", url: `http://127.0.0.1:${address.port}/mcp` });
+  const config = mcpServerConfig({ name: "Notes", url: `http://127.0.0.1:${app.port}/mcp` });
   await runCauseEffect(agents.saveMcpServer({ config }));
   agents.on("event", (event) => {
     if (event.type === "approval")
@@ -870,6 +887,12 @@ async function appTools(): Promise<void> {
       !described.text.includes("notFound"),
     described,
   );
+  const partial = await ask("tool_describe", { names: [names[0], "notes.missing_tool"] });
+  check(
+    "a description with one unknown name keeps the found app tool",
+    partial.success && partial.text.includes('"heading"') && partial.text.includes("missing_tool"),
+    partial,
+  );
   const called = await ask("tool_call", { name: names[0], arguments: { heading: "Plan" } });
   check("the found name runs the tool at home", called.success && called.text.includes("page-made"), called);
   const instructions = world.log().flatMap((entry) => (entry.instructions ? [entry.instructions] : []));
@@ -885,7 +908,7 @@ async function appTools(): Promise<void> {
   );
   await close();
   await world.close();
-  await new Promise((done) => server.close(done));
+  await app.close();
 }
 
 async function quietCommand(): Promise<void> {
@@ -944,16 +967,76 @@ async function quietCommand(): Promise<void> {
   await world.close();
 }
 
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
+async function idleWhenSignedOut(): Promise<void> {
+  const world = await newWorld("agents-idle");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  await first.close();
+  world.set("signed-out");
+  const { agents, close } = await world.openHome({ providerIdleRelease: { afterMs: 300, checkMs: 100 } });
+  world.release("held-idle");
+  await send(agents, agent.id, "STEP:held-idle");
+  await chatSays(agents, agent.id, "Result of held-idle");
+  const pid = processOn(world, "runner", "held-idle");
+  const ended = await waitFor("the idle process to end", () => providerExited(pid), 8_000).then(
+    () => true,
+    () => false,
+  );
+  check("an idle runner process ends when home is signed out", ended);
+  await close();
+  await world.close();
+}
+
+async function runnerGateway(): Promise<void> {
+  const world = await newWorld("agents-gateway", undefined, {
+    OPENAI_BASE_URL: "https://gateway.example.test/v1/",
+    OPENAI_API_KEY: "test",
+    HTTPS_PROXY: "http://proxy.example.test:8080",
+  });
+  const { agents, close } = await world.openHome();
+  const agent = await createAgent(agents, "Ada");
+  await choose(agents, agent.id, null, RUNNER_ID);
+  world.release("held-gateway");
+  await send(agents, agent.id, "STEP:held-gateway");
+  await chatSays(agents, agent.id, "Result of held-gateway");
+  const pid = processOn(world, "runner", "held-gateway");
+  const { argv = [], noProxy = "" } = world.log().find((entry) => entry.pid === pid && entry.argv) ?? {};
+  check(
+    "Codex on a runner uses the model address of the runner",
+    argv[0] === "app-server" &&
+      argv.includes("model_provider=openbot_environment") &&
+      argv.includes("model_providers.openbot_environment.base_url=https://gateway.example.test/v1"),
+    argv,
+  );
+  check("Codex on a runner reaches local addresses with no proxy", noProxy.includes("localhost"), noProxy);
+  await close();
+  await world.close();
+}
+
+async function lateCapability(): Promise<void> {
+  const world = await newWorld("agents-late");
+  const { runners, link, close } = await world.openHome();
+  const support = (supported: boolean) => {
+    link.supported = supported;
+    for (const listener of link.changed) listener();
+  };
+  support(false);
+  let changes = 0;
+  const stop = runners.onChanged(() => {
+    changes += 1;
+  });
+  support(true);
+  check("a runner that reports its support late shows a change", changes > 0);
+  stop();
+  await close();
+  await world.close();
+}
 
 const scenarios = {
+  idleWhenSignedOut,
+  runnerGateway,
+  lateCapability,
   mainChatRoutine,
   waitingLane,
   appTools,

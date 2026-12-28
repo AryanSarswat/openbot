@@ -26,12 +26,16 @@ import {
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Semaphore } from "effect";
+import { codexEnvironment } from "../app-server-client";
 import { type AgentCliInfo, cliPathEnvironment, cliSpawnTarget } from "../cli";
+import { codexVariableOverrides } from "../codex-provider-variables";
+import { withLocalAddressesDirect } from "../codex-proxy-bypass";
+import { LineSplitter } from "../jsonl";
 import { limitProcessOutputDrain } from "../process-launch";
 import { endProcessGroupOnExit, PROVIDER_PROCESS_GROUP, withParentDeathSignal } from "../provider-process-group";
 import { endProcessTree } from "../windows-process-tree";
 import { clearOldRecovery } from "./folder-sync";
-import { LineSplitter, ProcessJournal } from "./process-journal";
+import { ProcessJournal } from "./process-journal";
 import { runnerVariables } from "./runner-environment";
 import { RunnerFailure, RunnerOff, RunnerProcessGone, runnerIO, runnerRefused, runnerSync } from "./runner-failure";
 import { SyncFolder } from "./sync-folder";
@@ -47,6 +51,9 @@ const UNREAD_IDLE_MS = 10 * 60_000;
 const UNREAD_RUN_MS = 24 * 60 * 60_000;
 const ENDED_PROCESS_MS = 2 * 60_000;
 const UNREAD_CHECK_MS = 30_000;
+
+const wholeLines = () =>
+  new LineSplitter(() => new Error("A line of the agent process is too long."), { keepsNewline: true });
 
 interface RunnerProcess {
   readonly homeId: string;
@@ -184,10 +191,16 @@ export class RunnerHost {
         : argument,
     );
     if (request.provider === "claude") yield* this.#addClaudeSignIn(args, files, environment);
+    else
+      args.splice(
+        args.indexOf("app-server") + 1,
+        0,
+        ...codexVariableOverrides(environment).flatMap((override) => ["-c", override]),
+      );
     yield* this.#requireEnabled();
     const journal = yield* runnerSync(() => new ProcessJournal(join(files, "journal"), request.provider));
     const child = yield* runnerSync(() =>
-      startProcess(cli, args, cwd, {
+      startProcess(request.provider, cli, args, cwd, {
         ...runnerVariables(request.env),
         ...environment,
       }),
@@ -201,7 +214,7 @@ export class RunnerHost {
       key: request.key,
       homeRun: request.homeRun,
       journal,
-      input: new LineSplitter(),
+      input: wholeLines(),
       lastWrite: 0,
       exit: null,
       unrecorded: false,
@@ -240,7 +253,7 @@ export class RunnerHost {
     const entry = yield* this.#process(request);
     entry.homeRun = request.homeRun;
     entry.readAt = Date.now();
-    entry.input = new LineSplitter();
+    entry.input = wholeLines();
     const { sent, seen, last } = entry.journal;
     return { lastWrite: entry.lastWrite, seen: Math.max(sent, seen), last } satisfies RunnerClaimAnswer;
   }).bind(this);
@@ -270,8 +283,12 @@ export class RunnerHost {
     entry.lastWrite = request.seq;
     const { stdin } = entry.child;
     if (!stdin || stdin.destroyed || entry.exit) return;
-    const lines = entry.input.push(Buffer.from(request.data, "base64"));
-    if (request.end) lines.push(entry.input.rest());
+    const lines: Buffer[] = [];
+    const split = () => {
+      lines.push(...entry.input.push(Buffer.from(request.data, "base64")));
+      if (request.end) lines.push(entry.input.rest());
+    };
+    if (!this.#record(entry, split)) return yield* runnerRefused(sourceText("error.runner.processGone"));
     let flowing = true;
     for (const line of lines) {
       if (line.length === 0) continue;
@@ -358,15 +375,20 @@ export class RunnerHost {
 
   #follow(processId: string, entry: RunnerProcess): void {
     const { child, journal } = entry;
-    const splitters = { stdout: new LineSplitter(), stderr: new LineSplitter() };
+    const splitters = { stdout: wholeLines(), stderr: wholeLines() };
     const hold = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
-      const lines = splitters[stream].push(chunk);
-      for (const line of lines) if (!this.#record(entry, () => journal.output(stream, line))) break;
+      let lines = 0;
+      this.#record(entry, () => {
+        for (const line of splitters[stream].push(chunk)) {
+          journal.output(stream, line);
+          lines += 1;
+        }
+      });
       if (journal.unseenBytes >= UNSEEN_OUTPUT_BYTES) {
         child.stdout?.pause();
         child.stderr?.pause();
       }
-      if (lines.length > 0) wake(entry);
+      if (lines > 0) wake(entry);
     };
     child.stdout?.on("data", hold("stdout"));
     child.stderr?.on("data", hold("stderr"));
@@ -498,12 +520,15 @@ function waitForOutput(entry: RunnerProcess, waitMs: number): Effect.Effect<void
 }
 
 function startProcess(
+  provider: RunnerProviderId,
   cli: AgentCliInfo,
   args: readonly string[],
   cwd: string,
   own: Readonly<Record<string, string>>,
 ): ChildProcess {
-  const env = { ...process.env, ...cliPathEnvironment(cli), ...own };
+  const added = { ...cliPathEnvironment(cli), ...own };
+  const env = provider === "codex" ? codexEnvironment(added) : { ...process.env, ...added };
+  if (provider === "codex") withLocalAddressesDirect(env, cli.windowsProxyExceptions);
   env.HOME ??= homedir();
   const target = cliSpawnTarget(cli.executable, args);
   const launch = withParentDeathSignal(target.command, target.args, { cwd, env });

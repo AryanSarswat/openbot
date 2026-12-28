@@ -284,7 +284,7 @@ async function addresses(): Promise<void> {
   );
 }
 
-async function problems({ ssh }: World): Promise<void> {
+async function problems({ ssh, runnerStore }: World): Promise<void> {
   const [stranger, unknown, nowhere] = await Promise.all([
     problemOf(ssh.connect(RUNNER_ID, "stranger")),
     problemOf(ssh.connect(RUNNER_ID, "unknown")),
@@ -294,6 +294,7 @@ async function problems({ ssh }: World): Promise<void> {
   check("an unknown host key has a clear problem", unknown.includes("does not know the SSH key"), unknown);
   check("a computer with no SSH has a clear problem", nowhere.includes("does not answer over SSH"), nowhere);
   check("a failed connection is not saved", ssh.list().length === 0);
+  check("a failed connection leaves no door on the runner", !runnerStore.hasDoors);
 }
 
 async function overSsh({ ssh, link, state, sshd, start, gate, openGate, newRoutes, homeData }: World): Promise<void> {

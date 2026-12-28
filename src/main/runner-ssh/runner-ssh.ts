@@ -151,9 +151,8 @@ export class RunnerSsh {
     yield* this.#changing(
       serverId,
       Effect.gen({ self: this }, function* () {
-        const door = yield* this.#openDoor(serverId);
-        yield* this.#try(target, door);
-        yield* this.#replace(serverId, target, door);
+        yield* this.#try(target, yield* this.#openTrialDoor(serverId));
+        yield* this.#replace(serverId, target, yield* this.#openDoor(serverId));
       }),
     );
     return this.list().find((route) => route.serverId === serverId) ?? null;

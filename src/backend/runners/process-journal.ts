@@ -8,41 +8,8 @@ import {
 } from "@openbot/contracts/team-protocol/runner-v1";
 import { steeredMessage, TurnTracker } from "./run-protocol";
 
-const LINE_LIMIT_BYTES = 64 * 1024 * 1024;
-const NEW_LINE = 10;
 const LONG_LINE_BYTES = 65_536;
 const LINE_HEAD_BYTES = 400;
-
-export class LineSplitter {
-  #held: Buffer[] = [];
-  #bytes = 0;
-
-  push(chunk: Buffer): Buffer[] {
-    const lines: Buffer[] = [];
-    let start = 0;
-    for (let end = chunk.indexOf(NEW_LINE); end !== -1; end = chunk.indexOf(NEW_LINE, start)) {
-      lines.push(this.#take(chunk.subarray(start, end + 1)));
-      start = end + 1;
-    }
-    if (start < chunk.length) {
-      this.#held.push(Buffer.from(chunk.subarray(start)));
-      this.#bytes += chunk.length - start;
-      if (this.#bytes > LINE_LIMIT_BYTES) lines.push(this.#take(Buffer.alloc(0)));
-    }
-    return lines;
-  }
-
-  rest(): Buffer {
-    return this.#take(Buffer.alloc(0));
-  }
-
-  #take(end: Buffer): Buffer {
-    const line = this.#held.length === 0 ? end : Buffer.concat([...this.#held, end]);
-    this.#held = [];
-    this.#bytes = 0;
-    return line;
-  }
-}
 
 interface Segment {
   readonly path: string;

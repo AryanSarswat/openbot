@@ -1286,6 +1286,18 @@ export class OpenBotToolRouter {
                 this.#requireAgent(agentId);
                 result = discoverTools(apps?.params ?? params, client.provider);
               } catch (error) {
+                if (error instanceof UnknownToolNamesError && apps && apps.found.appTools.length > 0) {
+                  client.respond(
+                    request.id,
+                    openBotToolResult({
+                      mcpTools: RUNNER_DEFERRED_MCP_NOTE,
+                      ...apps.found,
+                      notFound: error.names,
+                      note: error.message,
+                    }),
+                  );
+                  return;
+                }
                 client.respond(
                   request.id,
                   openBotToolFailure(

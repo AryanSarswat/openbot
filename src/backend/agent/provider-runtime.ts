@@ -1267,7 +1267,12 @@ export class ProviderRuntime implements ProviderPort {
   }
 
   readonly #releaseIdleProviders = Effect.fn("ProviderRuntime.releaseIdleProviders")(function* (this: ProviderRuntime) {
-    if (this.#hooks.isStopping() || this.#status.phase !== "ready") return;
+    if (this.#hooks.isStopping()) return;
+    if (this.isReady()) yield* this.#releaseIdleShared();
+    if (this.isReady() || this.isBlocked()) yield* this.#releaseIdleConfined();
+  }, Effect.uninterruptible);
+
+  readonly #releaseIdleShared = Effect.fn("ProviderRuntime.releaseIdleShared")(function* (this: ProviderRuntime) {
     if (this.#customAgentsReloadPending && !this.#hooks.isProviderBusy("acp")) yield* this.reloadCustomAgents();
     for (const provider of [...this.#environmentReloadPending]) {
       if (this.#hooks.isProviderBusy(provider)) this.#showEndpointWait(provider);
@@ -1297,6 +1302,10 @@ export class ProviderRuntime implements ProviderPort {
       logger.info("Stopped an idle provider CLI.", { provider });
       yield* this.#releaseClient(provider, client, true);
     }
+  });
+
+  readonly #releaseIdleConfined = Effect.fn("ProviderRuntime.releaseIdleConfined")(function* (this: ProviderRuntime) {
+    const now = Date.now();
     for (const [key, confined] of this.#confined) {
       if (confined.client.canReleaseProcess?.() === false) {
         confined.lastUsed = now;
@@ -1312,7 +1321,7 @@ export class ProviderRuntime implements ProviderPort {
       yield* this.#stopConfined(key, confined);
     }
     yield* this.#evictExcessIdleConfined(null);
-  }, Effect.uninterruptible);
+  });
 
   #unassignedProviderIdleReleaseMs(): number {
     return this.#idleRelease?.unassignedAfterMs ?? PROVIDER_UNASSIGNED_RELEASE_MS;

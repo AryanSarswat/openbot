@@ -14,6 +14,8 @@ import {
 import { useText } from "@openbot/ui/text";
 import { createEffect, createMemo, createSignal, Show } from "solid-js";
 
+const READ_AGAIN_MS = 500;
+
 export type ServerRunnerCalls = Pick<
   OpenBotDesktopApi["runners"],
   "connectSsh" | "disconnectSsh" | "getSharing" | "onChanged" | "setSharing" | "sshRoutes"
@@ -37,7 +39,9 @@ export function ServerRunnerSetting(props: {
     () => ({ calls: shownCalls(), serverId: shownServer(), remote: shownRemote() }),
     ({ calls, serverId, remote }) => {
       let current = true;
+      let readTimer: number | undefined;
       const read = () => {
+        readTimer = undefined;
         calls.getSharing(serverId).then(
           (next) => {
             if (current) setSharing(next);
@@ -55,9 +59,12 @@ export function ServerRunnerSetting(props: {
       setSharing(null);
       setRoute(null);
       read();
-      const stop = calls.onChanged(read);
+      const stop = calls.onChanged(() => {
+        readTimer ??= window.setTimeout(read, READ_AGAIN_MS);
+      });
       return () => {
         current = false;
+        window.clearTimeout(readTimer);
         stop();
       };
     },

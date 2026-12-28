@@ -1,5 +1,5 @@
 import type { ChooseRunnerInput, ConnectRunnerSshInput, RunnerChat, RunnerSharing } from "@openbot/contracts/ipc";
-import { isBoolean, isString } from "@openbot/contracts/runtime-values";
+import { isString } from "@openbot/contracts/runtime-values";
 import {
   decodeChatRunner,
   decodeChatRunnerReply,
@@ -27,11 +27,6 @@ export interface RunnerIpcDependencies {
   ssh: Pick<RunnerSsh, "add" | "cancelAdd" | "connect" | "disconnect" | "list"> | null;
   runnerChanged: (runnerId: string) => void;
   remoteServers: Pick<RemoteServerManager, "request" | "supportsCapability">;
-}
-
-function parseSharing(value: unknown): RunnerSharing {
-  if (!isObject(value) || !isBoolean(value.enabled)) throw new Error("Invalid runner setting.");
-  return { enabled: value.enabled };
 }
 
 const SSH_TEXT_LIMIT = 400;
@@ -100,7 +95,7 @@ export function runnerIpcHandlers({
             ? post(serverId, RUNNER_SHARING_ROUTES.read, decodeRunnerSharing, {})
             : null,
       }),
-      setSharing: scopedHandler(parseSharing, {
+      setSharing: scopedHandler(decodeRunnerSharing, {
         local: (input) => sharing.set(input),
         remote: async (input, serverId) => {
           const saved = await post(serverId, RUNNER_SHARING_ROUTES.set, decodeRunnerSharing, input);

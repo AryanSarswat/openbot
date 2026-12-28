@@ -20,6 +20,7 @@ import {
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
 import { Effect, Exit, Fiber, Result, Scope, Semaphore } from "effect";
+import { PROVIDER_LINE_LIMIT_BYTES } from "../jsonl";
 import { isPathInside } from "../path-containment";
 import type { LaunchedProcess, ProcessLaunch, ProcessLaunchOptions } from "../process-launch";
 import { type JournalLine, type RunAttach, runAttach } from "./run-attach";
@@ -44,7 +45,6 @@ const LOST_LINK_STOP_MS = 5_000;
 const LINK_LOST_NOTICE_MS = 5_000;
 const RETRY_FIRST_MS = 500;
 const RETRY_MAX_MS = 15_000;
-const LINE_LIMIT_BYTES = 64 * 1024 * 1024;
 
 export interface RunnerRequests {
   request<Answer>(
@@ -197,7 +197,7 @@ class LineTranslator {
   push(chunk: Buffer): string[] {
     this.#held += this.#decoder.write(chunk);
     if (!this.#held.includes("\n")) {
-      if (this.#held.length > LINE_LIMIT_BYTES) throw new Error("A line of the agent process is too long.");
+      if (this.#held.length > PROVIDER_LINE_LIMIT_BYTES) throw new Error("A line of the agent process is too long.");
       return [];
     }
     const lines = this.#held.split("\n");

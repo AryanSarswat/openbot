@@ -375,7 +375,7 @@ async function endlessLine({ open, currentHost }: World): Promise<void> {
     started.child.once("error", (error) => done(error.message));
     started.child.once("close", () => done("closed"));
   });
-  const steps = [{ say: "alive" }, { big: 70 * 1024 * 1024 }, { gate: "/never" }];
+  const steps = [{ say: "alive" }, { big: 260 * 1024 * 1024 }, { gate: "/never" }];
   send(started, codexTurn("thread-long", "m-long", steps));
   const result = await Promise.race([failed, wait(40_000).then(() => "")]);
   check("a line that is too long ends the process at home", result !== "", result);
@@ -385,7 +385,7 @@ async function endlessLine({ open, currentHost }: World): Promise<void> {
 async function largeLine({ open, gate, openGate }: World): Promise<void> {
   const before = await open();
   const old = await before.start("codex", "agent-big", "thread-big");
-  const steps = [{ say: "alive" }, { gate: gate("big") }, { big: 3_000_000 }, { say: "end" }];
+  const steps = [{ say: "alive" }, { gate: gate("big") }, { big: 70_000_000 }, { say: "end" }];
   send(old, codexTurn("thread-big", "m-big", steps));
   await old.lines.until("alive");
   before.crash();
@@ -403,7 +403,7 @@ async function largeLine({ open, gate, openGate }: World): Promise<void> {
   const next = await home.start("codex", "agent-big", "thread-big");
   send(next, codexTurn("thread-big", "m-big", steps));
   const big = JSON.parse(await next.lines.until('"big"'));
-  check("a long line that comes during the claim stays whole", big.big.length === 3_000_000 && journalReads > 0);
+  check("a long line that comes during the claim stays whole", big.big.length === 70_000_000 && journalReads > 0);
   await next.lines.until("turn/completed");
 }
 

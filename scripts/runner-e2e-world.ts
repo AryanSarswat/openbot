@@ -172,6 +172,7 @@ function serveRunner(runner: () => RunnerHost, role: () => RunnerRole, doors: Ru
 export interface Link {
   up: boolean;
   online: boolean;
+  supported: boolean;
   dropNext: number;
   before: ((path: string, body: unknown) => Promise<void>) | null;
   after: ((path: string) => Promise<void>) | null;
@@ -179,7 +180,7 @@ export interface Link {
 }
 
 export function newLink(): Link {
-  return { up: true, online: true, dropNext: 0, before: null, after: null, changed: new Set() };
+  return { up: true, online: true, supported: true, dropNext: 0, before: null, after: null, changed: new Set() };
 }
 
 export function setLink(link: Link, up: boolean): void {
@@ -195,6 +196,7 @@ export async function runnerWorld(
     role(): RunnerRole;
     beforeCli?(): Promise<void>;
     claudeDirectory?: string;
+    variables?: Readonly<Record<string, string>>;
     program?(root: string): string;
   },
 ) {
@@ -210,8 +212,10 @@ export async function runnerWorld(
     new RunnerHost({
       root: runnerRoot,
       enabled: options.enabled,
-      environment: (): Record<string, string> =>
-        options.claudeDirectory ? { CLAUDE_CONFIG_DIR: options.claudeDirectory } : {},
+      environment: (): Record<string, string> => ({
+        ...options.variables,
+        ...(options.claudeDirectory ? { CLAUDE_CONFIG_DIR: options.claudeDirectory } : {}),
+      }),
       claudeSignIn: claudeMachineSignIn,
       cli: () =>
         Effect.promise(async () => {
@@ -236,7 +240,7 @@ export async function runnerWorld(
   const { port } = address;
 
   const computers = (link: Link): RunnerComputers => ({
-    list: () => [{ id: RUNNER_ID, name: "Office PC", online: link.online, supported: true }],
+    list: () => [{ id: RUNNER_ID, name: "Office PC", online: link.online, supported: link.supported }],
     ready: () => true,
     onChanged: (listener) => {
       link.changed.add(listener);

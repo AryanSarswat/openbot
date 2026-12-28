@@ -64,9 +64,10 @@ export function ChatRunnerPicker(props: {
     setState(null);
     refresh();
     const stop = calls.onChanged(() => {
-      read();
+      if (serverId === LOCAL_SERVER_ID) read();
       listTimer ??= window.setTimeout(() => {
         listTimer = undefined;
+        if (serverId !== LOCAL_SERVER_ID) read();
         list();
       }, LIST_AGAIN_MS);
     });

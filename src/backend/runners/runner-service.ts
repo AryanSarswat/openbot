@@ -148,8 +148,8 @@ export class RunnerService {
     });
     this.#sync = new FolderSync({ home: this.#home, recordsDirectory: join(options.userDataPath, "runner-sync") });
     this.#computers.onChanged?.(() => {
-      for (const { id, online } of this.#computers.list()) {
-        if (!online) {
+      for (const { id, online, supported } of this.#computers.list()) {
+        if (!online || !supported) {
           if (!this.#online.delete(id)) continue;
           this.runnerChanged(id);
         } else if (!this.#online.has(id)) {

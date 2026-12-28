@@ -48,7 +48,7 @@ import {
   codexHomeUsesApiKey,
   readCodexApiModels,
 } from "./agent/codex-api-models";
-import { CODEX_VARIABLE_PROVIDER, readCodexModelSource } from "./agent/codex-model-source";
+import { readCodexModelSource } from "./agent/codex-model-source";
 import type { ImageFitter } from "./agent/image-reader";
 import { readMuseAccount } from "./agent/muse-login";
 import {
@@ -97,6 +97,7 @@ import {
   resolvePiCli,
 } from "./cli";
 import { clineFreeModels } from "./cline-free-models";
+import { CODEX_ADDRESS_VARIABLE, codexVariableOverrides } from "./codex-provider-variables";
 import { checkCursorApiKey, readCursorUsage } from "./cursor-usage";
 import { CustomAcpAgentsClient, type CustomAgentConfig, type CustomAgentSource } from "./custom-acp-agents-client";
 import { discoveryFolder } from "./discovery-folder";
@@ -644,20 +645,6 @@ export function agentEnvironmentFor(context: ProviderClientContext, agentId: str
   const { agentEnvironment } = context;
   if (!agentEnvironment) return context;
   return { ...context, agentEnvironment: (inherited, gitConfig) => agentEnvironment(inherited, gitConfig, agentId) };
-}
-
-const CODEX_ADDRESS_VARIABLE = "OPENAI_BASE_URL";
-
-function codexVariableOverrides(variables: Readonly<Record<string, string>>): string[] {
-  const baseUrl = variables[CODEX_ADDRESS_VARIABLE]?.trim().replace(/\/+$/, "");
-  if (!baseUrl || !/^https?:\/\/[^/\s]+/.test(baseUrl) || /\s/.test(baseUrl)) return [];
-  return [
-    `model_provider=${CODEX_VARIABLE_PROVIDER}`,
-    `model_providers.${CODEX_VARIABLE_PROVIDER}.name=OpenBot`,
-    `model_providers.${CODEX_VARIABLE_PROVIDER}.base_url=${baseUrl}`,
-    `model_providers.${CODEX_VARIABLE_PROVIDER}.wire_api=responses`,
-    ...("OPENAI_API_KEY" in variables ? [`model_providers.${CODEX_VARIABLE_PROVIDER}.env_key=OPENAI_API_KEY`] : []),
-  ];
 }
 
 function withAccountEnvironment(context: ProviderClientContext): ProviderClientContext["agentEnvironment"] {
