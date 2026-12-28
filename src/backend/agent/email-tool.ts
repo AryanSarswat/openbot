@@ -875,7 +875,7 @@ export class AgentEmailTools {
         text,
         replyTo,
         ...(template ? { template: templateStyle(template) } : {}),
-        ...(signature ? { signature: signature.id } : {}),
+        ...(signature?.text.trim() ? { signature: signature.id } : {}),
       };
       if (input.draft) {
         const saved = yield* email.saveDraft({
@@ -1458,8 +1458,8 @@ function withApprovedSignature(email: AgentEmail, letter: EmailSendInput): Effec
   if (id === undefined) return Effect.succeed(letter);
   return email.templates().pipe(
     Effect.map(({ signatures }) => {
-      const current = signatures.find((signature) => signature.id === id);
-      return current && letter.text.endsWith(withSignature("", current.text)) ? letter : unsigned;
+      const current = signatures.find((signature) => signature.id === id)?.text.trim();
+      return current && letter.text.endsWith(withSignature("", current)) ? letter : unsigned;
     }),
     Effect.orElseSucceed(() => unsigned),
   );

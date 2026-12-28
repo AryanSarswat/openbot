@@ -1309,13 +1309,15 @@ try {
       assert.equal(calls.sent.pop()?.signature, cardSignature.id);
       assert.equal(unchanged.signatureNote, undefined);
       const waiting = await write();
-      cardSignature.text = "Dana Smith\nAcme";
-      const changed = await Effect.runPromise(tools.send(waiting));
-      const sent = calls.sent.pop();
-      assert.equal(sent?.signature, undefined);
-      assert.equal(sent?.text, waiting.text);
-      assert.match(changed.signatureNote ?? "", /signature changed/u);
-      return changed.signatureNote;
+      for (const changedText of ["Dana Smith\nAcme", ""]) {
+        cardSignature.text = changedText;
+        const changed = await Effect.runPromise(tools.send(waiting));
+        const sent = calls.sent.pop();
+        assert.equal(sent?.signature, undefined);
+        assert.equal(sent?.text, waiting.text);
+        assert.match(changed.signatureNote ?? "", /signature changed/u);
+      }
+      return waiting.text;
     } finally {
       cardSignature.text = savedText;
       library.defaults = defaults;
