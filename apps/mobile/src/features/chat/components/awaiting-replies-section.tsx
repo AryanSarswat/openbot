@@ -5,13 +5,13 @@ import { useCSSVariable } from "uniwind";
 import { AGENT_WAIT_ACTION, AGENT_WAIT_STATE } from "@/features/agents/components/agent-wait-badge";
 import { BloubAvatarThumbnail } from "@/features/agents/components/bloub-avatar";
 import { SettingsRow, SettingsSection } from "@/features/settings/components/settings-content";
-import { useAgentActivity } from "@/features/workspace/components/use-agent-activity";
 import type { MobileAgent } from "@/features/workspace/context/mobile-workspace-context";
 import { useText } from "@/shared/lib/text";
 import { lineDirectionStyle } from "@/shared/lib/text-direction";
 import { UsersRound } from "@/shared/ui/icons";
 import { type AwaitingReply, type AwaitingReplyState, awaitingRepliesEnded } from "../model/awaiting-replies";
 import { ThinkingTextGradient } from "./thinking-text-gradient";
+import { useTeammateStep } from "./use-teammate-step";
 
 const AVATAR_SIZE = 28;
 const CHANNEL_GLYPH_SIZE = 16;
@@ -36,10 +36,9 @@ function RowPreview({ text }: { text: string }) {
   );
 }
 
-function TeammateStep({ agentId }: { agentId: string }) {
+function TeammateStep(request: { agentId: string; serverId: string; messageId: string }) {
   const { sourceText } = useText();
-  const activity = useAgentActivity(agentId);
-  const step = activity && activity.phase !== "waiting" ? activity.detail?.trim() : undefined;
+  const step = useTeammateStep(request);
   return step ? <RowPreview text={sourceText(step)} /> : null;
 }
 
@@ -97,7 +96,6 @@ export function AwaitingRepliesSection({
           );
           const agent = workers[0];
           const preview = channel ? workers.map((worker) => worker.name).join(", ") : row.preview;
-          const showsStep = row.state === "working" && !wait && !channel && row.threadTitle === undefined;
           return (
             <SettingsRow
               key={row.id}
@@ -164,8 +162,8 @@ export function AwaitingRepliesSection({
                 </Typography.Paragraph>
               ) : preview ? (
                 <RowPreview text={preview} />
-              ) : showsStep ? (
-                <TeammateStep agentId={row.agentId} />
+              ) : agent && row.messageId && row.state === "working" && !wait ? (
+                <TeammateStep agentId={agent.id} serverId={agent.serverId} messageId={row.messageId} />
               ) : null}
             </SettingsRow>
           );
