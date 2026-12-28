@@ -130,7 +130,8 @@ export function SubagentRow({
   const { t } = text;
   const state = t(SUBAGENT_STATE_LABELS[subagent.status]);
   const shown = subagentShownStep(subagent);
-  const line = subagent.status === "failed" ? (subagent.error ?? state) : (shown?.text ?? state);
+  const error = subagent.error ? text.sourceText(subagent.error) : null;
+  const line = subagent.status === "failed" ? (error ?? state) : (shown?.text ?? state);
   return (
     <Pressable
       accessibilityRole={onOpen ? "button" : undefined}
@@ -186,7 +187,9 @@ export function useSubagentGroupSummary(subagents: readonly ConversationSubagent
   const total = subagents.length;
   const running = subagents.filter((subagent) => subagent.status === "running").length;
   const failed = subagents.filter((subagent) => subagent.status === "failed").length;
+  const stopped = subagents.filter((subagent) => subagent.status === "stopped").length;
   const finished = total - running;
+  const done = finished - failed - stopped;
   const now = useSubagentClock(running > 0);
   const title =
     running > 0
@@ -195,9 +198,13 @@ export function useSubagentGroupSummary(subagents: readonly ConversationSubagent
   const progress =
     running > 0
       ? t("mobile.chat.subagents.progress", { finished, total })
-      : failed > 0
-        ? `${t("mobile.chat.subagents.done", { count: finished - failed })} · ${t("mobile.chat.subagents.failed", { count: failed })}`
-        : t("mobile.chat.subagents.done", { count: finished });
+      : [
+          done > 0 || stopped === 0 ? t("mobile.chat.subagents.done", { count: done }) : null,
+          stopped > 0 ? t("mobile.chat.subagents.stopped", { count: stopped }) : null,
+          failed > 0 ? t("mobile.chat.subagents.failed", { count: failed }) : null,
+        ]
+          .filter((part) => part !== null)
+          .join(" · ");
   const elapsed = subagentDuration(subagentGroupElapsedMs(subagents, now), text);
   return { title, progress, elapsed, now, running, failed };
 }
