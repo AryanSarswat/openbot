@@ -775,7 +775,7 @@ export class RemoteEventStream {
               this.#onGeminiLive(serverId, event);
             } else if (event.type === "screen-assistant-ink" || event.type === "screen-assistant-reply") {
               this.#onScreenInk?.(serverId, event);
-            } else if (event.type === "client-browser-command") {
+            } else if (event.type === "client-browser-command" || event.type === "spoken-reply") {
             } else if (event.type === "client-computer-command") {
               this.#onClientComputerCommand(serverId, event);
             } else {

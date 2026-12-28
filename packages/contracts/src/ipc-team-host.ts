@@ -11,6 +11,7 @@ import type { LiveVoiceEvent } from "./team-protocol/live-voice-v1";
 import type { MachineAlertEvent } from "./team-protocol/machine-resources-v1";
 import type { RemoteChatContentEvent } from "./team-protocol/remote-chat-content-v1";
 import type { ScreenAssistantPreviewEvent } from "./team-protocol/screen-assistant-v1";
+import type { SpokenReplyEvent } from "./team-protocol/spoken-reply-v1";
 
 export type { HostAppearanceEvent, ServerAppearance, ServerAppearanceShape } from "./team-protocol/host-appearance-v1";
 
@@ -324,6 +325,7 @@ export type TeamRealtimeEvent =
   | LiveVoiceEvent
   | GeminiLiveVoiceEvent
   | ScreenAssistantPreviewEvent
+  | SpokenReplyEvent
   | MachineAlertEvent
   | ClientBrowserCommandEvent
   | ClientComputerEvent;
