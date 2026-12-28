@@ -4042,6 +4042,8 @@ export function createConversationViewScope(props: ConversationProps) {
     registerPromptComposerAnswer,
     keepUnsentPromptAnswer,
     keepTypedPromptAnswers: controller.keepTypedPromptAnswers,
+    promptProgressOf: controller.promptProgressOf,
+    keepPromptProgress: controller.keepPromptProgress,
     openChatAnswersKey,
     typedPromptAnswersOf,
     promptSubmissionOf: controller.promptSubmissionOf,
