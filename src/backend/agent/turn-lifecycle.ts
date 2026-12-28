@@ -6852,7 +6852,15 @@ export class TurnLifecycle {
               noResult,
             )),
           );
-        }
+        } else if (!continuation && terminal === "completed" && routineDelivery)
+          yield* this.#relayHandedOnResults(
+            agentId,
+            turnId,
+            deliveries,
+            snapshot.messages,
+            quiet ? answerText : latestAssistant?.text,
+            nothingToAddNote("the event for your request"),
+          );
         yield* this.#tellSkipped(
           resultsKey,
           agentId,

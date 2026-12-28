@@ -2483,7 +2483,8 @@ The same hold covers work that Middle starts itself for the request, also after 
 "I accept it" (#43722). A thread from `start_task` holds the request until Middle replies in a later turn or
 writes to Lead in the turn that reads the thread's report (`hasTaskResultFrom`). A `send_to_channel` task and
 an open `await_event` wait are part of the chain (`useOwnWork`): the channel result keeps the turn that asked
-(`channelRequestTurnId`), and the turn that closes a wait keeps its request (`closedWaitRequestIds`). A wait
+(`channelRequestTurnId`), and a wake, or a turn that closes a wait, keeps the request (`waitRequestIds`). A run in its own routine thread and
+its wake in the chat can both answer: the one that ends last sends the result. A wait
 that stays open after a wake holds the request until Middle writes the result to Lead. When the turn that ends the
 wait also answers a person or another agent, Lead gets a note and not the text (`#waitTurnAnswersOthers`). A wait
 that a person cancels, or whose routine is deleted, ends the hold with no note.

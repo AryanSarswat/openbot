@@ -268,7 +268,7 @@ interface StoredDelivery extends UsageLimitState {
   turnStarts?: DeliveryTurnStarts;
   waitReminders?: string[];
   waitClosed?: true;
-  closedWaitRequestIds?: string[];
+  waitRequestIds?: string[];
   planWaits?: true;
   unreadReply?: true | undefined;
   retriedTurn?: RetriedTurn | undefined;
@@ -321,11 +321,6 @@ type AgentRequest = StoredMessage & { sender: { kind: "agent"; agentId: string }
 export interface OwnWorkRequest {
   agentId: string;
   turnId: string;
-}
-
-export interface OwnWorkProbe {
-  open(): OwnWorkRequest[];
-  requestsWokenBy(deliveryId: string): string[];
 }
 
 type HandedOnCheck = (delivery: Pick<StoredDelivery, "recipientAgentId" | "messageId">) => boolean;
@@ -574,7 +569,7 @@ export class MailboxStore {
   readonly #deliveryGate = new MailboxDeliveryGate();
   readonly #stagedGeneratedAttachments = new Map<string, StoredGeneratedAttachment>();
   #state: StoredState = structuredClone(EMPTY_STATE);
-  #ownWork: OwnWorkProbe = { open: () => [], requestsWokenBy: () => [] };
+  #openOwnWork: () => OwnWorkRequest[] = () => [];
   #replyWaitsForRetry: (deliveryId: string) => boolean = () => false;
   #taskRunsInProvider: (agentId: string, taskId: string) => boolean = () => false;
   #thread: (taskId: string) => MailboxThread | null = () => null;
@@ -1967,25 +1962,17 @@ export class MailboxStore {
   #turnsAsking(agentId: string, delivery: StoredDelivery): string[] {
     const message = this.#messageById(delivery.messageId);
     if (!message) return [];
-    const waitTurnIds = this.#waitRequestIds(delivery).flatMap((id) => this.#deliveryById(id)?.turnId ?? []);
+    const waitTurnIds = (delivery.waitRequestIds ?? []).flatMap((id) => this.#deliveryById(id)?.turnId ?? []);
     const request = isTeammateReply(message) ? this.#answeredRequestOf(agentId, message) : undefined;
     const turnId = message.channelRequestTurnId ?? (request && this.#sourceTurnIds().get(request.id));
     return turnId ? [turnId, ...waitTurnIds] : waitTurnIds;
-  }
-
-  #waitRequestIds(delivery: StoredDelivery): string[] {
-    const woken =
-      this.#messageById(delivery.messageId)?.sender.kind === "routine"
-        ? this.#ownWork.requestsWokenBy(delivery.id)
-        : [];
-    return [...woken, ...(delivery.closedWaitRequestIds ?? [])];
   }
 
   #waitTurnAnswersOthers(agentId: string, messageIds: readonly string[], requesterId: string): boolean {
     const deliveries = messageIds.flatMap((id) =>
       this.#deliveriesOfMessage(id).filter(({ recipientAgentId }) => recipientAgentId === agentId),
     );
-    if (!deliveries.some((delivery) => this.#waitRequestIds(delivery).length > 0)) return false;
+    if (!deliveries.some(({ waitRequestIds }) => waitRequestIds)) return false;
     return deliveries.some((delivery) => {
       const message = this.#messageById(delivery.messageId);
       return (
@@ -2005,7 +1992,7 @@ export class MailboxStore {
 
   #requestsBehindAnswer(agentId: string, messageId: string): AgentRequest[] {
     const reply = this.#messageById(messageId);
-    const endsWait = this.#deliveriesOfMessage(messageId).some((delivery) => this.#waitRequestIds(delivery).length > 0);
+    const endsWait = this.#deliveriesOfMessage(messageId).some(({ waitRequestIds }) => waitRequestIds);
     return reply && (isAnswer(reply) || endsWait) ? this.#requestsBehindReply(agentId, messageId) : [];
   }
 
@@ -2047,7 +2034,7 @@ export class MailboxStore {
       if (isRequestTo(message, recipientAgentId) && !this.hasResultFrom(recipientAgentId, messageId))
         hold(message.sender.agentId, this.#requestsBehindRequest(message, recipientAgentId));
     }
-    for (const { agentId, turnId } of this.#ownWork.open())
+    for (const { agentId, turnId } of this.#openOwnWork())
       hold(
         agentId,
         this.#requestsOfTurn(agentId, turnId).filter(({ id }) => !this.#wroteResultLater(agentId, id)),
@@ -2087,8 +2074,15 @@ export class MailboxStore {
   }
 
   #releasedResults(agentId: string, requests: readonly AgentRequest[]): HandedOnResult[] {
+    if (requests.length === 0) return [];
     const handedOn = this.#handedOnCheck();
+    const waiting = new Set(
+      this.#openOwnWork()
+        .filter((work) => work.agentId === agentId)
+        .flatMap(({ turnId }) => this.#requestsOfTurn(agentId, turnId).map(({ id }) => id)),
+    );
     return [...new Map(requests.map((request) => [request.id, request])).values()]
+      .filter(({ id }) => !waiting.has(id))
       .filter(({ id }) => !handedOn({ recipientAgentId: agentId, messageId: id }) && !this.heldByTask(agentId, id))
       .map(({ id, sender }) => ({
         requestId: id,
@@ -2275,8 +2269,8 @@ export class MailboxStore {
     });
   }
 
-  useOwnWork(probe: OwnWorkProbe): void {
-    this.#ownWork = probe;
+  useOpenOwnWork(open: () => OwnWorkRequest[]): void {
+    this.#openOwnWork = open;
   }
 
   useReplyRetries(probe: (deliveryId: string) => boolean): void {
@@ -5506,8 +5500,14 @@ export class MailboxStore {
 
   noteClosedWaitRequest(agentId: string, turnId: string, requestDeliveryId: string): void {
     const [delivery] = this.#deliveriesOfTurn(agentId, turnId);
-    if (!delivery || delivery.closedWaitRequestIds?.includes(requestDeliveryId)) return;
-    delivery.closedWaitRequestIds = [...(delivery.closedWaitRequestIds ?? []), requestDeliveryId];
+    if (delivery) this.noteWaitRequests(delivery.id, [requestDeliveryId]);
+  }
+
+  noteWaitRequests(deliveryId: string, requestDeliveryIds: readonly string[]): void {
+    const delivery = this.#deliveryById(deliveryId);
+    const added = requestDeliveryIds.filter((id) => !delivery?.waitRequestIds?.includes(id));
+    if (!delivery || added.length === 0) return;
+    delivery.waitRequestIds = [...(delivery.waitRequestIds ?? []), ...added];
     this.#changes.deliveryIds.add(delivery.id);
     this.#persist("delivery.updated");
   }
@@ -6170,7 +6170,7 @@ export class MailboxStore {
       turnStarts: _turnStarts,
       waitReminders: _waitReminders,
       waitClosed: _waitClosed,
-      closedWaitRequestIds: _closedWaitRequestIds,
+      waitRequestIds: _waitRequestIds,
       planWaits: _planWaits,
       unreadReply: _unreadReply,
       retriedTurn: _retriedTurn,
@@ -7028,8 +7028,8 @@ function isStoredDelivery(value: unknown): value is StoredDelivery {
     (value.waitReminders === undefined ||
       (Array.isArray(value.waitReminders) && value.waitReminders.every(isString))) &&
     (value.waitClosed === undefined || value.waitClosed === true) &&
-    (value.closedWaitRequestIds === undefined ||
-      (Array.isArray(value.closedWaitRequestIds) && value.closedWaitRequestIds.every(isString))) &&
+    (value.waitRequestIds === undefined ||
+      (Array.isArray(value.waitRequestIds) && value.waitRequestIds.every(isString))) &&
     (value.planWaits === undefined || value.planWaits === true) &&
     (value.unreadReply === undefined || value.unreadReply === true) &&
     (value.retriedTurn === undefined || isRetriedTurn(value.retriedTurn)) &&

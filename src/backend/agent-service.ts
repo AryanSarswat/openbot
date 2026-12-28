@@ -2927,10 +2927,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }),
       error: (error) => this.#emitError("channel_request_return_failed", error),
     });
-    mailbox.useOwnWork({
-      open: () => [...this.#channelRequestReturns.openTurns(), ...this.#waits.openRequests()],
-      requestsWokenBy: (deliveryId) => this.#waits.wokenBy(deliveryId).map(({ requestMessageId }) => requestMessageId),
-    });
+    mailbox.useOpenOwnWork(() => [...this.#channelRequestReturns.openTurns(), ...this.#waits.openRequests()]);
     this.#channelRoutines = new ChannelRoutineScheduler({
       channels: this.channels,
       hooks: {
