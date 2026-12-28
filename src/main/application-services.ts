@@ -96,6 +96,7 @@ import {
   dialog,
   globalShortcut,
   Menu,
+  type MenuItemConstructorOptions,
   Notification,
   nativeImage,
   powerMonitor,
@@ -116,6 +117,7 @@ import { AgentApiKeys, apiKeyFailureLog } from "../backend/agent-api-keys";
 import { AgentDatabaseSupervisor } from "../backend/agent-data/agent-database-supervisor";
 import { AgentTables } from "../backend/agent-data/agent-tables";
 import { AgentMemoryStore } from "../backend/agent-memory-store";
+import { useAgentProcessScopes } from "../backend/agent-process-scope";
 import { AgentRoutineStore } from "../backend/agent-routine-store";
 import { AgentLifecycleFailed, AgentService } from "../backend/agent-service";
 import { AgentStore } from "../backend/agent-store";
@@ -1517,25 +1519,36 @@ export async function createApplicationServices({
         loadWindow: (window, display) => loadDynamicIslandRenderer(window, display, appVariant),
         getDisplays: () => overlayScreen.getAllDisplays(),
         getPrimaryDisplay: () => overlayScreen.getPrimaryDisplay(),
+        getCursorScreenPoint: () => overlayScreen.getCursorScreenPoint(),
         getMainWindow: windows.getMainWindow,
         getFocusedWindow: () => BrowserWindow.getFocusedWindow(),
         ensureMainWindow: windows.ensureMainWindow,
         presentMainWindow: showMainWindow,
         performHaptic: () => macHapticFeedback.performAlignment(),
-        showContextMenu: (window) =>
-          Menu.buildFromTemplate([
-            {
-              label: language.translate("menu.hideDynamicIsland"),
+        showContextMenu: (window, displayId) => {
+          const items: MenuItemConstructorOptions[] = [];
+          if (dynamicIsland?.hasCustomPosition(displayId)) {
+            items.push({
+              label: language.translate("menu.resetDynamicIslandPosition"),
               click: () =>
-                void runCauseEffect(
-                  (dynamicIsland?.hide() ?? Effect.void).pipe(
-                    Effect.andThen(
-                      setAboveAppsXWayland(app.getPath("userData"), "dynamic-island", false).pipe(Effect.ignore),
-                    ),
+                void runCauseEffect(dynamicIsland.resetPosition(displayId)).catch((error: unknown) =>
+                  logger.warn("The Dynamic Island position did not reset.", toLogValue(error)),
+                ),
+            });
+          }
+          items.push({
+            label: language.translate("menu.hideDynamicIsland"),
+            click: () =>
+              void runCauseEffect(
+                (dynamicIsland?.hide() ?? Effect.void).pipe(
+                  Effect.andThen(
+                    setAboveAppsXWayland(app.getPath("userData"), "dynamic-island", false).pipe(Effect.ignore),
                   ),
-                ).catch((error: unknown) => logger.warn("The Dynamic Island did not turn off.", toLogValue(error))),
-            },
-          ]).popup({ window }),
+                ),
+              ).catch((error: unknown) => logger.warn("The Dynamic Island did not turn off.", toLogValue(error))),
+          });
+          Menu.buildFromTemplate(items).popup({ window });
+        },
         pointerForwarding,
         topmost,
         performCriticalAction: (action) =>
@@ -2127,6 +2140,7 @@ export async function createApplicationServices({
           },
         })
       : null;
+  if (!hostMemory) useAgentProcessScopes();
   const agentRuntimeDirectory = app.isPackaged
     ? join(process.resourcesPath, "agent-runtime")
     : resolve(__dirname, "../../resources/agent-runtime");
@@ -5374,6 +5388,9 @@ export async function createApplicationServices({
     getRemoteDesktopRuntimeCredentials: () => Effect.succeed(remoteDesktopRuntimeCredentials),
     remoteDesktopScreenLocked: macScreen.locked,
     wakeRemoteDesktopScreen: macScreen.wake,
+    holdRemoteDesktopDisplayAwake: caffeinateDisplayHold((error) =>
+      logger.warn("The remote desktop display hold did not start.", toLogValue(error)),
+    ),
     getRemoteDesktopDisplays: () => {
       const primaryId = screen.getPrimaryDisplay().id;
       return screen.getAllDisplays().map((display, index) => ({

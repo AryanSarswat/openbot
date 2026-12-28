@@ -52,6 +52,7 @@ import {
 import type { VoicePreferenceStore } from "./voice-preference-store";
 import { transcribeRecording } from "./voice-server-service";
 import type {
+  HeardTranscript,
   VoiceSpeechCheckRequest,
   VoiceTranscriptionEngine,
   VoiceTranscriptionFailure,
@@ -292,7 +293,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
   }).bind(this);
 
   readonly transcribe = Effect.fn("VoiceTranscription.transcribe")(
-    (audio: Uint8Array, meetModel?: VoiceModelId): Effect.Effect<VoiceTranscriptionResult, VoiceOperationError> =>
+    (audio: Uint8Array, meetModel?: VoiceModelId): Effect.Effect<HeardTranscript, VoiceOperationError> =>
       this.#whileBusy(() =>
         Effect.gen({ self: this }, function* () {
           const settings = this.#preferences.get();
@@ -319,11 +320,11 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
           const pcm = meetModel ? audio : audio.slice(WAV_HEADER_BYTES);
           const audioSeconds = (pcm.byteLength / BYTES_PER_SECOND).toFixed(1);
           return yield* Effect.gen({ self: this }, function* () {
-            const text = yield* this.#request(pcm, modelId, language);
-            if (text.length > INPUT_LIMITS.messageText)
+            const heard = yield* this.#request(pcm, modelId, language);
+            if (heard.text.length > INPUT_LIMITS.messageText)
               return yield* new VoiceOperationError({ cause: new Error("The voice transcript is too long.") });
             logger.info(`Voice transcription of ${audioSeconds}s completed in ${Date.now() - startedAt}ms.`);
-            return { text };
+            return heard;
           }).pipe(
             Effect.catch((error) => {
               const category = errorCategory(error.cause);
@@ -676,7 +677,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     modelId: LocalVoiceModelId,
     language: VoiceSettings["language"],
     wake = false,
-  ): Effect.Effect<string, VoiceOperationError> {
+  ): Effect.Effect<HeardTranscript, VoiceOperationError> {
     return this.#ask(
       {
         addonPath: this.#addonPath,
@@ -704,7 +705,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
       ),
       Effect.flatMap((answer) =>
         "text" in answer
-          ? Effect.succeed(answer.text)
+          ? Effect.succeed(heardTranscript(answer))
           : Effect.fail(new VoiceOperationError({ cause: new HostFailure("inference-failed") })),
       ),
     );
@@ -926,6 +927,10 @@ function groqRefusal(status: number): string | null {
 
 function cloudProvider(modelId: CloudVoiceModelId): DictationKeyProvider {
   return CLOUD_MODELS.find((model) => model.id === modelId)?.provider ?? "elevenlabs";
+}
+
+function heardTranscript({ text, skippedRepeatLoop }: HeardTranscript): HeardTranscript {
+  return skippedRepeatLoop ? { text, skippedRepeatLoop } : { text };
 }
 
 function responseResult(response: VoiceTranscriptionResponse): Effect.Effect<HostAnswer, VoiceOperationError> {

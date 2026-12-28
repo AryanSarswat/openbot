@@ -39,8 +39,13 @@ export type VoiceTranscriptionFailure =
   | "inference-failed"
   | "not-understood";
 
+export interface HeardTranscript {
+  text: string;
+  skippedRepeatLoop?: true;
+}
+
 export type VoiceTranscriptionResponse =
-  | { id: number; text: string }
+  | ({ id: number } & HeardTranscript)
   | { id: number; speech: boolean }
   | { id: number; probability: number }
   | { id: number; error: VoiceTranscriptionFailure; detail?: string };
