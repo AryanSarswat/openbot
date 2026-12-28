@@ -26,6 +26,7 @@ import {
 import { AGENT_BUILTIN_MEMORY_CAPABILITY } from "./agent-builtin-memory-v1";
 import { AGENT_CHANNEL_REQUESTS_CAPABILITY } from "./agent-channel-requests-v1";
 import { AGENT_COLORS_CAPABILITY } from "./agent-colors-v1";
+import { AGENT_COMPACTION_SIZE_CAPABILITY } from "./agent-compaction-size-v1";
 import { AGENT_CREATE_OPERATION_CAPABILITY } from "./agent-create-operation-v1";
 import { AGENT_DEFAULTS_CAPABILITY } from "./agent-defaults-v1";
 import { AGENT_DELETE_PROVIDER_HISTORY_CAPABILITY } from "./agent-delete-provider-history-v1";
@@ -145,6 +146,7 @@ import { CHANNEL_TASK_STARTS_CAPABILITY } from "./channel-task-starts-v1";
 import { CHANNEL_TASK_WAITS_CAPABILITY } from "./channel-task-waits-v1";
 import { CHANNEL_TASK_WAITS_V2_CAPABILITY } from "./channel-task-waits-v2";
 import { CHANNEL_TASK_WAITS_V3_CAPABILITY } from "./channel-task-waits-v3";
+import { CHANNEL_TASK_WAITS_V4_CAPABILITY } from "./channel-task-waits-v4";
 import { CHANNEL_THREADS_CAPABILITY } from "./channel-threads-v1";
 import { CHAT_COLORS_CAPABILITY } from "./chat-colors-v1";
 import { CHAT_HISTORY_CAPABILITY } from "./chat-history-v1";
@@ -617,6 +619,7 @@ export {
   CHANNEL_TASK_WAITS_CAPABILITY,
   CHANNEL_TASK_WAITS_V2_CAPABILITY,
   CHANNEL_TASK_WAITS_V3_CAPABILITY,
+  CHANNEL_TASK_WAITS_V4_CAPABILITY,
   CHANNEL_THREADS_CAPABILITY,
   CHAT_COLORS_CAPABILITY,
   CHAT_HISTORY_CAPABILITY,
@@ -1378,6 +1381,8 @@ const TEAM_CAPABILITY_REGISTRY = [
   [GEMINI_LIVE_VOICE_EARLY_ANSWERS_CAPABILITY, V10],
   [STUDIO_APPS_CAPABILITY, V10],
   [MESSAGE_ATTACHMENTS_CAPABILITY, V10],
+  [CHANNEL_TASK_WAITS_V4_CAPABILITY, V10],
+  [AGENT_COMPACTION_SIZE_CAPABILITY, V10],
 ] as const satisfies readonly (readonly [string, TeamCapabilityPlacement])[];
 
 export const TEAM_CURRENT_CAPABILITIES = TEAM_CAPABILITY_REGISTRY.map(([capability]) => capability);
@@ -1395,6 +1400,8 @@ export const TEAM_CLIENT_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string
   STOPPED_NOTICE_TURN_CAPABILITY,
   MCP_LINK_CHECK_CAPABILITY,
   SKILL_LONG_LISTS_CAPABILITY,
+  CHANNEL_TASK_WAITS_V4_CAPABILITY,
+  CONTEXT_ESTIMATE_CAPABILITY,
 ]);
 export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
   OUTLOOK_MCP_CAPABILITY,
@@ -1402,6 +1409,8 @@ export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>(
   RUNNER_CAPABILITY,
   STUDIO_APPS_CAPABILITY,
   EMAIL_ORDER_CAPABILITY,
+  AGENT_QUIET_START_CAPABILITY,
+  AGENT_COMPACTION_SIZE_CAPABILITY,
 ]);
 export const TEAM_HOST_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CURRENT_CAPABILITIES.filter(
   (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability),
