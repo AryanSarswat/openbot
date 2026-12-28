@@ -405,6 +405,7 @@ const database = new OpenBotDatabase(join(root, "profile"));
 const agents = new AgentStore(join(root, "profile"), join(root, "home"), database);
 
 const busyAgents = new Set<string>();
+const signedInAccounts: string[] = [];
 let providerBusy = false;
 const accountKeys = new Map<string, string>();
 
@@ -433,6 +434,7 @@ function createRuntime(
       sharedRoot: () => join(root, "shared"),
       onProviderResumed: () => undefined,
       onProviderActivated: () => Effect.void,
+      onAccountSignedIn: (_provider, accountId) => Effect.sync(() => void signedInAccounts.push(accountId)),
       captureConfigRevision: () => 0,
     },
     emit: () => undefined,
@@ -666,6 +668,7 @@ interface TokenOutage {
   addedAccountBack: RefusedRow[];
   afterSignInInOutage: RefusedRow[];
   signInRecovered: RefusedRow[];
+  signInsReported: { inOutage: number; afterRecovery: number };
   firstAccountOut: RefusedRow[];
   firstAccountError: string | null;
   addedAgentInOutage: string | null;
@@ -713,17 +716,17 @@ async function tokenOutage(): Promise<TokenOutage> {
     await rm(withoutModels);
     const addedAccountBack = await settled(gemini, 1, "connected");
     await refuse(accounts.home(added), TOKEN_OUTAGE_LOG);
+    signedInAccounts.length = 0;
     await Effect.runPromiseExit(
       gemini.signInProviderAccountOnHost("antigravity", added.id, () => writeFile(approve, "")),
     );
     const afterSignInInOutage = await settled(gemini, 1, "error");
+    const inOutage = signedInAccounts.length;
     await rm(withoutModels);
-    return {
-      addedAccountOut,
-      addedAccountBack,
-      afterSignInInOutage,
-      signInRecovered: await settled(gemini, 1, "connected"),
-    };
+    const signInRecovered = await settled(gemini, 1, "connected");
+    await until("the sign-in to be reported", async () => signedInAccounts.includes(added.id));
+    const signInsReported = { inOutage, afterRecovery: signedInAccounts.length };
+    return { addedAccountOut, addedAccountBack, afterSignInInOutage, signInRecovered, signInsReported };
   });
   await refuse(firstHome, TOKEN_OUTAGE_LOG);
   const firstOut = await withRuntime(async (gemini) => {
@@ -1697,6 +1700,7 @@ try {
       addedAccountBack: [connected, connected],
       afterSignInInOutage: [connected, { state: "error", message: unreachable }],
       signInRecovered: [connected, connected],
+      signInsReported: { inOutage: 0, afterRecovery: 1 },
       firstAccountOut: [{ state: "error", message: unreachable }, connected],
       firstAccountError: unreachable,
       addedAgentInOutage: null,
