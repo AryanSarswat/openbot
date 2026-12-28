@@ -15,15 +15,15 @@ export const SCREEN_ASSISTANT_IMAGE_LIMIT = 740_000;
 export const SCREEN_ASSISTANT_REPLY_LIMIT = 20_000;
 export const SCREEN_ASSISTANT_EDIT_LIMIT = 12;
 
-export interface ScreenAssistantStep extends ScreenAssistantPreparation {
-  prompt: string;
-  image?: string;
-}
-
-export interface ScreenAssistantPreparation {
+export type ScreenAssistantPreparation = {
   model?: AgentModelId;
   fastMode?: boolean;
-}
+};
+
+export type ScreenAssistantStep = ScreenAssistantPreparation & {
+  prompt: string;
+  image?: string;
+};
 
 export interface ScreenAssistantAnswer {
   model: string;
@@ -60,7 +60,7 @@ export type ScreenAssistantPreviewEvent =
 const answer = fields({ model: identifier, text: string(SCREEN_ASSISTANT_REPLY_LIMIT) });
 
 export const SCREEN_ASSISTANT_CODECS: ReadonlyMap<string, OptionalRouteCodec> = new Map([
-  [SCREEN_ASSISTANT_PREPARE_ROUTE, adminRoute((value) => ({ ...parseScreenAssistantPreparation(value) }), empty)],
+  [SCREEN_ASSISTANT_PREPARE_ROUTE, adminRoute(parseScreenAssistantPreparation, empty)],
   [SCREEN_ASSISTANT_INK_ROUTE, adminRoute(parseScreenAssistantInk, answer)],
   [SCREEN_ASSISTANT_ROUTE, adminRoute(parseScreenAssistantRequest, answer)],
   [SCREEN_ASSISTANT_CANCEL_ROUTE, adminRoute(parseScreenAssistantCancel, empty)],
@@ -79,14 +79,14 @@ export function parseScreenAssistantCancel(value: unknown) {
 
 export function parseScreenAssistantRequest(value: unknown) {
   if (!isDynamicRecord(value)) throw new Error("Invalid screen assistant request.");
-  return { requestId: requestIdentifier(value, 2), step: { ...parseScreenAssistantStep(value.step) } };
+  return { requestId: requestIdentifier(value, 2), step: parseScreenAssistantStep(value.step) };
 }
 
 export function parseScreenAssistantInk(value: unknown) {
   if (!isDynamicRecord(value) || !integerInRange(value.width, 1, 16_384) || !integerInRange(value.height, 1, 16_384))
     throw new Error("Invalid screen assistant drawing request.");
   const { width, height } = value;
-  return { requestId: requestIdentifier(value, 4), width, height, step: { ...parseScreenAssistantStep(value.step) } };
+  return { requestId: requestIdentifier(value, 4), width, height, step: parseScreenAssistantStep(value.step) };
 }
 
 const EDIT_MODES = new Set<unknown>(["done", "continue", "follow"]);
