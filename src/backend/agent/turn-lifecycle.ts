@@ -116,7 +116,9 @@ import {
 } from "./developer-instructions";
 import type { FailureContext, FailureSignal } from "./failure-signal";
 import {
+  browserPageSummary,
   completedFormLine,
+  completedTakeoverStep,
   describesSharedFile,
   FINISH_CHECK_ABORT_POLL,
   FINISH_CHECK_CONTEXT_MESSAGES,
@@ -1042,6 +1044,7 @@ export class TurnLifecycle {
   readonly #unshownTraces = new Map<string, ConversationTurnTrace>();
   readonly #searchTurns = new Map<string, true>();
   readonly #handledCommandTurns = new Map<string, true>();
+  readonly #takeoverTurns = new Map<string, true>();
   readonly #quietEndTimers = new Map<string, NodeJS.Timeout>();
   readonly #quietStops = new Set<string>();
   readonly #providerExitTurns = new Map<string, string | null>();
@@ -1706,6 +1709,7 @@ export class TurnLifecycle {
     this.#heldNoAnswerNotices.clear();
     this.#unshownTraces.clear();
     this.#searchTurns.clear();
+    this.#takeoverTurns.clear();
     for (const timer of this.#quietEndTimers.values()) clearTimeout(timer);
     this.#quietEndTimers.clear();
     this.#quietStops.clear();
@@ -2368,6 +2372,7 @@ export class TurnLifecycle {
       ...(onlyStopsPlan && openStep !== undefined ? { openStep: redact(openStep) } : {}),
       ...(turnModel ? { turnModel: redact(turnModel) } : {}),
       ...(stoppedPrograms.length > 0 ? { stoppedPrograms } : {}),
+      ...([...requestTurnIds].some((id) => this.#takeoverTurns.has(id)) ? { takeoverFinished: true } : {}),
       ...(firstRequest && zone
         ? { clock: { now: new Date().toISOString(), requestedAt: firstRequest.createdAt, ...zone } }
         : {}),
@@ -8744,7 +8749,8 @@ export class TurnLifecycle {
                       return (
                         routineResultSummary(tool, text) ??
                         routineListSummary(tool, input, text) ??
-                        historySearchSummary(tool, input, text)
+                        historySearchSummary(tool, input, text) ??
+                        browserPageSummary(tool, text)
                       );
                     },
                   )
@@ -8754,6 +8760,16 @@ export class TurnLifecycle {
               folder: item.type === "commandExecution" && isString(item.cwd) ? item.cwd : null,
             }),
       });
+      const outcome = completed ? this.#traces.toolOutcomes(turnId).get(item.id) : undefined;
+      if (
+        outcome !== undefined &&
+        completedTakeoverStep({
+          failed: failed || undefined,
+          tool: outcome.tool ?? undefined,
+          result: outcome.result ?? undefined,
+        })
+      )
+        keepBounded(this.#takeoverTurns, turnId, true);
     } else if (item.type === "agentMessage")
       this.#traces.observe(turnId, item.id, item.phase === "commentary" ? "reasoning" : "message", { completed });
   }
