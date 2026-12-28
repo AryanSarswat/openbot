@@ -22,6 +22,7 @@ import {
   RequestTimeoutError,
   type ThreadMcpTools,
 } from "./agent-client";
+import { withLowMemoryExit } from "./agent-process-scope";
 import { cliSpawnTarget, codexReportsThreadMcpTools } from "./cli";
 import { CodexCommandWaits } from "./codex-command-waits";
 import { listedFixedEffort, noteListedEffort, sentEffort, withoutEffort } from "./codex-fixed-efforts";
@@ -429,10 +430,8 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
         const crash = signal && CRASH_SIGNALS.has(signal) ? (processCrash?.record ?? null) : null;
         const detail = signal ? crash : output;
         const unshownOutput = detail === null ? output : null;
-        this.#fail(
-          new AgentProcessExitError(`Codex App Server exited with ${ending}.`, detail, { unshownOutput }),
-          child,
-        );
+        const exit = new AgentProcessExitError(`Codex App Server exited with ${ending}.`, detail, { unshownOutput });
+        this.#fail(withLowMemoryExit(child, exit), child);
       };
       if (child.stderr.readableEnded) return fail();
       const wait = setTimeout(fail, STDERR_END_WAIT_MS);
