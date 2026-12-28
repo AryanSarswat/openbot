@@ -98,6 +98,7 @@ interface TwoFingers {
   spreadMid: Point;
   startTime: number;
   startZoom: Zoom;
+  scrolledZoom: Zoom;
   lastMid: Point;
   phase: "pending" | "scroll" | "pan" | "zoom";
   following: boolean;
@@ -280,6 +281,7 @@ export function createLiveViewGestures(host: LiveViewGestureHost, scheduler: Liv
       spreadMid: startMid,
       startTime: time,
       startZoom: layout.zoom,
+      scrolledZoom: layout.zoom,
       lastMid: startMid,
       phase: "pending",
       following: false,
@@ -334,10 +336,11 @@ export function createLiveViewGestures(host: LiveViewGestureHost, scheduler: Liv
     const scrollsX = Math.abs(unused.x) > PAN_ROUNDING && travel.x >= travel.y * SCROLL_AXIS_RATIO;
     const scrollsY = Math.abs(unused.y) > PAN_ROUNDING && travel.y >= travel.x * SCROLL_AXIS_RATIO;
     if (!scrollsX && !scrollsY) {
-      if (distance(next, fingers.startZoom) > PAN_JITTER) fingers.samples = [];
+      if (distance(next, fingers.scrolledZoom) > PAN_JITTER) fingers.samples = [];
       return;
     }
     if (started) return;
+    fingers.scrolledZoom = next;
     const perPixel = pointsPerPixel(stage, frame, next);
     fingers.scrollAt = visibleFraction(stage, frame, next, fingers.scrollAt);
     scrollPage(fingers, scrollsX ? -unused.x / perPixel : 0, scrollsY ? -unused.y / perPixel : 0, time);
