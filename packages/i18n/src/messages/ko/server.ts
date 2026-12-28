@@ -111,7 +111,7 @@ export const messages = {
   "server.add.use.personal": "개인",
   "server.add.use.work": "업무",
   "server.add.license.people": "업무 사용 인원",
-  "server.add.license.minimum": { other: "현재 {count}명이 서버를 사용하고 있어 이보다 적게 선택할 수 없습니다." },
+  "server.add.license.minimum": { other: "현재 라이선스 {count}개가 할당되어 있어 이보다 적게 선택할 수 없어요." },
   "server.add.license.bundle": "묶음 −{percent}%",
   "server.add.license.included": "{license} 포함",
   "server.add.license.includedTrial": "{license} 포함, {date}까지 무료",
@@ -587,6 +587,7 @@ export const messages = {
   "server.members.title": "서버 멤버",
   "server.members.count": { other: "멤버 {count}명" },
   "server.members.limitCount": { other: "멤버 {count}/{limit}명" },
+  "server.members.freePlaces": { other: "무료 멤버 자리 {limit}개 중 {count}개 사용 중" },
   "server.members.search": "멤버 검색",
   "server.members.noMatch": "검색과 일치하는 멤버가 없어요.",
   "server.members.inactiveTitle": "비활성 멤버",
@@ -686,12 +687,14 @@ export const messages = {
     other:
       "이 서버의 요금제는 소유자를 포함해 멤버를 {count}명까지 허용해요. 더 초대하려면 결제에서 요금제를 변경하세요.",
   },
+  "server.invite.freePlacesFull": {
+    other:
+      "무료 멤버 자리 {count}개가 모두 사용 중이에요. 새로운 사람이 참여하려면 라이선스가 필요해요. 설정 > 결제에서 구매할 수 있어요.",
+  },
   "server.invite.planFullAskOwner": {
     other:
       "이 서버의 요금제는 소유자를 포함해 멤버를 {count}명까지 허용해요. 더 초대하려면 소유자에게 요금제 변경을 요청하세요.",
   },
-  "server.invite.planFullLicense":
-    "라이선스에 남은 사용자가 없어서 새 사람을 초대하면 라이선스에도 사용자 1명이 추가돼요.",
   "server.invite.qrLabel": "초대 QR 코드",
   "server.invite.qrDescription": "OpenBot 모바일에서 이 코드를 스캔하면 이 서버에 참여할 수 있어요.",
   "server.invite.accepted": "초대를 수락했어요",

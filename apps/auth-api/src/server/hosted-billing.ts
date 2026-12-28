@@ -24,6 +24,8 @@ import {
   type HostedServerServiceOptions,
 } from "./hosted-server-service";
 import { parseLicenseTrialEnd } from "./license-service";
+import { mailGuardFor } from "./mail-guard";
+import { mailDomainTypo } from "./mail-typo";
 import type { RemoteFailure } from "./remote-control-plane";
 import { serverWalletCache } from "./server-wallet-cache";
 import { sessionTruth } from "./session-truth";
@@ -56,6 +58,9 @@ export type HostedBillingBindings = HostedServerBindings &
       | "SERVER_WALLET_CACHE"
       | "HOST_DB"
       | "HOST_D1_MODE"
+      | "SITE_REPORT_HASH_SECRET"
+      | "TURNSTILE_SITE_KEY"
+      | "TURNSTILE_SECRET_KEY"
     >
   >;
 
@@ -64,6 +69,7 @@ export function createHostedBilling(
   options: Pick<HostedServerServiceOptions, "removeHost" | "developerKey" | "flushSessionRevocations"> & {
     planChanged: (hostId: string) => Effect.Effect<void, RemoteFailure>;
     licenseChanged: (userId: string) => Effect.Effect<void, RemoteFailure>;
+    seatChanged: (userId: string) => Effect.Effect<void, RemoteFailure>;
     schedule: (work: Effect.Effect<void>) => void;
     fetch?: (input: string, init: RequestInit) => Promise<Response>;
     now?: () => number;
@@ -151,6 +157,8 @@ export function createHostedBilling(
         onServerRefunded: (refund) => hosting.deleteForRefund(refund),
         onCustomServerChanged: options.planChanged,
         onLicenseChanged: options.licenseChanged,
+        onSeatChanged: options.seatChanged,
+        admitSeatEmail: (email) => admitSeatEmail(bindings, email, options.now?.() ?? Date.now()),
       })
     : null;
   const hosting = new HostedServerService(bindings, {
@@ -165,6 +173,13 @@ export function createHostedBilling(
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
   return { billing, hosting };
+}
+
+function admitSeatEmail(bindings: HostedBillingBindings, email: string, now: number): Effect.Effect<boolean> {
+  if (mailDomainTypo(email)?.known) return Effect.succeed(false);
+  return mailGuardFor(bindings)
+    .admitRecipient(email, now, "invitation")
+    .pipe(Effect.map((admission) => admission.kind === "allowed"));
 }
 
 function sendBillingEmail<Message>(

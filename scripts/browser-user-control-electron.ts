@@ -444,7 +444,7 @@ async function main(): Promise<void> {
         hasServer: () => true,
         emit: (_serverId, event) => emitted.push(event),
         onReceivedRuntimeSnapshot: () => undefined,
-        onMemberChatColors: () => undefined,
+        onMemberExtras: () => undefined,
         hasUsageLimits: () => false,
         hasModelSources: () => false,
         hasAgentWaits: () => false,

@@ -13,6 +13,7 @@ import { type CancelFeedback, parseCancelFeedback } from "./cancel-feedback";
 import { parseConfiguredServer } from "./configured-server";
 import { isCount } from "./ipc-bounded-values";
 import { isBoolean, isDynamicRecord, isNumber, isOneOf, isString } from "./runtime-values";
+import { normalizeEmailAddress } from "./validation";
 
 export type LicenseTier = "starter" | "team";
 export const LICENSE_TIERS: readonly LicenseTier[] = ["starter", "team"];
@@ -144,15 +145,7 @@ export function licenseIncludedUsers(tier: LicenseTier) {
   return tier === "team" ? LICENSE_INCLUDED_USERS : 1;
 }
 
-export const LICENSE_MONTHLY_CREDITS: Readonly<Record<LicenseTier, { base: number; extraUser: number }>> = {
-  starter: { base: 50, extraUser: 0 },
-  team: { base: 100, extraUser: 50 },
-};
-
-export function licenseMonthlyCredits(tier: LicenseTier, users: number): number {
-  const credits = LICENSE_MONTHLY_CREDITS[tier];
-  return credits.base + Math.max(0, users - 1) * credits.extraUser;
-}
+export const LICENSE_SEAT_MONTHLY_CREDITS = 50;
 
 export function licensePlanPrice(plan: LicensePlan, currency: BillingCurrency): LicensePrice {
   return LICENSE_PLAN_PRICES[licensePlanKey(plan)][currency];
@@ -262,6 +255,7 @@ export interface LicenseState {
   used: number;
   users: LicenseUser[];
   coveredBy: LicenseCoverage[];
+  licensed?: boolean;
   bundle?: boolean;
   trialEnd?: number;
   defaultInterval?: BillingInterval;
@@ -281,6 +275,13 @@ export interface LicensePlanRequest {
 
 export interface LicenseUsersRequest {
   users: number;
+}
+
+export const LICENSE_SEAT_ACTIONS = ["assign", "remove"] as const;
+
+export interface LicenseSeatRequest {
+  action: (typeof LICENSE_SEAT_ACTIONS)[number];
+  email: string;
 }
 
 export interface LicenseRenewalRequest {
@@ -387,6 +388,7 @@ export function parseLicenseState(value: unknown): LicenseState | null {
     used: value.used,
     users,
     coveredBy,
+    ...(isBoolean(value.licensed) ? { licensed: value.licensed } : {}),
     ...(isBoolean(value.bundle) ? { bundle: value.bundle } : {}),
     ...(isNumber(value.trialEnd) && Number.isSafeInteger(value.trialEnd) ? { trialEnd: value.trialEnd } : {}),
     ...(isOneOf(BILLING_INTERVALS, value.defaultInterval) ? { defaultInterval: value.defaultInterval } : {}),
@@ -411,6 +413,12 @@ export function parseLicensePlanRequest(value: unknown): LicensePlanRequest | nu
 export function parseLicenseUsersRequest(value: unknown): LicenseUsersRequest | null {
   if (!isDynamicRecord(value) || !isLicenseUserCount(value.users)) return null;
   return { users: value.users };
+}
+
+export function parseLicenseSeatRequest(value: unknown): LicenseSeatRequest | null {
+  if (!isDynamicRecord(value) || !isOneOf(LICENSE_SEAT_ACTIONS, value.action) || !isString(value.email)) return null;
+  const email = normalizeEmailAddress(value.email);
+  return email ? { action: value.action, email } : null;
 }
 
 export function parseLicenseRenewalRequest(value: unknown): LicenseRenewalRequest | null {

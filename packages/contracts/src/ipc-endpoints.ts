@@ -899,6 +899,7 @@ import type {
   LicenseCheckoutRequest,
   LicensePlanRequest,
   LicenseRenewalRequest,
+  LicenseSeatRequest,
   LicenseState,
   LicenseUsersRequest,
 } from "./license";
@@ -1843,6 +1844,7 @@ export const IPC_ENDPOINTS = {
     claimReminder: request<string, boolean>()("license:claim-reminder"),
     openCheckout: request<LicenseCheckoutRequest, void>()("license:open-checkout"),
     setUsers: request<LicenseUsersRequest, LicenseState>()("license:set-users"),
+    changeSeat: request<LicenseSeatRequest, LicenseState>()("license:change-seat"),
     changePlan: request<LicensePlanRequest, LicenseState>()("license:change-plan"),
     setRenewal: request<LicenseRenewalRequest, LicenseState>()("license:set-renewal"),
   },

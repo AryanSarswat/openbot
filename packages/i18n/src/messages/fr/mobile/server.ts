@@ -461,6 +461,16 @@ export const messages = {
   "mobile.server.members.linkHint": "Partagez un lien à usage unique pour inviter une personne sur ce serveur.",
   "mobile.server.members.updateFailed": "Impossible de mettre à jour ce membre. Réessayez.",
   "mobile.server.members.limitCount": { one: "{count} membre sur {limit}", other: "{count} membres sur {limit}" },
+  "mobile.server.members.freePlaces": { other: "{count} places gratuites utilisées sur {limit}" },
+  "mobile.server.members.freePlacesFull": {
+    one: "La seule place gratuite ({count}) est utilisée. Une nouvelle personne ne peut rejoindre le serveur qu’avec une licence.",
+    many: "Les {count} places gratuites sont utilisées. Une nouvelle personne ne peut rejoindre le serveur qu’avec une licence.",
+    other:
+      "Les {count} places gratuites sont utilisées. Une nouvelle personne ne peut rejoindre le serveur qu’avec une licence.",
+  },
+  "mobile.server.members.licensed": "Licence OpenBot",
+  "mobile.server.members.licensedCredits": { one: "{amount} crédit par mois", other: "{amount} crédits par mois" },
+  "mobile.server.members.licensedPlace": "N’utilise pas de place gratuite sur le serveur",
   "mobile.server.members.loadFailedTitle": "Impossible de charger les membres",
   "mobile.server.members.empty": "Aucun membre.",
   "mobile.server.members.loading": "Chargement des membres…",

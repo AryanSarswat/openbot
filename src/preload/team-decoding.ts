@@ -275,7 +275,7 @@ function server(summary: DynamicRecord): ServerSummary {
     hostedIssue,
     hostedStart,
     memberLimit,
-    licenseRaisesMemberLimit,
+    freeMemberLimit,
     planRaisesMemberLimit,
     hosted,
     restartAvailable,
@@ -297,8 +297,11 @@ function server(summary: DynamicRecord): ServerSummary {
   if (memberLimit !== undefined && !(isNumber(memberLimit) && Number.isSafeInteger(memberLimit) && memberLimit >= 1)) {
     throw new Error("Invalid memberLimit.");
   }
-  if (licenseRaisesMemberLimit !== undefined && !isBoolean(licenseRaisesMemberLimit)) {
-    throw new Error("Invalid licenseRaisesMemberLimit.");
+  if (
+    freeMemberLimit !== undefined &&
+    !(isNumber(freeMemberLimit) && Number.isSafeInteger(freeMemberLimit) && freeMemberLimit >= 1)
+  ) {
+    throw new Error("Invalid freeMemberLimit.");
   }
   if (planRaisesMemberLimit !== undefined && !isBoolean(planRaisesMemberLimit)) {
     throw new Error("Invalid planRaisesMemberLimit.");
@@ -355,7 +358,7 @@ function server(summary: DynamicRecord): ServerSummary {
     ...(hostedIssue === undefined ? {} : { hostedIssue: decodeHostedIssue(hostedIssue) }),
     ...(hostedStart === undefined ? {} : { hostedStart: decodeHostedStart(hostedStart) }),
     ...(memberLimit === undefined ? {} : { memberLimit }),
-    ...(licenseRaisesMemberLimit === undefined ? {} : { licenseRaisesMemberLimit }),
+    ...(freeMemberLimit === undefined ? {} : { freeMemberLimit }),
     ...(planRaisesMemberLimit === undefined ? {} : { planRaisesMemberLimit }),
     ...(hosted === undefined ? {} : { hosted }),
     ...(restartAvailable === undefined ? {} : { restartAvailable }),
@@ -446,6 +449,7 @@ function teamMember(member: DynamicRecord): TeamMemberSummary {
     role: teamRole(member.role),
     createdAt: requiredString(member, "createdAt"),
     disabled: requiredBoolean(member, "disabled"),
+    ...(member.licensed === true ? { licensed: true } : {}),
     ...(chatColor === undefined ? {} : { chatColor }),
   };
 }

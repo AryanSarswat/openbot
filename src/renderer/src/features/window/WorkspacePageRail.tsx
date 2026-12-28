@@ -11,7 +11,7 @@ import { ServerMenu } from "@openbot/ui/features/servers/ServerMenu";
 import { waitsForIdleInstall } from "@openbot/ui/features/updates/update-status";
 import { PageRail, type PageRailPage } from "@openbot/ui/features/window/PageRail";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createMemo, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { appPort } from "../../app-port";
 import { useLayout } from "../../layout";
 import { AgentUsagePanel, LibraryPanel, WorkflowsPage } from "../../lazy-views";
@@ -96,11 +96,20 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
   function changeAccount(change: Promise<unknown>): void {
     change.catch((error: unknown) => toast.error(text.errorMessage(error, text.t("account.switch.failed"))));
   }
+  const [licensedAccountId, setLicensedAccountId] = createSignal<string | null>(null);
+  async function refreshLicensed(accountId: string): Promise<void> {
+    const license = await window.openbot.license.getState().catch(() => null);
+    if (!license || auth.signedInAccount()?.id !== accountId) return;
+    setLicensedAccountId(license.licensed ? accountId : null);
+  }
   function accountsMenu(): AccountsMenu | undefined {
     const active = auth.signedInAccount();
     if (!active || platform.secondaryWindow) return undefined;
     return {
       active,
+      licensed: licensedAccountId() === active.id,
+      onOpen: () => void refreshLicensed(active.id),
+      onOpenLicensed: () => openAppSettings(null, "billing"),
       saved: auth.savedAccounts(),
       onSwitch: (accountId) => changeAccount(selectAccount(accountId)),
       onAdd: () => changeAccount(auth.startAddingAccount()),

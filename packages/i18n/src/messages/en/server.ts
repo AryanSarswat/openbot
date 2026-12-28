@@ -177,8 +177,8 @@ export const messages = defineMessages("server", {
   "server.add.use.work": "Work",
   "server.add.license.people": "People at work",
   "server.add.license.minimum": {
-    one: "{count} person uses your servers now, so you cannot choose fewer.",
-    other: "{count} people use your servers now, so you cannot choose fewer.",
+    one: "{count} license is assigned now, so you cannot choose fewer.",
+    other: "{count} licenses are assigned now, so you cannot choose fewer.",
   },
   "server.add.license.bundle": "Bundle −{percent}%",
   "server.add.license.included": "Includes {license}",
@@ -711,6 +711,7 @@ export const messages = defineMessages("server", {
   "server.members.title": "Server members",
   "server.members.count": { one: "{count} member", other: "{count} members" },
   "server.members.limitCount": { other: "{count} of {limit} members" },
+  "server.members.freePlaces": { other: "{count} of {limit} free places used" },
   "server.members.search": "Search members",
   "server.members.noMatch": "No members match this search.",
   "server.members.inactiveTitle": "Inactive members",
@@ -812,12 +813,16 @@ export const messages = defineMessages("server", {
     other:
       "This server's plan allows {count} members, including the owner. To invite more people, change the plan in Billing.",
   },
+  "server.invite.freePlacesFull": {
+    one: "The {count} free place is used. A new person needs a license to join. You can buy it in Settings > Billing.",
+    other:
+      "All {count} free places are used. A new person needs a license to join. You can buy it in Settings > Billing.",
+  },
   "server.invite.planFullAskOwner": {
     one: "This server's plan allows {count} member, including the owner. To invite more people, ask the owner to change the plan.",
     other:
       "This server's plan allows {count} members, including the owner. To invite more people, ask the owner to change the plan.",
   },
-  "server.invite.planFullLicense": "Your license has no free user, so a new person also adds 1 user to your license.",
   "server.invite.qrLabel": "Invitation QR code",
   "server.invite.qrDescription": "Scan this code in OpenBot Mobile to join this server.",
   "server.invite.accepted": "Invitation accepted",

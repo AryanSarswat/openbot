@@ -48,6 +48,7 @@ import { type LibraryFoldersEvent, libraryFoldersEvent } from "./library-folders
 import { type LiveVoiceEvent, liveVoiceEvent } from "./live-voice-v1";
 import { type MachineAlertEvent, machineAlertEvent } from "./machine-resources-v1";
 import { type McpServersEvent, mcpServersEvent } from "./mcp-servers-events-v1";
+import { type MemberLicensedEvent, memberLicensedEvent } from "./member-licensed-v1";
 import { type MessagePinsEvent, messagePinsEvent } from "./message-pins-v1";
 import { type ModelSwitchErrorEvent, modelSwitchErrorEvent } from "./model-switch-error-v1";
 import { type NearWalletEvent, nearWalletEvent } from "./near-wallet-v1";
@@ -91,6 +92,7 @@ export type OptionalTeamEvent =
   | AgentThreadReadsEvent
   | AgentThreadRequestsEvent
   | ChatColorsEvent
+  | MemberLicensedEvent
   | ClientBrowserCommandEvent
   | ClientComputerEvent
   | BrowserElementNotesEvent
@@ -167,6 +169,7 @@ export function optionalTeamEvent(value: unknown, options?: OptionalTeamEventOpt
     agentSessionSettingsEvent(value) ??
     agentVoicesEvent(value) ??
     chatColorsEvent(value) ??
+    memberLicensedEvent(value) ??
     clientBrowserCommandEvent(value) ??
     clientComputerEvent(value) ??
     browserElementNotesEvent(value) ??
@@ -278,6 +281,7 @@ const SCALAR_EVENT_TYPES_WITHOUT_MESSAGE_EXTENSIONS: ReadonlySet<string> = new S
   "agent-colors-changed",
   "agent-voices-changed",
   "chat-colors-changed",
+  "member-licensed-changed",
   "hidden-agents-changed",
   "sidebar-layout-changed",
   "sidebar-folders-changed",

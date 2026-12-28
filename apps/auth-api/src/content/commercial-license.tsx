@@ -29,8 +29,9 @@ export function CommercialLicense() {
         use independently of the Commercial License.
       </p>
       <p>
-        1.6 "Seat" means one slot, purchased under an Order, that is filled by one individual, who may use it on any
-        Server under that Order. A Seat may not be shared. AI agents do not count as Seats.
+        1.6 "Seat" means one slot, purchased under an Order, that is assigned to one individual by email address. The
+        individual may use it on any Server. A Seat may not be shared. AI agents do not count as Seats. The Software
+        shows a Seat as a "license".
       </p>
       <p>
         1.7 "Order" means the order form or online checkout that specifies the number of Seats, the start date of the
@@ -67,7 +68,6 @@ export function CommercialLicense() {
         1.16 "Server" means one instance of the OpenBot application, either running on infrastructure operated by or for
         the Licensee or on a hosted server purchased from the Licensor under separate terms. A Server stores the
         workspace data of that instance, including agents, conversations, files, and team data, and runs AI agent tasks.
-        A Server is linked to an Order when it is activated under the administrator account bound to the license.
       </p>
 
       <h2>2. License Grant, Seats, and Payment</h2>
@@ -76,13 +76,15 @@ export function CommercialLicense() {
         non-exclusive, non-transferable, non-sublicensable (except as permitted by clause 5.1), worldwide license during
         the Term to use the Software for Commercial Use, for the number of Seats purchased. The license covers
         installing, running, displaying, and storing the Software, and modifying it for the Licensee's own Commercial
-        Use in accordance with clause 6.2.
+        Use in accordance with clause 6.2. The Licensee exercises this license through the individuals to whom its Seats
+        are assigned.
       </p>
       <p>
-        2.2 Seat assignment. Each Seat is filled by one individual, added by email address to one or more Servers
-        through the admin panel. Only that individual may sign in with the Seat. A Seat may not be shared between
-        individuals. The total number of individuals added to Servers under the Order may not exceed the number of Seats
-        purchased.
+        2.2 Seat assignment. The Licensee assigns each Seat to one individual by email address in the license settings
+        of its account. The Seat takes effect when the individual signs in to an OpenBot account with that email
+        address. The Seat belongs to that account and applies on every Server that the individual uses. The first Seat
+        is assigned to the Licensee's administrator, who may assign it to a different individual. A Seat may not be
+        shared between individuals. The number of assigned Seats may not exceed the number of Seats purchased.
       </p>
       <p>
         2.3 Fees. The Fee per Seat per Billing Period is the amount shown for the selected currency on the Licensor's
@@ -92,14 +94,14 @@ export function CommercialLicense() {
       <p>
         2.4 Adding Seats. The Licensee may purchase additional Seats at any time through the admin panel. Added Seats
         are billed pro rata from the date they are added, at the Fee shown on the Licensor's pricing page at{" "}
-        <a href={PRICING_URL}>{PRICING_LABEL}</a> on that date. To add individuals beyond the total Seats purchased, the
-        Licensee must first purchase additional Seats.
+        <a href={PRICING_URL}>{PRICING_LABEL}</a> on that date. To assign Seats to more individuals than the number of
+        Seats purchased, the Licensee must first purchase additional Seats.
       </p>
       <p>
-        2.5 Reassignment. Individuals are added to a Seat by an invitation. To replace an individual, the Licensee must
-        first remove that individual from every Server under the Order. The Seat is freed only when the individual has
-        been removed from all Servers, and the removed individual then loses access. Only after the Seat is freed may it
-        be assigned to a different individual by a new invitation.
+        2.5 Reassignment. The Licensee may remove an individual from a Seat at any time in the license settings and
+        assign the Seat to a different individual. The removed individual loses the right to Commercial Use under that
+        Seat when the Seat is removed. Removal from a Seat does not remove the individual from a Server. The Licensee
+        manages access to each Server separately.
       </p>
       <p>
         2.6 Cancellation. The Licensee may cancel any Seat at any time. A cancelled Seat remains active and billable
@@ -131,8 +133,7 @@ export function CommercialLicense() {
       <h2>3. License Verification, Data, and Audit</h2>
       <p>
         3.1 License binding. The license is bound to the email address of the Licensee's administrator, as registered at
-        purchase. Access to OpenBot is limited to individuals added to Seats on the Licensee's Servers through the admin
-        panel.
+        purchase. The right to Commercial Use under the license is limited to individuals to whom a Seat is assigned.
       </p>
       <p>
         3.2 Data. The Licensor will store the following data about the Licensee:
@@ -145,9 +146,16 @@ export function CommercialLicense() {
         <br />
         (c) the number of Seats purchased;
         <br />
-        (d) the number of Seats in use;
+        (d) the email address to which each Seat is assigned, and the date of the assignment;
         <br />
-        (e) the number of connected devices.
+        (e) the number of Seats in use;
+        <br />
+        (f) the number of connected devices.
+        <br />
+        The Licensee confirms that it may give the Licensor the email addresses of the individuals to whom it assigns
+        Seats. The Licensor sends a notice to an individual when a Seat is assigned. The notice shows the email address
+        of the Licensee's administrator. Members of a Server that the individual joined can see that the individual has
+        a Seat.
         <br />
         The Licensor processes this data as controller, in accordance with its privacy policy published at{" "}
         <Link to="/privacy-policy">https://openbot.run/privacy</Link>, and only for the purposes of providing the

@@ -445,6 +445,13 @@ export const messages = {
   "mobile.server.members.linkHint": "일회용 링크를 공유해 이 서버에 초대해요.",
   "mobile.server.members.updateFailed": "멤버를 업데이트하지 못했어요. 다시 시도해 주세요.",
   "mobile.server.members.limitCount": { other: "멤버 {count}/{limit}명" },
+  "mobile.server.members.freePlaces": { other: "무료 멤버 자리 {limit}개 중 {count}개 사용 중" },
+  "mobile.server.members.freePlacesFull": {
+    other: "무료 멤버 자리 {count}개가 모두 사용 중이에요. 새로운 사람은 라이선스가 있어야만 참여할 수 있어요.",
+  },
+  "mobile.server.members.licensed": "OpenBot 라이선스",
+  "mobile.server.members.licensedCredits": { other: "매월 크레딧 {amount}개" },
+  "mobile.server.members.licensedPlace": "서버의 무료 멤버 자리를 차지하지 않아요",
   "mobile.server.members.loadFailedTitle": "멤버를 불러올 수 없어요",
   "mobile.server.members.empty": "멤버가 없어요.",
   "mobile.server.members.loading": "멤버 불러오는 중…",

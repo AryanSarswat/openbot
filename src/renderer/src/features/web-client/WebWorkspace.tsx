@@ -934,9 +934,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
         hidden: host.hidden === true,
         ...(appearance === undefined ? {} : { appearance }),
         ...(host.memberLimit === undefined ? {} : { memberLimit: host.memberLimit }),
-        ...(host.licenseRaisesMemberLimit === undefined
-          ? {}
-          : { licenseRaisesMemberLimit: host.licenseRaisesMemberLimit }),
+        ...(host.freeMemberLimit === undefined ? {} : { freeMemberLimit: host.freeMemberLimit }),
         ...(host.planRaisesMemberLimit === undefined ? {} : { planRaisesMemberLimit: host.planRaisesMemberLimit }),
         ...(host.hosted === undefined ? {} : { hosted: host.hosted }),
         ...(host.restartAvailable === undefined ? {} : { restartAvailable: host.restartAvailable }),
@@ -2132,7 +2130,11 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     if (!workspace.state.capabilities.includes(MEMBER_MESSAGE_STATS_CAPABILITY)) return null;
     return hostRequest(serverId)("POST", MEMBER_MESSAGE_STATS_ROUTE, decodeMemberMessageStats, {});
   }
-  const license = createLicenseStore(() => licenseCalls, billingOpen, trackLicenseEvent);
+  const license = createLicenseStore(
+    () => licenseCalls,
+    () => billingOpen() || accountSettingsVisible(),
+    trackLicenseEvent,
+  );
   const referralCalls = createWebReferralCalls(props.accountFetch);
   const creditsCalls = createWebCreditsCalls(props.accountFetch);
   const creditModels = useCreditModels();
@@ -5099,6 +5101,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                         page={settingsPlacement("personal")}
                         onOpenChange={setAccountSettingsOpen}
                         account={account()}
+                        licensed={license.state.license?.licensed === true}
                         calls={accountCalls}
                         liveVoiceAccount={liveVoiceAccount()}
                         language={props.language}

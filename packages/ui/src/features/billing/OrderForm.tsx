@@ -18,7 +18,6 @@ import {
   type LicensePlan,
   type LicenseTier,
   licenseListMonthly,
-  licenseMonthlyCredits,
   licenseMonthlyPrice,
   licenseOrderMonthly,
   type PricingOrder,
@@ -31,6 +30,7 @@ import { type JSX, Portal } from "@solidjs/web";
 import { type Accessor, createEffect, createMemo, createSignal, createUniqueId, For, Show, untrack } from "solid-js";
 import { RollingPrice } from "../../rolling-price";
 import { useText } from "../../text";
+import { licenseCreditsText } from "./billing-labels";
 import { CustomServerDialog, type CustomServerOptions } from "./CustomServerDialog";
 import { formatMinorMoney, yearlyDiscountPercent } from "./money";
 import "./order-form.css";
@@ -172,7 +172,6 @@ interface MemberStepperProps {
   label: string;
   min: number;
   max: number;
-  disabled: boolean;
   onChange: (value: number) => void;
 }
 
@@ -244,7 +243,6 @@ function ChoiceRow(props: {
             label={stepper().label}
             min={stepper().min}
             max={stepper().max}
-            disabled={stepper().disabled}
             onChange={stepper().onChange}
           />
         )}
@@ -323,7 +321,7 @@ function MemberStepper(props: MemberStepperProps) {
         variant="outline"
         size="icon-sm"
         aria-label={t("billing.order.license.fewer")}
-        disabled={props.disabled || props.value <= props.min}
+        disabled={props.value <= props.min}
         onClick={() => props.onChange(props.value - 1)}
       >
         −
@@ -334,7 +332,7 @@ function MemberStepper(props: MemberStepperProps) {
         variant="outline"
         size="icon-sm"
         aria-label={t("billing.order.license.more")}
-        disabled={props.disabled || props.value >= props.max}
+        disabled={props.value >= props.max}
         onClick={() => props.onChange(props.value + 1)}
       >
         +
@@ -439,9 +437,7 @@ export function OrderForm(props: OrderFormProps) {
   const total = () => serverCost() + licenseCost() - discount();
   const buying = () => server() !== undefined || licensed();
   const unit = () => (isYearly() ? t("billing.order.unit.monthBilledYearly") : t("billing.order.unit.month"));
-  const teamMax = () => Math.min(LICENSE_MAX_USERS, server()?.memberLimit ?? LICENSE_MAX_USERS);
-  const teamFits = () => teamMax() >= minTeam();
-  const teamStepMax = () => (props.contact && teamMax() === LICENSE_MAX_USERS ? LICENSE_MAX_USERS + 1 : teamMax());
+  const teamStepMax = () => (props.contact ? LICENSE_MAX_USERS + 1 : LICENSE_MAX_USERS);
   const memberLabel = () =>
     members() > LICENSE_MAX_USERS
       ? t("billing.license.change.more", { count: LICENSE_MAX_USERS })
@@ -449,18 +445,11 @@ export function OrderForm(props: OrderFormProps) {
   const teamCustom = () => (contact() ? t("billing.license.change.custom") : undefined);
   const teamSaving = () => (contact() ? undefined : bundleSaving());
   const yearlyPercent = () => yearlyDiscountPercent(plans(), currency());
-  const withCredits = (detail: string, tier: LicenseTier, users: number) => {
-    const credits = licenseMonthlyCredits(tier, users);
-    return t("billing.order.license.withCredits", {
-      detail,
-      credits: t("billing.license.credits.month", { count: credits, amount: format.number(credits) }),
-    });
-  };
+  const withCredits = (detail: string, users: number) =>
+    t("billing.order.license.withCredits", { detail, credits: licenseCreditsText({ t, format }, users) });
   const teamDetail = () => {
     if (contact()) return t("billing.license.change.customDescription", { count: LICENSE_MAX_USERS });
-    return teamFits()
-      ? withCredits(teamPrice(), "team", members())
-      : t("billing.order.license.serverMembers", { count: teamMax() });
+    return withCredits(teamPrice(), members());
   };
   const teamPrice = () =>
     t("billing.order.license.teamDetail", {
@@ -474,7 +463,7 @@ export function OrderForm(props: OrderFormProps) {
     });
   const starterDetail = () =>
     starterFits()
-      ? withCredits(t("billing.order.memberCount", { count: 1 }), "starter", 1)
+      ? withCredits(t("billing.order.memberCount", { count: 1 }), 1)
       : t("billing.license.starter.inUse", { used: props.used ?? 0 });
   const licenseLine = () =>
     license() === "starter"
@@ -497,14 +486,6 @@ export function OrderForm(props: OrderFormProps) {
   };
   const pickServer = (choice: ServerChoice) => {
     setServerId(choice);
-    const plan = plans().find((item) => item.id === choice);
-    if (!plan) return;
-    const planTeamMax = Math.min(LICENSE_MAX_USERS, plan.memberLimit);
-    if (planTeamMax < minTeam()) {
-      if (license() === "team") setLicense(starterFits() ? "starter" : "none");
-      return;
-    }
-    setMembers(clamp(members(), minTeam(), planTeamMax));
   };
   const hasServers = () => plans().length > 0;
   const heading = () => props.heading?.();
@@ -671,7 +652,6 @@ export function OrderForm(props: OrderFormProps) {
               title={t("billing.order.license.team")}
               saving={teamSaving()}
               detail={teamDetail()}
-              disabled={!teamFits()}
               price={licensePrice("team")}
               fullPrice={licenseList("team")}
               currency={currency()}
@@ -682,7 +662,6 @@ export function OrderForm(props: OrderFormProps) {
                 label: memberLabel(),
                 min: minTeam(),
                 max: teamStepMax(),
-                disabled: !teamFits(),
                 onChange: (value) => {
                   setMembers(value);
                   setLicense("team");

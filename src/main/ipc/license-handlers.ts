@@ -3,6 +3,7 @@ import {
   parseLicenseCheckoutRequest,
   parseLicensePlanRequest,
   parseLicenseRenewalRequest,
+  parseLicenseSeatRequest,
   parseLicenseUsersRequest,
 } from "@openbot/contracts/license";
 import { sourceText } from "@openbot/i18n/source";
@@ -23,6 +24,9 @@ export function licenseIpcHandlers({ license }: { license: LicenseDesktopService
       ),
       setUsers: payloadHandler(validRequest(parseLicenseUsersRequest), (request) =>
         runCauseEffect(license.setUsers(request)),
+      ),
+      changeSeat: payloadHandler(validRequest(parseLicenseSeatRequest), (request) =>
+        runCauseEffect(license.changeSeat(request)),
       ),
       changePlan: payloadHandler(validRequest(parseLicensePlanRequest), (request) =>
         runCauseEffect(license.changePlan(request)),

@@ -816,6 +816,7 @@ function requestHostedBilling(developerKey: string | null = null) {
     developerKey,
     planChanged: (hostId) => remote().planChanged(hostId),
     licenseChanged: (userId) => remote().licenseChanged(userId),
+    seatChanged: (userId) => remote().accountLicenseChanged(userId),
     flushSessionRevocations: flushRemoteAuthEvents(bindings),
     schedule,
   });

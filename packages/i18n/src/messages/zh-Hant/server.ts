@@ -111,7 +111,7 @@ export const messages = {
   "server.add.use.personal": "個人",
   "server.add.use.work": "工作",
   "server.add.license.people": "工作人數",
-  "server.add.license.minimum": { other: "目前有 {count} 人在使用你的伺服器，因此不能選擇更少。" },
+  "server.add.license.minimum": { other: "目前已分配 {count} 份許可證，因此不能選擇更少。" },
   "server.add.license.bundle": "組合 −{percent}%",
   "server.add.license.included": "包含{license}",
   "server.add.license.includedTrial": "包含{license}，{date} 前免費",
@@ -582,6 +582,7 @@ export const messages = {
   "server.members.limitCount": {
     other: "{count}/{limit} 位成員",
   },
+  "server.members.freePlaces": { other: "已使用 {count} / {limit} 個免費成員名額" },
   "server.members.search": "查詢成員",
   "server.members.noMatch": "沒有匹配此搜尋的成員。",
   "server.members.inactiveTitle": "不活躍的成員",
@@ -680,10 +681,12 @@ export const messages = {
   "server.invite.planFull": {
     other: "此伺服器的方案最多允許 {count} 名成員（含擁有者）。如需邀請更多人，請在「帳單與付款」中更改方案。",
   },
+  "server.invite.freePlacesFull": {
+    other: "{count} 個免費成員名額已全部用完。新成員需要許可證才能加入。你可以在「設定 > 帳單與付款」中購買。",
+  },
   "server.invite.planFullAskOwner": {
     other: "此伺服器的方案最多允許 {count} 名成員（含擁有者）。如需邀請更多人，請讓擁有者更改方案。",
   },
-  "server.invite.planFullLicense": "你的許可證沒有空餘使用者，因此邀請新成員時還會為許可證增加 1 個使用者。",
   "server.invite.qrLabel": "邀請用的QR 碼",
   "server.invite.qrDescription": "在 OpenBot 手機版中掃描此QR 碼，即可加入此伺服器。",
   "server.invite.accepted": "邀請已接受",

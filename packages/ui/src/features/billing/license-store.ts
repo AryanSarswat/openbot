@@ -4,6 +4,7 @@ import type {
   LicenseCheckoutRequest,
   LicensePlanRequest,
   LicenseRenewalRequest,
+  LicenseSeatRequest,
   LicenseState,
   LicenseUsersRequest,
 } from "@openbot/contracts/license";
@@ -17,17 +18,20 @@ export interface LicenseCalls {
   getState: () => Promise<LicenseState>;
   openCheckout: (request: LicenseCheckoutRequest) => Promise<void>;
   setUsers: (request: LicenseUsersRequest) => Promise<LicenseState>;
+  changeSeat: (request: LicenseSeatRequest) => Promise<LicenseState>;
   changePlan: (request: LicensePlanRequest) => Promise<LicenseState>;
   setRenewal: (request: LicenseRenewalRequest) => Promise<LicenseState>;
 }
 
-export type LicenseAction = "checkout" | "users" | "plan" | "renewal";
+export type LicenseAction = "checkout" | "users" | "seat" | "plan" | "renewal";
 
 export interface LicenseStoreEvent {
   action:
     | "buy_opened"
     | "checkout_opened"
     | "users_change_requested"
+    | "seat_assigned"
+    | "seat_removed"
     | "plan_change_requested"
     | "cancel_requested"
     | "cancel_kept"
@@ -150,6 +154,10 @@ export function createLicenseStore(
       if (current !== undefined && users !== current) event.direction = users > current ? "up" : "down";
       return run("users", event, (api) => api.setUsers({ users }));
     },
+    changeSeat: (request: LicenseSeatRequest) =>
+      run("seat", { action: request.action === "assign" ? "seat_assigned" : "seat_removed" }, (api) =>
+        api.changeSeat(request),
+      ),
     changePlan: (request: LicensePlanRequest) =>
       run("plan", { action: "plan_change_requested", direction: "up" }, (api) => api.changePlan(request)),
     setRenewal: (cancel: boolean, feedback: CancelFeedback | null = null) =>

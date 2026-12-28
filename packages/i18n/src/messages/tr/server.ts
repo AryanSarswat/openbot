@@ -116,8 +116,8 @@ export const messages = {
   "server.add.use.work": "İş",
   "server.add.license.people": "İşteki kişiler",
   "server.add.license.minimum": {
-    one: "Sunucularınızı şu anda {count} kişi kullanıyor, bu yüzden daha azını seçemezsiniz.",
-    other: "Sunucularınızı şu anda {count} kişi kullanıyor, bu yüzden daha azını seçemezsiniz.",
+    one: "Şu anda {count} lisans atanmış durumda, bu yüzden daha azını seçemezsiniz.",
+    other: "Şu anda {count} lisans atanmış durumda, bu yüzden daha azını seçemezsiniz.",
   },
   "server.add.license.bundle": "Paket −%{percent}",
   "server.add.license.included": "Dahil: {license}",
@@ -600,6 +600,7 @@ export const messages = {
   "server.members.limitCount": {
     other: "{count}/{limit} üye",
   },
+  "server.members.freePlaces": { other: "{count}/{limit} ücretsiz yer kullanılıyor" },
   "server.members.search": "Üyelerde ara",
   "server.members.noMatch": "Aramanıza uyan katılımcı yok.",
   "server.members.inactiveTitle": "Pasif katılımcılar",
@@ -677,13 +678,16 @@ export const messages = {
     other:
       "Bu sunucunun planı, sahibi dahil {count} üyeye izin verir. Daha fazla kişi davet etmek için Faturalama bölümünde planı değiştirin.",
   },
+  "server.invite.freePlacesFull": {
+    one: "{count} ücretsiz yer kullanımda. Yeni bir kişinin katılması için lisans gerekir. Ayarlar > Faturalama bölümünden satın alabilirsiniz.",
+    other:
+      "{count} ücretsiz yerin tümü kullanımda. Yeni bir kişinin katılması için lisans gerekir. Ayarlar > Faturalama bölümünden satın alabilirsiniz.",
+  },
   "server.invite.planFullAskOwner": {
     one: "Bu sunucunun planı, sahibi dahil {count} üyeye izin verir. Daha fazla kişi davet etmek için sunucu sahibinden planı değiştirmesini isteyin.",
     other:
       "Bu sunucunun planı, sahibi dahil {count} üyeye izin verir. Daha fazla kişi davet etmek için sunucu sahibinden planı değiştirmesini isteyin.",
   },
-  "server.invite.planFullLicense":
-    "Lisansınızda boş kullanıcı yok, bu yüzden yeni bir kişi lisansınıza da 1 kullanıcı ekler.",
   "server.invite.qrLabel": "Davetin QR kodu",
   "server.invite.qrDescription": "Bu sunucuya katılmak için bu kodu OpenBot Mobile'da tarayın.",
   "server.invite.accepted": "Davet onaylandı",

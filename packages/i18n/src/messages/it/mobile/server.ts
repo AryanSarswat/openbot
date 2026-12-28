@@ -473,6 +473,15 @@ export const messages = {
   "mobile.server.members.limitCount": {
     other: "{count} di {limit} membri",
   },
+  "mobile.server.members.freePlaces": { other: "{count} di {limit} posti gratuiti occupati" },
+  "mobile.server.members.freePlacesFull": {
+    one: "Il posto gratuito ({count}) è occupato. Una nuova persona può unirsi solo con una licenza.",
+    many: "Tutti i {count} di posti gratuiti sono occupati. Una nuova persona può unirsi solo con una licenza.",
+    other: "Tutti i {count} posti gratuiti sono occupati. Una nuova persona può unirsi solo con una licenza.",
+  },
+  "mobile.server.members.licensed": "Licenza OpenBot",
+  "mobile.server.members.licensedCredits": { one: "{amount} credito al mese", other: "{amount} crediti al mese" },
+  "mobile.server.members.licensedPlace": "Non occupa un posto gratuito sul server",
   "mobile.server.members.loadFailedTitle": "Impossibile caricare i membri",
   "mobile.server.members.empty": "Non ci sono membri.",
   "mobile.server.members.loading": "Caricamento membri in corso…",

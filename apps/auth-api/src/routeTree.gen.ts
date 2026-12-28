@@ -242,6 +242,7 @@ import { Route as V1MeLicenseCheckoutRouteImport } from './routes/v1/me/license/
 import { Route as V1MeLicensePlanRouteImport } from './routes/v1/me/license/plan'
 import { Route as V1MeLicenseReminderRouteImport } from './routes/v1/me/license/reminder'
 import { Route as V1MeLicenseRenewalRouteImport } from './routes/v1/me/license/renewal'
+import { Route as V1MeLicenseSeatsRouteImport } from './routes/v1/me/license/seats'
 import { Route as V1MeLicenseUsersRouteImport } from './routes/v1/me/license/users'
 import { Route as V1MediaJobsIndexRouteImport } from './routes/v1/media/jobs/index'
 import { Route as V1MobileAuthCompanyExchangeRouteImport } from './routes/v1/mobile-auth/company/exchange'
@@ -1524,6 +1525,11 @@ const V1MeLicenseRenewalRoute = V1MeLicenseRenewalRouteImport.update({
   path: '/license/renewal',
   getParentRoute: () => V1MeRoute,
 } as any)
+const V1MeLicenseSeatsRoute = V1MeLicenseSeatsRouteImport.update({
+  id: '/license/seats',
+  path: '/license/seats',
+  getParentRoute: () => V1MeRoute,
+} as any)
 const V1MeLicenseUsersRoute = V1MeLicenseUsersRouteImport.update({
   id: '/license/users',
   path: '/license/users',
@@ -2365,6 +2371,7 @@ export interface FileRoutesByFullPath {
   '/v1/me/license/plan': typeof V1MeLicensePlanRoute
   '/v1/me/license/reminder': typeof V1MeLicenseReminderRoute
   '/v1/me/license/renewal': typeof V1MeLicenseRenewalRoute
+  '/v1/me/license/seats': typeof V1MeLicenseSeatsRoute
   '/v1/me/license/users': typeof V1MeLicenseUsersRoute
   '/v1/mobile-auth/company/exchange': typeof V1MobileAuthCompanyExchangeRoute
   '/v1/mobile-auth/devices/$sessionId': typeof V1MobileAuthDevicesSessionIdRoute
@@ -2703,6 +2710,7 @@ export interface FileRoutesByTo {
   '/v1/me/license/plan': typeof V1MeLicensePlanRoute
   '/v1/me/license/reminder': typeof V1MeLicenseReminderRoute
   '/v1/me/license/renewal': typeof V1MeLicenseRenewalRoute
+  '/v1/me/license/seats': typeof V1MeLicenseSeatsRoute
   '/v1/me/license/users': typeof V1MeLicenseUsersRoute
   '/v1/mobile-auth/company/exchange': typeof V1MobileAuthCompanyExchangeRoute
   '/v1/mobile-auth/devices/$sessionId': typeof V1MobileAuthDevicesSessionIdRoute
@@ -3046,6 +3054,7 @@ export interface FileRoutesById {
   '/v1/me/license/plan': typeof V1MeLicensePlanRoute
   '/v1/me/license/reminder': typeof V1MeLicenseReminderRoute
   '/v1/me/license/renewal': typeof V1MeLicenseRenewalRoute
+  '/v1/me/license/seats': typeof V1MeLicenseSeatsRoute
   '/v1/me/license/users': typeof V1MeLicenseUsersRoute
   '/v1/mobile-auth/company/exchange': typeof V1MobileAuthCompanyExchangeRoute
   '/v1/mobile-auth/devices/$sessionId': typeof V1MobileAuthDevicesSessionIdRoute
@@ -3386,6 +3395,7 @@ export interface FileRouteTypes {
     | '/v1/me/license/plan'
     | '/v1/me/license/reminder'
     | '/v1/me/license/renewal'
+    | '/v1/me/license/seats'
     | '/v1/me/license/users'
     | '/v1/mobile-auth/company/exchange'
     | '/v1/mobile-auth/devices/$sessionId'
@@ -3724,6 +3734,7 @@ export interface FileRouteTypes {
     | '/v1/me/license/plan'
     | '/v1/me/license/reminder'
     | '/v1/me/license/renewal'
+    | '/v1/me/license/seats'
     | '/v1/me/license/users'
     | '/v1/mobile-auth/company/exchange'
     | '/v1/mobile-auth/devices/$sessionId'
@@ -4066,6 +4077,7 @@ export interface FileRouteTypes {
     | '/v1/me/license/plan'
     | '/v1/me/license/reminder'
     | '/v1/me/license/renewal'
+    | '/v1/me/license/seats'
     | '/v1/me/license/users'
     | '/v1/mobile-auth/company/exchange'
     | '/v1/mobile-auth/devices/$sessionId'
@@ -6042,6 +6054,13 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof V1MeLicenseRenewalRouteImport
       parentRoute: typeof V1MeRoute
     }
+    '/v1/me/license/seats': {
+      id: '/v1/me/license/seats'
+      path: '/license/seats'
+      fullPath: '/v1/me/license/seats'
+      preLoaderRoute: typeof V1MeLicenseSeatsRouteImport
+      parentRoute: typeof V1MeRoute
+    }
     '/v1/me/license/users': {
       id: '/v1/me/license/users'
       path: '/license/users'
@@ -7003,6 +7022,7 @@ interface V1MeRouteChildren {
   V1MeLicensePlanRoute: typeof V1MeLicensePlanRoute
   V1MeLicenseReminderRoute: typeof V1MeLicenseReminderRoute
   V1MeLicenseRenewalRoute: typeof V1MeLicenseRenewalRoute
+  V1MeLicenseSeatsRoute: typeof V1MeLicenseSeatsRoute
   V1MeLicenseUsersRoute: typeof V1MeLicenseUsersRoute
   V1MeBillingIndexRoute: typeof V1MeBillingIndexRoute
   V1MeCreditsIndexRoute: typeof V1MeCreditsIndexRoute
@@ -7035,6 +7055,7 @@ const V1MeRouteChildren: V1MeRouteChildren = {
   V1MeLicensePlanRoute: V1MeLicensePlanRoute,
   V1MeLicenseReminderRoute: V1MeLicenseReminderRoute,
   V1MeLicenseRenewalRoute: V1MeLicenseRenewalRoute,
+  V1MeLicenseSeatsRoute: V1MeLicenseSeatsRoute,
   V1MeLicenseUsersRoute: V1MeLicenseUsersRoute,
   V1MeBillingIndexRoute: V1MeBillingIndexRoute,
   V1MeCreditsIndexRoute: V1MeCreditsIndexRoute,

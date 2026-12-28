@@ -161,6 +161,7 @@ export type AgentEvent =
   | { type: "agent-colors-changed"; agents: AgentColorEntry[] }
   | { type: "chat-colors-changed"; agents: AgentChatColorEntry[]; members: MemberChatColorEntry[] }
   | { type: "agent-voices-changed"; agents: AgentVoiceEntry[] }
+  | { type: "member-licensed-changed"; memberIds: string[] }
   | {
       type: "agent-notification-levels-changed";
       server: ServerNotificationLevel | null;
@@ -349,6 +350,8 @@ export function isAgentEvent(value: unknown): value is AgentEvent {
       return isAgentColors({ agents: value.agents });
     case "chat-colors-changed":
       return isChatColors({ agents: value.agents, members: value.members });
+    case "member-licensed-changed":
+      return Array.isArray(value.memberIds) && value.memberIds.every(isIdentifier);
     case "agent-voices-changed":
       return isAgentVoices({ agents: value.agents });
     case "agent-notification-levels-changed":

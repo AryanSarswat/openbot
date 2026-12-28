@@ -106,7 +106,7 @@ export const messages = {
   "server.add.use.personal": "ส่วนตัว",
   "server.add.use.work": "งาน",
   "server.add.license.people": "จำนวนคนที่ทำงาน",
-  "server.add.license.minimum": { other: "ตอนนี้มี {count} คนใช้เซิร์ฟเวอร์ของคุณ จึงเลือกน้อยกว่านี้ไม่ได้" },
+  "server.add.license.minimum": { other: "ตอนนี้กำหนดไปแล้ว {count} ไลเซนส์ จึงเลือกน้อยกว่านี้ไม่ได้" },
   "server.add.license.bundle": "แพ็กคู่ −{percent}%",
   "server.add.license.included": "รวม {license}",
   "server.add.license.includedTrial": "รวม {license} ฟรีจนถึง {date}",
@@ -602,6 +602,7 @@ export const messages = {
   "server.members.title": "สมาชิกเซิร์ฟเวอร์",
   "server.members.count": { other: "สมาชิก {count} คน" },
   "server.members.limitCount": { other: "สมาชิก {count} จาก {limit} คน" },
+  "server.members.freePlaces": { other: "ใช้โควตาสมาชิกฟรีแล้ว {count} จาก {limit}" },
   "server.members.search": "ค้นหาสมาชิก",
   "server.members.noMatch": "ไม่มีสมาชิกที่ตรงกับการค้นหานี้",
   "server.members.inactiveTitle": "สมาชิกที่ไม่ได้ใช้งาน",
@@ -696,10 +697,12 @@ export const messages = {
   "server.invite.planFull": {
     other: "แพ็กเกจของเซิร์ฟเวอร์นี้รองรับสมาชิก {count} คน รวมเจ้าของ หากต้องการเชิญเพิ่ม ให้เปลี่ยนแพ็กเกจในการเรียกเก็บเงิน",
   },
+  "server.invite.freePlacesFull": {
+    other: "ใช้โควตาสมาชิกฟรีครบทั้ง {count} คนแล้ว คนใหม่ต้องมีไลเซนส์จึงจะเข้าร่วมได้ คุณซื้อได้ใน การตั้งค่า > การเรียกเก็บเงิน",
+  },
   "server.invite.planFullAskOwner": {
     other: "แพ็กเกจของเซิร์ฟเวอร์นี้รองรับสมาชิก {count} คน รวมเจ้าของ หากต้องการเชิญเพิ่ม ให้ขอให้เจ้าของเปลี่ยนแพ็กเกจ",
   },
-  "server.invite.planFullLicense": "ไลเซนส์ของคุณไม่มีผู้ใช้ว่าง คนใหม่จึงเพิ่มผู้ใช้ 1 คนในไลเซนส์ของคุณด้วย",
   "server.invite.qrLabel": "คิวอาร์โค้ดคำเชิญ",
   "server.invite.qrDescription": "สแกนโค้ดนี้ใน OpenBot Mobile เพื่อเข้าร่วมเซิร์ฟเวอร์นี้",
   "server.invite.accepted": "ยอมรับคำเชิญแล้ว",

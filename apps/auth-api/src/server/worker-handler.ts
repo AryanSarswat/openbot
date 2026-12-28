@@ -50,6 +50,7 @@ import { createHostedPoolAlert } from "./hosted-pool-alert";
 import { readHostedPool } from "./hosted-pool-snapshot";
 import type { HostedServerBindings } from "./hosted-server-service";
 import { HostedSiteService } from "./hosted-site-service";
+import { sweepLicenseSeats } from "./license-seats";
 import { checkMailReputation } from "./mail-reputation-alert";
 import { enforceMarketplaceIngress, MarketplaceRateLimitError } from "./marketplace-request-policy";
 import { mediaGatewayFromBinding } from "./media-gateway";
@@ -609,6 +610,12 @@ const tickCreditGrants = Effect.fn("CreditGrants.tick")(function* (
   now: number,
 ) {
   const { analytics, flush } = tickAnalytics(bindings);
+  const seats = yield* sweepLicenseSeats({
+    database: bindings.DB,
+    hosts: hostD1Rows(bindings),
+    now,
+  });
+  if (seats.licenses > 0 || seats.deleted > 0) console.info("License seat sweep completed.", seats);
   const result = yield* new CreditGrants({
     database: bindings.DB,
     hosts: hostD1Rows(bindings),
@@ -766,6 +773,7 @@ function tickHostedServers(
       removeHost: (ownerUserId, hostId) => remote.deleteHost(ownerUserId, hostId),
       planChanged: (hostId) => remote.planChanged(hostId),
       licenseChanged: (userId) => remote.licenseChanged(userId),
+      seatChanged: (userId) => remote.accountLicenseChanged(userId),
       schedule: (send) => sends.push(send),
     }).hosting.tick(now);
     return result;

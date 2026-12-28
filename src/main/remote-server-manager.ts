@@ -426,7 +426,7 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
   readonly #getLocalHostId: () => string | null;
   readonly #removedLocalHostId: string | null;
   readonly #isOwnerSignedOutHere: (serverId: string) => boolean;
-  #localMemberLimit: Pick<ServerSummary, "memberLimit" | "licenseRaisesMemberLimit"> = {};
+  #localMemberLimit: Pick<ServerSummary, "memberLimit" | "freeMemberLimit"> = {};
   #keyChangedAt = new Map<string, number>();
   #accountHidden: ReadonlyMap<string, boolean> = new Map();
   #accountListed = false;
@@ -547,7 +547,7 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
         this.#events.runtimeSnapshotReceived(serverId);
         this.emit("receivedRuntimeSnapshot", serverId, snapshot);
       },
-      onMemberChatColors: (serverId) => {
+      onMemberExtras: (serverId) => {
         if (this.#presence.has(serverId)) this.emit("presence", serverId, this.getPresence(serverId));
       },
       hasUsageLimits: (serverId) => this.supportsCapability(serverId, AGENT_USAGE_LIMIT_CAPABILITY),
@@ -565,8 +565,7 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
     });
     this.#presence = new RemotePresenceCache({
       fetchSnapshot: (serverId) => this.request(serverId, TEAM_API_ROUTES.team.presence, decodeTeamPresenceSnapshot),
-      onSnapshot: (serverId, snapshot) =>
-        this.emit("presence", serverId, this.#withMemberChatColors(serverId, snapshot)),
+      onSnapshot: (serverId, snapshot) => this.emit("presence", serverId, this.#withMemberExtras(serverId, snapshot)),
     });
     this.#team = new RemoteTeamDirectory({
       servers: this.#store,
@@ -2325,17 +2324,17 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
   }
 
   getPresence(serverId = this.#store.activeServerId): TeamPresenceSnapshot {
-    return this.#withMemberChatColors(serverId, this.#presence.get(serverId));
+    return this.#withMemberExtras(serverId, this.#presence.get(serverId));
   }
 
   getPresenceFor(serverId: string): Effect.Effect<TeamPresenceSnapshot, RemoteWorkflowError> {
     return this.#owned(this.#presence.refresh(serverId)).pipe(
-      Effect.map((snapshot) => this.#withMemberChatColors(serverId, snapshot)),
+      Effect.map((snapshot) => this.#withMemberExtras(serverId, snapshot)),
     );
   }
 
-  #withMemberChatColors(serverId: string, snapshot: TeamPresenceSnapshot): TeamPresenceSnapshot {
-    return { ...snapshot, members: this.#refresh.withMemberChatColors(serverId, snapshot.members) };
+  #withMemberExtras(serverId: string, snapshot: TeamPresenceSnapshot): TeamPresenceSnapshot {
+    return { ...snapshot, members: this.#refresh.withMemberExtras(serverId, snapshot.members) };
   }
 
   readonly refreshIdentity = Effect.fn("RemoteManager.refreshIdentity")(
@@ -2378,14 +2377,14 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
 
   listMembers(serverId: string): Effect.Effect<TeamMemberSummary[], RemoteWorkflowError> {
     return this.#owned(this.#team.listMembers(serverId)).pipe(
-      Effect.map((members) => this.#refresh.withMemberChatColors(serverId, members)),
+      Effect.map((members) => this.#refresh.withMemberExtras(serverId, members)),
     );
   }
 
   updateMember(serverId: string, input: UpdateTeamMemberInput): Effect.Effect<TeamMemberSummary, RemoteWorkflowError> {
     return this.#owned(
       this.#team.updateMember(serverId, input).pipe(Effect.ensuring(this.#membersChanged(serverId))),
-    ).pipe(Effect.map((member) => this.#refresh.withMemberChatColors(serverId, [member])[0] ?? member));
+    ).pipe(Effect.map((member) => this.#refresh.withMemberExtras(serverId, [member])[0] ?? member));
   }
 
   removeMember(serverId: string, memberId: string): Effect.Effect<void, RemoteWorkflowError> {
@@ -3469,9 +3468,7 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
     const localHost = hosts.find((host) => host.hostId === localHostId);
     this.#localMemberLimit = {
       ...(localHost?.memberLimit === undefined ? {} : { memberLimit: localHost.memberLimit }),
-      ...(localHost?.licenseRaisesMemberLimit === undefined
-        ? {}
-        : { licenseRaisesMemberLimit: localHost.licenseRaisesMemberLimit }),
+      ...(localHost?.freeMemberLimit === undefined ? {} : { freeMemberLimit: localHost.freeMemberLimit }),
     };
     const followedHandovers = yield* followedHostKeyHandovers({
       hosts,

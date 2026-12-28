@@ -117,8 +117,8 @@ export const messages = {
   "server.add.use.work": "Beruflich",
   "server.add.license.people": "Personen bei der Arbeit",
   "server.add.license.minimum": {
-    one: "{count} Person nutzt deine Server bereits, daher kannst du nicht weniger wählen.",
-    other: "{count} Personen nutzen deine Server bereits, daher kannst du nicht weniger wählen.",
+    one: "{count} Lizenz ist bereits zugewiesen, daher kannst du nicht weniger wählen.",
+    other: "{count} Lizenzen sind bereits zugewiesen, daher kannst du nicht weniger wählen.",
   },
   "server.add.license.bundle": "Paket −{percent}%",
   "server.add.license.included": "Inklusive {license}",
@@ -611,6 +611,7 @@ export const messages = {
   "server.members.limitCount": {
     other: "{count} von {limit} Mitgliedern",
   },
+  "server.members.freePlaces": { other: "{count} von {limit} Gratisplätzen belegt" },
   "server.members.search": "Mitglieder suchen",
   "server.members.noMatch": "Keine Mitglieder entsprechen dieser Suche.",
   "server.members.inactiveTitle": "Inaktive Mitglieder",
@@ -688,13 +689,16 @@ export const messages = {
     other:
       "Der Tarif dieses Servers erlaubt {count} Mitglieder, den Eigentümer eingeschlossen. Um mehr Personen einzuladen, ändere den Tarif unter „Abrechnung“.",
   },
+  "server.invite.freePlacesFull": {
+    one: "Der Gratisplatz ({count}) ist belegt. Eine neue Person braucht eine Lizenz, um beizutreten. Du kannst sie unter Einstellungen > Abrechnung kaufen.",
+    other:
+      "Alle {count} Gratisplätze sind belegt. Eine neue Person braucht eine Lizenz, um beizutreten. Du kannst sie unter Einstellungen > Abrechnung kaufen.",
+  },
   "server.invite.planFullAskOwner": {
     one: "Der Tarif dieses Servers erlaubt {count} Mitglied, den Eigentümer eingeschlossen. Um mehr Personen einzuladen, bitte den Eigentümer, den Tarif zu ändern.",
     other:
       "Der Tarif dieses Servers erlaubt {count} Mitglieder, den Eigentümer eingeschlossen. Um mehr Personen einzuladen, bitte den Eigentümer, den Tarif zu ändern.",
   },
-  "server.invite.planFullLicense":
-    "Deine Lizenz hat keinen freien Nutzer, daher fügt eine neue Person deiner Lizenz auch 1 Nutzer hinzu.",
   "server.invite.qrLabel": "Einladungs-QR-Code",
   "server.invite.qrDescription": "Scanne diesen Code in OpenBot Mobile, um diesem Server beizutreten.",
   "server.invite.accepted": "Einladung angenommen",

@@ -130,7 +130,7 @@ interface LinkRowProps {
 }
 
 export function ServerPeopleSection({ server }: { server: MobileServer }) {
-  const { t } = useText();
+  const { t, format } = useText();
   const incoming = useServerRowShown(server.id, "canManageOpenBotMcp");
   const memberCount = useMobileWorkspaceSelector((workspace) => workspace.memberCountByServer[server.id]);
   return (
@@ -144,10 +144,14 @@ export function ServerPeopleSection({ server }: { server: MobileServer }) {
         trailing={
           memberCount === undefined ? undefined : (
             <TrailingValue
-              value={t("mobile.server.settings.memberCount", {
-                count: memberCount,
-                limit: server.memberLimit ?? DEFAULT_TEAM_MEMBER_LIMIT,
-              })}
+              value={
+                server.freeMemberLimit === undefined
+                  ? t("mobile.server.settings.memberCount", {
+                      count: memberCount,
+                      limit: server.memberLimit ?? DEFAULT_TEAM_MEMBER_LIMIT,
+                    })
+                  : format.number(memberCount)
+              }
             />
           )
         }

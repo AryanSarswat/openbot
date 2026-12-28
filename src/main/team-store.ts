@@ -193,6 +193,7 @@ export interface RemoteDirectoryMember {
   name: string | null;
   avatarUrl: string | null;
   chatColor?: AvatarColor | null;
+  licensed?: true;
   role: TeamRole;
   status: "active" | "revoked";
   createdAt: number;
@@ -935,6 +936,7 @@ export class TeamStore {
             name: yield* remoteDecode(() => normalizeName(remote.name)),
             avatarUrl: yield* remoteDecode(() => normalizeAvatarUrl(remote.avatarUrl)),
             ...(isAvatarColor(remote.chatColor) ? { chatColor: remote.chatColor } : {}),
+            ...(remote.licensed === true ? { licensed: true } : {}),
             role: remote.role,
             disabled: remote.status !== "active",
             createdAt: new Date(remote.createdAt).toISOString(),
@@ -946,6 +948,7 @@ export class TeamStore {
         member.name = yield* remoteDecode(() => normalizeName(remote.name));
         member.avatarUrl = yield* remoteDecode(() => normalizeAvatarUrl(remote.avatarUrl));
         applyChatColor(member, remote.chatColor);
+        applyLicensed(member, remote.licensed === true);
         member.role = remote.role;
         member.disabled = remote.status !== "active";
       }
@@ -1693,6 +1696,11 @@ function applyChatColor(member: StoredMember, chatColor: AvatarColor | null | un
   else delete member.chatColor;
 }
 
+function applyLicensed(member: StoredMember, licensed: boolean): void {
+  if (licensed) member.licensed = true;
+  else delete member.licensed;
+}
+
 function publicMember(member: StoredMember): TeamMemberSummary {
   return {
     id: member.id,
@@ -1701,6 +1709,7 @@ function publicMember(member: StoredMember): TeamMemberSummary {
     name: member.name ?? null,
     avatarUrl: member.avatarUrl ?? null,
     ...(isAvatarColor(member.chatColor) ? { chatColor: member.chatColor } : {}),
+    ...(member.licensed === true ? { licensed: true } : {}),
     role: member.role,
     createdAt: member.createdAt,
     disabled: member.disabled,

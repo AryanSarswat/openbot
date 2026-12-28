@@ -239,11 +239,6 @@ export interface OwnerLicenseRow {
   current_period_end: number | null;
 }
 
-const HOST_OWNER_SQL = "SELECT owner_user_id FROM remote_hosts WHERE host_id = ?";
-
-const OWNER_LICENSES_SQL = `SELECT user_id AS owner_id, users, status, current_period_end FROM licenses
-  WHERE user_id = ? AND status IN ${OPEN_STATUSES_SQL} ORDER BY updated_at DESC`;
-
 export interface OwnerLicenseJsonRow extends OwnerLicenseRow {
   updated_at: number;
 }
@@ -254,28 +249,54 @@ export function ownerLicenseFromRows(rows: readonly OwnerLicenseRow[], now: numb
   return { ownerId: row.owner_id, users: row.users, entitled: licenseEntitled(row, now) };
 }
 
-export const ownerLicenseForHost = Effect.fn("Billing.ownerLicenseForHost")(function* (
-  databases: EntitlementDatabases,
-  hostId: string,
+const LICENSED_USERS_SQL = `SELECT u.id AS user_id, l.status, l.current_period_end
+  FROM json_each(?1) requested
+  JOIN users u ON u.id = requested.value
+  JOIN license_seats s ON s.email = u.email
+  JOIN licenses l ON l.user_id = s.owner_user_id AND s.seat <= l.users
+ WHERE u.deleted_at IS NULL AND l.status IN ${ENTITLED_STATUSES_SQL}`;
+
+interface LicensedUserRow {
+  user_id: string;
+  status: string;
+  current_period_end: number | null;
+}
+
+export const licensedUserIds = Effect.fn("Billing.licensedUserIds")(function* (
+  database: D1Database,
+  userIds: readonly string[],
   now = Date.now(),
-): Effect.fn.Return<OwnerLicense | null, BillingEntitlementError> {
-  const host = yield* entitlementRead(() =>
-    databases.hosts.prepare(HOST_OWNER_SQL).bind(hostId).first<{ owner_user_id: string }>(),
-  );
-  if (!host) return null;
+): Effect.fn.Return<Set<string>, BillingEntitlementError> {
+  const requested = [...new Set(userIds)];
+  if (requested.length === 0) return new Set();
   const rows = yield* entitlementRead(() =>
-    databases.database.prepare(OWNER_LICENSES_SQL).bind(host.owner_user_id).all<OwnerLicenseRow>(),
+    database.prepare(LICENSED_USERS_SQL).bind(JSON.stringify(requested)).all<LicensedUserRow>(),
   );
-  return ownerLicenseFromRows(rows.results, now);
+  return new Set(rows.results.filter((row) => licenseEntitled(row, now)).map((row) => row.user_id));
 });
 
-export const accountLicense = Effect.fn("Billing.accountLicense")(function* (
+const LICENSED_PEOPLE_SQL = `SELECT 1 AS people, l.status, l.current_period_end
+  FROM users u
+  JOIN license_seats s ON s.email = u.email
+  JOIN licenses l ON l.user_id = s.owner_user_id AND s.seat <= l.users
+ WHERE u.id = ?1 AND u.deleted_at IS NULL AND l.status IN ${ENTITLED_STATUSES_SQL}
+UNION ALL
+SELECT l.users AS people, l.status, l.current_period_end
+  FROM licenses l
+ WHERE l.user_id = ?1 AND l.legacy_benefits_until > ?2 AND l.status IN ${ENTITLED_STATUSES_SQL}`;
+
+export const accountLicensedPeople = Effect.fn("Billing.accountLicensedPeople")(function* (
   database: D1Database,
   userId: string,
   now = Date.now(),
-): Effect.fn.Return<OwnerLicense | null, BillingEntitlementError> {
-  const rows = yield* entitlementRead(() => database.prepare(OWNER_LICENSES_SQL).bind(userId).all<OwnerLicenseRow>());
-  return ownerLicenseFromRows(rows.results, now);
+): Effect.fn.Return<number, BillingEntitlementError> {
+  const rows = yield* entitlementRead(() =>
+    database
+      .prepare(LICENSED_PEOPLE_SQL)
+      .bind(userId, now)
+      .all<{ people: number; status: string; current_period_end: number | null }>(),
+  );
+  return Math.max(0, ...rows.results.filter((row) => licenseEntitled(row, now)).map((row) => row.people));
 });
 
 const ENTITLED_PLANS_SQL = `(${BILLING_PLANS.map((plan) => `'${plan.id}'`).join(", ")})`;

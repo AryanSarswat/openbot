@@ -117,8 +117,9 @@ export const messages = {
   "server.add.use.work": "Professionnel",
   "server.add.license.people": "Personnes au travail",
   "server.add.license.minimum": {
-    one: "{count} personne utilise déjà vos serveurs, vous ne pouvez donc pas en choisir moins.",
-    other: "{count} personnes utilisent déjà vos serveurs, vous ne pouvez donc pas en choisir moins.",
+    one: "{count} licence est déjà attribuée, vous ne pouvez donc pas en choisir moins.",
+    many: "{count} licences sont déjà attribuées, vous ne pouvez donc pas en choisir moins.",
+    other: "{count} licences sont déjà attribuées, vous ne pouvez donc pas en choisir moins.",
   },
   "server.add.license.bundle": "Pack −{percent} %",
   "server.add.license.included": "Inclut : {license}",
@@ -603,6 +604,7 @@ export const messages = {
   "server.members.title": "Membres du serveur",
   "server.members.count": { one: "{count} membre", other: "{count} membres" },
   "server.members.limitCount": { one: "{count} membre sur {limit}", other: "{count} membres sur {limit}" },
+  "server.members.freePlaces": { other: "{count} places gratuites utilisées sur {limit}" },
   "server.members.search": "Rechercher des membres",
   "server.members.noMatch": "Aucun membre ne correspond à cette recherche.",
   "server.members.inactiveTitle": "Membres inactifs",
@@ -679,13 +681,17 @@ export const messages = {
     other:
       "L’offre de ce serveur permet {count} membres, propriétaire compris. Pour inviter plus de personnes, changez d’offre dans Facturation.",
   },
+  "server.invite.freePlacesFull": {
+    one: "La seule place gratuite ({count}) est utilisée. Une nouvelle personne a besoin d’une licence pour rejoindre le serveur. Vous pouvez l’acheter dans Réglages > Facturation.",
+    many: "Les {count} places gratuites sont utilisées. Une nouvelle personne a besoin d’une licence pour rejoindre le serveur. Vous pouvez l’acheter dans Réglages > Facturation.",
+    other:
+      "Les {count} places gratuites sont utilisées. Une nouvelle personne a besoin d’une licence pour rejoindre le serveur. Vous pouvez l’acheter dans Réglages > Facturation.",
+  },
   "server.invite.planFullAskOwner": {
     one: "L’offre de ce serveur permet {count} membre, propriétaire compris. Pour inviter plus de personnes, demandez au propriétaire de changer d’offre.",
     other:
       "L’offre de ce serveur permet {count} membres, propriétaire compris. Pour inviter plus de personnes, demandez au propriétaire de changer d’offre.",
   },
-  "server.invite.planFullLicense":
-    "Votre licence n’a plus d’utilisateur disponible : une nouvelle personne ajoute donc aussi 1 utilisateur à votre licence.",
   "server.invite.qrLabel": "Code QR de l’invitation",
   "server.invite.qrDescription": "Scannez ce code dans OpenBot Mobile pour rejoindre ce serveur.",
   "server.invite.accepted": "Invitation acceptée",

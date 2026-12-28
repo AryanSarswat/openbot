@@ -185,7 +185,7 @@ export function SettingsModal(props: SettingsModalProps) {
   );
   const license = createLicenseStore(
     () => props.licenseApi,
-    () => props.open && activeTab() === "billing",
+    () => props.open && (activeTab() === "billing" || activeTab() === "profile"),
     trackLicenseEvent,
   );
   const credits = createCreditsStore(
@@ -463,6 +463,7 @@ export function SettingsModal(props: SettingsModalProps) {
           <SettingsProfileTab
             store={profile}
             account={props.account}
+            licensed={license.state.license?.licensed === true}
             activity={profileActivity}
             canListSessions={Boolean(props.onListAccountSessions)}
             canRevokeSession={Boolean(props.onRevokeAccountSession)}

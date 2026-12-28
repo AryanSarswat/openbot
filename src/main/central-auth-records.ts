@@ -35,7 +35,7 @@ export interface RemoteHostSummary {
   membershipId: string;
   role: "owner" | "admin" | "member";
   memberLimit?: number;
-  licenseRaisesMemberLimit?: boolean;
+  freeMemberLimit?: number;
   planRaisesMemberLimit?: boolean;
   hosted?: boolean;
   restartAvailable?: boolean;
@@ -63,6 +63,7 @@ export interface RemoteMemberRecord {
   name: string | null;
   avatarUrl: string | null;
   chatColor?: AvatarColor | null;
+  licensed?: true;
   role: "owner" | "admin" | "member";
   status: "active" | "revoked";
   createdAt: number;
@@ -192,6 +193,7 @@ export function decodeRemoteHosts(value: unknown): RemoteHostSummary[] {
       throw new Error("Invalid remote host role.");
     const memberLimit = host.memberLimit;
     const validLimit = isNumber(memberLimit) && Number.isSafeInteger(memberLimit) && memberLimit >= 1;
+    const freeMemberLimit = host.freeMemberLimit;
     const storageGb = host.storageGb;
     const validStorage = isNumber(storageGb) && Number.isSafeInteger(storageGb) && storageGb >= 1;
     return {
@@ -205,7 +207,9 @@ export function decodeRemoteHosts(value: unknown): RemoteHostSummary[] {
       membershipId: requiredString(host, "membershipId"),
       role: host.role,
       ...(validLimit ? { memberLimit } : {}),
-      ...(isBoolean(host.licenseRaisesMemberLimit) ? { licenseRaisesMemberLimit: host.licenseRaisesMemberLimit } : {}),
+      ...(isNumber(freeMemberLimit) && Number.isSafeInteger(freeMemberLimit) && freeMemberLimit >= 1
+        ? { freeMemberLimit }
+        : {}),
       ...(isBoolean(host.planRaisesMemberLimit) ? { planRaisesMemberLimit: host.planRaisesMemberLimit } : {}),
       ...(isBoolean(host.hosted) ? { hosted: host.hosted } : {}),
       ...(isBoolean(host.restartAvailable) ? { restartAvailable: host.restartAvailable } : {}),
@@ -311,6 +315,7 @@ function decodeRemoteMember(value: unknown): RemoteMemberRecord {
     role: record.role,
     status: record.status,
     createdAt: record.createdAt,
+    ...(record.licensed === true ? { licensed: true } : {}),
   };
 }
 

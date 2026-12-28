@@ -53,9 +53,11 @@ export function ServerInviteScreen() {
     canManage,
     invites,
     pendingInvites,
-    activeMembers,
+    countedMembers,
     memberLimit,
     membersFull,
+    licensedIsExtra,
+    freePlacesFull,
     action,
     perform,
   } = useServerMembers(serverId);
@@ -212,9 +214,14 @@ export function ServerInviteScreen() {
               : t("mobile.server.members.full", { limit: memberLimit })
             : permanentLimitReached
               ? t("mobile.server.members.permanentLimit")
-              : activeMembers
-                ? t("mobile.server.members.limitCount", { count: activeMembers.length, limit: memberLimit })
-                : undefined
+              : freePlacesFull
+                ? t("mobile.server.members.freePlacesFull", { count: memberLimit })
+                : countedMembers
+                  ? t(licensedIsExtra ? "mobile.server.members.freePlaces" : "mobile.server.members.limitCount", {
+                      count: countedMembers.length,
+                      limit: memberLimit,
+                    })
+                  : undefined
         }
       >
         <SettingsRow

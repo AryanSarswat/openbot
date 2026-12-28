@@ -120,10 +120,10 @@ export const messages = {
   "server.add.use.work": "Firmowy",
   "server.add.license.people": "Osoby w pracy",
   "server.add.license.minimum": {
-    one: "Z Twoich serwerów korzysta teraz {count} osoba, więc nie możesz wybrać mniej.",
-    few: "Z Twoich serwerów korzystają teraz {count} osoby, więc nie możesz wybrać mniej.",
-    many: "Z Twoich serwerów korzysta teraz {count} osób, więc nie możesz wybrać mniej.",
-    other: "Z Twoich serwerów korzysta teraz {count} osoby, więc nie możesz wybrać mniej.",
+    one: "Teraz przypisana jest {count} licencja, więc nie możesz wybrać mniej.",
+    few: "Teraz przypisane są {count} licencje, więc nie możesz wybrać mniej.",
+    many: "Teraz przypisanych jest {count} licencji, więc nie możesz wybrać mniej.",
+    other: "Teraz przypisane jest {count} licencji, więc nie możesz wybrać mniej.",
   },
   "server.add.license.bundle": "Pakiet −{percent}%",
   "server.add.license.included": "W cenie: {license}",
@@ -626,6 +626,7 @@ export const messages = {
     many: "{count} z {limit} członków",
     other: "{count} z {limit} członków",
   },
+  "server.members.freePlaces": { other: "Zajęte bezpłatne miejsca: {count} z {limit}" },
   "server.members.search": "Szukaj członków",
   "server.members.noMatch": "Żaden członek nie pasuje do wyszukiwania.",
   "server.members.inactiveTitle": "Nieaktywni członkowie",
@@ -725,6 +726,13 @@ export const messages = {
     other:
       "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, zmień plan w sekcji Rozliczenia.",
   },
+  "server.invite.freePlacesFull": {
+    one: "Bezpłatne miejsce ({count}) jest zajęte. Nowa osoba potrzebuje licencji, aby dołączyć. Możesz ją kupić w Ustawienia > Rozliczenia.",
+    few: "Wszystkie {count} bezpłatne miejsca są zajęte. Nowa osoba potrzebuje licencji, aby dołączyć. Możesz ją kupić w Ustawienia > Rozliczenia.",
+    many: "Wszystkie bezpłatne miejsca ({count}) są zajęte. Nowa osoba potrzebuje licencji, aby dołączyć. Możesz ją kupić w Ustawienia > Rozliczenia.",
+    other:
+      "Wszystkie bezpłatne miejsca ({count}) są zajęte. Nowa osoba potrzebuje licencji, aby dołączyć. Możesz ją kupić w Ustawienia > Rozliczenia.",
+  },
   "server.invite.planFullAskOwner": {
     one: "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, poproś właściciela o zmianę planu.",
     few: "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, poproś właściciela o zmianę planu.",
@@ -732,8 +740,6 @@ export const messages = {
     other:
       "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, poproś właściciela o zmianę planu.",
   },
-  "server.invite.planFullLicense":
-    "Twoja licencja nie ma wolnego użytkownika, więc nowa osoba doda też 1 użytkownika do twojej licencji.",
   "server.invite.qrLabel": "Kod QR zaproszenia",
   "server.invite.qrDescription": "Zeskanuj ten kod w OpenBot Mobile, aby dołączyć do tego serwera.",
   "server.invite.accepted": "Zaproszenie przyjęte",

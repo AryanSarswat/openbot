@@ -202,7 +202,7 @@ export const messages = {
   "error.remote.directoryTimeout": "OpenBot 服务未能及时响应。请重试。",
   "error.remote.inviteAlreadyUsed": "该邀请已被使用。请索取新的邀请。",
   "error.remote.inviteNotFound": "该邀请不存在或已过期。请索取新的邀请。",
-  "error.remote.licenseUsersFull": "服务器所有者的许可证没有空闲的用户名额。请让所有者为许可证增加用户。",
+  "error.remote.freePlacesUsed": "该服务器的免费成员名额已全部用完。所有者可以腾出名额，或为某人提供许可证。",
   "error.remote.memberLimitReached": "该主机已达到成员上限。请让所有者腾出名额。",
   "error.remote.hostNotRegistered": "该主机已不再注册到 OpenBot 服务。",
   "error.remote.membershipEnded": "你已不再是该主机的成员。请向所有者索取新的邀请。",

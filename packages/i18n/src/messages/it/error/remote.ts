@@ -221,8 +221,8 @@ export const messages = {
   "error.remote.directoryTimeout": "Il servizio OpenBot ha impiegato troppo a rispondere. Riprova.",
   "error.remote.inviteAlreadyUsed": "Questo invito è già stato usato. Chiedine uno nuovo.",
   "error.remote.inviteNotFound": "Questo invito non esiste o è scaduto. Chiedine uno nuovo.",
-  "error.remote.licenseUsersFull":
-    "La licenza del proprietario del server non ha utenti liberi. Chiedi al proprietario di aggiungere un utente alla licenza.",
+  "error.remote.freePlacesUsed":
+    "Tutti i posti gratuiti su questo server sono occupati. Il proprietario può liberare un posto o dare una licenza a una persona.",
   "error.remote.memberLimitReached":
     "Questo host ha raggiunto il numero massimo di membri. Chiedi al proprietario di liberare un posto.",
   "error.remote.hostNotRegistered": "Questo host non è più registrato nel servizio OpenBot.",

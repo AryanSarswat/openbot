@@ -63,7 +63,7 @@ export interface RemoteTeamHost {
   membershipId: string;
   role: "owner" | "admin" | "member";
   memberLimit?: number;
-  licenseRaisesMemberLimit?: boolean;
+  freeMemberLimit?: number;
   planRaisesMemberLimit?: boolean;
   hosted?: boolean;
   hidden?: true;
@@ -82,6 +82,7 @@ export interface RemoteTeamMember {
   status: "active" | "revoked";
   avatarUrl?: string | null;
   createdAt?: number;
+  licensed?: true;
 }
 
 export interface RemoteTeamInvite {
@@ -171,11 +172,12 @@ function isGoneSession(error: DirectoryFailure): boolean {
   return error instanceof RemoteDirectoryError && (error.status === 403 || error.status === 404);
 }
 
+const FREE_PLACES_USED = sourceText("error.remote.freePlacesUsed");
+
 const DIRECTORY_ERROR_TEXT = new Map<string, string>([
   ["invite_already_used", sourceText("error.remote.inviteAlreadyUsed")],
   ["invite_not_found", sourceText("error.remote.inviteNotFound")],
   ["member_limit_reached", sourceText("error.remote.memberLimitReached")],
-  ["license_users_full", sourceText("error.remote.licenseUsersFull")],
   ["host_not_found", sourceText("error.remote.hostNotRegistered")],
   ["membership_not_found", sourceText("error.remote.membershipEnded")],
   ["membership_changed", sourceText("error.remote.membershipChanged")],
@@ -264,7 +266,7 @@ export class RemoteTeamDirectoryClient {
             if (!isDynamicRecord(candidate) || !isString(candidate.devicePublicKey) || !candidate.devicePublicKey)
               return [];
             const memberLimit = candidate.memberLimit;
-            const licenseRaisesMemberLimit = candidate.licenseRaisesMemberLimit;
+            const freeMemberLimit = candidate.freeMemberLimit;
             const planRaisesMemberLimit = candidate.planRaisesMemberLimit;
             const hosted = candidate.hosted;
             const restartAvailable = candidate.restartAvailable;
@@ -307,7 +309,9 @@ export class RemoteTeamDirectoryClient {
                 membershipId: candidate.membershipId,
                 role: candidate.role,
                 ...(memberLimit === undefined ? {} : { memberLimit }),
-                ...(isBoolean(licenseRaisesMemberLimit) ? { licenseRaisesMemberLimit } : {}),
+                ...(isNumber(freeMemberLimit) && Number.isSafeInteger(freeMemberLimit) && freeMemberLimit >= 1
+                  ? { freeMemberLimit }
+                  : {}),
                 ...(isBoolean(planRaisesMemberLimit) ? { planRaisesMemberLimit } : {}),
                 ...(isBoolean(hosted) ? { hosted } : {}),
                 ...(candidate.hidden === true ? { hidden: true as const } : {}),
@@ -859,7 +863,8 @@ function directoryError(status: number, value: unknown, retryAfter?: number): Re
   if (isString(body)) return new RemoteDirectoryError(status, body);
   if (!isDynamicRecord(body)) return new RemoteDirectoryError(status, sourceText("error.remote.serviceRequestFailed"));
   const code = isString(body.code) && /^[a-z][a-z0-9_]{0,39}$/u.test(body.code) ? body.code : null;
-  const known = code === null ? undefined : DIRECTORY_ERROR_TEXT.get(code);
+  const freePlacesUsed = code === "member_limit_reached" && body.message === FREE_PLACES_USED;
+  const known = code === null || freePlacesUsed ? undefined : DIRECTORY_ERROR_TEXT.get(code);
   const message = known
     ? known
     : isString(body.message)
@@ -886,6 +891,7 @@ function decodeMember(value: unknown): RemoteTeamMember {
     status: value.status,
     ...(value.avatarUrl === null || isString(value.avatarUrl) ? { avatarUrl: value.avatarUrl } : {}),
     ...(isNumber(value.createdAt) ? { createdAt: value.createdAt } : {}),
+    ...(value.licensed === true ? { licensed: true as const } : {}),
   };
 }
 
@@ -945,6 +951,7 @@ export function toTeamMember(member: RemoteTeamMember): TeamMemberSummary {
     role: member.role,
     createdAt: new Date(member.createdAt ?? 0).toISOString(),
     disabled: member.status !== "active",
+    ...(member.licensed ? { licensed: true } : {}),
   };
 }
 

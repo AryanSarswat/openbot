@@ -19,6 +19,7 @@ import {
 } from "@openbot/ui";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { useText } from "../../text";
+import { LicensedMark } from "../account/LicensedMark";
 import { type AccountDeletionCalls, AccountDeletionRow } from "./AccountDeletionRow";
 import { type ExtensionSignInSnoozeCalls, ExtensionSignInSnoozeRow } from "./ExtensionSignInSnoozeRow";
 import { ProfileActivity, type ProfileActivityPhase } from "./ProfileActivity";
@@ -39,6 +40,7 @@ export interface ProfileActivityState {
 interface SettingsProfileTabProps {
   store: SettingsProfileStore;
   account: CentralAuthUser;
+  licensed?: boolean | undefined;
   canListSessions: boolean;
   canRevokeSession: boolean;
   onSignOut?: (() => Promise<void>) | undefined;
@@ -105,6 +107,9 @@ export function SettingsProfileTab(props: SettingsProfileTabProps) {
         <UserAvatar user={props.account} class="profile-hero-avatar" decorative />
         <div class="profile-hero-text">
           <h3>{accountName()}</h3>
+          <Show when={props.licensed}>
+            <LicensedMark own onOpenBilling={props.onOpenBilling} />
+          </Show>
         </div>
         <div class="profile-hero-actions">
           <Show when={shareImage()}>

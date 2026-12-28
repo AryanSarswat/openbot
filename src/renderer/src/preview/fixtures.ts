@@ -562,6 +562,7 @@ export const STORY_PRESENCE: TeamPresenceSnapshot = {
       disabled: false,
       online: true,
       typingAgentId: "chief",
+      licensed: true,
     },
     {
       id: "member-jon",

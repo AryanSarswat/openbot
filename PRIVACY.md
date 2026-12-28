@@ -125,7 +125,7 @@ changes: a Checkout starts or expires, a plan starts, changes, is cancelled or e
 succeeds or fails, a payment is refunded or disputed, the Customer Portal opens, or a hosted server is set up, fails to set up, stops
 after no use, starts, becomes ready after a start, changes its machine, stops at the end of its plan, is renewed or is deleted.
 It also sends these events for a license: a Checkout starts, the license starts, its number of
-users goes up or down, its renewal is cancelled or resumed, it ends, or its payment succeeds, fails,
+licenses goes up or down, its renewal is cancelled or resumed, it ends, or its payment succeeds, fails,
 is refunded or is disputed.
 It also sends an event when your OpenBot credits change: a credits Checkout starts, is paid or
 expires, a refund or a lost dispute takes credits back, you move credits to or from a server, you
@@ -140,7 +140,7 @@ too many tries), the limit that stopped it, whether the code is for one account 
 campaign name that OpenBot gave the code. It does not have the prompt, the pictures, the result, the
 job, the credit code, your network address, or the server ID.
 Each event has your account ID and only fixed values: the action, whether it is a server plan or a
-license, the plan, the number of license users, the billing period, the currency, the amount that
+license, the plan, the number of licenses, the billing period, the currency, the amount that
 Stripe reports, the place in the app where the plans were opened, the server size, the start reason,
 how long a start took, and an error code. When you cancel a renewal and choose a reason, the event has that reason and if you
 wrote a comment, but not the text of the comment. It has
@@ -172,7 +172,7 @@ The service stores payment facts and a delivery ledger in D1 to prevent duplicat
 It does not send server identifiers or Checkout return tokens to OpenPanel. It sends Stripe
 identifiers only in the payment history event: for each payment, failed payment, refund, dispute and
 plan change, and once for each plan and license, this event has your account ID, the Stripe
-subscription ID, the Stripe invoice, refund or dispute ID, the plan or the number of license users,
+subscription ID, the Stripe invoice, refund or dispute ID, the plan or the number of licenses,
 the billing period, the currency, the amount and its USD amount, the subscription status, the end of
 the paid period, whether the renewal is cancelled, the reason that a payment failed or a plan
 ended, and whether the plan ended before its first payment. It has no email, name, card data or server ID.
@@ -438,8 +438,9 @@ reaction, Hosted Site, hosted server offer, hosted server plans, plan and member
 contact sales, provider usage limit, agent template, phone connection, connector, Computer Use
 permission, help link, channel, server export and import, Usage view, and confirmed
 application-version-change actions. Plans and license events send the plan, billing interval,
-currency, where the plans were opened, and whether a license user count went up or down; they do
-not send a price, a payment detail or a Stripe ID. Onboarding events send which of the offered
+currency, where the plans were opened, whether the number of licenses went up or down, and that
+a license was given to a person or removed; they do
+not send a price, a payment detail, a Stripe ID or the email address of the person. Onboarding events send which of the offered
 tasks you selected, whether you typed your own task, the kind of weekly task you chose, and how many
 suggested agents you added. They never send the text that you typed, your name, or anything from your
 coding history. The app records when it shows the license
@@ -783,7 +784,11 @@ The service stores:
 - billing records when the account starts a paid plan: the Stripe customer ID, and for
   each subscription the Stripe subscription ID, plan, billing period, currency, price, status, period end,
   and whether it ends at the period end. For a license, it keeps the same fields and the number of
-  users in place of the plan. The service also keeps the ID, type and receive time of each
+  licenses in place of the plan. For each license that the buyer gives to a person, it keeps the email
+  address that the buyer typed, the account of the buyer and the time, also when no account uses that
+  address. It deletes this record when the buyer removes the person, 28 days after the last license of the
+  buyer ends, or when the account of the buyer or of the person is deleted. The buyer sees the email address, but not if an account uses it. The person
+  sees the name and email address of the buyer. The service also keeps the ID, type and receive time of each
   Stripe webhook event for 7 days, to ignore a repeated event. These records hold no card data.
 - OpenBot credits: for each credit purchase, the Stripe Checkout Session ID, the account, the server
   that gets the credits (when one is selected), the number of credits, the currency, the amount, the
@@ -1318,7 +1323,7 @@ the TXT record `_openbot.<domain>` of each domain.
 
 A person who signs in this way gets an OpenBot account for the email address, or the account that
 already has it, and joins the server as a member with no invitation, while the server has a free
-seat. A person whom the owner removed, or who left, stays out.
+place. A person whom the owner removed, or who left, stays out.
 
 The web app at `/app` keeps the state and the verifier of a sign-in in an HttpOnly cookie
 (`__Host-openbot-company`) for 10 minutes. The return removes it.
@@ -1343,17 +1348,21 @@ the account service stores the server ID, owner ID, queue and retry times, attem
 delivery status in D1. It deletes these records when you close your account. License messages go to the
 account address from `no_reply@openbot.run` through the same provider, and a reply goes to
 `licenses@openbot.run`. When a license has its first
-payment, the message contains the license tier, the number of users, the list price when no discount
+payment, the message contains the license tier, the number of licenses, the list price when no discount
 applies, the currency, the billing period, and the date of the next payment. When a renewal payment fails, the message contains
-the license tier, the number of users, the amount due, the currency, the date of the next payment
+the license tier, the number of licenses, the amount due, the currency, the date of the next payment
 try, and the link to the Stripe page of the invoice. When a paid license ends, the message contains
-the license tier, the number of users, and whether it ended after a failed payment.
+the license tier, the number of licenses, and whether it ended after a failed payment.
+When a buyer gives a license to a person, a message goes to the email address that the
+buyer typed. When the buyer removes the license from a person who has an OpenBot account, a message goes to
+that person. Both messages contain the email address of the buyer. To not send them again in the next 7 days,
+the account service stores a hash of the address with the Stripe subscription ID for that time.
 
 When a renewal payment of a server plan fails, a message goes to the account address. It contains the plan
 name, the server name, the storage size when you bought more storage or a custom size, the amount due, the
 currency, the date of the next payment try, and a link to Billing in the web app. While the payment stays
 open, the service sends one reminder after 5 days and a last one after 11 days, for a server plan and for a
-license. A license reminder contains the license tier, the number of users, the amount due, the currency
+license. A license reminder contains the license tier, the number of licenses, the amount due, the currency
 and the date of the next payment try. To send each message one time, the account service stores the Stripe
 subscription ID, the account ID, the Stripe invoice ID, the kind of product, the current reminder, the
 failure, read and next send times, the attempt count and whether the payment is open in D1. It deletes this
@@ -1437,7 +1446,7 @@ account and server IDs that the subscription names, never the card number. When 
 for a new hosted server, the account service sends Stripe your account email and account ID (to
 make the Stripe customer), and the server ID, the plan, the billing period and the currency (to
 open Stripe Checkout, `checkout.stripe.com`). When you buy or change a license, it sends Stripe
-your account ID, the number of users and the currency, and no names or emails of the users. Before the payment page opens, you give
+your account ID, the number of licenses and the currency, and no names or emails of the people who have the licenses. Before the payment page opens, you give
 your billing country and, for a company in the EU, an optional EU VAT ID. The account service saves
 them on your Stripe customer, because they decide the VAT. When the VAT ID is of an EU country other
 than Poland, the account service first sends only that VAT ID to the EU VAT check service (VIES,
@@ -1456,7 +1465,7 @@ Billing is off, and Stripe receives nothing, when the account service has no Str
 When a server plan or a license starts or ends, when you cancel or resume its renewal, and when a
 payment for it succeeds, fails, or goes back (a refund or a dispute), the account service sends one
 message to a private Discord channel of the OpenBot team, through a Discord webhook. The message has
-your account email, the plan or the license tier and its number of users, the billing period, the
+your account email, the plan or the license tier and its number of licenses, the billing period, the
 currency, and the list amount or the amount of the payment. For a custom server, messages about the
 subscription also include the full server ID, location, hardware, and storage. Other purchase
 messages omit the server ID. When you give a reason or a comment for the cancel, in OpenBot or in the Customer Portal, the

@@ -562,6 +562,13 @@ export const messages = {
   "mobile.server.members.linkHint": "Bagikan tautan sekali pakai untuk mengundang seseorang ke server ini.",
   "mobile.server.members.updateFailed": "Gagal memperbarui anggota ini. Coba lagi.",
   "mobile.server.members.limitCount": { other: "{count} dari {limit} anggota" },
+  "mobile.server.members.freePlaces": { other: "{count} dari {limit} slot gratis terpakai" },
+  "mobile.server.members.freePlacesFull": {
+    other: "Semua {count} slot gratis sudah terpakai. Orang baru hanya dapat bergabung dengan lisensi.",
+  },
+  "mobile.server.members.licensed": "Lisensi OpenBot",
+  "mobile.server.members.licensedCredits": { other: "{amount} kredit per bulan" },
+  "mobile.server.members.licensedPlace": "Tidak memakai slot gratis server",
   "mobile.server.members.loadFailedTitle": "Gagal memuat anggota",
   "mobile.server.members.empty": "Tidak ada anggota.",
   "mobile.server.members.loading": "Memuat anggota…",

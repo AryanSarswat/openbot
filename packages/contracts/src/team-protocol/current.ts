@@ -261,6 +261,7 @@ import { MCP_SIGN_IN_CAPABILITY } from "./mcp-sign-in-v1";
 import { MEDIA_APPROVAL_CHOICE_CAPABILITY } from "./media-approval-choice-v1";
 import { MEDIA_APPROVAL_CREDITS_CAPABILITY } from "./media-approval-credits-v1";
 import { MEMBER_ACCOUNT_USAGE_CAPABILITY } from "./member-account-usage-v1";
+import { MEMBER_LICENSED_CAPABILITY } from "./member-licensed-v1";
 import { MEMBER_MESSAGE_STATS_CAPABILITY } from "./member-message-stats-v1";
 import { TEAM_MEMORY_CHANGES_CAPABILITY } from "./memory-changes-v1";
 import { MEMORY_REVIEW_CAPABILITY } from "./memory-review-v1";
@@ -676,6 +677,7 @@ export {
   MCP_SIGN_IN_CAPABILITY,
   MEDIA_APPROVAL_CHOICE_CAPABILITY,
   MEDIA_APPROVAL_CREDITS_CAPABILITY,
+  MEMBER_LICENSED_CAPABILITY,
   MEMBER_MESSAGE_STATS_CAPABILITY,
   MEMORY_REVIEW_CAPABILITY,
   MESSAGE_DELETE_CAPABILITY,
@@ -1379,6 +1381,7 @@ const TEAM_CAPABILITY_REGISTRY = [
   [STUDIO_APPS_CAPABILITY, V10],
   [MESSAGE_ATTACHMENTS_CAPABILITY, V10],
   [CHANNEL_TASK_WAITS_V4_CAPABILITY, V10],
+  [MEMBER_LICENSED_CAPABILITY, V10],
 ] as const satisfies readonly (readonly [string, TeamCapabilityPlacement])[];
 
 export const TEAM_CURRENT_CAPABILITIES = TEAM_CAPABILITY_REGISTRY.map(([capability]) => capability);
@@ -1396,6 +1399,7 @@ export const TEAM_CLIENT_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string
   MCP_LINK_CHECK_CAPABILITY,
   SKILL_LONG_LISTS_CAPABILITY,
   CHANNEL_TASK_WAITS_V4_CAPABILITY,
+  MEMBER_LICENSED_CAPABILITY,
 ]);
 export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
   OUTLOOK_MCP_CAPABILITY,
@@ -1403,6 +1407,7 @@ export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>(
   STUDIO_APPS_CAPABILITY,
   EMAIL_ORDER_CAPABILITY,
   AGENT_QUIET_START_CAPABILITY,
+  WORKFLOWS_MEDIA_CLIPS_CAPABILITY,
 ]);
 export const TEAM_HOST_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CURRENT_CAPABILITIES.filter(
   (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability),

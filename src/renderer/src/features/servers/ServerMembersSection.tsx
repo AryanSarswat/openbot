@@ -51,6 +51,7 @@ import {
   Trash2,
   UserRound,
 } from "@openbot/ui";
+import { LicensedMark } from "@openbot/ui/features/account/LicensedMark";
 import { formatMinorMoney } from "@openbot/ui/features/billing/money";
 import { MemberRoleMenu } from "@openbot/ui/features/servers/ServerRoles";
 import { teamMemberName } from "@openbot/ui/features/team/TeamPersonAvatar";
@@ -106,9 +107,11 @@ interface ServerMembersSection {
   resetForServer(): void;
 }
 
-function filledLicense(state: LicenseState): { license: License; used: number } | null {
-  const { license, used } = state;
-  return license && isOpenBillingStatus(license.status) && used >= license.users ? { license, used } : null;
+interface LicensedStep {
+  email: string;
+  license: License;
+  assigned: number;
+  error: string | null;
 }
 
 export function createServerMembersSection(
@@ -133,12 +136,7 @@ export function createServerMembersSection(
     offerRemoteDesktopSetup: false,
   });
   const [now, setNow] = createSignal(Date.now());
-  const [licenseStep, setLicenseStep] = createSignal<{
-    license: License;
-    used: number;
-    link: boolean;
-    error: string | null;
-  } | null>(null);
+  const [licensedStep, setLicensedStep] = createSignal<LicensedStep | null>(null);
   let inviteLinkInput: HTMLInputElement | undefined;
   let inviteEmailInput: HTMLInputElement | undefined;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -178,12 +176,14 @@ export function createServerMembersSection(
     );
   const activeMembers = createMemo(() => props.members.filter((member) => !member.disabled));
   const memberLimit = () => (permanentSupported() ? (props.server.memberLimit ?? DEFAULT_TEAM_MEMBER_LIMIT) : null);
+  const licensedIsExtra = () => props.server.freeMemberLimit !== undefined;
+  const freeMembers = createMemo(() => activeMembers().filter((member) => member.licensed !== true));
   const membersFull = () => {
+    if (props.server.freeMemberLimit !== undefined) return freeMembers().length >= props.server.freeMemberLimit;
     const limit = memberLimit();
     return limit !== null && activeMembers().length >= limit;
   };
-  const inviteBlocked = () =>
-    membersFull() && !(props.server.licenseRaisesMemberLimit === true && props.license !== undefined);
+  const inviteBlocked = () => membersFull() && !licensedIsExtra();
   const ownerNeedsPlan = createMemo(
     () =>
       shown() &&
@@ -199,23 +199,6 @@ export function createServerMembersSection(
     shown,
     blocked: ownerNeedsPlan,
   });
-  const [licenseFull, setLicenseFull] = createSignal(false);
-  createEffect(
-    () => (ownerNeedsPlan() ? props.license : undefined),
-    (calls) => {
-      let current = true;
-      setLicenseFull(false);
-      calls?.getState().then(
-        (state) => {
-          if (current) setLicenseFull(filledLicense(state) !== null);
-        },
-        () => undefined,
-      );
-      return () => {
-        current = false;
-      };
-    },
-  );
   const fullText = () => {
     const count = memberLimit() ?? DEFAULT_TEAM_MEMBER_LIMIT;
     if (props.server.planRaisesMemberLimit !== true) return t("server.invite.full", { count });
@@ -224,7 +207,7 @@ export function createServerMembersSection(
       : t("server.invite.planFullAskOwner", { count });
   };
   createEffect(
-    () => inviteBlocked() && canManage(),
+    () => membersFull() && canManage(),
     (full) => {
       if (full) desktopAnalytics.track("limit_reached", { kind: "members", action: "shown" });
     },
@@ -237,8 +220,10 @@ export function createServerMembersSection(
       role: panels.invite.role,
     });
   const membersCount = () => {
+    if (props.server.freeMemberLimit !== undefined && canManage())
+      return t("server.members.freePlaces", { count: freeMembers().length, limit: props.server.freeMemberLimit });
     const count = activeMembers().length;
-    const limit = memberLimit();
+    const limit = licensedIsExtra() ? null : memberLimit();
     return limit === null ? t("server.members.count", { count }) : t("server.members.limitCount", { count, limit });
   };
   const inactiveLegacyMembers = createMemo(() =>
@@ -327,17 +312,18 @@ export function createServerMembersSection(
     }, duration);
   }
 
-  async function fullLicense(email: string | null): Promise<{ license: License; used: number } | null> {
+  async function licensedOffer(email: string): Promise<LicensedStep | null> {
     const calls = props.license;
-    if (!calls || (props.server.role !== "owner" && props.server.licenseRaisesMemberLimit !== true)) return null;
+    if (!calls || !licensedIsExtra() || props.server.role !== "owner") return null;
     const state = await calls.getState().catch(() => null);
-    const full = state && filledLicense(state);
-    if (!full) return null;
-    if (email && state.users.some((user) => normalizeEmailAddress(user.email) === email)) return null;
-    return full;
+    const license = state?.license;
+    if (!license || !isOpenBillingStatus(license.status)) return null;
+    if (state.users.some((user) => normalizeEmailAddress(user.email) === email)) return null;
+    const assigned = state.users.length;
+    return assigned < license.users || membersFull() ? { email, license, assigned, error: null } : null;
   }
 
-  async function createInvite(licenseChecked = false): Promise<void> {
+  async function createInvite(licensedChecked = false): Promise<void> {
     const serverId = props.server.id;
     const email = panels.invite.mode === "email" ? normalizeEmailAddress(panels.invite.email) : null;
     if (panels.invite.mode === "email" && !email) {
@@ -346,14 +332,14 @@ export function createServerMembersSection(
       });
       return;
     }
-    if (!licenseChecked) {
-      const check: { full: { license: License; used: number } | null } = { full: null };
+    if (email && !licensedChecked) {
+      const check: { offer: LicensedStep | null } = { offer: null };
       await run("invite", async () => {
-        check.full = await fullLicense(email);
+        check.offer = await licensedOffer(email);
       });
       if (props.server.id !== serverId) return;
-      if (check.full) {
-        setLicenseStep({ ...check.full, link: email === null, error: null });
+      if (check.offer) {
+        setLicensedStep(check.offer);
         desktopAnalytics.track("limit_reached", { kind: "license_users", action: "shown", role: panels.invite.role });
         return;
       }
@@ -409,7 +395,7 @@ export function createServerMembersSection(
       state.members.roleChange = null;
       state.members.revokeInviteId = null;
     });
-    setLicenseStep(null);
+    setLicensedStep(null);
     resetInviteLink();
   }
 
@@ -448,7 +434,7 @@ export function createServerMembersSection(
             title={
               <span class="server-settings-members-title">
                 {t("server.members.title")}
-                <Badge variant={membersFull() ? "warning-light" : "secondary"}>{membersCount()}</Badge>
+                <Badge variant={canManage() && membersFull() ? "warning-light" : "secondary"}>{membersCount()}</Badge>
               </span>
             }
             actions={
@@ -708,18 +694,16 @@ export function createServerMembersSection(
                 {t("server.invite.permaHint")}
               </Text>
             </Show>
+            <Show when={licensedIsExtra() && membersFull()}>
+              <Text variant="caption" tone="muted" class="server-settings-invite-hint">
+                {t("server.invite.freePlacesFull", { count: props.server.freeMemberLimit ?? 0 })}
+              </Text>
+            </Show>
             <Show when={inviteBlocked()}>
               <div class="server-settings-invite-full">
-                <div class="server-settings-invite-full-text">
-                  <Text variant="caption" tone="muted">
-                    {fullText()}
-                  </Text>
-                  <Show when={licenseFull()}>
-                    <Text variant="caption" tone="muted">
-                      {t("server.invite.planFullLicense")}
-                    </Text>
-                  </Show>
-                </div>
+                <Text variant="caption" tone="muted">
+                  {fullText()}
+                </Text>
                 <Show when={planUpgrade.available()}>
                   <Button
                     size="sm"
@@ -789,7 +773,12 @@ export function createServerMembersSection(
     return (
       <Item class="server-settings-member-row" data-disabled={member.disabled ? "" : undefined}>
         <ItemContent>
-          <ItemTitle>{teamMemberName(member)}</ItemTitle>
+          <ItemTitle>
+            {teamMemberName(member)}
+            <Show when={member.licensed}>
+              <LicensedMark />
+            </Show>
+          </ItemTitle>
           <ItemDescription class="server-settings-member-meta">{member.email ?? member.username}</ItemDescription>
         </ItemContent>
         <ItemActions class="server-settings-member-actions">
@@ -927,7 +916,7 @@ export function createServerMembersSection(
         <RemoveDialog />
         <RoleDialog />
         <RevokeInviteDialog />
-        <LicenseUserDialog />
+        <LicensedInviteDialog />
         <planUpgrade.Dialog />
       </>
     );
@@ -1029,23 +1018,38 @@ export function createServerMembersSection(
     );
   }
 
-  function LicenseUserDialog() {
+  function LicensedInviteDialog() {
     const { errorMessage } = useText();
     return (
-      <Show when={licenseStep()}>
+      <Show when={licensedStep()}>
         {(step) => {
           const plan = () => licensePlanOf(step().license);
-          const toTeam = () => plan().tier !== "team";
-          const next = () => Math.max(step().license.users, step().used) + 1;
-          const users = () => (toTeam() ? Math.max(LICENSE_INCLUDED_USERS, next()) : next());
-          const price = () =>
-            users() > LICENSE_MAX_USERS
-              ? null
-              : licenseMonthlyAmount(
-                  toTeam() ? { ...plan(), tier: "team" } : plan(),
-                  users(),
-                  step().license.currency,
-                ) - step().license.amount;
+          const seatFree = () => step().assigned < step().license.users;
+          const toTeam = () => !seatFree() && plan().tier !== "team";
+          const seats = () => {
+            if (seatFree()) return step().license.users;
+            const next = Math.max(step().license.users, step().assigned) + 1;
+            return toTeam() ? Math.max(LICENSE_INCLUDED_USERS, next) : next;
+          };
+          const tooMany = () => seats() > LICENSE_MAX_USERS;
+          const description = () => {
+            const { email, license } = step();
+            if (seatFree()) return t("billing.license.invite.seatFree", { email });
+            if (tooMany()) return t("billing.license.invite.max", { count: LICENSE_MAX_USERS });
+            const amount =
+              licenseMonthlyAmount(toTeam() ? { ...plan(), tier: "team" } : plan(), seats(), license.currency) -
+              license.amount;
+            const price = formatMinorMoney(format, amount, license.currency);
+            return toTeam()
+              ? t("billing.license.invite.oneUser", { users: format.number(seats()), price })
+              : t("billing.license.invite.description", { price });
+          };
+          const confirmLabel = () => {
+            if (seatFree()) return t("billing.license.invite.assign");
+            if (tooMany()) return t("billing.license.contact.action");
+            return toTeam() ? t("billing.license.invite.confirmTeam") : t("billing.license.invite.confirm");
+          };
+          const error = () => step().error ?? undefined;
           return (
             <ConfirmDialog
               open
@@ -1054,48 +1058,24 @@ export function createServerMembersSection(
               icon={<UserRound />}
               pending={busy() === "invite"}
               title={t("billing.license.invite.title")}
-              description={
-                <Show when={price()} fallback={t("billing.license.invite.max", { count: LICENSE_MAX_USERS })}>
-                  {(amount) => {
-                    const money = formatMinorMoney(format, amount(), step().license.currency);
-                    if (toTeam())
-                      return t(step().link ? "billing.license.invite.linkOneUser" : "billing.license.invite.oneUser", {
-                        users: format.number(users()),
-                        price: money,
-                      });
-                    return step().link
-                      ? t("billing.license.invite.linkDescription", { price: money })
-                      : t("billing.license.invite.description", { price: money });
-                  }}
-                </Show>
-              }
-              confirmLabel={
-                price() === null
-                  ? t("billing.license.contact.action")
-                  : toTeam()
-                    ? t("billing.license.invite.confirmTeam")
-                    : t("billing.license.invite.confirm")
-              }
-              {...(step().link
-                ? {
-                    children: t("billing.license.invite.linkNote"),
-                    secondaryLabel: t("billing.license.invite.linkOnly"),
-                    onSecondary: () => {
-                      setLicenseStep(null);
-                      desktopAnalytics.track("limit_reached", { kind: "license_users", action: "link_only" });
-                      void createInvite(true);
-                    },
-                  }
-                : {})}
-              error={step().error ?? undefined}
+              description={description()}
+              confirmLabel={confirmLabel()}
+              secondaryLabel={t("billing.license.invite.only")}
+              onSecondary={() => {
+                setLicensedStep(null);
+                desktopAnalytics.track("limit_reached", { kind: "license_users", action: "invite_only" });
+                void createInvite(true);
+              }}
+              error={error()}
               onCancel={() => {
-                setLicenseStep(null);
+                setLicensedStep(null);
                 desktopAnalytics.track("limit_reached", { kind: "license_users", action: "dismissed" });
               }}
               onConfirm={async () => {
                 const calls = props.license;
-                if (price() === null) {
-                  setLicenseStep(null);
+                if (!calls) return;
+                if (tooMany()) {
+                  setLicensedStep(null);
                   desktopAnalytics.track("limit_reached", { kind: "license_users", action: "contact_clicked" });
                   desktopAnalytics.track("sales_contact_clicked", { entry_point: "members" });
                   props.onContactUs?.();
@@ -1103,26 +1083,59 @@ export function createServerMembersSection(
                 }
                 desktopAnalytics.track("limit_reached", { kind: "license_users", action: "confirmed" });
                 const serverId = props.server.id;
-                if (calls) {
-                  const action = toTeam() ? "plan_change_requested" : "users_change_requested";
+                const { email, license } = step();
+                const failure: { error: unknown } = { error: null };
+                const change = async (
+                  action: "plan_change_requested" | "users_change_requested" | "seat_assigned",
+                  request: () => Promise<LicenseState>,
+                ) => {
+                  const direction = action === "seat_assigned" ? {} : ({ direction: "up" } as const);
                   try {
-                    if (toTeam()) await calls.changePlan({ interval: plan().interval, users: users() });
-                    else await calls.setUsers({ users: users() });
-                    desktopAnalytics.track("license_action", { action, result: "succeeded", direction: "up" });
+                    const state = await request();
+                    desktopAnalytics.track("license_action", { action, result: "succeeded", ...direction });
+                    return state;
                   } catch (error) {
                     desktopAnalytics.track("license_action", {
                       action,
                       result: "failed",
-                      direction: "up",
                       failure_code: "update_failed",
+                      ...direction,
                     });
-                    if (props.server.id !== serverId) return;
-                    setLicenseStep({ ...step(), error: errorMessage(error, t("billing.license.actionFailed")) });
-                    return;
+                    throw error;
                   }
-                }
+                };
+                await run("invite", async () => {
+                  try {
+                    if (!seatFree()) {
+                      const users = seats();
+                      const interval = plan().interval;
+                      const state = toTeam()
+                        ? await change("plan_change_requested", () => calls.changePlan({ interval, users }))
+                        : await change("users_change_requested", () => calls.setUsers({ users }));
+                      if (licensedStep())
+                        setLicensedStep({
+                          email,
+                          license: state.license ?? { ...license, users },
+                          assigned: state.users.length,
+                          error: null,
+                        });
+                    }
+                    await change("seat_assigned", () => calls.changeSeat({ action: "assign", email }));
+                  } catch (error) {
+                    failure.error = error;
+                  }
+                });
                 if (props.server.id !== serverId) return;
-                setLicenseStep(null);
+                if (failure.error) {
+                  const current = licensedStep();
+                  if (current)
+                    setLicensedStep({
+                      ...current,
+                      error: errorMessage(failure.error, t("billing.license.actionFailed")),
+                    });
+                  return;
+                }
+                setLicensedStep(null);
                 await createInvite(true);
               }}
             />

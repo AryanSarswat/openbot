@@ -446,6 +446,11 @@ export const messages = {
   "mobile.server.members.limitCount": {
     other: "{count} / {limit} 位成員",
   },
+  "mobile.server.members.freePlaces": { other: "已使用 {count} / {limit} 個免費成員名額" },
+  "mobile.server.members.freePlacesFull": { other: "{count} 個免費成員名額已全部用完。新成員只有擁有許可證才能加入。" },
+  "mobile.server.members.licensed": "OpenBot 許可證",
+  "mobile.server.members.licensedCredits": { other: "每月 {amount} 點數" },
+  "mobile.server.members.licensedPlace": "不佔用伺服器的免費成員名額",
   "mobile.server.members.loadFailedTitle": "無法載入成員",
   "mobile.server.members.empty": "暫無成員。",
   "mobile.server.members.loading": "成員載入中…",

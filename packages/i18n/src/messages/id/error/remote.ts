@@ -219,8 +219,8 @@ export const messages = {
   "error.remote.directoryTimeout": "Layanan OpenBot tidak merespons tepat waktu. Coba lagi.",
   "error.remote.inviteAlreadyUsed": "Undangan ini sudah digunakan. Minta undangan baru.",
   "error.remote.inviteNotFound": "Undangan ini tidak ada atau sudah kedaluwarsa. Minta undangan baru.",
-  "error.remote.licenseUsersFull":
-    "Semua tempat pengguna di lisensi pemilik server sudah terisi. Minta pemilik menambahkan pengguna ke lisensi.",
+  "error.remote.freePlacesUsed":
+    "Semua slot gratis di server ini sudah terpakai. Pemilik dapat mengosongkan slot atau memberikan lisensi kepada seseorang.",
   "error.remote.memberLimitReached": "Host ini telah mencapai batas anggota. Minta pemilik menyediakan tempat.",
   "error.remote.hostNotRegistered": "Host ini sudah tidak terdaftar di layanan OpenBot.",
   "error.remote.membershipEnded": "Anda bukan lagi anggota host ini. Minta undangan baru kepada pemilik.",

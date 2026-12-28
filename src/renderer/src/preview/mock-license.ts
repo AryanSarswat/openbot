@@ -13,10 +13,10 @@ const DAY = 24 * 60 * 60_000;
 
 export function previewLicenseUsers(): LicenseUser[] {
   return [
-    { name: "Ana Kowalska", email: "ana@example.com", servers: ["Office server", "Lab"], owner: true },
-    { name: "Jan Nowak", email: "jan@example.com", servers: ["Office server"], owner: false },
-    { name: null, email: "maria.silva@example.com", servers: ["Lab"], owner: false },
-    { name: "Kenji Sato", email: "kenji@example.com", servers: ["Office server", "Lab"], owner: false },
+    { name: "Ana Kowalska", email: "ana@example.com", servers: [], owner: true },
+    { name: null, email: "jan@example.com", servers: [], owner: false },
+    { name: null, email: "maria.silva@example.com", servers: [], owner: false },
+    { name: null, email: "kenji@example.com", servers: [], owner: false },
   ];
 }
 
@@ -66,6 +66,18 @@ export function createMockLicense(initial: Partial<LicenseState> = {}): LicenseD
       }
       license.users = request.users;
       license.amount = licenseMonthlyAmount(licensePlanOf(license), request.users, license.currency);
+      return structuredClone(state);
+    },
+    changeSeat: async (request) => {
+      const license = state.license;
+      if (!license) throw new Error(sourceText("error.billing.noLicense"));
+      const others = state.users.filter((user) => user.email !== request.email);
+      if (request.action === "assign") {
+        if (others.length >= license.users) throw new Error(sourceText("error.billing.licenseSeatsFull"));
+        others.push({ name: null, email: request.email, servers: [], owner: false });
+      }
+      state.users = others;
+      state.used = Math.max(1, others.length);
       return structuredClone(state);
     },
     changePlan: async (request) => {

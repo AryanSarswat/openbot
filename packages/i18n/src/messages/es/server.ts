@@ -116,8 +116,9 @@ export const messages = {
   "server.add.use.work": "Trabajo",
   "server.add.license.people": "Personas en el trabajo",
   "server.add.license.minimum": {
-    one: "{count} persona ya usa tus servidores, así que no puedes elegir menos.",
-    other: "{count} personas ya usan tus servidores, así que no puedes elegir menos.",
+    one: "Ahora hay {count} licencia asignada, así que no puedes elegir menos.",
+    many: "Ahora hay {count} licencias asignadas, así que no puedes elegir menos.",
+    other: "Ahora hay {count} licencias asignadas, así que no puedes elegir menos.",
   },
   "server.add.license.bundle": "Paquete −{percent}%",
   "server.add.license.included": "Incluye: {license}",
@@ -606,6 +607,7 @@ export const messages = {
   "server.members.limitCount": {
     other: "{count} de {limit} miembros",
   },
+  "server.members.freePlaces": { other: "{count} de {limit} plazas gratuitas en uso" },
   "server.members.search": "Buscar miembros",
   "server.members.noMatch": "Ningún miembro coincide con esta búsqueda.",
   "server.members.inactiveTitle": "Miembros inactivos",
@@ -683,13 +685,17 @@ export const messages = {
     other:
       "El plan de este servidor permite {count} miembros, incluido el propietario. Para invitar a más personas, cambia el plan en Facturación.",
   },
+  "server.invite.freePlacesFull": {
+    one: "La única plaza gratuita ({count}) está en uso. Una persona nueva necesita una licencia para unirse. Puedes comprarla en Ajustes > Facturación.",
+    many: "Las {count} plazas gratuitas están en uso. Una persona nueva necesita una licencia para unirse. Puedes comprarla en Ajustes > Facturación.",
+    other:
+      "Las {count} plazas gratuitas están en uso. Una persona nueva necesita una licencia para unirse. Puedes comprarla en Ajustes > Facturación.",
+  },
   "server.invite.planFullAskOwner": {
     one: "El plan de este servidor permite {count} miembro, incluido el propietario. Para invitar a más personas, pide al propietario que cambie el plan.",
     other:
       "El plan de este servidor permite {count} miembros, incluido el propietario. Para invitar a más personas, pide al propietario que cambie el plan.",
   },
-  "server.invite.planFullLicense":
-    "Tu licencia no tiene usuarios libres, así que una persona nueva también añade 1 usuario a tu licencia.",
   "server.invite.qrLabel": "Código QR de invitación",
   "server.invite.qrDescription": "Escanea este código en OpenBot Mobile para unirte a este servidor.",
   "server.invite.accepted": "Invitación aceptada",

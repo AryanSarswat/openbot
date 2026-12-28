@@ -112,7 +112,9 @@ export const messages = {
   "server.add.use.personal": "個人",
   "server.add.use.work": "業務",
   "server.add.license.people": "業務で使う人数",
-  "server.add.license.minimum": { other: "現在 {count} 人がサーバーを使っているため、これより少なくは選べません。" },
+  "server.add.license.minimum": {
+    other: "現在 {count} 件のライセンスが割り当て済みのため、これより少なくは選べません。",
+  },
   "server.add.license.bundle": "セット −{percent}%",
   "server.add.license.included": "{license}付き",
   "server.add.license.includedTrial": "{license}付き（{date}まで無料）",
@@ -583,6 +585,7 @@ export const messages = {
   "server.members.title": "サーバーのメンバー",
   "server.members.count": { other: "{count} 人のメンバー" },
   "server.members.limitCount": { other: "メンバー {count} / {limit} 人" },
+  "server.members.freePlaces": { other: "無料メンバー枠 {count} / {limit} を使用中" },
   "server.members.search": "メンバーを検索",
   "server.members.noMatch": "この検索に一致するメンバーはいません。",
   "server.members.inactiveTitle": "非アクティブなメンバー",
@@ -657,12 +660,14 @@ export const messages = {
     other:
       "このサーバーのプランのメンバー数は、オーナーを含めて {count} 人までです。さらに招待するには、「お支払い」でプランを変更してください。",
   },
+  "server.invite.freePlacesFull": {
+    other:
+      "無料メンバー枠 {count} 人分はすべて使用中です。新しい人が参加するにはライセンスが必要です。設定 > お支払い で購入できます。",
+  },
   "server.invite.planFullAskOwner": {
     other:
       "このサーバーのプランのメンバー数は、オーナーを含めて {count} 人までです。さらに招待するには、オーナーにプランの変更を依頼してください。",
   },
-  "server.invite.planFullLicense":
-    "ライセンスのユーザーに空きがないため、新しい人を招待するとライセンスにもユーザーが 1 人追加されます。",
   "server.invite.qrLabel": "招待の QR コード",
   "server.invite.qrDescription": "OpenBot Mobile でこのコードをスキャンすると、このサーバーに参加できます。",
   "server.invite.accepted": "招待が承諾されました",

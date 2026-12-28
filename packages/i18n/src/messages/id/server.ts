@@ -177,7 +177,7 @@ export const messages = {
   "server.add.use.work": "Kerja",
   "server.add.license.people": "Orang di tempat kerja",
   "server.add.license.minimum": {
-    other: "Saat ini {count} orang menggunakan server Anda. Anda tidak dapat memilih jumlah yang lebih sedikit.",
+    other: "Saat ini {count} lisensi sudah diberikan. Anda tidak dapat memilih jumlah yang lebih sedikit.",
   },
   "server.add.license.bundle": "Paket gabungan −{percent}%",
   "server.add.license.included": "Termasuk {license}",
@@ -704,6 +704,7 @@ export const messages = {
   "server.members.title": "Anggota server",
   "server.members.count": { other: "{count} anggota" },
   "server.members.limitCount": { other: "{count} dari {limit} anggota" },
+  "server.members.freePlaces": { other: "{count} dari {limit} slot gratis terpakai" },
   "server.members.search": "Cari anggota",
   "server.members.noMatch": "Tidak ada anggota yang cocok dengan pencarian ini.",
   "server.members.inactiveTitle": "Anggota tidak aktif",
@@ -805,12 +806,14 @@ export const messages = {
     other:
       "Paket server ini mengizinkan {count} anggota, termasuk pemilik. Untuk mengundang lebih banyak orang, ganti paket di Tagihan.",
   },
+  "server.invite.freePlacesFull": {
+    other:
+      "Semua {count} slot gratis sudah terpakai. Orang baru memerlukan lisensi untuk bergabung. Anda dapat membelinya di Pengaturan > Tagihan.",
+  },
   "server.invite.planFullAskOwner": {
     other:
       "Paket server ini mengizinkan {count} anggota, termasuk pemilik. Untuk mengundang lebih banyak orang, minta pemilik mengganti paket.",
   },
-  "server.invite.planFullLicense":
-    "Lisensi Anda tidak punya pengguna kosong, jadi orang baru juga menambahkan 1 pengguna ke lisensi Anda.",
   "server.invite.qrLabel": "Kode QR undangan",
   "server.invite.qrDescription": "Pindai kode ini di OpenBot Mobile untuk bergabung ke server ini.",
   "server.invite.accepted": "Undangan diterima",

@@ -1,5 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { Typography } from "heroui-native";
+import { View } from "react-native";
 import { HeaderAddAction } from "@/features/servers/components/header-add-action";
 import { ServerLoadFailedView } from "@/features/servers/components/server-load-failed-view";
 import { SERVER_ROLE_LABEL_KEYS } from "@/features/servers/model/server-role";
@@ -11,6 +12,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "@/features/settings/components/settings-content";
+import { LicensedStar } from "@/shared/components/licensed-star";
 import { ProfileAvatar } from "@/shared/components/profile-avatar";
 import { RetryLine } from "@/shared/components/states/state-views";
 import { useText } from "@/shared/lib/text";
@@ -18,8 +20,18 @@ import { useText } from "@/shared/lib/text";
 export function ServerMembersScreen() {
   const { t, errorMessage } = useText();
   const { serverId } = useLocalSearchParams<{ serverId: string }>();
-  const { server, canManage, members, invites, activeMembers, pendingInvites, memberLimit, refresh } =
-    useServerMembers(serverId);
+  const {
+    server,
+    canManage,
+    members,
+    invites,
+    activeMembers,
+    countedMembers,
+    pendingInvites,
+    memberLimit,
+    licensedIsExtra,
+    refresh,
+  } = useServerMembers(serverId);
   const roles = useServerRoles(serverId);
   if (!server)
     return (
@@ -53,8 +65,11 @@ export function ServerMembersScreen() {
       ) : null}
       <SettingsSection
         title={
-          activeMembers
-            ? t("mobile.server.members.limitCount", { count: activeMembers.length, limit: memberLimit })
+          countedMembers
+            ? t(licensedIsExtra ? "mobile.server.members.freePlaces" : "mobile.server.members.limitCount", {
+                count: countedMembers.length,
+                limit: memberLimit,
+              })
             : undefined
         }
       >
@@ -69,14 +84,16 @@ export function ServerMembersScreen() {
           const name = member.name || member.email;
           const self = member.membershipId === server.membershipId;
           const customRoles = member.role === "member" ? memberRoleNames(roles.list, member.membershipId) : [];
-          const role = customRoles.length > 0 ? customRoles.join(" · ") : t(SERVER_ROLE_LABEL_KEYS[member.role]);
+          const roleNames = customRoles.length > 0 ? customRoles : [t(SERVER_ROLE_LABEL_KEYS[member.role])];
+          const role = roleNames.join(" · ");
+          const spokenRole = member.licensed ? `${t("mobile.server.members.licensed")} · ${role}` : role;
           return (
             <SettingsRow
               key={member.membershipId}
               disclosure={false}
               leading={<ProfileAvatar name={name} size={36} />}
               trailing={label(role)}
-              accessibilityLabel={t("mobile.server.members.rowLabel", { name, role })}
+              accessibilityLabel={t("mobile.server.members.rowLabel", { name, role: spokenRole })}
               onPress={() =>
                 router.push({
                   pathname: "/server-settings/member",
@@ -84,9 +101,12 @@ export function ServerMembersScreen() {
                 })
               }
             >
-              <Typography.Paragraph numberOfLines={1}>
-                {self ? t("mobile.server.members.you", { name }) : name}
-              </Typography.Paragraph>
+              <View className="flex-row items-center gap-1.5">
+                <Typography.Paragraph numberOfLines={1} className="shrink">
+                  {self ? t("mobile.server.members.you", { name }) : name}
+                </Typography.Paragraph>
+                {member.licensed ? <LicensedStar /> : null}
+              </View>
             </SettingsRow>
           );
         })}

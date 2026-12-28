@@ -20,6 +20,7 @@ export function SettingsIdentityHeader({
   disabled = false,
   onNameChange,
   onNameSubmit,
+  nameMark,
   subtitle,
 }: {
   picture: ReactNode;
@@ -34,6 +35,7 @@ export function SettingsIdentityHeader({
   disabled?: boolean;
   onNameChange?: (value: string) => void;
   onNameSubmit?: () => void;
+  nameMark?: ReactNode;
   subtitle: ReactNode;
 }) {
   const foreground = useThemeColor("foreground");
@@ -81,6 +83,7 @@ export function SettingsIdentityHeader({
               onSubmitEditing={onNameSubmit}
               onChangeText={onNameChange}
             />
+            {editing ? null : nameMark}
             {editing ? null : (
               <Pressable accessible={false} hitSlop={12} disabled={disabled} onPress={() => nameInput.current?.focus()}>
                 <Pencil color={muted} size={16} />

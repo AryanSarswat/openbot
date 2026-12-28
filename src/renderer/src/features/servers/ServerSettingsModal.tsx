@@ -172,7 +172,7 @@ export interface ServerSettingsModalProps {
   onRotateHostKey?: (() => Promise<void>) | undefined;
   onStartNewServer?: (() => Promise<void>) | undefined;
   onCreateInvite: (input: { role: "admin" | "member"; email?: string; permanent?: boolean }) => Promise<InviteSummary>;
-  license?: Pick<LicenseCalls, "getState" | "setUsers" | "changePlan"> | undefined;
+  license?: Pick<LicenseCalls, "getState" | "setUsers" | "changePlan" | "changeSeat"> | undefined;
   planUpgrade?: ServerPlanUpgradeCalls | undefined;
   companySignIn?: CompanySignInCalls | undefined;
   ownerTransfer?: OwnerTransferCalls | undefined;

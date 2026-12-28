@@ -43,7 +43,12 @@ export function useServerMembers(serverId: string) {
   const now = Date.now();
   const activeMembers = members.data?.filter((member) => member.status === "active");
   const pendingInvites = invites.data?.filter((invite) => isPendingInvite(invite, now));
-  const memberLimit = server?.memberLimit ?? DEFAULT_TEAM_MEMBER_LIMIT;
+  const freeMemberLimit = server?.freeMemberLimit;
+  const memberLimit = freeMemberLimit ?? server?.memberLimit ?? DEFAULT_TEAM_MEMBER_LIMIT;
+  const countedMembers =
+    freeMemberLimit === undefined ? activeMembers : activeMembers?.filter((member) => !member.licensed);
+  const licensedIsExtra = freeMemberLimit !== undefined;
+  const placesFull = (countedMembers?.length ?? 0) >= memberLimit;
   return {
     server,
     teamDirectory,
@@ -53,7 +58,10 @@ export function useServerMembers(serverId: string) {
     activeMembers,
     pendingInvites,
     memberLimit,
-    membersFull: (activeMembers?.length ?? 0) >= memberLimit,
+    countedMembers,
+    licensedIsExtra,
+    freePlacesFull: licensedIsExtra && placesFull,
+    membersFull: !licensedIsExtra && placesFull,
     action,
     perform,
     refresh() {

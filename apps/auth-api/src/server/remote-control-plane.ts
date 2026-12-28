@@ -129,9 +129,8 @@ import {
   type EntitlementDatabases,
   getServerEntitlement,
   joinedServerPayersColumnsSql,
-  type OwnerLicense,
+  licensedUserIds,
   type OwnerLicenseJsonRow,
-  ownerLicenseForHost,
   ownerLicenseFromRows,
   ownerLicenseRows,
   SERVER_MEMBER_LIMIT_SQL,
@@ -423,23 +422,17 @@ function ownerTransferHosted(): RemoteControlPlaneError {
 function ownerTransferInvalid(): RemoteControlPlaneError {
   return new RemoteControlPlaneError(404, "owner_transfer_invalid", sourceText("error.remote.ownerTransferInvalid"));
 }
-const MEMBER_SEAT_AVAILABLE_SQL = `(
+const MEMBER_PLACE_AVAILABLE_SQL = `(
   EXISTS(SELECT 1 FROM remote_memberships WHERE host_id = ? AND user_id = ? AND status = 'active')
-  OR (SELECT COUNT(*) FROM remote_memberships WHERE host_id = ? AND status = 'active') < ?
-)`;
-const LICENSE_SEAT_AVAILABLE_SQL = `(
-  EXISTS(SELECT 1 FROM remote_memberships m JOIN remote_hosts h ON h.host_id = m.host_id
-          WHERE h.owner_user_id = ? AND m.user_id = ? AND m.status = 'active')
-  OR (SELECT COUNT(DISTINCT m.user_id) FROM remote_memberships m JOIN remote_hosts h ON h.host_id = m.host_id
-       WHERE h.owner_user_id = ? AND m.user_id <> ? AND m.status = 'active') + 1 < ?
+  OR ? IN (SELECT value FROM json_each(?))
+  OR (SELECT COUNT(*) FROM remote_memberships WHERE host_id = ? AND status = 'active'
+       AND user_id NOT IN (SELECT value FROM json_each(?))) < ?
 )`;
 
-interface MemberSeat {
+interface MemberPlace {
   readonly sql: string;
   readonly binds: readonly (string | number)[];
-  readonly limit: number;
-  readonly memberBinds: readonly (string | number)[] | null;
-  readonly licenseBinds: readonly (string | number)[] | null;
+  readonly limit: MemberLimit;
 }
 
 interface ServerMemberLimitRow {
@@ -448,8 +441,7 @@ interface ServerMemberLimitRow {
 
 interface MemberLimit {
   readonly limit: number;
-  readonly fromLicense: boolean;
-  readonly licenseRaises: boolean;
+  readonly licensedIsExtra: boolean;
 }
 
 const JOINED_NOW_SQL = `EXISTS(
@@ -691,39 +683,21 @@ export interface SqlCondition {
   binds: unknown[];
 }
 
-function largerPlanRaisesMemberLimit(
-  row: ListedHostRow,
-  plan: BillingEntitlement | null,
-  license: OwnerLicense | null,
-): boolean {
+function largerPlanRaisesMemberLimit(row: ListedHostRow, plan: BillingEntitlement | null): boolean {
   return (
-    plan !== null &&
-    plan.hosted &&
+    plan?.hosted === true &&
     plan.status === "active" &&
     !plan.cancelAtPeriodEnd &&
     row.custom_member_limit === null &&
     row.hosted_configuration === null &&
-    (license === null || license.users >= plan.memberLimit) &&
     BILLING_PLANS.some((larger) => larger.memberLimit > plan.memberLimit)
   );
 }
 
-function memberLimitFrom(
-  custom: ServerMemberLimitRow | null,
-  plan: BillingEntitlement | null,
-  license: OwnerLicense | null,
-): MemberLimit {
-  const below = (limit: number) => license !== null && license.users < limit;
-  if (custom) return { limit: custom.member_limit, fromLicense: false, licenseRaises: below(custom.member_limit) };
-  if (plan?.hosted) return { limit: plan.memberLimit, fromLicense: false, licenseRaises: below(plan.memberLimit) };
-  if (license?.entitled && license.users > (plan?.memberLimit ?? 0))
-    return { limit: license.users, fromLicense: true, licenseRaises: true };
-  const limit = plan?.memberLimit ?? DEFAULT_TEAM_MEMBER_LIMIT;
-  return {
-    limit,
-    fromLicense: false,
-    licenseRaises: below(limit) || (license?.entitled === true && plan !== null && license.users === limit),
-  };
+function memberLimitFrom(custom: ServerMemberLimitRow | null, plan: BillingEntitlement | null): MemberLimit {
+  if (custom) return { limit: custom.member_limit, licensedIsExtra: false };
+  if (plan?.hosted) return { limit: plan.memberLimit, licensedIsExtra: false };
+  return { limit: Math.max(plan?.memberLimit ?? 0, DEFAULT_TEAM_MEMBER_LIMIT), licensedIsExtra: true };
 }
 
 function keyHandoversStatement(database: D1Database, condition: SqlCondition): D1PreparedStatement {
@@ -1189,7 +1163,8 @@ function listedHost(row: ListedHostRow, now: number) {
   const license = ownerLicenseFromRows(newestFirst(row.owner_license_rows), now);
   const plan = serverEntitlementFromRows(newestFirst(row.server_entitlement_rows), now);
   const custom = row.custom_member_limit === null ? null : { member_limit: row.custom_member_limit };
-  const { limit, licenseRaises } = memberLimitFrom(custom, plan, license);
+  const { limit, licensedIsExtra } = memberLimitFrom(custom, plan);
+  const paidMembers = licensedIsExtra && license?.entitled ? license.users : 0;
   return {
     hostId: row.host_id,
     name: row.name,
@@ -1203,9 +1178,10 @@ function listedHost(row: ListedHostRow, now: number) {
     authEpoch: row.auth_epoch,
     membershipId: row.membership_id,
     role: row.role,
-    memberLimit: license ? Math.min(limit, license.users) : limit,
-    licenseRaisesMemberLimit: row.role === "owner" && licenseRaises,
-    planRaisesMemberLimit: largerPlanRaisesMemberLimit(row, plan, license),
+    memberLimit: limit + paidMembers,
+    ...(licensedIsExtra ? { freeMemberLimit: limit } : {}),
+    licenseRaisesMemberLimit: row.role === "owner" && licensedIsExtra,
+    planRaisesMemberLimit: largerPlanRaisesMemberLimit(row, plan),
     hosted: row.hosted_plan !== null,
     ...(row.hidden_at === null ? {} : { hidden: true as const }),
     ...(row.operator_host === null ? {} : { restartAvailable: false }),
@@ -3049,6 +3025,11 @@ export class RemoteControlPlane {
                 }>(),
             )).results ?? []);
       const byId = new Map(accounts.map((account) => [account.id, account]));
+      const licensed = yield* licensedUserIds(
+        dependencies.database,
+        rows.filter((row) => row.status === "active").map((row) => row.user_id),
+        dependencies.now(),
+      ).pipe(Effect.mapError(() => new RemoteOperationError({})));
       const members = rows.flatMap((membership) => {
         const account = byId.get(membership.user_id);
         return account ? [{ ...membership, ...account }] : [];
@@ -3062,6 +3043,7 @@ export class RemoteControlPlane {
         name: member.name,
         avatarUrl: member.avatar_url,
         chatColor: isAvatarColor(member.chat_color) ? member.chat_color : null,
+        ...(licensed.has(member.user_id) ? { licensed: true as const } : {}),
       }));
     },
     (operation) => operation.pipe(Effect.provide(this.#layer)),
@@ -3277,10 +3259,10 @@ export class RemoteControlPlane {
           role: existingMembership.role,
         };
       }
-      const memberSeat = yield* this.#memberSeat(invite.host_id, user.id);
-      yield* this.#requireMemberSeat(memberSeat);
+      const memberPlace = yield* this.#memberPlace(invite.host_id, user.id);
+      yield* this.#requireMemberPlace(memberPlace);
       const membershipId = crypto.randomUUID();
-      const seat = memberSeat.binds;
+      const seat = memberPlace.binds;
       const joinedId = existingMembership?.membership_id ?? membershipId;
       const joinedNow = [invite.host_id, user.id, joinedId, now] as const;
       const accepted = yield* remoteCall(() =>
@@ -3292,7 +3274,7 @@ export class RemoteControlPlane {
                  membership_id, host_id, user_id, role, status, created_at, updated_at
                ) SELECT ?, ?, ?, ?, 'active', ?, ?
                  FROM remote_invites
-                WHERE invite_id = ? AND revoked_at IS NULL AND expires_at > ? AND ${memberSeat.sql}
+                WHERE invite_id = ? AND revoked_at IS NULL AND expires_at > ? AND ${memberPlace.sql}
                   AND ${INVITE_STILL_GRANTED_SQL}
                ON CONFLICT(host_id, user_id) DO UPDATE SET
                  role = excluded.role, status = 'active', updated_at = excluded.updated_at, removed_at = NULL, hidden_at = NULL
@@ -3302,7 +3284,7 @@ export class RemoteControlPlane {
                ) SELECT ?, ?, ?, ?, 'active', ?, ?
                  FROM remote_invites
                 WHERE invite_id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?
-                  AND ${memberSeat.sql} AND ${INVITE_STILL_GRANTED_SQL}
+                  AND ${memberPlace.sql} AND ${INVITE_STILL_GRANTED_SQL}
                ON CONFLICT(host_id, user_id) DO UPDATE SET
                  role = excluded.role, status = 'active', updated_at = excluded.updated_at, removed_at = NULL, hidden_at = NULL
                 WHERE remote_memberships.status = 'revoked' AND remote_memberships.role <> 'owner'`,
@@ -3323,7 +3305,7 @@ export class RemoteControlPlane {
             ? writes.database
                 .prepare(
                   `UPDATE remote_invites SET use_count = use_count + 1
-                WHERE invite_id = ? AND revoked_at IS NULL AND expires_at > ? AND ${memberSeat.sql}
+                WHERE invite_id = ? AND revoked_at IS NULL AND expires_at > ? AND ${memberPlace.sql}
                   AND ${INVITE_STILL_GRANTED_SQL} AND ${JOINED_NOW_SQL}`,
                 )
                 .bind(invite.invite_id, now, ...seat, user.id, ...joinedNow)
@@ -3331,7 +3313,7 @@ export class RemoteControlPlane {
                 .prepare(
                   `UPDATE remote_invites SET used_at = ?
                 WHERE invite_id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?
-                  AND ${memberSeat.sql} AND ${INVITE_STILL_GRANTED_SQL} AND ${JOINED_NOW_SQL}`,
+                  AND ${memberPlace.sql} AND ${INVITE_STILL_GRANTED_SQL} AND ${JOINED_NOW_SQL}`,
                 )
                 .bind(now, invite.invite_id, now, ...seat, user.id, ...joinedNow),
           writes.database
@@ -3357,7 +3339,7 @@ export class RemoteControlPlane {
         if ((accepted[0]?.meta.changes ?? 0) === 0 && concurrent && concurrent.role !== "owner") {
           return { hostId: invite.host_id, membershipId: concurrent.membership_id, role: concurrent.role };
         }
-        yield* this.#requireMemberSeat(memberSeat);
+        yield* this.#requireMemberPlace(memberPlace);
         return yield* new RemoteControlPlaneError(409, "invite_already_used", "The invitation was already used.");
       }
       const membership = yield* remoteCall(() =>
@@ -3400,7 +3382,7 @@ export class RemoteControlPlane {
       );
       if (existing?.status === "active" || existing?.role === "owner") return "member";
       if (existing && !options.restore) return "removed";
-      const memberSeat = yield* this.#memberSeat(hostId, userId);
+      const memberPlace = yield* this.#memberPlace(hostId, userId);
       const now = dependencies.now();
       const membershipId = crypto.randomUUID();
       const joinedNow = [hostId, userId, existing?.membership_id ?? membershipId, now] as const;
@@ -3409,12 +3391,12 @@ export class RemoteControlPlane {
           writes.database
             .prepare(
               `INSERT INTO remote_memberships(membership_id, host_id, user_id, role, status, created_at, updated_at)
-               SELECT ?, ?, ?, 'member', 'active', ?, ? WHERE ${memberSeat.sql}
+               SELECT ?, ?, ?, 'member', 'active', ?, ? WHERE ${memberPlace.sql}
                ON CONFLICT(host_id, user_id) DO UPDATE SET
                  role = 'member', status = 'active', updated_at = excluded.updated_at, removed_at = NULL, hidden_at = NULL
                 WHERE remote_memberships.status = 'revoked' AND remote_memberships.role <> 'owner'`,
             )
-            .bind(membershipId, hostId, userId, now, now, ...memberSeat.binds),
+            .bind(membershipId, hostId, userId, now, now, ...memberPlace.binds),
           writes.database
             .prepare(
               `UPDATE remote_sessions SET ended_at = ? WHERE host_id = ? AND user_id = ? AND ended_at IS NULL
@@ -3513,9 +3495,9 @@ export class RemoteControlPlane {
       if (role !== "admin" && role !== "member") return yield* invalid("member role");
       if (input.revoke && input.reactivate) return yield* invalid("member status");
       const activating = !input.revoke && (input.reactivate === true || membership.status === "active");
-      const memberSeat = yield* this.#memberSeat(input.hostId, membership.user_id);
+      const memberPlace = yield* this.#memberPlace(input.hostId, membership.user_id);
       const reactivating = activating && membership.status !== "active";
-      if (reactivating) yield* this.#requireMemberSeat(memberSeat);
+      if (reactivating) yield* this.#requireMemberPlace(memberPlace);
       const removedAt = removedAtAfterChange({
         revoke: input.revoke === true,
         leave: leavingOwnMembership,
@@ -3542,7 +3524,7 @@ export class RemoteControlPlane {
           writes.database
             .prepare(
               `UPDATE remote_memberships SET ${guardsRole ? "role = ?, " : ""}status = ?, updated_at = ?, removed_at = ${removedAt}${reactivating ? ", hidden_at = NULL" : ""}
-            WHERE membership_id = ? AND status = ?${guardsRole ? " AND role = ?" : " AND role != 'owner'"}${activating ? ` AND ${memberSeat.sql}` : ""}`,
+            WHERE membership_id = ? AND status = ?${guardsRole ? " AND role = ?" : " AND role != 'owner'"}${activating ? ` AND ${memberPlace.sql}` : ""}`,
             )
             .bind(
               ...(guardsRole ? [role] : []),
@@ -3552,7 +3534,7 @@ export class RemoteControlPlane {
               input.membershipId,
               membership.status,
               ...(guardsRole ? [membership.role] : []),
-              ...(activating ? memberSeat.binds : []),
+              ...(activating ? memberPlace.binds : []),
             ),
           ...(closingInvites
             ? [
@@ -3617,8 +3599,8 @@ export class RemoteControlPlane {
           .first<Pick<RemoteMembershipRow, "role" | "status">>(),
       );
       if (activating && current?.status === membership.status && current.role === membership.role) {
-        yield* this.#requireMemberSeat(memberSeat);
-        return yield* memberLimitReached(memberSeat.limit);
+        yield* this.#requireMemberPlace(memberPlace);
+        return yield* memberLimitReached(memberPlace.limit);
       }
       if (current?.status === status && (!guardsRole || current.role === role)) return;
       return yield* new RemoteControlPlaneError(
@@ -4982,6 +4964,13 @@ export class RemoteControlPlane {
           WHERE h.owner_user_id = ? AND m.status = 'active'`,
         ownerUserId,
       );
+    },
+    (operation) => operation.pipe(Effect.provide(this.#layer)),
+  ).bind(this);
+
+  readonly accountLicenseChanged = Effect.fn("RemoteControlPlane.accountLicenseChanged")(
+    function* (this: RemoteControlPlane, userId: string): Effect.fn.Return<void, RemoteFailure, RemoteDependencies> {
+      yield* this.#serversChanged("SELECT ? AS user_id", userId);
     },
     (operation) => operation.pipe(Effect.provide(this.#layer)),
   ).bind(this);
@@ -6445,43 +6434,50 @@ export class RemoteControlPlane {
     return code;
   });
 
-  readonly #memberSeat = Effect.fn("RemoteControlPlane.memberSeat")(function* (
+  readonly #memberPlace = Effect.fn("RemoteControlPlane.memberPlace")(function* (
     this: RemoteControlPlane,
     hostId: string,
     userId: string,
-  ): Effect.fn.Return<MemberSeat, RemoteFailure, RemoteDependencies> {
-    const license = yield* this.#ownerLicense(hostId);
-    const { limit, fromLicense } = yield* this.#memberLimit(hostId, license);
-    const licenseBinds = license ? [license.ownerId, userId, license.ownerId, license.ownerId, license.users] : null;
-    if (fromLicense && licenseBinds) {
-      return { sql: LICENSE_SEAT_AVAILABLE_SQL, binds: licenseBinds, limit, memberBinds: null, licenseBinds };
-    }
-    const memberBinds = [hostId, userId, hostId, limit];
-    if (!licenseBinds) return { sql: MEMBER_SEAT_AVAILABLE_SQL, binds: memberBinds, limit, memberBinds, licenseBinds };
+  ): Effect.fn.Return<MemberPlace, RemoteFailure, RemoteDependencies> {
+    const limit = yield* this.#memberLimit(hostId);
+    const licensed = JSON.stringify(limit.licensedIsExtra ? [...(yield* this.#licensedPeople(hostId, userId))] : []);
     return {
-      sql: `(${MEMBER_SEAT_AVAILABLE_SQL} AND ${LICENSE_SEAT_AVAILABLE_SQL})`,
-      binds: [...memberBinds, ...licenseBinds],
+      sql: MEMBER_PLACE_AVAILABLE_SQL,
+      binds: [hostId, userId, userId, licensed, hostId, licensed, limit.limit],
       limit,
-      memberBinds,
-      licenseBinds,
     };
   });
 
-  readonly #requireMemberSeat = Effect.fn("RemoteControlPlane.requireMemberSeat")(function* (
+  readonly #licensedPeople = Effect.fn("RemoteControlPlane.licensedPeople")(function* (
+    hostId: string,
+    joiningUserId: string,
+  ): Effect.fn.Return<ReadonlySet<string>, RemoteFailure, RemoteDependencies> {
+    const dependencies = yield* RemoteDependencies;
+    const active = yield* remoteCall(() =>
+      hostTruthPrimary(dependencies, dependencies.database)
+        .prepare("SELECT user_id FROM remote_memberships WHERE host_id = ? AND status = 'active'")
+        .bind(hostId)
+        .all<{ user_id: string }>(),
+    );
+    return yield* licensedUserIds(
+      dependencies.database,
+      [joiningUserId, ...active.results.map((member) => member.user_id)],
+      dependencies.now(),
+    ).pipe(Effect.mapError(() => new RemoteOperationError({})));
+  });
+
+  readonly #requireMemberPlace = Effect.fn("RemoteControlPlane.requireMemberPlace")(function* (
     this: RemoteControlPlane,
-    seat: MemberSeat,
+    place: MemberPlace,
   ): Effect.fn.Return<void, RemoteFailure, RemoteDependencies> {
     const dependencies = yield* RemoteDependencies;
-    const available = yield* remoteCall(() =>
+    const row = yield* remoteCall(() =>
       hostTruthPrimary(dependencies, dependencies.database)
-        .prepare(
-          `SELECT ${seat.memberBinds ? MEMBER_SEAT_AVAILABLE_SQL : "1"} AS member, ${seat.licenseBinds ? LICENSE_SEAT_AVAILABLE_SQL : "1"} AS license`,
-        )
-        .bind(...(seat.memberBinds ?? []), ...(seat.licenseBinds ?? []))
-        .first<{ member: number; license: number }>(),
+        .prepare(`SELECT ${place.sql} AS available`)
+        .bind(...place.binds)
+        .first<{ available: number }>(),
     );
-    if (!available?.member) return yield* memberLimitReached(seat.limit);
-    if (!available.license) return yield* licenseUsersFull();
+    if (!row?.available) return yield* memberLimitReached(place.limit);
   });
 
   readonly #activeMembersChanged = Effect.fn("RemoteControlPlane.activeMembersChanged")(function* (
@@ -6576,20 +6572,9 @@ export class RemoteControlPlane {
     dependencies.schedule(delivery);
   });
 
-  readonly #ownerLicense = Effect.fn("RemoteControlPlane.ownerLicense")(function* (
-    this: RemoteControlPlane,
-    hostId: string,
-  ): Effect.fn.Return<OwnerLicense | null, RemoteFailure, RemoteDependencies> {
-    const dependencies = yield* RemoteDependencies;
-    return yield* ownerLicenseForHost(entitlementReads(dependencies), hostId, dependencies.now()).pipe(
-      Effect.mapError(() => new RemoteOperationError({})),
-    );
-  });
-
   readonly #memberLimit = Effect.fn("RemoteControlPlane.memberLimit")(function* (
     this: RemoteControlPlane,
     hostId: string,
-    license: OwnerLicense | null,
   ): Effect.fn.Return<MemberLimit, RemoteFailure, RemoteDependencies> {
     const dependencies = yield* RemoteDependencies;
     const custom = yield* remoteCall(() =>
@@ -6598,11 +6583,11 @@ export class RemoteControlPlane {
         .bind(hostId)
         .first<{ member_limit: number }>(),
     );
-    if (custom) return memberLimitFrom(custom, null, license);
+    if (custom) return memberLimitFrom(custom, null);
     const plan = yield* getServerEntitlement(entitlementReads(dependencies), hostId, dependencies.now()).pipe(
       Effect.mapError((error) => (error instanceof RemoteControlPlaneError ? error : new RemoteOperationError({}))),
     );
-    return memberLimitFrom(null, plan, license);
+    return memberLimitFrom(null, plan);
   });
 
   readonly #googleMcpDailyUnits = Effect.fn("RemoteControlPlane.googleMcpDailyUnits")(function* (
@@ -8306,8 +8291,12 @@ function telegramLinkInvalid(): RemoteControlPlaneError {
   return new RemoteControlPlaneError(404, "telegram_link_invalid", "The Telegram link is invalid or expired.");
 }
 
-function memberLimitReached(limit: number): RemoteControlPlaneError {
-  return new RemoteControlPlaneError(409, "member_limit_reached", `A host can have up to ${limit} members.`);
+function memberLimitReached({ limit, licensedIsExtra }: MemberLimit): RemoteControlPlaneError {
+  return new RemoteControlPlaneError(
+    409,
+    "member_limit_reached",
+    licensedIsExtra ? sourceText("error.remote.freePlacesUsed") : `A host can have up to ${limit} members.`,
+  );
 }
 
 function handoverConflict(): RemoteControlPlaneError {
@@ -8315,14 +8304,6 @@ function handoverConflict(): RemoteControlPlaneError {
     409,
     "host_key_handover_conflict",
     "The host key handover does not start at the current host key.",
-  );
-}
-
-function licenseUsersFull(): RemoteControlPlaneError {
-  return new RemoteControlPlaneError(
-    409,
-    "license_users_full",
-    "The owner's license has no free user. The owner can add users to the license.",
   );
 }
 

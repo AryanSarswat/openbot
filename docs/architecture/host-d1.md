@@ -421,7 +421,7 @@ Reads that stay on `hostD1` (the main D1), with the reason:
 | `remote-control-plane.ts`: `listHosts`, `listHostsWithTransfers`, `listMembers`, owner transfers | The host and member lists show a write of the same user (a new host, an invite, a removal, a transfer) at once. A 3-minute lag makes read-after-write worse. In `write` mode, `listMembers` can use a replica (see [Member list reads](#member-list-reads)). |
 | `billing-entitlement.ts`, `hosted-billing.ts`, `billing-service.ts` | Plan, storage and member limit decisions, and the billing state after a checkout. |
 | `credit-codes.ts`, `credit-service.ts`, `credit-spending.ts`, the credit media and Google apps credit services | Spend and redeem decisions. |
-| `license-service.ts` (`getState`) | `used` gates license seats, and the same state feeds the member and owner lists. |
+| `license-service.ts` (`getState`), `license-seats.ts` | The assigned seats gate the next seat, and a person must see a new seat at once. |
 | `account-deletion.ts` | The paid server counts block the deletion. |
 | `company-sign-in.ts` | SCIM and company sign-in decisions. |
 | `hosted-server-service.ts`, `hosted-pool-snapshot.ts`, the hosted site service and its cron cleanup | Lifecycle, pool and site decisions that write after the read. |
@@ -707,10 +707,11 @@ These statements read one database now. The host part reads `dependencies.hosts`
 | `remote-control-plane.ts` | `incomingOwnerTransfers`, `acceptOwnerTransfer`, `#ownerTransfer`, the transfers of `listHostsWithTransfers` | `remote_owner_transfers`, `remote_hosts` | `users` | The transfer read has no sender columns. `ownerTransferRows` reads the senders in one `users` read and drops a transfer whose sender is gone. No read when there are no transfers. |
 | `remote-control-plane.ts` | `listMembers` | `remote_memberships` | `users` | The memberships, then one `users` read. A membership whose user is gone is dropped, as the inner join did. |
 | `billing-entitlement.ts` | `getServerEntitlement` | `remote_hosts`, `hosted_servers`, `remote_owner_transfers`, server member limits | `licenses`, `billing_subscriptions` | The payers read and the payments read run in parallel. `serverEntitlementRows` keeps a subscription when the host exists and the payer is the owner or an accepted transfer sender, or when the payer is the hosted owner. |
-| `billing-entitlement.ts` | `accountHasServerPlan`, `ownerLicenseForHost` | `hosted_servers`, `remote_hosts` | `billing_subscriptions`, `licenses` | `accountHasServerPlan`: two reads in parallel. `ownerLicenseForHost`: the host owner, then the owner licenses. |
+| `billing-entitlement.ts` | `accountHasServerPlan` | `hosted_servers` | `billing_subscriptions` | Two reads in parallel. |
+| `remote-control-plane.ts` | `#licensedPeople`, `listMembers` | `remote_memberships` | `users`, `license_seats`, `licenses` | The active members on the host database, then `licensedUserIds` on the main D1 with `json_each`. No read when licensed members are not extra. |
 | `credit-spending.ts` | `spendAccess` | `remote_memberships`, `remote_hosts` | `users` | The host check and the account check run in parallel. The host check also decides if a server can use the owner's paid credits. A server wallet makes only the host check. |
 | `credit-codes.ts`, `credit-service.ts` | `redeemCreditCode`, `#fulfil` | `remote_memberships` | `users` | The account read and the membership read run in parallel. No membership read without a server. |
-| `license-service.ts` | `getState` (`licenseUserRows`, `licenseCoverageRows`) | `remote_memberships`, `remote_hosts` | `users`, `licenses` | The members (or the owners), then one `users` read with `json_each`. Users that are gone are dropped. No coverage read when the user is a member of no other owner's server. |
+| `license-seats.ts` | `sweepLicenseSeats` | `remote_hosts`, `remote_memberships` | `licenses`, `license_seats`, `users` | Only for licenses from before the seats. The waiting licenses, then the people of the buyer's servers on the host database, then one batch on the main D1. The delete of the seats of ended licenses uses only the main D1. |
 | `server-usage.ts` | `recordServerUsage` | `remote_hosts` | `users` | The host read and the owner read run in parallel. No usage is recorded when one row is missing or analytics is off. |
 | `account-deletion.ts` | `blockers` | `hosted_servers`, `remote_hosts`, `custom_server_offers` | `billing_subscriptions`, `licenses` | The paid plans read (`ACCOUNT_DELETION_PAID_PLANS_SQL`) on the main D1 and the host batch (`ACCOUNT_DELETION_PAID_SERVERS_SQL` and the shared servers) run in parallel. The paid count is the sum of the two counts. |
 | `billing-service.ts` | `getState` (`serverPlanRows`) | `hosted_servers`, `remote_hosts`, `remote_owner_transfers`, plan moves | `billing_subscriptions` | The subscriptions of the account, then one host read of their servers with `json_each`. The code sorts the rows as the SQL did: names with no value last, then the ASCII name without case, then `updated_at` from new to old. No host read with no subscription. |
@@ -759,7 +760,7 @@ counts when the host reads are on `HOST_DB`, which needs the mode `write`.
 | Credit spend from a user wallet | 1 | 2, in parallel | 1 + 1 |
 | Credit spend from a server wallet | 1 | 1 | 0 + 1 |
 | Server usage report | 1 | 2, in parallel | 1 + 1 |
-| License state (`getState`) | 2 | 3-4 | 2 + 1-2 |
+| License state (`getState`) | 2 | 2, on the main D1 only | 2 + 0 |
 | Account deletion blockers | 1 batch | 1 read + 1 batch, in parallel | 1 + 1 batch |
 | Billing state server plans (`getState`) | 1 | 2 | 1 + 1 |
 | Storage buy, plan change target | 1 | 2 | 1 + 1 |

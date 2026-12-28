@@ -34,7 +34,7 @@ function decodeHost(value: unknown): RemoteTeamHost | null {
     ...optionalCustomServerPayment(value),
   };
   if (isNumber(value.memberLimit)) host.memberLimit = value.memberLimit;
-  if (isBoolean(value.licenseRaisesMemberLimit)) host.licenseRaisesMemberLimit = value.licenseRaisesMemberLimit;
+  if (isNumber(value.freeMemberLimit)) host.freeMemberLimit = value.freeMemberLimit;
   if (isBoolean(value.planRaisesMemberLimit)) host.planRaisesMemberLimit = value.planRaisesMemberLimit;
   if (value.hidden === true) host.hidden = true;
   if (isBoolean(value.hosted)) host.hosted = value.hosted;
