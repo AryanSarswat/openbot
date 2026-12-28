@@ -652,6 +652,7 @@ export class ProviderRuntime implements ProviderPort {
   #readingCustomAgentUsage = false;
   #idleCheck: NodeJS.Timeout | null = null;
   readonly #signInFiles = new Map<AgentProvider, { paths: readonly string[]; seen: string }>();
+  readonly #signInFileRechecks = new Set<AgentProvider>();
   #signInCheck: NodeJS.Timeout | null = null;
   #signInChecking = false;
   #status: AgentStatus = structuredClone(INITIAL_STATUS);
@@ -2325,6 +2326,23 @@ export class ProviderRuntime implements ProviderPort {
   #markSignInFilesSeen(provider: AgentProvider): void {
     const file = this.#signInFiles.get(provider);
     if (file) file.seen = filesVersion(file.paths);
+  }
+
+  #signInFilesVersion(provider: AgentProvider): string {
+    return filesVersion(this.#signInFiles.get(provider)?.paths ?? []);
+  }
+
+  #settleSignInFiles(provider: AgentProvider, versionBeforeCheck: string): void {
+    const file = this.#signInFiles.get(provider);
+    if (!file) return;
+    const changedDuringCheck = this.#signInFilesVersion(provider) !== versionBeforeCheck;
+    if (changedDuringCheck && !this.#signInFileRechecks.has(provider)) {
+      this.#signInFileRechecks.add(provider);
+      file.seen = versionBeforeCheck;
+      return;
+    }
+    this.#signInFileRechecks.delete(provider);
+    this.#markSignInFilesSeen(provider);
   }
 
   #reconnectOwnSignIn(provider: AgentProvider): Effect.Effect<AgentStatus, ProviderOperationFailed> {
@@ -4727,6 +4745,7 @@ export class ProviderRuntime implements ProviderPort {
     if (this.#signInCheck) clearInterval(this.#signInCheck);
     this.#signInCheck = null;
     this.#signInFiles.clear();
+    this.#signInFileRechecks.clear();
     this.#modelFiles.clear();
     this.#released.clear();
     this.#notFoundWithoutShell.clear();
@@ -4805,9 +4824,12 @@ export class ProviderRuntime implements ProviderPort {
       discard: true,
     });
 
-    const providers = BUILT_IN_PROVIDER_DRIVERS.map((driver) => driver.id).filter(
-      (provider) => !this.#off.has(provider) && !(automatic && this.#startPaused(provider)),
-    );
+    const providers = BUILT_IN_PROVIDER_DRIVERS.map((driver) => driver.id).filter((provider) => {
+      if (this.#off.has(provider)) return false;
+      if (!automatic) return true;
+      if (provider === "copilot" && this.signInRequired(provider)) return false;
+      return !this.#startPaused(provider);
+    });
     yield* this.#connectTogether(providers);
     return this.status();
   }, Effect.uninterruptible);
@@ -5657,6 +5679,7 @@ export class ProviderRuntime implements ProviderPort {
         let startTimeoutMs: number | undefined;
         const stageMs = () => Math.round(performance.now() - stageStartedAt);
         const agentEnd = options.forAgent ? this.#agentStartEnds.get(provider) : undefined;
+        const signInFilesBefore = this.#signInFilesVersion(provider);
         return Effect.gen({ self: this }, function* () {
           if (this.#clients.has(provider)) return null;
           const driver = requireProviderDriver(provider);
@@ -5730,6 +5753,7 @@ export class ProviderRuntime implements ProviderPort {
             this.#endOutage(provider);
             this.#noteSignInAfterExit(provider);
             yield* candidate.stop().pipe(Effect.catch(() => Effect.void));
+            if (provider === "copilot") this.#settleSignInFiles(provider, signInFilesBefore);
             this.#setStatus({
               providers: updateProviderStatus(this.#status.providers, provider, {
                 state: "sign-in-required",
@@ -5756,6 +5780,7 @@ export class ProviderRuntime implements ProviderPort {
           this.#cli.set(provider, resolvedCli);
           this.#clients.set(provider, candidate);
           this.#firstSignInFailureRechecked.delete(provider);
+          this.#signInFileRechecks.delete(provider);
           this.#compactionModes.set(provider, candidate.contextCompaction ?? "unsupported");
           this.#activatedAt.set(provider, Date.now());
           this.#setOwnAccount(provider, authenticated, candidate.withoutModelsReason ?? null);
@@ -5835,6 +5860,8 @@ export class ProviderRuntime implements ProviderPort {
               if (failed instanceof ProviderSignInError) this.#noteSignInAfterExit(provider);
               const message = this.#redactMcp(failed instanceof Error ? failed.message : String(failed));
               const failure = providerFailureStatus(provider, failed, cli?.version);
+              if (provider === "copilot" && failure.state === "sign-in-required")
+                this.#settleSignInFiles(provider, signInFilesBefore);
               this.#setStatus({
                 providers: updateProviderStatus(this.#status.providers, provider, {
                   ...failure,

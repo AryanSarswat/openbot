@@ -226,6 +226,7 @@ const LOCATE_ROLE_RANK: Readonly<Record<EmailFolderRole, number>> = {
   drafts: 8,
 };
 const LOCATE_PLAIN_RANK = 4;
+const LOCATE_COPY_ROLES: ReadonlySet<EmailFolderRole | null> = new Set(["all", "flagged"]);
 const LOCATE_FOLDER_ERRORS: ReadonlySet<EmailErrorCode> = new Set(["missing", "server"]);
 
 function foldersToSearch(list: FolderList): EmailFolder[] {
@@ -1647,7 +1648,11 @@ export function createEmailService(options: EmailServiceOptions): EmailService {
       (yield* withSession(input.accountId, (session) => folderList(session, input.accountId, false)));
     for (const folder of foldersToSearch(folders)) {
       const thread = yield* locateIn(access, input, folder.path);
-      if (thread) return { thread } satisfies EmailLocateResult;
+      if (!thread) continue;
+      const drafts = LOCATE_COPY_ROLES.has(folder.role) ? knownDraftsFolder(folders, input.accountId) : null;
+      const draft =
+        drafts === null ? null : yield* locateIn(access, input, drafts).pipe(Effect.orElseSucceed(() => null));
+      return { thread, ...(draft ? { draft } : {}) } satisfies EmailLocateResult;
     }
     return { thread: null } satisfies EmailLocateResult;
   });
