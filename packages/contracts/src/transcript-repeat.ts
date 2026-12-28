@@ -7,6 +7,8 @@ const FEWEST_COPIES = 3;
 const THREE_COPIES_IN_A_ROW = /(.{2,}?)\1{2,}/su;
 const WORDS =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]|[^\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]+/gu;
+const SENTENCE_END = /[.!?…。！？]\p{P}*$/u;
+const PHRASE_END = /\p{P}$/u;
 const REPEATED_LETTER_RUN = 10;
 const REPEATED_LETTER_SHARE = 0.6;
 
@@ -16,48 +18,80 @@ interface TextRange {
 }
 
 interface Word extends TextRange {
+  text: string;
   key: string;
+}
+
+interface WordRun {
+  first: number;
+  after: number;
+  period: number;
 }
 
 export function withoutRepeatLoop(text: string): string {
   let rest = text;
   while (isRepeatLoop(rest)) {
-    const run = longestRepeatedRun(rest);
-    if (!run) return "";
-    rest = joinTranscriptText(rest.slice(0, run.start).trimEnd(), rest.slice(run.end).trimStart());
+    const repeat = repeatedText(rest);
+    if (!repeat) return isMostlyOneRepeatedLetter(rest) ? "" : rest;
+    rest = joinTranscriptText(rest.slice(0, repeat.start).trimEnd(), rest.slice(repeat.end).trimStart());
   }
   return rest;
 }
 
-function longestRepeatedRun(text: string): TextRange | null {
+function repeatedText(text: string): TextRange | null {
   const words = wordsOf(text);
-  let longest: TextRange | null = null;
-  for (let period = 1; period * FEWEST_COPIES <= words.length; period += 1) {
-    let first = 0;
-    for (let index = period; index <= words.length; index += 1) {
-      if (index < words.length && words[index]?.key === words[index - period]?.key) continue;
-      const copies = (index - first) / period;
-      const cutOff = index === words.length - 1 && words[index - period]?.key.startsWith(words[index]?.key ?? "");
-      const start = words[first]?.start ?? 0;
-      const end = words[cutOff ? index : index - 1]?.end ?? 0;
-      if (
-        copies >= FEWEST_COPIES &&
-        isLongRepeat(text.slice(start, end)) &&
-        end - start > (longest ? longest.end - longest.start : 0)
-      )
-        longest = { start, end };
-      first = index - period + 1;
-    }
-  }
-  return longest ?? words.find((word) => isRepeatLoop(text.slice(word.start, word.end))) ?? null;
+  const repeatedWord = words.find((word) => isRepeatLoop(word.text));
+  if (repeatedWord) return repeatedWord;
+  const run = longestRun(words);
+  if (!run) return null;
+  const first = firstWholeCopy(words, run);
+  const last = lastRepeatedWord(words, run, first);
+  return { start: words[first]?.start ?? 0, end: words[last]?.end ?? text.length };
 }
 
-function isLongRepeat(run: string): boolean {
-  return byteLength(run) > SHORTEST_REPEAT_BYTES || isMostlyOneRepeatedLetter(run);
+function longestRun(words: readonly Word[]): WordRun | null {
+  let longest: WordRun | null = null;
+  let longestLength = 0;
+  for (let period = 1; period * FEWEST_COPIES <= words.length; period += 1) {
+    let first = 0;
+    for (let after = period; after <= words.length; after += 1) {
+      if (after < words.length && words[after]?.key === words[after - period]?.key) continue;
+      const length = (words[after - 1]?.end ?? 0) - (words[first]?.start ?? 0);
+      if (after - first >= period * FEWEST_COPIES && length > longestLength) {
+        longest = { first, after, period };
+        longestLength = length;
+      }
+      first = after - period + 1;
+    }
+  }
+  return longest;
+}
+
+function firstWholeCopy(words: readonly Word[], { first, period }: WordRun): number {
+  if (first === 0) return first;
+  const starts = Array.from({ length: period }, (_, offset) => first + offset);
+  const startsAfter = (mark: RegExp) => starts.find((start) => mark.test(words[start - 1]?.text ?? ""));
+  return startsAfter(SENTENCE_END) ?? startsAfter(PHRASE_END) ?? first;
+}
+
+function lastRepeatedWord(words: readonly Word[], { after, period }: WordRun, first: number): number {
+  const isCutOff = after === words.length - 1 && words[after - period]?.key.startsWith(words[after]?.key ?? "");
+  if (after === words.length || isCutOff) return words.length - 1;
+  const last = first + Math.floor((after - first) / period) * period - 1;
+  return startsNextSentence(words[last]?.text ?? "", words[last - period]?.text ?? "") ? last - period : last;
+}
+
+function startsNextSentence(lastWord: string, sameWordBefore: string): boolean {
+  return (
+    PHRASE_END.test(sameWordBefore) &&
+    !SENTENCE_END.test(lastWord) &&
+    lastWord.toLowerCase() !== sameWordBefore.toLowerCase()
+  );
 }
 
 function wordsOf(text: string): Word[] {
   return Array.from(text.matchAll(WORDS), (match) => ({
+    text: match[0],
     key: match[0].toLowerCase().replace(/[\p{P}\p{S}]/gu, "") || match[0],
     start: match.index,
     end: match.index + match[0].length,
