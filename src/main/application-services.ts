@@ -547,6 +547,7 @@ import { OnePasswordConnectorService } from "./onepassword-connector-service";
 import { OnePasswordConnectorStore } from "./onepassword-connector-store";
 import { routeOnePasswordFetchThroughSession } from "./onepassword-fetch";
 import { OpenBotMcpServer } from "./openbot-mcp-server";
+import type { McpLinkCheck } from "./openbot-mcp-tools";
 import { EncryptedRecordStore } from "./password-managers/encrypted-record-store";
 import { PasswordManagersService } from "./password-managers/password-managers-service";
 import { managedProtonPassCli } from "./password-managers/proton-pass-cli-installer";
@@ -1121,6 +1122,11 @@ export interface ApplicationServices extends RemoteSessionServices {
   teamStore: TeamStore;
   appliedAccount: CentralAuthState;
   centralAuthInitialization: Effect.Effect<CentralAuthState, RemoteWorkflowError>;
+}
+
+function linkCheckFailure(code: string | null): McpLinkCheck {
+  if (code === "host_not_found") return "ineligible";
+  return code === "host_unauthorized" ? "registration-refused" : "unverified";
 }
 
 class LinkSessionEnded extends Error {
@@ -3720,8 +3726,7 @@ export async function createApplicationServices({
         Effect.tap(() => Effect.sync(() => missingLinkHosts.forget(peer))),
         Effect.match({
           onSuccess: (key) => (key ? null : ("unverified" as const)),
-          onFailure: ({ cause }) =>
-            authApiErrorCode(cause) === "host_not_found" ? ("ineligible" as const) : ("unverified" as const),
+          onFailure: ({ cause }) => linkCheckFailure(authApiErrorCode(cause)),
         }),
       ),
     linkConnect: (hostId, joinExpiringSession) =>
