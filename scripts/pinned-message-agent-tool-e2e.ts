@@ -34,6 +34,9 @@ const PERSON = { id: "local", name: "Alex" };
 const DECISION = "We decided: ship on Friday.";
 const QUOTE = "ship on Friday";
 const NEWER_COPIES = 25;
+const BRIEF_MARK = "WRITE-THE-BRIEF";
+const BRIEF = "Morning brief for Monday: two meetings.";
+const BRIEF_QUOTE = "brief for Monday";
 
 const TURN_STEPS = `
 const turnSteps = new Map();
@@ -52,6 +55,10 @@ const nextStep = (threadId, turnId) => {
 };
 `;
 const RUN_TURN_STEPS = `
+    if (message.method === "turn/start" && inputText(message).includes(${JSON.stringify(BRIEF_MARK)})) {
+      finish(message.params.threadId, startTurn(message), ${JSON.stringify(BRIEF)});
+      continue;
+    }
     const marked = message.method === "turn/start" ? markedCall(inputText(message)) : null;
     if (Array.isArray(marked)) {
       const turnId = startTurn(message);
@@ -157,6 +164,41 @@ async function pinThenUnpin(name: string, agentId: string, text: string, quote: 
   return { pinned, unpinned };
 }
 
+const addRoutine = (agentId: string, name: string, instruction: string, runIn: "chat" | "thread" = "chat") =>
+  agents.createRoutine({
+    agentId,
+    name,
+    instruction,
+    active: false,
+    timezone: "UTC",
+    schedule: { kind: "daily", time: "09:00" },
+    runIn,
+  });
+
+async function runRoutine(agentId: string, routineId: string) {
+  const queued = await runCauseEffect(agents.testRoutine({ agentId, routineId }));
+  const run = await waitFor("the routine run to end", () =>
+    agents
+      .listRoutineRuns({ agentId, routineId })
+      .find(({ id, status }) => id === queued.id && (status === "succeeded" || status === "failed")),
+  );
+  await idle(agentId);
+  return run;
+}
+
+async function pinFromRoutine(name: string, agentId: string, routineId: string) {
+  const before = readJsonLines<ToolLog>(fakeLog).length;
+  await runRoutine(agentId, routineId);
+  const entry = readJsonLines<ToolLog>(fakeLog)[before];
+  assert.ok(entry, `${name}: no tool result`);
+  const result = {
+    success: entry.result?.success === true,
+    text: entry.result?.contentItems.map((item) => item.text).join("\n") ?? JSON.stringify(entry.error),
+  };
+  report.calls.push({ name, ...result });
+  return result;
+}
+
 const pins = (agentId: string) => agents.listPinnedMessages(agentId).pins;
 
 try {
@@ -254,6 +296,77 @@ try {
       task !== undefined &&
       pins(agent.id).some((pin) => pin.taskId === task.id && pin.text.startsWith("Thread note.")),
     `${inThread.text} ${JSON.stringify(pins(agent.id))}`,
+  );
+
+  const briefPins = () => pins(agent.id).filter((pin) => pin.text.includes(BRIEF_QUOTE));
+  await runRoutine(agent.id, addRoutine(agent.id, "Morning brief", `${BRIEF_MARK} now.`).id);
+  const ownThread = addRoutine(agent.id, "Pin in its thread", callText({ quote: BRIEF_QUOTE }), "thread");
+  const notShared = await pinFromRoutine("routine with reports in its thread", agent.id, ownThread.id);
+  pass(
+    "A routine that keeps its reports in its thread does not pin in the main chat",
+    !notShared.success && briefPins().length === 0,
+    `${notShared.text} ${JSON.stringify(briefPins())}`,
+  );
+
+  const pinBrief = addRoutine(agent.id, "Pin the brief", callText({ quote: BRIEF_QUOTE }));
+  const byRoutine = await pinFromRoutine("pin from another routine", agent.id, pinBrief.id);
+  pass(
+    "A routine pins the report of another routine in the main chat, not its own instruction",
+    byRoutine.success && briefPins().length === 1 && briefPins()[0]?.text === BRIEF && briefPins()[0]?.taskId === null,
+    `${byRoutine.text} ${JSON.stringify(briefPins())}`,
+  );
+
+  const unpinBrief = addRoutine(agent.id, "Unpin the brief", callText({ quote: BRIEF_QUOTE, pinned: false }));
+  const unpinnedByRoutine = await pinFromRoutine("unpin from another routine", agent.id, unpinBrief.id);
+  pass(
+    "A routine unpins that report again",
+    unpinnedByRoutine.success && briefPins().length === 0,
+    `${unpinnedByRoutine.text} ${JSON.stringify(briefPins())}`,
+  );
+
+  const pinNothing = addRoutine(agent.id, "Pin nothing", callText({ quote: "purple walrus" }));
+  for (const run of ["first", "second"]) {
+    const nothing = await pinFromRoutine(`quote only in the instruction, ${run} run`, agent.id, pinNothing.id);
+    pass(
+      `A quote that only the routine's instruction contains pins nothing in the ${run} run`,
+      !nothing.success && !pins(agent.id).some((pin) => pin.text.includes("purple walrus")),
+      nothing.text,
+    );
+  }
+
+  const known = new Set(agents.listRoutines(agent.id).map(({ id }) => id));
+  const sidePlan = "Side plan: paint the fence.";
+  await runCauseEffect(
+    agents.startTask(
+      {
+        agentId: agent.id,
+        text: `${sidePlan} ${CALL_MARK} <<ARGS${JSON.stringify({
+          __tool: "create_routine",
+          name: "Side routine",
+          instruction: "Wait for the plan.",
+          timezone: "UTC",
+          schedule: { kind: "daily", time: "09:00" },
+        })}ARGS>>`,
+      },
+      PERSON,
+    ),
+  );
+  const sideRoutine = await waitFor("the routine of the side thread", () =>
+    agents.listRoutines(agent.id).find(({ id }) => !known.has(id)),
+  );
+  await idle(agent.id);
+  agents.updateRoutine({
+    agentId: agent.id,
+    routineId: sideRoutine.id,
+    instruction: callText({ quote: "paint the fence" }),
+  });
+  const inSource = await pinFromRoutine("routine made in a side thread", agent.id, sideRoutine.id);
+  const sideTask = agents.listTasks(agent.id).tasks.find((candidate) => candidate.title.startsWith("Side plan"));
+  const sidePin = pins(agent.id).find((pin) => pin.text.startsWith(sidePlan));
+  pass(
+    "A routine made in a side thread pins in that thread",
+    inSource.success && sideTask !== undefined && sidePin?.taskId === sideTask.id,
+    `${inSource.text} ${JSON.stringify(sidePin)} ${JSON.stringify(sideTask)}`,
   );
 
   report.passed = true;

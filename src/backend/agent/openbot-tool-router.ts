@@ -5963,31 +5963,42 @@ export class OpenBotToolRouter {
       const threadId = this.#conversation.publicThreadId(senderAgentId, params.threadId);
       if (!this.#messagePins.keepsPins(senderAgentId, threadId))
         return openBotToolFailure(PIN_REFUSALS["not-pinnable-chat"]);
-      const turnMessages = this.#mailbox
-        .findDeliveriesByTurn(senderAgentId, params.turnId)
+      const deliveries = this.#mailbox.findDeliveriesByTurn(senderAgentId, params.turnId);
+      const turnMessages = deliveries
         .filter((candidate) => candidate.delivery.sender.kind === "user")
         .map((candidate) => candidate.delivery.id);
+      const routineRun = deliveries.find((candidate) => candidate.delivery.sender.kind === "routine");
+      const reportThreadId = routineRun ? this.#routines.reportThreadId(routineRun.delivery.id) : null;
+      const findIn = (searchedThreadId: string) => {
+        const messageId = this.#messagePins.findByQuote(searchedThreadId, quote, {
+          turnMessages: new Set(turnMessages),
+          pinned,
+          inRoutineRun: routineRun !== undefined,
+        })?.id;
+        return messageId ? { threadId: searchedThreadId, messageId } : null;
+      };
+      const currentMessageId = turnMessages.at(-1);
       const target = quote
-        ? this.#messagePins.findByQuote(threadId, quote, {
-            turnMessages: new Set(turnMessages),
-            pinned,
-          })?.id
-        : turnMessages.at(-1);
+        ? ((reportThreadId ? findIn(reportThreadId) : null) ?? findIn(threadId))
+        : currentMessageId
+          ? { threadId, messageId: currentMessageId }
+          : null;
       if (!target)
         return openBotToolFailure(
           quote
-            ? `No ${pinned ? "finished" : "pinned"} message of this chat contains that quote. Copy a short exact part of the message text and call this again.`
+            ? `No ${pinned ? "finished" : "pinned"} message of ${reportThreadId ? "the chat that gets this routine's report, or of this thread," : "this chat"} contains that quote. Copy a short exact part of the message text and call this again.`
             : "This turn has no user message. Pass quote with a short exact part of the message to pin.",
         );
       const result = yield* this.#messagePins
-        .setByAgent({ agentId: senderAgentId, threadId, messageId: target, pinned })
+        .setByAgent({ agentId: senderAgentId, ...target, pinned })
         .pipe(toToolOperationFailed);
       if (result.refused) return openBotToolFailure(PIN_REFUSALS[result.refused]);
-      const taskId = this.#tasks.taskForThread(threadId);
+      const taskId = this.#tasks.taskForThread(target.threadId);
       const pins = result.snapshot.pins.filter((pin) => pin.taskId === taskId);
       return openBotToolResult({
         status: pinned ? "pinned" : "unpinned",
-        messageId: target,
+        messageId: target.messageId,
+        ...(target.threadId === threadId ? {} : { chat: "the chat that gets this routine's report" }),
         pinsInThisChat: pins.map((pin) => ({
           text: pin.text.slice(0, 160),
           pinnedBy:

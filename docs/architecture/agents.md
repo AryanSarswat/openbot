@@ -1072,6 +1072,11 @@ location. If it selects `chat`, the host records that choice in the routine even
 routine in the main chat. A later change to the report setting from a current client restores
 background execution.
 
+In a routine run with `runIn: "chat"`, `pin_message` with a quote searches the source conversation first
+(`RoutineScheduler.reportThreadId`), then the routine thread. The routine thread keeps its own copy of each
+report, so the order matters. With `thread`, the tool searches only the routine thread. A routine run never
+pins a routine instruction (#43008).
+
 The desktop and web client show a single run in one row. Adjacent runs use the same list as
 subagents. A new day, an unread divider or a different message starts a new list. Each run
 keeps its message ID for quotes and navigation.
