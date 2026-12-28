@@ -13585,6 +13585,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.#conversation.unloadThread(session.externalSessionId);
       this.#compaction.endThread(session.externalSessionId);
     }
+    if (this.#runners)
+      yield* this.#runners.store.forgetThread(threadId).pipe(toLifecycleFailed("forget the computer of a thread"));
     this.#conversation.forgetExecutionThread(threadId);
     this.#turn.fileHistory.forgetThread(threadId);
     this.#announceWorkingAgents(false);

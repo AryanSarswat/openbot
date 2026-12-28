@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
+import type { Effect } from "effect";
 
 export interface ProcessLaunchOptions {
   readonly command: string;
@@ -36,6 +37,16 @@ export interface StreamedProcess extends RunningProcess {
   off(event: "error", listener: ErrorListener): this;
   off(event: "spawn", listener: SpawnListener): this;
   removeListener(event: "exit" | "close", listener: ExitListener): this;
+  sessionWaits?(query: SessionWaitQuery): Effect.Effect<readonly string[], unknown>;
+}
+
+export interface SessionWaitQuery {
+  readonly path: string;
+  readonly threadId: string;
+  readonly turnId: string;
+  readonly reason: "stop" | "stall" | "steer";
+  readonly terminals: readonly unknown[];
+  readonly candidates: ReadonlyMap<string, string>;
 }
 
 export interface LaunchedProcess extends StreamedProcess {

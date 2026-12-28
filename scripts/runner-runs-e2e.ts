@@ -48,6 +48,14 @@ class Home {
   }
 }
 
+const nextRead = ({ link }: Home) =>
+  new Promise<void>((done) => {
+    link.before = async (path) => {
+      if (!path.endsWith("/process/read")) return;
+      link.before = null;
+      done();
+    };
+  });
 const send = ({ child }: Started, message: DynamicRecord) => child.stdin.write(`${JSON.stringify(message)}\n`);
 const claudeTurn = (session: string, message: string, steps: DynamicRecord[]) => ({
   type: "user",
@@ -337,8 +345,9 @@ async function lateStartAnswer({ open, gate, openGate, prompts }: World): Promis
   const next = await home.start("codex", "agent-late", "thread-late");
   send(next, { id: 1, method: "initialize", params: {} });
   await next.lines.until("userAgent");
+  const answered = nextRead(home);
   openGate("late");
-  await wait(600);
+  await answered;
   send(next, codexTurn("thread-late", "m-late", steps, 4));
   const answer = idOf(await next.lines.until("turn-m-late", 5_000), "id");
   check("an answer that came before the message was sent again is kept", answer === 4 && prompts("agent-late") === 1);
@@ -760,8 +769,9 @@ async function cancelledCall({ open, gate, openGate }: World): Promise<void> {
   const next = await home.start("claude", "agent-cancel", session);
   send(next, claudeInitialize("init-2"));
   await next.lines.until("init-2");
+  const cancelled = nextRead(home);
   openGate("cancel");
-  await wait(600);
+  await cancelled;
   send(next, claudeTurn(session, message, steps));
   openGate("after-cancel");
   await next.lines.until("after the cancel");

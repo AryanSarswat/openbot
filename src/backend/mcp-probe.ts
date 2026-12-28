@@ -246,20 +246,12 @@ function callToolOnClient(client: Client, name: string, args: McpToolArguments) 
 
 const listToolsOnClient = Effect.fnUntraced(function* (client: Client) {
   const tools: ListedMcpTool[] = [];
-  const seen = new Set<string>();
-  let cursor: string | undefined;
-  for (;;) {
-    const params = cursor === undefined ? {} : { cursor };
-    const page = yield* probeIo((signal) =>
-      client.request({ method: "tools/list", params }, LISTED_TOOLS_PAGE, { signal }),
-    ).pipe(Effect.mapError(unreadableToolList));
-    for (const { name, description, inputSchema } of page.tools)
+  yield* readToolPages(toolLister(client), (page) => {
+    for (const { name, description, inputSchema } of page)
       tools.push({ name, description: description ?? "", inputSchema: inputSchema ?? { type: "object" } });
-    cursor = page.nextCursor;
-    if (tools.length >= INPUT_LIMITS.mcpToolCount || cursor === undefined || seen.has(cursor))
-      return tools.slice(0, INPUT_LIMITS.mcpToolCount);
-    seen.add(cursor);
-  }
+    return tools.length < INPUT_LIMITS.mcpToolCount;
+  });
+  return tools.slice(0, INPUT_LIMITS.mcpToolCount);
 });
 
 function toolCallFailure(cause: unknown, server: ResolvedMcpServer, challenge: McpChallenge | null): McpCallFailure {
@@ -739,13 +731,21 @@ const connectAndCountEffect = Effect.fnUntraced(function* (
   return yield* countOverEffect(timeoutMs, () => {
     const client = new Client(PROBE_CLIENT_INFO, { capabilities: {} });
     const transport = createTransport(server, signIn, onChallenge, onAnswer);
-    const lister: ProbeClient = {
-      listTools: (params, options) => client.request({ method: "tools/list", params }, LISTED_TOOLS_PAGE, options),
-      close: () => client.close(),
+    return {
+      client: toolLister(client),
+      transport,
+      connect: (signal) => client.connect(transport, { signal }),
+      checkTool,
     };
-    return { client: lister, transport, connect: (signal) => client.connect(transport, { signal }), checkTool };
   });
 });
+
+function toolLister(client: Client): ProbeClient {
+  return {
+    listTools: (params, options) => client.request({ method: "tools/list", params }, LISTED_TOOLS_PAGE, options),
+    close: () => client.close(),
+  };
+}
 
 const LISTED_TOOLS_PAGE = z.object({
   tools: z.array(
@@ -1041,34 +1041,46 @@ export const isSilentMcpServer = Effect.fn("McpProbe.isSilentServer")(function* 
 const CONNECT_TIMEOUT_CODES = new Set(["UND_ERR_CONNECT_TIMEOUT", "ETIMEDOUT"]);
 const LINKED_SERVER_URL = /^http:\/\/127\.0\.0\.1:\d+\/link\/[^/]+\/mcp$/u;
 
-const countToolsEffect = Effect.fnUntraced(function* (client: ProbeClient, checkTool?: McpToolRule) {
+type ToolPage = Awaited<ReturnType<ProbeClient["listTools"]>>["tools"];
+
+const readToolPages = Effect.fnUntraced(function* (client: ProbeClient, takesMore: (tools: ToolPage) => boolean) {
   const seen = new Set<string>();
-  const names: string[] = [];
-  const toolDigests: string[] = [];
-  const listed = (count: number, unsupported: UnsupportedMcpTool | null): ListedTools => ({
-    count,
-    names,
-    signature: sha256([...toolDigests].sort().join("\n")),
-    unsupported,
-  });
-  let count = 0;
   let cursor: string | undefined;
   for (;;) {
     const page = yield* probeIo((signal) =>
       client.listTools(cursor === undefined ? undefined : { cursor }, { signal }),
     ).pipe(Effect.mapError(unreadableToolList));
-    for (const tool of page.tools) {
+    if (!takesMore(page.tools)) return;
+    cursor = page.nextCursor;
+    if (cursor === undefined || seen.has(cursor)) return;
+    seen.add(cursor);
+  }
+});
+
+const countToolsEffect = Effect.fnUntraced(function* (client: ProbeClient, checkTool?: McpToolRule) {
+  const names: string[] = [];
+  const toolDigests: string[] = [];
+  let unsupported: UnsupportedMcpTool | null = null;
+  let count = 0;
+  yield* readToolPages(client, (tools) => {
+    for (const tool of tools) {
       if (names.length < MCP_PROBE_TOOL_NAMES) names.push(tool.name.slice(0, MCP_PROBE_TOOL_NAME_LENGTH));
       toolDigests.push(sha256(sortedKeysJson([tool.name, tool.description ?? null, tool.inputSchema ?? null])));
       const reason = checkTool?.(tool.name, tool.inputSchema);
-      if (reason) return listed(count, { reason, detail: tool.name.slice(0, MCP_PROBE_TOOL_NAME_LENGTH) });
+      if (reason) {
+        unsupported = { reason, detail: tool.name.slice(0, MCP_PROBE_TOOL_NAME_LENGTH) };
+        return false;
+      }
     }
-    count += page.tools.length;
-    if (count >= INPUT_LIMITS.mcpToolCount) return listed(INPUT_LIMITS.mcpToolCount, null);
-    cursor = page.nextCursor;
-    if (cursor === undefined || seen.has(cursor)) return listed(count, null);
-    seen.add(cursor);
-  }
+    count += tools.length;
+    return count < INPUT_LIMITS.mcpToolCount;
+  });
+  return {
+    count: Math.min(count, INPUT_LIMITS.mcpToolCount),
+    names,
+    signature: sha256([...toolDigests].sort().join("\n")),
+    unsupported,
+  } satisfies ListedTools;
 });
 
 function sortedKeysJson(value: unknown): string {

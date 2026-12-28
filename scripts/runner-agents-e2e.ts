@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { AGENT_PROVIDERS, isAgentRuntimeSnapshot } from "@openbot/contracts/ipc";
+import type { RunnerStartRequest } from "@openbot/contracts/team-protocol/runner-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
 import type { ProviderIdleRelease } from "../src/backend/agent/provider-runtime";
@@ -44,10 +45,11 @@ const whenReleased = (step, run) => {
   if (fs.existsSync(${JSON.stringify(root)} + "/release-" + step)) return run();
   setTimeout(() => whenReleased(step, run), 15);
 };`,
-    onMessage: `if (message.method && message.id !== undefined) log({ method: message.method, pid: process.pid, instructions: message.params?.developerInstructions, processId: message.params?.processId });`,
+    onMessage: `if (message.method && message.id !== undefined) log({ method: message.method, pid: process.pid, instructions: message.params?.developerInstructions, processId: message.params?.processId, threadId: message.params?.threadId });`,
     cases: `
     case "account/read": return reply(message, !onRunner && fs.existsSync(${JSON.stringify(root)} + "/signed-out") ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", email: "codex@example.com" } });
     case "thread/compact/start": return reply(message, {});
+    case "thread/read": return reply(message, { thread: { id: params.threadId, turns: [], path: process.env.CODEX_HOME + "/sessions/rollout-" + params.threadId + ".jsonl" } });
     case "thread/backgroundTerminals/list": return reply(message, { data: fs.existsSync(${JSON.stringify(root)} + "/command-ended") ? [] : [{ itemId: "command-1", processId: "41", command: "make" }] });
     case "thread/backgroundTerminals/terminate": return reply(message, { terminated: true });
     case "turn/steer": return reply(message, { turnId: params.expectedTurnId });
@@ -86,6 +88,7 @@ interface FakeEntry {
   readonly model?: string;
   readonly instructions?: string;
   readonly processId?: string;
+  readonly threadId?: string;
   readonly argv?: readonly string[];
   readonly noProxy?: string;
   readonly result?: { readonly success: boolean; readonly contentItems: readonly { readonly text: string }[] };
@@ -912,7 +915,11 @@ async function appTools(): Promise<void> {
 }
 
 async function quietCommand(): Promise<void> {
-  const world = await newWorld("agents-quiet");
+  const variables: Record<string, string> = {};
+  const world = await newWorld("agents-quiet", undefined, variables);
+  variables.CODEX_HOME = join(world.root, "runner-codex");
+  const sessions = join(variables.CODEX_HOME, "sessions");
+  mkdirSync(sessions, { recursive: true });
   const { runners, close } = await world.openHome();
   const workspacePath = join(world.root, "home", "OpenBot", "Agents", "quiet");
   mkdirSync(workspacePath, { recursive: true });
@@ -933,15 +940,50 @@ async function quietCommand(): Promise<void> {
   client.on("notification", ({ method }) => seen.push(method));
   client.start();
   await runCauseEffect(client.request("initialize", {}, decodeRecordResponse));
-  const start = async (threadId: string) => {
+  const start = async (threadId: string, waits: boolean) => {
     const before = seen.filter((method) => method === "thread/tokenUsage/updated").length;
     const answer = await runCauseEffect(
       client.request("turn/start", { threadId, input: [{ type: "text", text: "STEP:quiet" }] }, decodeRecordResponse),
     );
     await waitFor("the command", () => seen.filter((method) => method === "thread/tokenUsage/updated").length > before);
-    return answer;
+    const turnId = getString(getRecord(answer, "turn"), "id");
+    const records = [
+      { type: "event_msg", payload: { type: "task_started", turn_id: turnId } },
+      ...(waits
+        ? [
+            {
+              type: "response_item",
+              payload: {
+                type: "function_call",
+                name: "write_stdin",
+                call_id: "wait-1",
+                arguments: '{"session_id":41}',
+              },
+            },
+          ]
+        : []),
+    ];
+    writeFileSync(
+      join(sessions, `rollout-${threadId}.jsonl`),
+      records.map((record) => `${JSON.stringify(record)}\n`).join(""),
+    );
+    return turnId;
   };
-  await start("thread-quiet");
+  const stopped = async (threadId: string, waits: boolean) => {
+    const terminated = () =>
+      world
+        .log()
+        .filter(
+          (entry) =>
+            entry.method === "thread/backgroundTerminals/terminate" &&
+            entry.threadId === threadId &&
+            entry.processId === "41",
+        );
+    const turnId = await start(threadId, waits);
+    await runCauseEffect(client.request("turn/interrupt", { threadId, turnId }, decodeRecordResponse));
+    return terminated().length;
+  };
+  await start("thread-quiet", true);
   const from = Date.now();
   const pass = async (first: number, last: number) => {
     for (let minute = first; minute <= last; minute += 1)
@@ -953,15 +995,8 @@ async function quietCommand(): Promise<void> {
   await pass(71, 140);
   check("a turn with no live command ends", seen.includes("error"), seen);
   world.clear("command-ended");
-  const answer = await start("thread-stopped");
-  const turnId = getString(getRecord(answer, "turn"), "id");
-  await runCauseEffect(client.request("turn/interrupt", { threadId: "thread-stopped", turnId }, decodeRecordResponse));
-  const stopped = world.log().filter(({ method }) => method === "thread/backgroundTerminals/terminate");
-  check(
-    "Stop ends a command that Codex waits for on a runner",
-    stopped.some(({ processId }) => processId === "41"),
-    stopped,
-  );
+  check("Stop ends a command that Codex waits for on a runner", (await stopped("thread-stopped", true)) === 1);
+  check("Stop keeps a command that Codex does not wait for", (await stopped("thread-server", false)) === 0);
   await runCauseEffect(client.stop());
   await close();
   await world.close();
@@ -1033,7 +1068,79 @@ async function lateCapability(): Promise<void> {
   await world.close();
 }
 
+async function stopDuringStart(): Promise<void> {
+  const held: (() => void)[] = [];
+  let holds = false;
+  const world = await newWorld("agents-early-stop", () =>
+    holds
+      ? new Promise<void>((done) => {
+          held.push(done);
+        })
+      : Promise.resolve(),
+  );
+  const { runners, link, close } = await world.openHome();
+  const workspacePath = join(world.root, "home", "OpenBot", "Agents", "early");
+  mkdirSync(workspacePath, { recursive: true });
+  const { cli, launchProcess } = await runCauseEffect(
+    runners.launch(RUNNER_ID, "codex", { id: "early", workspacePath }),
+  );
+  holds = true;
+  let stopSent = false;
+  link.before = async (path) => {
+    if (path.endsWith("/process/stop")) stopSent = true;
+  };
+  const host = world.currentHost();
+  const start = host.start.bind(host);
+  let startEnded = false;
+  Object.assign(host, {
+    start: (request: RunnerStartRequest) =>
+      start(request).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            startEnded = true;
+          }),
+        ),
+      ),
+  });
+  const child = launchProcess({ command: cli.executable, args: ["app-server"], cwd: workspacePath, env: {} });
+  child.once("error", () => undefined);
+  await waitFor("the start on the runner", () => held.length > 0);
+  child.kill("SIGKILL");
+  await waitFor("the stop", () => stopSent);
+  await new Promise((done) => realTimeout(done, 300));
+  holds = false;
+  for (const done of held) done();
+  await waitFor("the end of the start", () => startEnded);
+  const ended = await waitFor("the end", () => host.runningExecutables().length === 0, 6_000).then(
+    () => true,
+    () => false,
+  );
+  check("a stop during a start ends the process on the runner", ended);
+  await close();
+  await world.close();
+}
+
+async function deletedThread(): Promise<void> {
+  const world = await newWorld("agents-deleted");
+  const { agents, runners, close } = await world.openHome();
+  const agent = await createAgent(agents, "Ada");
+  const taskId = await sideChat(agents, agent.id);
+  await choose(agents, agent.id, taskId, RUNNER_ID);
+  const threadId = agents.runnerThreadId(agent.id, taskId);
+  const before = runners.store.runnerFor(agent.id, threadId);
+  await runCauseEffect(agents.deleteTask({ agentId: agent.id, taskId }));
+  check(
+    "a deleted thread leaves no saved computer",
+    before === RUNNER_ID && runners.store.runnerFor(agent.id, threadId) === null,
+    [before, runners.store.runnerFor(agent.id, threadId)],
+  );
+  await close();
+  await world.close();
+}
+
 const scenarios = {
+  stopDuringStart,
+  deletedThread,
   idleWhenSignedOut,
   runnerGateway,
   lateCapability,

@@ -21,16 +21,19 @@ import {
   type RunnerRun,
   type RunnerStartRequest,
   type RunnerStopRequest,
+  type RunnerWaitsRequest,
   type RunnerWriteRequest,
 } from "@openbot/contracts/team-protocol/runner-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Semaphore } from "effect";
 import { codexEnvironment } from "../app-server-client";
-import { type AgentCliInfo, cliPathEnvironment, cliSpawnTarget } from "../cli";
+import { type AgentCliInfo, claudeCommandEnvironment, cliPathEnvironment, cliSpawnTarget } from "../cli";
 import { codexVariableOverrides } from "../codex-provider-variables";
 import { withLocalAddressesDirect } from "../codex-proxy-bypass";
+import { sessionWaitTargets } from "../codex-session-waits";
 import { LineSplitter } from "../jsonl";
+import { codexHomeDirectory } from "../process-confinement";
 import { limitProcessOutputDrain } from "../process-launch";
 import { endProcessGroupOnExit, PROVIDER_PROCESS_GROUP, withParentDeathSignal } from "../provider-process-group";
 import { endProcessTree } from "../windows-process-tree";
@@ -51,6 +54,7 @@ const UNREAD_IDLE_MS = 10 * 60_000;
 const UNREAD_RUN_MS = 24 * 60 * 60_000;
 const ENDED_PROCESS_MS = 2 * 60_000;
 const UNREAD_CHECK_MS = 30_000;
+const STOPPED_EARLY_LIMIT = 100;
 
 const wholeLines = () =>
   new LineSplitter(() => new Error("A line of the agent process is too long."), { keepsNewline: true });
@@ -62,6 +66,7 @@ interface RunnerProcess {
   readonly key: string | null;
   readonly child: ChildProcess;
   readonly files: string;
+  readonly codexHome: string;
   readonly journal: ProcessJournal;
   homeRun: string;
   input: LineSplitter;
@@ -91,6 +96,7 @@ export class RunnerHost {
   readonly #folders = new Map<string, SyncFolder>();
   readonly #homeRuns = new Map<string, string>();
   readonly #starts = Semaphore.makeUnsafe(1);
+  readonly #stoppedEarly = new Set<string>();
   #disposed = false;
   readonly #unreadCheck: ReturnType<typeof setInterval>;
   readonly #oldRunsCleared: Promise<void>;
@@ -157,6 +163,7 @@ export class RunnerHost {
   readonly #start = Effect.fn("RunnerHost.start")(function* (this: RunnerHost, request: RunnerStartRequest) {
     yield* this.#requireEnabled();
     yield* Effect.promise(() => this.#oldRunsCleared);
+    if (this.#stoppedEarly.delete(request.processId)) return yield* gone();
     const known = this.#processes.get(request.processId);
     if (known) {
       if (known.homeId !== request.homeId || known.child.pid === undefined) return yield* gone();
@@ -199,16 +206,13 @@ export class RunnerHost {
       );
     yield* this.#requireEnabled();
     const journal = yield* runnerSync(() => new ProcessJournal(join(files, "journal"), request.provider));
-    const child = yield* runnerSync(() =>
-      startProcess(request.provider, cli, args, cwd, {
-        ...runnerVariables(request.env),
-        ...environment,
-      }),
-    );
+    const env = processEnvironment(request.provider, cli, { ...runnerVariables(request.env), ...environment });
+    const child = yield* runnerSync(() => startProcess(cli, args, cwd, env));
     const entry: RunnerProcess = {
       homeId: request.homeId,
       child,
       files,
+      codexHome: codexHomeDirectory(env, env.HOME),
       provider: request.provider,
       executable: cli.executable,
       key: request.key,
@@ -300,7 +304,16 @@ export class RunnerHost {
     else if (!flowing) yield* waitForDrain(stdin);
   }).bind(this);
 
+  readonly waits = Effect.fn("RunnerHost.waits")(function* (this: RunnerHost, request: RunnerWaitsRequest) {
+    const { codexHome } = yield* this.#process(request);
+    const candidates = new Map(request.candidates.map(({ itemId, processId }) => [itemId, processId]));
+    const { path, threadId, turnId, terminals, reason } = request;
+    return yield* sessionWaitTargets(codexHome, path, threadId, turnId, terminals, candidates, reason);
+  }).bind(this);
+
   readonly stop = Effect.fn("RunnerHost.stop")(function* (this: RunnerHost, request: RunnerStopRequest) {
+    if (!this.#processes.has(request.processId)) yield* this.#starts.withPermit(Effect.void);
+    if (!this.#processes.has(request.processId)) this.#rememberStop(request.processId);
     const entry = yield* this.#process(request);
     if (request.signal === "SIGINT") {
       yield* runnerSync(() => entry.child.kill("SIGINT"));
@@ -356,6 +369,12 @@ export class RunnerHost {
     return this.#options.enabled() && !this.#disposed
       ? Effect.void
       : Effect.fail(new RunnerFailure({ cause: new RunnerOff(sourceText("error.runner.off")) }));
+  }
+
+  #rememberStop(processId: string): void {
+    this.#stoppedEarly.add(processId);
+    const [oldest] = this.#stoppedEarly;
+    if (this.#stoppedEarly.size > STOPPED_EARLY_LIMIT && oldest !== undefined) this.#stoppedEarly.delete(oldest);
   }
 
   #process(request: { homeId: string; processId: string }): Effect.Effect<RunnerProcess, RunnerFailure> {
@@ -519,17 +538,19 @@ function waitForOutput(entry: RunnerProcess, waitMs: number): Effect.Effect<void
   });
 }
 
-function startProcess(
+function processEnvironment(
   provider: RunnerProviderId,
   cli: AgentCliInfo,
-  args: readonly string[],
-  cwd: string,
   own: Readonly<Record<string, string>>,
-): ChildProcess {
+): NodeJS.ProcessEnv & { HOME: string } {
   const added = { ...cliPathEnvironment(cli), ...own };
-  const env = provider === "codex" ? codexEnvironment(added) : { ...process.env, ...added };
+  const env =
+    provider === "codex" ? codexEnvironment(added) : { ...process.env, ...added, ...claudeCommandEnvironment(cli) };
   if (provider === "codex") withLocalAddressesDirect(env, cli.windowsProxyExceptions);
-  env.HOME ??= homedir();
+  return Object.assign(env, { HOME: env.HOME ?? homedir() });
+}
+
+function startProcess(cli: AgentCliInfo, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): ChildProcess {
   const target = cliSpawnTarget(cli.executable, args);
   const launch = withParentDeathSignal(target.command, target.args, { cwd, env });
   const child = spawn(launch.command, launch.args, {

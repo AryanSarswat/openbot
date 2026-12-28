@@ -449,23 +449,21 @@ export function ConversationSideThread(props: {
               return nearPaymentCard(approval, accept, decline) ?? cardPaymentCard(approval, accept, decline);
             }}
             modelPicker={
-              <Show when={current().thread.model}>
-                {(model) => (
-                  <>
-                    <SideThreadModelPicker agent={current().agent} threadModel={model()} />
-                    <Show when={runnerCalls()}>
-                      {(calls) => (
-                        <ChatRunnerPicker
-                          calls={calls()}
-                          serverId={view.server?.id ?? LOCAL_SERVER_ID}
-                          agent={current().agent}
-                          taskId={current().thread.task.id}
-                        />
-                      )}
-                    </Show>
-                  </>
-                )}
-              </Show>
+              <>
+                <Show when={current().thread.model}>
+                  {(model) => <SideThreadModelPicker agent={current().agent} threadModel={model()} />}
+                </Show>
+                <Show when={current().thread.channel ? undefined : runnerCalls()}>
+                  {(calls) => (
+                    <ChatRunnerPicker
+                      calls={calls()}
+                      serverId={view.server?.id ?? LOCAL_SERVER_ID}
+                      agent={current().agent}
+                      taskId={current().thread.task.id}
+                    />
+                  )}
+                </Show>
+              </>
             }
             context={contextUsageView(current().thread.contextState)}
             onCompactContext={current().thread.onCompactContext}

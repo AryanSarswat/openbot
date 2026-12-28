@@ -495,7 +495,7 @@ export function createServerGeneralSection(host: ServerSettingsSectionHost): Ser
             <ServerRunnerSetting
               calls={calls()}
               serverId={props.server.id}
-              remote={props.server.kind === "remote"}
+              remote={props.server.kind === "remote" && props.server.thisComputer !== true}
               disabled={Boolean(busy())}
               run={run}
             />

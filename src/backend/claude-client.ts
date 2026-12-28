@@ -172,6 +172,7 @@ import {
 } from "./claude-workspace-sandbox";
 import {
   type AgentCliInfo,
+  claudeCommandEnvironment,
   claudeRestoresUsageTotals,
   claudeTakesPromptSnapshotFlag,
   cliLaunchPath,
@@ -6380,7 +6381,7 @@ function claudeEnvironment(cli: AgentCliInfo): NodeJS.ProcessEnv {
   return {
     ...process.env,
     ...cliPathEnvironment(cli),
-    ...(cli.source === "managed" ? { DISABLE_AUTOUPDATER: "1" } : {}),
+    ...claudeCommandEnvironment(cli),
   };
 }
 

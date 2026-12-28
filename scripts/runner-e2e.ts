@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect } from "effect";
 import { FolderSync } from "../src/backend/runners/folder-sync";
@@ -27,6 +27,7 @@ import { SyncFolder } from "../src/backend/runners/sync-folder";
 import { noRepositories } from "../src/backend/runners/turn-files";
 import {
   check,
+  codexTurn,
   Lines,
   newLink,
   RUNNER_ID,
@@ -52,841 +53,865 @@ writeFileSync(
   }),
 );
 const world = await runnerWorld("files", { enabled: () => enabled, role: () => role, claudeDirectory });
-const { homeRoot, homeData, runnerRoot, host } = world;
-const link = newLink();
-const excluded = join(homeRoot, "Agents", "agent-ada", "private");
-const { store, service, computers } = await world.home(link, [excluded]);
-const workspace = join(homeRoot, "Agents", "agent-ada");
-const ada = { id: "agent-ada", workspacePath: workspace };
-const remoteRoot = join(runnerRoot, store.homeId);
-const remoteWorkspace = join(remoteRoot, "Agents", "agent-ada");
-const write = (base: string, path: string, text: string) => {
-  mkdirSync(join(base, path, ".."), { recursive: true });
-  writeFileSync(join(base, path), text);
-};
-const read = (base: string, path: string) =>
-  statSync(join(base, path), { throwIfNoEntry: false })?.isFile() ? readFileSync(join(base, path), "utf8") : null;
-const ALL = () => ({ workspace: true, shared: true });
-const sync = (repositories = true) => run(service.syncAgent(ada, RUNNER_ID, repositories ? ALL : noRepositories));
-const recovered = (folder: string): string[] =>
-  existsSync(folder) ? readdirSync(folder, { recursive: true }).map(String) : [];
 
-write(workspace, "notes.md", "one");
-write(workspace, "deep/folder/plan.txt", "plan");
-write(workspace, "node_modules/pkg/index.js", "skip");
-write(workspace, "private/salary.txt", "secret");
-write(homeRoot, "Shared/brief.txt", "brief");
-write(homeRoot, "Shared/Data/agent-data.db", "sqlite");
-write(homeRoot, "Shared/Transfers/transfer-1/photo.txt", "photo");
-write(homeRoot, "Agents/agent-bob/bob.txt", "bob");
-symlinkSync("/etc", join(workspace, "etc-link"));
-
-await sync();
-check("the workspace and Shared reach the runner", read(remoteWorkspace, "deep/folder/plan.txt") === "plan");
-check("Shared files reach the runner", read(remoteRoot, "Shared/brief.txt") === "brief");
-check("the shared database stays at home", read(remoteRoot, "Shared/Data/agent-data.db") === null);
-check("excluded folders stay at home", read(remoteWorkspace, "private/salary.txt") === null);
-check(
-  "node_modules and links stay at home",
-  !existsSync(join(remoteWorkspace, "node_modules")) && !existsSync(join(remoteWorkspace, "etc-link")),
-);
-check("the workspace of another agent stays at home", !existsSync(join(remoteRoot, "Agents", "agent-bob")));
-
-write(remoteWorkspace, "report.docx", "from runner");
-write(remoteWorkspace, "notes.md", "two");
-await sync();
-check(
-  "new and changed runner files come home",
-  read(workspace, "report.docx") === "from runner" && read(workspace, "notes.md") === "two",
-);
-
-write(workspace, "notes.md", "home edit");
-write(remoteWorkspace, "notes.md", "runner edit");
-await sync();
-check(
-  "a conflict keeps both versions on both sides",
-  read(workspace, "notes.md") === "home edit" &&
-    read(workspace, "notes (from Office PC).md") === "runner edit" &&
-    read(remoteWorkspace, "notes.md") === "home edit",
-  readdirSync(workspace),
-);
-
-rmSync(join(remoteWorkspace, "report.docx"));
-await sync();
-check(
-  "a file deleted on the runner goes to recovery at home",
-  read(workspace, "report.docx") === null &&
-    recovered(join(homeData, "runner-recovery")).some((path) => path.endsWith("report.docx")),
-);
-
-rmSync(remoteWorkspace, { recursive: true });
-await sync();
-check(
-  "a wiped runner folder deletes nothing at home",
-  read(workspace, "deep/folder/plan.txt") === "plan" && read(remoteWorkspace, "deep/folder/plan.txt") === "plan",
-);
-
-write(workspace, "repo/.git/HEAD", "ref: main");
-write(workspace, "repo/.git/index", "a");
-await sync();
-write(remoteWorkspace, "repo/.git/index", "b");
-await sync(false);
-check("a repository waits for the end of the turn", read(workspace, "repo/.git/index") === "a");
-write(remoteWorkspace, "repo/.git/index.lock", "");
-await sync();
-check("a locked repository is not copied", read(workspace, "repo/.git/index") === "a");
-rmSync(join(remoteWorkspace, "repo/.git/index.lock"));
-await sync();
-check("a repository change comes home as a unit", read(workspace, "repo/.git/index") === "b");
-
-write(workspace, "swap/inside.txt", "inside");
-write(workspace, "turned", "file");
-await sync();
-rmSync(join(workspace, "swap"), { recursive: true });
-write(workspace, "swap", "now a file");
-rmSync(join(remoteWorkspace, "turned"));
-write(remoteWorkspace, "turned/inside.txt", "now a folder");
-await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
-check(
-  "a folder that becomes a file, and a file that becomes a folder, arrive",
-  read(remoteWorkspace, "swap") === "now a file" && read(workspace, "turned/inside.txt") === "now a folder",
-);
-
-for (const name of ["a", "b", "c", "d"]) write(remoteWorkspace, `repo/.git/objects/${name}`, `one ${name}`);
-write(remoteWorkspace, "repo/.git/HEAD", "ref: runner");
-const records = join(homeData, "runner-sync");
-const stopInTheMiddle = async (from: typeof service) => {
-  const atCrash = new Map<string, Buffer>();
-  let copies = 0;
-  link.before = async (path) => {
-    if (!path.endsWith("/files/read")) return;
-    copies += 1;
-    if (copies <= 2) return;
-    for (const name of readdirSync(records)) atCrash.set(name, readFileSync(join(records, name)));
-    throw new Error("The link is lost.");
+async function files(): Promise<void> {
+  const { homeRoot, homeData, runnerRoot, host } = world;
+  const link = newLink();
+  const excluded = join(homeRoot, "Agents", "agent-ada", "private");
+  const { store, service, computers } = await world.home(link, [excluded]);
+  const workspace = join(homeRoot, "Agents", "agent-ada");
+  const ada = { id: "agent-ada", workspacePath: workspace };
+  const remoteRoot = join(runnerRoot, store.homeId);
+  const remoteWorkspace = join(remoteRoot, "Agents", "agent-ada");
+  const write = (base: string, path: string, text: string) => {
+    mkdirSync(join(base, path, ".."), { recursive: true });
+    writeFileSync(join(base, path), text);
   };
-  await run(Effect.ignore(from.syncAgent(ada, RUNNER_ID, ALL)));
-  link.before = null;
-  for (const [name, record] of atCrash) writeFileSync(join(records, name), record);
-};
-await stopInTheMiddle(service);
-check("the copy of a repository stops in the middle", read(workspace, "repo/.git/HEAD") === "ref: main");
-write(remoteWorkspace, "repo/.git/objects/a", "two a");
-const { service: later } = await world.home(link, [excluded]);
-await run(later.syncAgent(ada, RUNNER_ID, ALL));
-check(
-  "it continues in the same direction, so new commits of the runner stay",
-  read(workspace, "repo/.git/HEAD") === "ref: runner" &&
-    read(remoteWorkspace, "repo/.git/HEAD") === "ref: runner" &&
-    read(workspace, "repo/.git/objects/a") === "two a",
-  [read(workspace, "repo/.git/HEAD"), read(remoteWorkspace, "repo/.git/HEAD"), read(workspace, "repo/.git/objects/a")],
-);
+  const read = (base: string, path: string) =>
+    statSync(join(base, path), { throwIfNoEntry: false })?.isFile() ? readFileSync(join(base, path), "utf8") : null;
+  const ALL = () => ({ workspace: true, shared: true });
+  const sync = (repositories = true) => run(service.syncAgent(ada, RUNNER_ID, repositories ? ALL : noRepositories));
+  const recovered = (folder: string): string[] =>
+    existsSync(folder) ? readdirSync(folder, { recursive: true }).map(String) : [];
 
-for (const name of ["a", "b", "c", "d"]) write(remoteWorkspace, `repo/.git/objects/${name}`, `three ${name}`);
-await stopInTheMiddle(later);
-rmSync(remoteWorkspace, { recursive: true });
-const { service: afterWipe } = await world.home(link, [excluded]);
-await run(afterWipe.syncAgent(ada, RUNNER_ID, ALL));
-check(
-  "a runner folder that is wiped after a stopped copy deletes no repository at home",
-  read(workspace, "repo/.git/HEAD") === "ref: runner" && read(remoteWorkspace, "repo/.git/HEAD") === "ref: runner",
-  [read(workspace, "repo/.git/HEAD"), read(remoteWorkspace, "repo/.git/HEAD")],
-);
-await sync();
+  write(workspace, "notes.md", "one");
+  write(workspace, "deep/folder/plan.txt", "plan");
+  write(workspace, "node_modules/pkg/index.js", "skip");
+  write(workspace, "private/salary.txt", "secret");
+  write(homeRoot, "Shared/brief.txt", "brief");
+  write(homeRoot, "Shared/Data/agent-data.db", "sqlite");
+  write(homeRoot, "Shared/Transfers/transfer-1/photo.txt", "photo");
+  write(homeRoot, "Agents/agent-bob/bob.txt", "bob");
+  symlinkSync("/etc", join(workspace, "etc-link"));
 
-write(workspace, "aa-refused.txt", "refused");
-write(workspace, "bb-after.txt", "after");
-link.before = async (path, body) => {
-  if (path.endsWith("/files/write") && JSON.stringify(body).includes("aa-refused.txt"))
-    throw new RunnerRefused("The file name is not valid.");
-};
-const partly = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, ALL)));
-link.before = null;
-check(
-  "a file that cannot be written does not stop the other files",
-  partly._tag === "Success" && partly.success[0]?.unfinished === 1 && read(remoteWorkspace, "bb-after.txt") === "after",
-  partly,
-);
-await sync();
-check("the file arrives when it can be written", read(remoteWorkspace, "aa-refused.txt") === "refused");
-
-write(workspace, "tool.sh", "one");
-await sync();
-chmodSync(join(remoteWorkspace, "tool.sh"), 0o755);
-await sync();
-const isExecutable = (base: string) => (statSync(join(base, "tool.sh")).mode & 0o100) !== 0;
-check("a file that becomes executable on the runner is executable at home", isExecutable(workspace));
-write(workspace, "tool.sh", "two");
-await sync();
-check(
-  "it stays executable after a change",
-  read(remoteWorkspace, "tool.sh") === "two" && isExecutable(remoteWorkspace),
-);
-
-write(workspace, "id_ed25519", "key");
-chmodSync(join(workspace, "id_ed25519"), 0o600);
-write(workspace, "open.txt", "open");
-chmodSync(join(workspace, "open.txt"), 0o664);
-await sync();
-const modeOf = (base: string, path: string) => (statSync(join(base, path)).mode & 0o777).toString(8);
-check("a private file stays private on the runner", modeOf(remoteWorkspace, "id_ed25519") === "600");
-write(remoteWorkspace, "id_ed25519", "new key");
-write(remoteWorkspace, "open.txt", "changed");
-await sync();
-check(
-  "a change of the runner keeps the permissions at home",
-  read(workspace, "id_ed25519") === "new key" &&
-    modeOf(workspace, "id_ed25519") === "600" &&
-    modeOf(workspace, "open.txt") === "664",
-  [modeOf(workspace, "id_ed25519"), modeOf(workspace, "open.txt")],
-);
-
-const windowsRoot = join(world.root, "windows-home");
-const linuxRoot = join(world.root, "linux-runner");
-write(windowsRoot, "Agents/a/tool.sh", "one");
-write(linuxRoot, "Agents/a/tool.sh", "one");
-chmodSync(join(linuxRoot, "Agents/a/tool.sh"), 0o755);
-const windowsHome = Object.assign(new SyncFolder({ root: windowsRoot, recovery: join(world.root, "kept-1") }), {
-  modes: false,
-});
-const linuxSide = new SyncFolder({ root: linuxRoot, recovery: join(world.root, "kept-2") });
-const windowsSync = new FolderSync({ home: windowsHome, recordsDirectory: join(world.root, "windows-records") });
-const syncWindows = () =>
-  run(
-    windowsSync.sync({
-      runner: { id: "linux", name: "Linux", side: linuxSide },
-      folder: "Agents/a",
-      repositories: () => true,
-    }),
-  );
-await syncWindows();
-write(windowsRoot, "Agents/a/tool.sh", "two");
-await syncWindows();
-check(
-  "a change on a Windows home keeps a script of the runner executable",
-  read(linuxRoot, "Agents/a/tool.sh") === "two" && isExecutable(join(linuxRoot, "Agents/a")),
-);
-
-write(workspace, "packed/.git/HEAD", "ref: main");
-write(workspace, "packed/.git/refs/heads/venv/fix", "commit");
-write(workspace, "packed/.git/objects/loose", "object");
-await sync();
-check(
-  "a branch with the name of a skipped folder is copied",
-  read(remoteWorkspace, "packed/.git/refs/heads/venv/fix") === "commit",
-);
-rmSync(join(remoteWorkspace, "packed/.git/objects/loose"));
-symlinkSync("/etc/hosts", join(remoteWorkspace, "packed/.git/objects/pack"));
-const packed = await run(service.syncAgent(ada, RUNNER_ID, ALL));
-check(
-  "a repository with a file that cannot be copied stays as it is, and this is reported",
-  read(workspace, "packed/.git/objects/loose") === "object" && packed[0]?.incomplete === 1,
-  packed,
-);
-rmSync(join(remoteWorkspace, "packed"), { recursive: true });
-rmSync(join(workspace, "packed"), { recursive: true });
-await sync();
-
-const strange = new RemoteFolder(
-  "home",
-  {
-    request: (_path: string, _body: unknown, decoder: (value: unknown) => never) =>
-      Effect.sync(() =>
-        decoder({
-          files: ["Agents/agent-bob/new.txt", "Agents/agent-ada/new.txt"].map((path) => ({
-            path,
-            size: 1,
-            hash: "a".repeat(64),
-            executable: false,
-          })),
-          skipped: [],
-          next: null,
-        }),
-      ),
-  },
-  true,
-);
-const listed = await run(strange.list("Agents/agent-ada"));
-check(
-  "home takes only the files of the folder that it asked for",
-  listed.files.map((file) => file.path).join() === "Agents/agent-ada/new.txt",
-  listed.files,
-);
-
-write(remoteWorkspace, "notes.md", "newer on the runner");
-await run(service.fetchAgentFiles(ada, RUNNER_ID, "notes.md"));
-check(
-  "another agent's request does not replace a newer file of the owner",
-  read(remoteWorkspace, "notes.md") === "newer on the runner" && read(workspace, "notes.md") === "newer on the runner",
-);
-
-const large = Buffer.alloc(3 * 1024 * 1024, "z").toString();
-write(workspace, "large.txt", large);
-await sync();
-check("a file of several pieces is the same", read(remoteWorkspace, "large.txt") === large);
-
-write(remoteWorkspace, "odd\\name.txt", "odd");
-write(remoteWorkspace, "beside-odd.txt", "beside");
-await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
-check("a file name with a backslash does not stop the copy", read(workspace, "beside-odd.txt") === "beside");
-
-const oldUpload = join(remoteWorkspace, ".0123456789abcdef.openbot-sync");
-const newUpload = join(remoteWorkspace, ".fedcba9876543210.openbot-sync");
-for (const path of [oldUpload, newUpload]) writeFileSync(path, "part");
-utimesSync(oldUpload, new Date(Date.now() - 2 * 60 * 60_000), new Date(Date.now() - 2 * 60 * 60_000));
-await sync();
-check("an old part of a broken copy is removed", !existsSync(oldUpload) && existsSync(newUpload));
-rmSync(newUpload, { force: true });
-rmSync(join(remoteWorkspace, "odd\\name.txt"));
-
-const launch = await run(service.launch(RUNNER_ID, "codex", ada));
-const settingsFile = join(homeData, "settings.json");
-writeFileSync(settingsFile, JSON.stringify({ allow: [`${workspace}/**`] }));
-const start = () => {
-  const child = launch.launchProcess({
-    command: launch.cli.executable,
-    args: ["app-server", "--settings", settingsFile],
-    cwd: workspace,
-    env: {
-      ...process.env,
-      OPENAI_API_KEY: SECRET,
-      HOME_ONLY_VALUE: SECRET,
-      CLAUDE_CODE_OAUTH_TOKEN: SECRET,
-      CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
-    },
-  });
-  return { child, lines: new Lines(child) };
-};
-const first = start();
-const hello = JSON.parse(await first.lines.until('"hello"'));
-check("the process runs in the runner workspace, shown with the home path", hello.cwd === workspace, hello.cwd);
-check("home secrets do not reach the runner", !JSON.stringify(hello).includes(SECRET));
-check(
-  "the sent variables hold no token",
-  !("CLAUDE_CODE_OAUTH_TOKEN" in hello.env) && hello.env.CLAUDE_CODE_ENABLE_TODO_TOOLS === "1",
-);
-check(
-  "a settings file reaches the runner with runner paths",
-  JSON.parse(hello.settings).allow[0] === `${workspace}/**`,
-  hello.settings,
-);
-const launchFolders = () => readdirSync(join(remoteRoot, ".launch"));
-const foldersBefore = launchFolders().length;
-const badStart = await run(
-  Effect.result(
-    computers.request(
-      RUNNER_ID,
-      "/v1/runner/process/start",
-      {
-        homeId: store.homeId,
-        homeRun: "other",
-        processId: randomUUID(),
-        provider: "claude",
-        key: null,
-        args: ["--settings", "{not json"],
-        files: [],
-        cwd: null,
-        env: {},
-      },
-      (value) => value,
-    ),
-  ),
-);
-check(
-  "a start that fails leaves no files on the runner",
-  badStart._tag === "Failure" && launchFolders().length === foldersBefore,
-  launchFolders(),
-);
-const received = JSON.parse(read(remoteWorkspace, "received.json") ?? "{}");
-check(
-  "the runner process gets the paths of the runner",
-  received.cwd === remoteWorkspace && received.settings?.allow[0] === `${remoteWorkspace}/**`,
-  received,
-);
-check("Codex does not get the Claude sign-in", !JSON.stringify(received).includes(RUNNER_TOKEN));
-const claudeLaunch = await run(service.launch(RUNNER_ID, "claude", ada));
-for (const [form, settings] of [
-  ["a file", settingsFile],
-  ["text", readFileSync(settingsFile, "utf8")],
-] as const) {
-  const claude = claudeLaunch.launchProcess({
-    command: claudeLaunch.cli.executable,
-    args: ["--session-id", randomUUID(), "--settings", settings],
-    cwd: workspace,
-    env: {},
-  });
-  await new Lines(claude).until('"hello"');
-  const got = JSON.parse(read(remoteWorkspace, "received.json") ?? "{}");
+  await sync();
+  check("the workspace and Shared reach the runner", read(remoteWorkspace, "deep/folder/plan.txt") === "plan");
+  check("Shared files reach the runner", read(remoteRoot, "Shared/brief.txt") === "brief");
+  check("the shared database stays at home", read(remoteRoot, "Shared/Data/agent-data.db") === null);
+  check("excluded folders stay at home", read(remoteWorkspace, "private/salary.txt") === null);
   check(
-    `Claude uses the sign-in settings of the runner when home sends its settings as ${form}`,
-    got.inline === false &&
-      got.settings.env?.ANTHROPIC_AUTH_TOKEN === RUNNER_TOKEN &&
-      got.settings.env.ANTHROPIC_BASE_URL === "https://gateway.example" &&
-      got.settings.allow[0] === `${remoteWorkspace}/**` &&
-      !("theme" in got.settings),
+    "node_modules and links stay at home",
+    !existsSync(join(remoteWorkspace, "node_modules")) && !existsSync(join(remoteWorkspace, "etc-link")),
+  );
+  check("the workspace of another agent stays at home", !existsSync(join(remoteRoot, "Agents", "agent-bob")));
+
+  write(remoteWorkspace, "report.docx", "from runner");
+  write(remoteWorkspace, "notes.md", "two");
+  await sync();
+  check(
+    "new and changed runner files come home",
+    read(workspace, "report.docx") === "from runner" && read(workspace, "notes.md") === "two",
+  );
+
+  write(workspace, "notes.md", "home edit");
+  write(remoteWorkspace, "notes.md", "runner edit");
+  await sync();
+  check(
+    "a conflict keeps both versions on both sides",
+    read(workspace, "notes.md") === "home edit" &&
+      read(workspace, "notes (from Office PC).md") === "runner edit" &&
+      read(remoteWorkspace, "notes.md") === "home edit",
+    readdirSync(workspace),
+  );
+
+  rmSync(join(remoteWorkspace, "report.docx"));
+  await sync();
+  check(
+    "a file deleted on the runner goes to recovery at home",
+    read(workspace, "report.docx") === null &&
+      recovered(join(homeData, "runner-recovery")).some((path) => path.endsWith("report.docx")),
+  );
+
+  rmSync(remoteWorkspace, { recursive: true });
+  await sync();
+  check(
+    "a wiped runner folder deletes nothing at home",
+    read(workspace, "deep/folder/plan.txt") === "plan" && read(remoteWorkspace, "deep/folder/plan.txt") === "plan",
+  );
+
+  write(workspace, "repo/.git/HEAD", "ref: main");
+  write(workspace, "repo/.git/index", "a");
+  await sync();
+  write(remoteWorkspace, "repo/.git/index", "b");
+  await sync(false);
+  check("a repository waits for the end of the turn", read(workspace, "repo/.git/index") === "a");
+  write(remoteWorkspace, "repo/.git/index.lock", "");
+  await sync();
+  check("a locked repository is not copied", read(workspace, "repo/.git/index") === "a");
+  rmSync(join(remoteWorkspace, "repo/.git/index.lock"));
+  await sync();
+  check("a repository change comes home as a unit", read(workspace, "repo/.git/index") === "b");
+
+  write(workspace, "swap/inside.txt", "inside");
+  write(workspace, "turned", "file");
+  await sync();
+  rmSync(join(workspace, "swap"), { recursive: true });
+  write(workspace, "swap", "now a file");
+  rmSync(join(remoteWorkspace, "turned"));
+  write(remoteWorkspace, "turned/inside.txt", "now a folder");
+  await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
+  check(
+    "a folder that becomes a file, and a file that becomes a folder, arrive",
+    read(remoteWorkspace, "swap") === "now a file" && read(workspace, "turned/inside.txt") === "now a folder",
+  );
+
+  for (const name of ["a", "b", "c", "d"]) write(remoteWorkspace, `repo/.git/objects/${name}`, `one ${name}`);
+  write(remoteWorkspace, "repo/.git/HEAD", "ref: runner");
+  const records = join(homeData, "runner-sync");
+  const stopInTheMiddle = async (from: typeof service) => {
+    const atCrash = new Map<string, Buffer>();
+    let copies = 0;
+    link.before = async (path) => {
+      if (!path.endsWith("/files/read")) return;
+      copies += 1;
+      if (copies <= 2) return;
+      for (const name of readdirSync(records)) atCrash.set(name, readFileSync(join(records, name)));
+      throw new Error("The link is lost.");
+    };
+    await run(Effect.ignore(from.syncAgent(ada, RUNNER_ID, ALL)));
+    link.before = null;
+    for (const [name, record] of atCrash) writeFileSync(join(records, name), record);
+  };
+  await stopInTheMiddle(service);
+  check("the copy of a repository stops in the middle", read(workspace, "repo/.git/HEAD") === "ref: main");
+  write(remoteWorkspace, "repo/.git/objects/a", "two a");
+  const { service: later } = await world.home(link, [excluded]);
+  await run(later.syncAgent(ada, RUNNER_ID, ALL));
+  check(
+    "it continues in the same direction, so new commits of the runner stay",
+    read(workspace, "repo/.git/HEAD") === "ref: runner" &&
+      read(remoteWorkspace, "repo/.git/HEAD") === "ref: runner" &&
+      read(workspace, "repo/.git/objects/a") === "two a",
+    [
+      read(workspace, "repo/.git/HEAD"),
+      read(remoteWorkspace, "repo/.git/HEAD"),
+      read(workspace, "repo/.git/objects/a"),
+    ],
+  );
+
+  for (const name of ["a", "b", "c", "d"]) write(remoteWorkspace, `repo/.git/objects/${name}`, `three ${name}`);
+  await stopInTheMiddle(later);
+  rmSync(remoteWorkspace, { recursive: true });
+  const { service: afterWipe } = await world.home(link, [excluded]);
+  await run(afterWipe.syncAgent(ada, RUNNER_ID, ALL));
+  check(
+    "a runner folder that is wiped after a stopped copy deletes no repository at home",
+    read(workspace, "repo/.git/HEAD") === "ref: runner" && read(remoteWorkspace, "repo/.git/HEAD") === "ref: runner",
+    [read(workspace, "repo/.git/HEAD"), read(remoteWorkspace, "repo/.git/HEAD")],
+  );
+  await sync();
+
+  write(workspace, "aa-refused.txt", "refused");
+  write(workspace, "bb-after.txt", "after");
+  link.before = async (path, body) => {
+    if (path.endsWith("/files/write") && JSON.stringify(body).includes("aa-refused.txt"))
+      throw new RunnerRefused("The file name is not valid.");
+  };
+  const partly = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, ALL)));
+  link.before = null;
+  check(
+    "a file that cannot be written does not stop the other files",
+    partly._tag === "Success" &&
+      partly.success[0]?.unfinished === 1 &&
+      read(remoteWorkspace, "bb-after.txt") === "after",
+    partly,
+  );
+  await sync();
+  check("the file arrives when it can be written", read(remoteWorkspace, "aa-refused.txt") === "refused");
+
+  write(workspace, "tool.sh", "one");
+  await sync();
+  chmodSync(join(remoteWorkspace, "tool.sh"), 0o755);
+  await sync();
+  const isExecutable = (base: string) => (statSync(join(base, "tool.sh")).mode & 0o100) !== 0;
+  check("a file that becomes executable on the runner is executable at home", isExecutable(workspace));
+  write(workspace, "tool.sh", "two");
+  await sync();
+  check(
+    "it stays executable after a change",
+    read(remoteWorkspace, "tool.sh") === "two" && isExecutable(remoteWorkspace),
+  );
+
+  write(workspace, "id_ed25519", "key");
+  chmodSync(join(workspace, "id_ed25519"), 0o600);
+  write(workspace, "open.txt", "open");
+  chmodSync(join(workspace, "open.txt"), 0o664);
+  await sync();
+  const modeOf = (base: string, path: string) => (statSync(join(base, path)).mode & 0o777).toString(8);
+  check("a private file stays private on the runner", modeOf(remoteWorkspace, "id_ed25519") === "600");
+  write(remoteWorkspace, "id_ed25519", "new key");
+  write(remoteWorkspace, "open.txt", "changed");
+  await sync();
+  check(
+    "a change of the runner keeps the permissions at home",
+    read(workspace, "id_ed25519") === "new key" &&
+      modeOf(workspace, "id_ed25519") === "600" &&
+      modeOf(workspace, "open.txt") === "664",
+    [modeOf(workspace, "id_ed25519"), modeOf(workspace, "open.txt")],
+  );
+
+  const windowsRoot = join(world.root, "windows-home");
+  const linuxRoot = join(world.root, "linux-runner");
+  write(windowsRoot, "Agents/a/tool.sh", "one");
+  write(linuxRoot, "Agents/a/tool.sh", "one");
+  chmodSync(join(linuxRoot, "Agents/a/tool.sh"), 0o755);
+  const windowsHome = Object.assign(new SyncFolder({ root: windowsRoot, recovery: join(world.root, "kept-1") }), {
+    modes: false,
+  });
+  const linuxSide = new SyncFolder({ root: linuxRoot, recovery: join(world.root, "kept-2") });
+  const windowsSync = new FolderSync({ home: windowsHome, recordsDirectory: join(world.root, "windows-records") });
+  const syncWindows = () =>
+    run(
+      windowsSync.sync({
+        runner: { id: "linux", name: "Linux", side: linuxSide },
+        folder: "Agents/a",
+        repositories: () => true,
+      }),
+    );
+  await syncWindows();
+  write(windowsRoot, "Agents/a/tool.sh", "two");
+  await syncWindows();
+  check(
+    "a change on a Windows home keeps a script of the runner executable",
+    read(linuxRoot, "Agents/a/tool.sh") === "two" && isExecutable(join(linuxRoot, "Agents/a")),
+  );
+
+  write(workspace, "packed/.git/HEAD", "ref: main");
+  write(workspace, "packed/.git/refs/heads/venv/fix", "commit");
+  write(workspace, "packed/.git/objects/loose", "object");
+  await sync();
+  check(
+    "a branch with the name of a skipped folder is copied",
+    read(remoteWorkspace, "packed/.git/refs/heads/venv/fix") === "commit",
+  );
+  rmSync(join(remoteWorkspace, "packed/.git/objects/loose"));
+  symlinkSync("/etc/hosts", join(remoteWorkspace, "packed/.git/objects/pack"));
+  const packed = await run(service.syncAgent(ada, RUNNER_ID, ALL));
+  check(
+    "a repository with a file that cannot be copied stays as it is, and this is reported",
+    read(workspace, "packed/.git/objects/loose") === "object" && packed[0]?.incomplete === 1,
+    packed,
+  );
+  rmSync(join(remoteWorkspace, "packed"), { recursive: true });
+  rmSync(join(workspace, "packed"), { recursive: true });
+  await sync();
+
+  const strange = new RemoteFolder(
+    "home",
+    {
+      request: (_path: string, _body: unknown, decoder: (value: unknown) => never) =>
+        Effect.sync(() =>
+          decoder({
+            files: ["Agents/agent-bob/new.txt", "Agents/agent-ada/new.txt"].map((path) => ({
+              path,
+              size: 1,
+              hash: "a".repeat(64),
+              executable: false,
+            })),
+            skipped: [],
+            next: null,
+          }),
+        ),
+    },
+    true,
+  );
+  const listed = await run(strange.list("Agents/agent-ada"));
+  check(
+    "home takes only the files of the folder that it asked for",
+    listed.files.map((file) => file.path).join() === "Agents/agent-ada/new.txt",
+    listed.files,
+  );
+
+  write(remoteWorkspace, "notes.md", "newer on the runner");
+  await run(service.fetchAgentFiles(ada, RUNNER_ID, "notes.md"));
+  check(
+    "another agent's request does not replace a newer file of the owner",
+    read(remoteWorkspace, "notes.md") === "newer on the runner" &&
+      read(workspace, "notes.md") === "newer on the runner",
+  );
+
+  const large = Buffer.alloc(3 * 1024 * 1024, "z").toString();
+  write(workspace, "large.txt", large);
+  await sync();
+  check("a file of several pieces is the same", read(remoteWorkspace, "large.txt") === large);
+
+  write(remoteWorkspace, "odd\\name.txt", "odd");
+  write(remoteWorkspace, "beside-odd.txt", "beside");
+  await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
+  check("a file name with a backslash does not stop the copy", read(workspace, "beside-odd.txt") === "beside");
+
+  const oldUpload = join(remoteWorkspace, ".0123456789abcdef.openbot-sync");
+  const newUpload = join(remoteWorkspace, ".fedcba9876543210.openbot-sync");
+  for (const path of [oldUpload, newUpload]) writeFileSync(path, "part");
+  utimesSync(oldUpload, new Date(Date.now() - 2 * 60 * 60_000), new Date(Date.now() - 2 * 60 * 60_000));
+  await sync();
+  check("an old part of a broken copy is removed", !existsSync(oldUpload) && existsSync(newUpload));
+  rmSync(newUpload, { force: true });
+  rmSync(join(remoteWorkspace, "odd\\name.txt"));
+
+  const launch = await run(service.launch(RUNNER_ID, "codex", ada));
+  const settingsFile = join(homeData, "settings.json");
+  writeFileSync(settingsFile, JSON.stringify({ allow: [`${workspace}/**`] }));
+  const start = () => {
+    const child = launch.launchProcess({
+      command: launch.cli.executable,
+      args: ["app-server", "--settings", settingsFile],
+      cwd: workspace,
+      env: {
+        ...process.env,
+        OPENAI_API_KEY: SECRET,
+        HOME_ONLY_VALUE: SECRET,
+        CLAUDE_CODE_OAUTH_TOKEN: SECRET,
+        CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
+      },
+    });
+    return { child, lines: new Lines(child) };
+  };
+  const first = start();
+  const hello = JSON.parse(await first.lines.until('"hello"'));
+  check("the process runs in the runner workspace, shown with the home path", hello.cwd === workspace, hello.cwd);
+  check("home secrets do not reach the runner", !JSON.stringify(hello).includes(SECRET));
+  check(
+    "the sent variables hold no token",
+    !("CLAUDE_CODE_OAUTH_TOKEN" in hello.env) && hello.env.CLAUDE_CODE_ENABLE_TODO_TOOLS === "1",
+  );
+  check(
+    "a settings file reaches the runner with runner paths",
+    JSON.parse(hello.settings).allow[0] === `${workspace}/**`,
+    hello.settings,
+  );
+  const launchFolders = () => readdirSync(join(remoteRoot, ".launch"));
+  const foldersBefore = launchFolders().length;
+  const badStart = await run(
+    Effect.result(
+      computers.request(
+        RUNNER_ID,
+        "/v1/runner/process/start",
+        {
+          homeId: store.homeId,
+          homeRun: "other",
+          processId: randomUUID(),
+          provider: "claude",
+          key: null,
+          args: ["--settings", "{not json"],
+          files: [],
+          cwd: null,
+          env: {},
+        },
+        (value) => value,
+      ),
+    ),
+  );
+  check(
+    "a start that fails leaves no files on the runner",
+    badStart._tag === "Failure" && launchFolders().length === foldersBefore,
+    launchFolders(),
+  );
+  const received = JSON.parse(read(remoteWorkspace, "received.json") ?? "{}");
+  check(
+    "the runner process gets the paths of the runner",
+    received.cwd === remoteWorkspace && received.settings?.allow[0] === `${remoteWorkspace}/**`,
+    received,
+  );
+  check("Codex does not get the Claude sign-in", !JSON.stringify(received).includes(RUNNER_TOKEN));
+  process.env.DISABLE_PROMPT_CACHING = "1";
+  let sentVariables: unknown = null;
+  link.before = async (path, body) => {
+    if (path.endsWith("/process/start") && isDynamicRecord(body)) sentVariables = body.env;
+  };
+  const claudeLaunch = await run(service.launch(RUNNER_ID, "claude", ada));
+  for (const [form, settings] of [
+    ["a file", settingsFile],
+    ["text", readFileSync(settingsFile, "utf8")],
+  ] as const) {
+    const claude = claudeLaunch.launchProcess({
+      command: claudeLaunch.cli.executable,
+      args: ["--session-id", randomUUID(), "--settings", settings],
+      cwd: workspace,
+      env: { DISABLE_PROMPT_CACHING: "1" },
+    });
+    const { env } = JSON.parse(await new Lines(claude).until('"hello"'));
+    check(
+      `a managed Claude gets the flags of OpenBot when home sends its settings as ${form}`,
+      env.DISABLE_AUTOUPDATER === "1" && isDynamicRecord(sentVariables) && sentVariables.DISABLE_PROMPT_CACHING === "1",
+      [env.DISABLE_AUTOUPDATER, sentVariables],
+    );
+    const got = JSON.parse(read(remoteWorkspace, "received.json") ?? "{}");
+    check(
+      `Claude uses the sign-in settings of the runner when home sends its settings as ${form}`,
+      got.inline === false &&
+        got.settings.env?.ANTHROPIC_AUTH_TOKEN === RUNNER_TOKEN &&
+        got.settings.env.ANTHROPIC_BASE_URL === "https://gateway.example" &&
+        got.settings.allow[0] === `${remoteWorkspace}/**` &&
+        !("theme" in got.settings),
+      got,
+    );
+    claude.kill("SIGKILL");
+  }
+  delete process.env.DISABLE_PROMPT_CACHING;
+  link.before = null;
+  rmSync(join(remoteWorkspace, "received.json"));
+  check("a process with no turn does not hold updates of the runner", !host.busy);
+  check("no local PID is shown for a remote process", first.child.pid === undefined);
+
+  const turn = (...steps: DynamicRecord[]) => `${JSON.stringify(codexTurn("T1", "m", steps, 1))}\n`;
+  write(workspace, "fresh.txt", "fresh");
+  first.child.stdin.write(
+    turn({ read: join(workspace, "fresh.txt") }, { write: { path: join(workspace, "answer.txt"), text: "42" } }),
+  );
+  const got = JSON.parse(await first.lines.until('"read"'));
+  check(
+    "a home file is on the runner before the turn",
+    got.read === "fresh" && got.path === join(workspace, "fresh.txt"),
     got,
   );
-  claude.kill("SIGKILL");
-}
-rmSync(join(remoteWorkspace, "received.json"));
-check("a process with no turn does not hold updates of the runner", !host.busy);
-check("no local PID is shown for a remote process", first.child.pid === undefined);
+  await first.lines.until("turn/completed");
+  check("a result is at home when the turn completes", read(workspace, "answer.txt") === "42");
 
-const turn = (...steps: DynamicRecord[]) =>
-  `${JSON.stringify({ id: 1, method: "turn/start", params: { threadId: "T1", clientUserMessageId: "m", steps } })}\n`;
-write(workspace, "fresh.txt", "fresh");
-first.child.stdin.write(
-  turn({ read: join(workspace, "fresh.txt") }, { write: { path: join(workspace, "answer.txt"), text: "42" } }),
-);
-const got = JSON.parse(await first.lines.until('"read"'));
-check(
-  "a home file is on the runner before the turn",
-  got.read === "fresh" && got.path === join(workspace, "fresh.txt"),
-  got,
-);
-await first.lines.until("turn/completed");
-check("a result is at home when the turn completes", read(workspace, "answer.txt") === "42");
+  first.child.stdin.write(turn({ read: join(homeRoot, "Shared/Transfers/transfer-1/photo.txt") }));
+  check(
+    "an attachment that the prompt names is on the runner",
+    JSON.parse(await first.lines.until('"read"')).read === "photo",
+  );
+  await first.lines.until("turn/completed");
 
-first.child.stdin.write(turn({ read: join(homeRoot, "Shared/Transfers/transfer-1/photo.txt") }));
-check(
-  "an attachment that the prompt names is on the runner",
-  JSON.parse(await first.lines.until('"read"')).read === "photo",
-);
-await first.lines.until("turn/completed");
+  write(homeRoot, "Shared/Transfers/generated/picture-1/one.txt", "one");
+  write(homeRoot, "Shared/Transfers/generated/picture-2/two.txt", "two");
+  first.child.stdin.write(turn({ read: join(homeRoot, "Shared/Transfers/generated/picture-1/one.txt") }));
+  check("a generated file that a message names is on the runner", (await first.lines.until('"read"')).includes("one"));
+  await first.lines.until("turn/completed");
+  first.child.stdin.write(turn({ say: `See ${join(homeRoot, "Shared/Transfers/generated")}` }));
+  await first.lines.until("turn/completed");
+  check(
+    "other generated files stay at home",
+    read(remoteRoot, "Shared/Transfers/generated/picture-2/two.txt") === null &&
+      read(remoteRoot, "Shared/Transfers/generated/picture-1/one.txt") === "one",
+  );
 
-write(homeRoot, "Shared/Transfers/generated/picture-1/one.txt", "one");
-write(homeRoot, "Shared/Transfers/generated/picture-2/two.txt", "two");
-first.child.stdin.write(turn({ read: join(homeRoot, "Shared/Transfers/generated/picture-1/one.txt") }));
-check("a generated file that a message names is on the runner", (await first.lines.until('"read"')).includes("one"));
-await first.lines.until("turn/completed");
-first.child.stdin.write(turn({ say: `See ${join(homeRoot, "Shared/Transfers/generated")}` }));
-await first.lines.until("turn/completed");
-check(
-  "other generated files stay at home",
-  read(remoteRoot, "Shared/Transfers/generated/picture-2/two.txt") === null &&
-    read(remoteRoot, "Shared/Transfers/generated/picture-1/one.txt") === "one",
-);
+  check(
+    "the files of a running CLI are known",
+    host.runningExecutables().join() === world.cli,
+    host.runningExecutables(),
+  );
+  write(remoteWorkspace, "just-written.txt", "just written");
+  const sameRunner = await run(
+    Effect.result(service.fetchAgentFiles({ ...ada, runnerId: RUNNER_ID }, RUNNER_ID, "just-written.txt")),
+  );
+  check("a new file of an agent on the same runner is found", sameRunner._tag === "Success", sameRunner);
 
-check(
-  "the files of a running CLI are known",
-  host.runningExecutables().join() === world.cli,
-  host.runningExecutables(),
-);
-write(remoteWorkspace, "just-written.txt", "just written");
-const sameRunner = await run(
-  Effect.result(service.fetchAgentFiles({ ...ada, runnerId: RUNNER_ID }, RUNNER_ID, "just-written.txt")),
-);
-check("a new file of an agent on the same runner is found", sameRunner._tag === "Success", sameRunner);
-
-const readOutput = host.read;
-let unexpected = 0;
-Object.assign(host, {
-  read: (request: Parameters<typeof readOutput>[0]) => {
-    unexpected += 1;
-    return unexpected <= 2
-      ? Effect.fail(new RunnerFailure({ cause: new Error("An unexpected error.") }))
-      : readOutput(request);
-  },
-});
-first.child.stdin.write(turn({ say: "ends the open request" }));
-await first.lines.until("turn/completed");
-await waitFor("the unexpected errors", () => unexpected > 2);
-first.child.stdin.write(turn({ say: "after the error" }));
-await first.lines.until("after the error");
-await first.lines.until("turn/completed");
-Object.assign(host, { read: readOutput });
-check("an unexpected error of the runner does not end the turn", unexpected > 2, unexpected);
-
-link.dropNext = 4;
-first.child.stdin.write(turn({ big: 5_000_000 }));
-const big = JSON.parse(await first.lines.until('"big"', 60_000));
-check("a lost link continues with no missing output", big.big.length === 5_000_000, big.big.length);
-await first.lines.until("turn/completed");
-
-const ended = new Promise<number | null>((done) => first.child.once("exit", done));
-first.child.stdin.write(turn({ crash: true }));
-check("the exit code comes home", (await ended) === 7);
-
-const second = start();
-await second.lines.until('"hello"');
-second.child.stdin.write(turn({ say: "works" }, { gate: join(homeRoot, "never") }));
-await second.lines.until("works");
-check("a running turn holds updates of the runner", host.busy);
-const killed = new Promise<void>((done) => second.child.once("close", () => done()));
-second.child.kill("SIGKILL");
-await killed;
-await waitFor("the runner process to end", () => !host.busy);
-check("a stop ends the runner process", true);
-
-let notices = 0;
-const stopNotices = service.onChanged(() => {
-  notices += 1;
-});
-const third = start();
-await third.lines.until('"hello"');
-link.dropNext = 1;
-third.child.stdin.write(turn({ say: "no sync" }));
-await third.lines.until("no sync");
-check("a problem of the file copy is announced", notices > 0, service.syncOf(ada.id, RUNNER_ID));
-const announced = notices;
-await third.lines.until("turn/completed");
-check(
-  "its end is announced too",
-  notices > announced && service.syncOf(ada.id, RUNNER_ID).problem === null,
-  service.syncOf(ada.id, RUNNER_ID),
-);
-stopNotices();
-third.child.kill("SIGKILL");
-
-write(workspace, "cc-refused.txt", "refused");
-link.before = async (path, body) => {
-  if (path.endsWith("/files/write") && JSON.stringify(body).includes("cc-refused.txt"))
-    throw new RunnerRefused("The file name is not valid.");
-};
-const fourth = start();
-await fourth.lines.until('"hello"');
-fourth.child.stdin.write(turn({ say: "partly" }));
-await fourth.lines.until("turn/completed");
-const unfinished = service.syncOf(ada.id, RUNNER_ID).problem;
-check("a file that does not arrive again and again is shown", unfinished?.includes("1") === true, unfinished);
-link.before = null;
-fourth.child.stdin.write(turn({ say: "all" }));
-await fourth.lines.until("turn/completed");
-check("the problem ends when it arrives", service.syncOf(ada.id, RUNNER_ID).problem === null);
-fourth.child.kill("SIGKILL");
-
-write(workspace, "linked/.git/HEAD", "ref: main");
-symlinkSync("/etc/hosts", join(workspace, "linked/.git/pack"));
-const fifth = start();
-await fifth.lines.until('"hello"');
-fifth.child.stdin.write(turn({ tool: join(workspace, "notes.md") }));
-const call = JSON.parse(await fifth.lines.until("item/tool/call"));
-const whileWorking = service.syncOf(ada.id, RUNNER_ID).problem;
-check(
-  "a repository that cannot be copied is shown also after a copy without repositories",
-  whileWorking?.includes("Git") === true,
-  whileWorking,
-);
-rmSync(join(workspace, "linked"), { recursive: true });
-fifth.child.stdin.write(`${JSON.stringify({ id: call.id, result: {} })}\n`);
-await fifth.lines.until("turn/completed");
-check("the problem ends with the repository", service.syncOf(ada.id, RUNNER_ID).problem === null);
-
-const many = Array.from({ length: 30 }, (_, index) => `many/file-${String(index).padStart(2, "0")}.txt`);
-for (const path of many) write(workspace, path, "first");
-let written = 0;
-link.before = async (path) => {
-  if (!path.endsWith("/files/write")) return;
-  written += 1;
-  if (written > 12) await new Promise(() => undefined);
-};
-fifth.child.stdin.write(turn({ say: "never sent" }));
-await waitFor("the copy to stop", () => written >= 16);
-const copying = service.syncOf(ada.id, RUNNER_ID).progress;
-const stopped = new Promise<void>((done) => fifth.child.once("close", () => done()));
-fifth.child.kill("SIGKILL");
-await stopped;
-await waitFor("the progress to end", () => service.syncOf(ada.id, RUNNER_ID).progress === null, 5_000).then(
-  () => check("a copy that is stopped shows no progress", copying !== null, copying),
-  () => check("a copy that is stopped shows no progress", false, service.syncOf(ada.id, RUNNER_ID).progress),
-);
-link.before = null;
-const arrivedFile = many.find((path) => read(remoteWorkspace, path) === "first") ?? "";
-write(remoteWorkspace, arrivedFile, "newer");
-await sync();
-check(
-  "a file that arrived before the stop is known",
-  read(workspace, arrivedFile) === "newer" &&
-    !readdirSync(join(workspace, "many")).some((name) => name.includes("from")),
-  arrivedFile,
-);
-
-await sync();
-write(workspace, "repo/.git/index", "refreshed by git status");
-write(remoteWorkspace, "repo/.git/objects/runner-commit", "commit");
-write(remoteWorkspace, "repo/.git/HEAD", "ref: runner-commit");
-await sync();
-check(
-  "a refreshed index at home does not discard a commit of the runner",
-  read(workspace, "repo/.git/HEAD") === "ref: runner-commit" &&
-    read(remoteWorkspace, "repo/.git/objects/runner-commit") === "commit",
-  [read(workspace, "repo/.git/HEAD"), read(remoteWorkspace, "repo/.git/HEAD")],
-);
-
-rmSync(join(remoteWorkspace, "repo"), { recursive: true });
-write(workspace, "repo/.git/objects/home-commit", "commit");
-write(workspace, "repo/.git/HEAD", "ref: home");
-await sync();
-check(
-  "a repository that the runner deleted keeps the new commits of home",
-  read(workspace, "repo/.git/HEAD") === "ref: home" && read(workspace, "repo/.git/objects/home-commit") === "commit",
-);
-
-rmSync(remoteWorkspace, { recursive: true });
-let refilled = 0;
-link.before = async (path) => {
-  if (!path.endsWith("/files/write")) return;
-  refilled += 1;
-  if (refilled > 6) throw new Error("The link is lost.");
-};
-await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
-link.before = null;
-await sync();
-check(
-  "a stopped refill of a wiped runner folder deletes nothing at home",
-  many.every((path) => read(workspace, path) !== null && read(remoteWorkspace, path) !== null),
-  many.filter((path) => read(workspace, path) === null),
-);
-
-write(workspace, "pile.txt", "home one");
-await sync();
-write(workspace, "pile.txt", "home two");
-write(remoteWorkspace, "pile.txt", "runner two");
-link.before = async (path, body) => {
-  if (path.endsWith("/files/write") && JSON.stringify(body).includes("pile.txt"))
-    throw new RunnerRefused("The file is open.");
-};
-for (let round = 0; round < 3; round += 1) await sync();
-link.before = null;
-const piled = readdirSync(workspace).filter((name) => name.startsWith("pile (from"));
-check("a conflict that cannot end makes one copy", piled.length === 1, piled);
-await sync();
-check(
-  "the conflict ends when the file can be replaced",
-  read(remoteWorkspace, "pile.txt") === "home two" && read(workspace, piled[0] ?? "") === "runner two",
-);
-
-const git = (base: string, ...args: string[]) =>
-  spawnSync("git", ["-C", join(base, "real"), "-c", "user.name=Ada", "-c", "user.email=ada@example.com", ...args], {
-    encoding: "utf8",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+  const readOutput = host.read;
+  let unexpected = 0;
+  Object.assign(host, {
+    read: (request: Parameters<typeof readOutput>[0]) => {
+      unexpected += 1;
+      return unexpected <= 2
+        ? Effect.fail(new RunnerFailure({ cause: new Error("An unexpected error.") }))
+        : readOutput(request);
+    },
   });
-const subjects = (base: string) => git(base, "log", "--format=%s").stdout.trim().split("\n").join();
-mkdirSync(join(workspace, "real"));
-git(workspace, "init", "-q", "-b", "main");
-rmSync(join(workspace, "real/.git/hooks"), { recursive: true, force: true });
-for (const subject of ["one", "two"]) {
-  write(workspace, `real/${subject}.txt`, subject);
-  git(workspace, "add", ".");
-  git(workspace, "commit", "-q", "-m", subject);
-}
-await sync();
-check("a Git repository works on the runner", subjects(remoteWorkspace) === "two,one", subjects(remoteWorkspace));
-write(remoteWorkspace, "real/three.txt", "three");
-git(remoteWorkspace, "add", ".");
-git(remoteWorkspace, "commit", "-q", "-m", "three");
-git(remoteWorkspace, "gc", "-q", "--prune=now");
-git(remoteWorkspace, "pack-refs", "--all", "--prune");
-link.before = async (path, body) => {
-  if (path.endsWith("/files/read") && JSON.stringify(body).includes(".pack"))
-    throw new RunnerRefused("The file cannot be read.");
-};
-await sync();
-link.before = null;
-check(
-  "a repository keeps its state at home when a pack does not arrive",
-  subjects(workspace) === "two,one" && git(workspace, "fsck", "--full").status === 0,
-  [git(workspace, "count-objects", "-v").stdout, subjects(workspace)],
-);
-await sync();
-check(
-  "a repository that Git packed works at home",
-  subjects(workspace) === "three,two,one" && git(workspace, "fsck", "--full").status === 0,
-  [git(workspace, "status").stderr, git(workspace, "fsck", "--full").stderr],
-);
-git(workspace, "gc", "-q", "--prune=now");
-rmSync(remoteWorkspace, { recursive: true });
-await sync();
-check("a first copy of a packed repository works", subjects(remoteWorkspace) === "three,two,one");
-rmSync(join(workspace, "real"), { recursive: true });
-await sync();
-check("a deleted repository leaves no folder", !existsSync(join(remoteWorkspace, "real")));
+  first.child.stdin.write(turn({ say: "ends the open request" }));
+  await first.lines.until("turn/completed");
+  await waitFor("the unexpected errors", () => unexpected > 2);
+  first.child.stdin.write(turn({ say: "after the error" }));
+  await first.lines.until("after the error");
+  await first.lines.until("turn/completed");
+  Object.assign(host, { read: readOutput });
+  check("an unexpected error of the runner does not end the turn", unexpected > 2, unexpected);
 
-const bob = { id: "agent-bob", workspacePath: join(homeRoot, "Agents", "agent-bob") };
-const fetched = await run(service.fetchAgentFiles(bob, RUNNER_ID, "bob.txt"));
-check(
-  "a file of another agent goes to a folder that is not the workspace of that agent",
-  fetched.copy &&
-    read(remoteRoot, "Shared/Transfers/agent-files/agent-bob/bob.txt") === "bob" &&
-    fetched.path === join(homeRoot, "Shared/Transfers/agent-files/agent-bob/bob.txt") &&
-    !existsSync(join(remoteRoot, "Agents", "agent-bob")),
-  fetched,
-);
+  link.dropNext = 4;
+  first.child.stdin.write(turn({ big: 5_000_000 }));
+  const big = JSON.parse(await first.lines.until('"big"', 60_000));
+  check("a lost link continues with no missing output", big.big.length === 5_000_000, big.big.length);
+  await first.lines.until("turn/completed");
 
-let letFirstSync = (): void => undefined;
-let firstWaits = false;
-link.before = async (path) => {
-  if (firstWaits || !path.endsWith("/files/list")) return;
-  firstWaits = true;
-  await new Promise<void>((done) => {
-    letFirstSync = done;
+  const ended = new Promise<number | null>((done) => first.child.once("exit", done));
+  first.child.stdin.write(turn({ crash: true }));
+  check("the exit code comes home", (await ended) === 7);
+
+  const second = start();
+  await second.lines.until('"hello"');
+  second.child.stdin.write(turn({ say: "works" }, { gate: join(homeRoot, "never") }));
+  await second.lines.until("works");
+  check("a running turn holds updates of the runner", host.busy);
+  const killed = new Promise<void>((done) => second.child.once("close", () => done()));
+  second.child.kill("SIGKILL");
+  await killed;
+  await waitFor("the runner process to end", () => !host.busy);
+  check("a stop ends the runner process", true);
+
+  let notices = 0;
+  const stopNotices = service.onChanged(() => {
+    notices += 1;
   });
-};
-const firstSync = sync();
-await waitFor("the first copy", () => firstWaits);
-let askedEarly = false;
-const secondSync = run(
-  service.syncAgent(ada, RUNNER_ID, () => {
-    askedEarly = true;
-    return ALL();
-  }),
-);
-await wait(200);
-const early = askedEarly;
-letFirstSync();
-await Promise.all([firstSync, secondSync]);
-link.before = null;
-check("a copy looks for other work only when its turn comes", !early && askedEarly);
+  const third = start();
+  await third.lines.until('"hello"');
+  link.dropNext = 1;
+  third.child.stdin.write(turn({ say: "no sync" }));
+  await third.lines.until("no sync");
+  check("a problem of the file copy is announced", notices > 0, service.syncOf(ada.id, RUNNER_ID));
+  const announced = notices;
+  await third.lines.until("turn/completed");
+  check(
+    "its end is announced too",
+    notices > announced && service.syncOf(ada.id, RUNNER_ID).problem === null,
+    service.syncOf(ada.id, RUNNER_ID),
+  );
+  stopNotices();
+  third.child.kill("SIGKILL");
 
-for (const name of ["aa-repo", "zz-repo"]) {
-  write(workspace, `${name}/.git/HEAD`, "ref: main");
-  write(workspace, `${name}/.git/config`, "first");
-}
-await sync();
-for (const name of ["1", "2", "3", "4"]) write(workspace, `aa-repo/.git/objects/${name}`, name);
-write(workspace, "aa-repo/.git/config", "home");
-let sentObjects = 0;
-link.before = async (path) => {
-  if (!path.endsWith("/files/write")) return;
-  sentObjects += 1;
-  if (sentObjects > 2) throw new Error("The link is lost.");
-};
-await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
-write(remoteWorkspace, "aa-repo/.git/config", "runner");
-write(workspace, "zz-repo/.git/config", "later");
-link.before = async (path) => {
-  if (path.endsWith("/files/remove")) throw new RunnerRefused("The file is open.");
-};
-const resumed = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, ALL)));
-link.before = null;
-check(
-  "a file that cannot be replaced in a resumed repository does not stop the next repository",
-  resumed._tag === "Success" && read(remoteWorkspace, "zz-repo/.git/config") === "later",
-  resumed,
-);
-await sync();
-check(
-  "the resumed repository ends later",
-  read(remoteWorkspace, "aa-repo/.git/config") === "home" && read(remoteWorkspace, "aa-repo/.git/objects/4") === "4",
-);
+  write(workspace, "cc-refused.txt", "refused");
+  link.before = async (path, body) => {
+    if (path.endsWith("/files/write") && JSON.stringify(body).includes("cc-refused.txt"))
+      throw new RunnerRefused("The file name is not valid.");
+  };
+  const fourth = start();
+  await fourth.lines.until('"hello"');
+  fourth.child.stdin.write(turn({ say: "partly" }));
+  await fourth.lines.until("turn/completed");
+  const unfinished = service.syncOf(ada.id, RUNNER_ID).problem;
+  check("a file that does not arrive again and again is shown", unfinished?.includes("1") === true, unfinished);
+  link.before = null;
+  fourth.child.stdin.write(turn({ say: "all" }));
+  await fourth.lines.until("turn/completed");
+  check("the problem ends when it arrives", service.syncOf(ada.id, RUNNER_ID).problem === null);
+  fourth.child.kill("SIGKILL");
 
-write(workspace, "asked.txt", "asked");
-link.before = async (path, body) => {
-  if (path.endsWith("/files/write") && JSON.stringify(body).includes("asked.txt"))
-    throw new RunnerRefused("The file name is not valid.");
-};
-const notCopied = await run(Effect.result(service.fetchAgentFiles(ada, RUNNER_ID, "asked.txt")));
-const others = await run(Effect.result(service.fetchAgentFiles(ada, RUNNER_ID, "notes.md")));
-link.before = null;
-check(
-  "a requested file that did not arrive gives an error, and another file does not",
-  notCopied._tag === "Failure" && others._tag === "Success",
-  [notCopied._tag, others._tag],
-);
+  write(workspace, "linked/.git/HEAD", "ref: main");
+  symlinkSync("/etc/hosts", join(workspace, "linked/.git/pack"));
+  const fifth = start();
+  await fifth.lines.until('"hello"');
+  fifth.child.stdin.write(turn({ tool: join(workspace, "notes.md") }));
+  const call = JSON.parse(await fifth.lines.until("item/tool/call"));
+  const whileWorking = service.syncOf(ada.id, RUNNER_ID).problem;
+  check(
+    "a repository that cannot be copied is shown also after a copy without repositories",
+    whileWorking?.includes("Git") === true,
+    whileWorking,
+  );
+  rmSync(join(workspace, "linked"), { recursive: true });
+  fifth.child.stdin.write(`${JSON.stringify({ id: call.id, result: {} })}\n`);
+  await fifth.lines.until("turn/completed");
+  check("the problem ends with the repository", service.syncOf(ada.id, RUNNER_ID).problem === null);
 
-role = "admin";
-const refused = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, noRepositories)));
-check("only the owner can use a runner", refused._tag === "Failure");
-role = "owner";
-enabled = false;
-const offList = await run(
-  Effect.result(
-    computers.request(
-      RUNNER_ID,
-      "/v1/runner/files/list",
-      { homeId: store.homeId, folder: "Shared", after: null },
-      (value) => value,
-    ),
-  ),
-);
-check("a runner that is off refuses", offList._tag === "Failure");
-const offStart = Date.now();
-const whileOff = start();
-const offError = await new Promise<string>((done) => whileOff.child.once("error", (error) => done(error.message)));
-check(
-  "a start on a runner that is off fails at once",
-  offError.includes("The runner is off") && Date.now() - offStart < 3_000,
-  offError,
-);
-enabled = true;
-const folderRead = await run(
-  Effect.result(
-    computers.request(
-      RUNNER_ID,
-      "/v1/runner/files/read",
-      { homeId: store.homeId, path: "Agents", offset: 0 },
-      (value) => value,
-    ),
-  ),
-);
-check("a folder is not readable as a file", folderRead._tag === "Failure");
-let badPath = false;
-try {
-  RUNNER_CODECS.get("/v1/runner/files/read")?.request({ homeId: store.homeId, path: "../../etc/passwd", offset: 0 });
-} catch {
-  badPath = true;
-}
-check("a path outside the folder is refused", badPath);
-symlinkSync("/etc", join(remoteWorkspace, "link"));
-const linked = await run(
-  Effect.result(
-    computers.request(
-      RUNNER_ID,
-      "/v1/runner/files/read",
-      { homeId: store.homeId, path: "Agents/agent-ada/link/hosts", offset: 0 },
-      (value) => value,
-    ),
-  ),
-);
-check("a path through a link is refused", linked._tag === "Failure");
-setLink(link, false);
-const offline = await run(Effect.result(service.launch(RUNNER_ID, "codex", ada)));
-check(
-  "an offline runner gives a clear error",
-  offline._tag === "Failure" && String(offline.failure.cause).includes("Office PC is offline"),
-);
+  const many = Array.from({ length: 30 }, (_, index) => `many/file-${String(index).padStart(2, "0")}.txt`);
+  for (const path of many) write(workspace, path, "first");
+  let written = 0;
+  link.before = async (path) => {
+    if (!path.endsWith("/files/write")) return;
+    written += 1;
+    if (written > 12) await new Promise(() => undefined);
+  };
+  fifth.child.stdin.write(turn({ say: "never sent" }));
+  await waitFor("the copy to stop", () => written >= 16);
+  const copying = service.syncOf(ada.id, RUNNER_ID).progress;
+  const stopped = new Promise<void>((done) => fifth.child.once("close", () => done()));
+  fifth.child.kill("SIGKILL");
+  await stopped;
+  await waitFor("the progress to end", () => service.syncOf(ada.id, RUNNER_ID).progress === null, 5_000).then(
+    () => check("a copy that is stopped shows no progress", copying !== null, copying),
+    () => check("a copy that is stopped shows no progress", false, service.syncOf(ada.id, RUNNER_ID).progress),
+  );
+  link.before = null;
+  const arrivedFile = many.find((path) => read(remoteWorkspace, path) === "first") ?? "";
+  write(remoteWorkspace, arrivedFile, "newer");
+  await sync();
+  check(
+    "a file that arrived before the stop is known",
+    read(workspace, arrivedFile) === "newer" &&
+      !readdirSync(join(workspace, "many")).some((name) => name.includes("from")),
+    arrivedFile,
+  );
 
-const windows = new RunnerPaths(
-  { root: "/Users/ada/OpenBot", platform: "darwin" },
-  { root: "C:\\Users\\ada\\OpenBot\\Runner\\h1", platform: "win32" },
-);
-const sent = windows.lineToRunner(
-  JSON.stringify({ cwd: "/Users/ada/OpenBot/Agents/a", other: "/Users/ada/OpenBot2/x" }),
-);
-check(
-  "paths change to a Windows runner",
-  JSON.parse(sent).cwd === "C:/Users/ada/OpenBot/Runner/h1/Agents/a" &&
-    JSON.parse(sent).other === "/Users/ada/OpenBot2/x",
-  sent,
-);
-const windowsHomeRoot = { root: "C:\\Users\\ada\\OpenBot", platform: "win32" } as const;
-const toWindows = new RunnerPaths(windowsHomeRoot, { root: "/srv/OpenBot/Runner/h1", platform: "linux" });
-const toolCall = toWindows.lineToHome(JSON.stringify({ sourcePath: "/srv/OpenBot/Runner/h1/Agents/a/site" }));
-check(
-  "a tool call shows the Windows home folder with slashes",
-  toolCall.includes(slashRoot(windowsHomeRoot)),
-  toolCall,
-);
-const twice = windows.toHome("[C:\\Users\\ada\\OpenBot\\Runner\\h1\\x.md](C:\\Users\\ada\\OpenBot\\Runner\\h1\\x.md)");
-check(
-  "two Windows paths side by side change one time each",
-  twice === "[/Users/ada/OpenBot/x.md](/Users/ada/OpenBot/x.md)",
-  twice,
-);
-const back = windows.lineToHome(JSON.stringify({ path: "C:\\Users\\ada\\OpenBot\\Runner\\h1\\Agents\\a\\b.txt" }));
-check("paths change back from a Windows runner", JSON.parse(back).path === "/Users/ada/OpenBot/Agents/a/b.txt", back);
-check(
-  "secrets and folders are not in the sent variables",
-  Object.keys(
-    runnerVariables({
-      ANTHROPIC_API_KEY: "x",
-      CLAUDE_CONFIG_DIR: "/x",
-      CLAUDE_CODE_OAUTH_TOKEN: "x",
-      DISABLE_AUTOUPDATER: "1",
+  await sync();
+  write(workspace, "repo/.git/index", "refreshed by git status");
+  write(remoteWorkspace, "repo/.git/objects/runner-commit", "commit");
+  write(remoteWorkspace, "repo/.git/HEAD", "ref: runner-commit");
+  await sync();
+  check(
+    "a refreshed index at home does not discard a commit of the runner",
+    read(workspace, "repo/.git/HEAD") === "ref: runner-commit" &&
+      read(remoteWorkspace, "repo/.git/objects/runner-commit") === "commit",
+    [read(workspace, "repo/.git/HEAD"), read(remoteWorkspace, "repo/.git/HEAD")],
+  );
+
+  rmSync(join(remoteWorkspace, "repo"), { recursive: true });
+  write(workspace, "repo/.git/objects/home-commit", "commit");
+  write(workspace, "repo/.git/HEAD", "ref: home");
+  await sync();
+  check(
+    "a repository that the runner deleted keeps the new commits of home",
+    read(workspace, "repo/.git/HEAD") === "ref: home" && read(workspace, "repo/.git/objects/home-commit") === "commit",
+  );
+
+  rmSync(remoteWorkspace, { recursive: true });
+  let refilled = 0;
+  link.before = async (path) => {
+    if (!path.endsWith("/files/write")) return;
+    refilled += 1;
+    if (refilled > 6) throw new Error("The link is lost.");
+  };
+  await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
+  link.before = null;
+  await sync();
+  check(
+    "a stopped refill of a wiped runner folder deletes nothing at home",
+    many.every((path) => read(workspace, path) !== null && read(remoteWorkspace, path) !== null),
+    many.filter((path) => read(workspace, path) === null),
+  );
+
+  write(workspace, "pile.txt", "home one");
+  await sync();
+  write(workspace, "pile.txt", "home two");
+  write(remoteWorkspace, "pile.txt", "runner two");
+  link.before = async (path, body) => {
+    if (path.endsWith("/files/write") && JSON.stringify(body).includes("pile.txt"))
+      throw new RunnerRefused("The file is open.");
+  };
+  for (let round = 0; round < 3; round += 1) await sync();
+  link.before = null;
+  const piled = readdirSync(workspace).filter((name) => name.startsWith("pile (from"));
+  check("a conflict that cannot end makes one copy", piled.length === 1, piled);
+  await sync();
+  check(
+    "the conflict ends when the file can be replaced",
+    read(remoteWorkspace, "pile.txt") === "home two" && read(workspace, piled[0] ?? "") === "runner two",
+  );
+
+  const git = (base: string, ...args: string[]) =>
+    spawnSync("git", ["-C", join(base, "real"), "-c", "user.name=Ada", "-c", "user.email=ada@example.com", ...args], {
+      encoding: "utf8",
+      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    });
+  const subjects = (base: string) => git(base, "log", "--format=%s").stdout.trim().split("\n").join();
+  mkdirSync(join(workspace, "real"));
+  git(workspace, "init", "-q", "-b", "main");
+  rmSync(join(workspace, "real/.git/hooks"), { recursive: true, force: true });
+  for (const subject of ["one", "two"]) {
+    write(workspace, `real/${subject}.txt`, subject);
+    git(workspace, "add", ".");
+    git(workspace, "commit", "-q", "-m", subject);
+  }
+  await sync();
+  check("a Git repository works on the runner", subjects(remoteWorkspace) === "two,one", subjects(remoteWorkspace));
+  write(remoteWorkspace, "real/three.txt", "three");
+  git(remoteWorkspace, "add", ".");
+  git(remoteWorkspace, "commit", "-q", "-m", "three");
+  git(remoteWorkspace, "gc", "-q", "--prune=now");
+  git(remoteWorkspace, "pack-refs", "--all", "--prune");
+  link.before = async (path, body) => {
+    if (path.endsWith("/files/read") && JSON.stringify(body).includes(".pack"))
+      throw new RunnerRefused("The file cannot be read.");
+  };
+  await sync();
+  link.before = null;
+  check(
+    "a repository keeps its state at home when a pack does not arrive",
+    subjects(workspace) === "two,one" && git(workspace, "fsck", "--full").status === 0,
+    [git(workspace, "count-objects", "-v").stdout, subjects(workspace)],
+  );
+  await sync();
+  check(
+    "a repository that Git packed works at home",
+    subjects(workspace) === "three,two,one" && git(workspace, "fsck", "--full").status === 0,
+    [git(workspace, "status").stderr, git(workspace, "fsck", "--full").stderr],
+  );
+  git(workspace, "gc", "-q", "--prune=now");
+  rmSync(remoteWorkspace, { recursive: true });
+  await sync();
+  check("a first copy of a packed repository works", subjects(remoteWorkspace) === "three,two,one");
+  rmSync(join(workspace, "real"), { recursive: true });
+  await sync();
+  check("a deleted repository leaves no folder", !existsSync(join(remoteWorkspace, "real")));
+
+  const bob = { id: "agent-bob", workspacePath: join(homeRoot, "Agents", "agent-bob") };
+  const fetched = await run(service.fetchAgentFiles(bob, RUNNER_ID, "bob.txt"));
+  check(
+    "a file of another agent goes to a folder that is not the workspace of that agent",
+    fetched.copy &&
+      read(remoteRoot, "Shared/Transfers/agent-files/agent-bob/bob.txt") === "bob" &&
+      fetched.path === join(homeRoot, "Shared/Transfers/agent-files/agent-bob/bob.txt") &&
+      !existsSync(join(remoteRoot, "Agents", "agent-bob")),
+    fetched,
+  );
+
+  let letFirstSync = (): void => undefined;
+  let firstWaits = false;
+  link.before = async (path) => {
+    if (firstWaits || !path.endsWith("/files/list")) return;
+    firstWaits = true;
+    await new Promise<void>((done) => {
+      letFirstSync = done;
+    });
+  };
+  const firstSync = sync();
+  await waitFor("the first copy", () => firstWaits);
+  let askedEarly = false;
+  const secondSync = run(
+    service.syncAgent(ada, RUNNER_ID, () => {
+      askedEarly = true;
+      return ALL();
     }),
-  ).join() === "DISABLE_AUTOUPDATER",
-);
+  );
+  await wait(200);
+  const early = askedEarly;
+  letFirstSync();
+  await Promise.all([firstSync, secondSync]);
+  link.before = null;
+  check("a copy looks for other work only when its turn comes", !early && askedEarly);
 
+  for (const name of ["aa-repo", "zz-repo"]) {
+    write(workspace, `${name}/.git/HEAD`, "ref: main");
+    write(workspace, `${name}/.git/config`, "first");
+  }
+  await sync();
+  for (const name of ["1", "2", "3", "4"]) write(workspace, `aa-repo/.git/objects/${name}`, name);
+  write(workspace, "aa-repo/.git/config", "home");
+  let sentObjects = 0;
+  link.before = async (path) => {
+    if (!path.endsWith("/files/write")) return;
+    sentObjects += 1;
+    if (sentObjects > 2) throw new Error("The link is lost.");
+  };
+  await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
+  write(remoteWorkspace, "aa-repo/.git/config", "runner");
+  write(workspace, "zz-repo/.git/config", "later");
+  link.before = async (path) => {
+    if (path.endsWith("/files/remove")) throw new RunnerRefused("The file is open.");
+  };
+  const resumed = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, ALL)));
+  link.before = null;
+  check(
+    "a file that cannot be replaced in a resumed repository does not stop the next repository",
+    resumed._tag === "Success" && read(remoteWorkspace, "zz-repo/.git/config") === "later",
+    resumed,
+  );
+  await sync();
+  check(
+    "the resumed repository ends later",
+    read(remoteWorkspace, "aa-repo/.git/config") === "home" && read(remoteWorkspace, "aa-repo/.git/objects/4") === "4",
+  );
+
+  write(workspace, "asked.txt", "asked");
+  link.before = async (path, body) => {
+    if (path.endsWith("/files/write") && JSON.stringify(body).includes("asked.txt"))
+      throw new RunnerRefused("The file name is not valid.");
+  };
+  const notCopied = await run(Effect.result(service.fetchAgentFiles(ada, RUNNER_ID, "asked.txt")));
+  const others = await run(Effect.result(service.fetchAgentFiles(ada, RUNNER_ID, "notes.md")));
+  link.before = null;
+  check(
+    "a requested file that did not arrive gives an error, and another file does not",
+    notCopied._tag === "Failure" && others._tag === "Success",
+    [notCopied._tag, others._tag],
+  );
+
+  role = "admin";
+  const refused = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, noRepositories)));
+  check("only the owner can use a runner", refused._tag === "Failure");
+  role = "owner";
+  enabled = false;
+  const offList = await run(
+    Effect.result(
+      computers.request(
+        RUNNER_ID,
+        "/v1/runner/files/list",
+        { homeId: store.homeId, folder: "Shared", after: null },
+        (value) => value,
+      ),
+    ),
+  );
+  check("a runner that is off refuses", offList._tag === "Failure");
+  const offStart = Date.now();
+  const whileOff = start();
+  const offError = await new Promise<string>((done) => whileOff.child.once("error", (error) => done(error.message)));
+  check(
+    "a start on a runner that is off fails at once",
+    offError.includes("The runner is off") && Date.now() - offStart < 3_000,
+    offError,
+  );
+  enabled = true;
+  const folderRead = await run(
+    Effect.result(
+      computers.request(
+        RUNNER_ID,
+        "/v1/runner/files/read",
+        { homeId: store.homeId, path: "Agents", offset: 0 },
+        (value) => value,
+      ),
+    ),
+  );
+  check("a folder is not readable as a file", folderRead._tag === "Failure");
+  let badPath = false;
+  try {
+    RUNNER_CODECS.get("/v1/runner/files/read")?.request({ homeId: store.homeId, path: "../../etc/passwd", offset: 0 });
+  } catch {
+    badPath = true;
+  }
+  check("a path outside the folder is refused", badPath);
+  symlinkSync("/etc", join(remoteWorkspace, "link"));
+  const linked = await run(
+    Effect.result(
+      computers.request(
+        RUNNER_ID,
+        "/v1/runner/files/read",
+        { homeId: store.homeId, path: "Agents/agent-ada/link/hosts", offset: 0 },
+        (value) => value,
+      ),
+    ),
+  );
+  check("a path through a link is refused", linked._tag === "Failure");
+  setLink(link, false);
+  const offline = await run(Effect.result(service.launch(RUNNER_ID, "codex", ada)));
+  check(
+    "an offline runner gives a clear error",
+    offline._tag === "Failure" && String(offline.failure.cause).includes("Office PC is offline"),
+  );
+
+  const windows = new RunnerPaths(
+    { root: "/Users/ada/OpenBot", platform: "darwin" },
+    { root: "C:\\Users\\ada\\OpenBot\\Runner\\h1", platform: "win32" },
+  );
+  const sent = windows.lineToRunner(
+    JSON.stringify({ cwd: "/Users/ada/OpenBot/Agents/a", other: "/Users/ada/OpenBot2/x" }),
+  );
+  check(
+    "paths change to a Windows runner",
+    JSON.parse(sent).cwd === "C:/Users/ada/OpenBot/Runner/h1/Agents/a" &&
+      JSON.parse(sent).other === "/Users/ada/OpenBot2/x",
+    sent,
+  );
+  const windowsHomeRoot = { root: "C:\\Users\\ada\\OpenBot", platform: "win32" } as const;
+  const toWindows = new RunnerPaths(windowsHomeRoot, { root: "/srv/OpenBot/Runner/h1", platform: "linux" });
+  const toolCall = toWindows.lineToHome(JSON.stringify({ sourcePath: "/srv/OpenBot/Runner/h1/Agents/a/site" }));
+  check(
+    "a tool call shows the Windows home folder with slashes",
+    toolCall.includes(slashRoot(windowsHomeRoot)),
+    toolCall,
+  );
+  const twice = windows.toHome(
+    "[C:\\Users\\ada\\OpenBot\\Runner\\h1\\x.md](C:\\Users\\ada\\OpenBot\\Runner\\h1\\x.md)",
+  );
+  check(
+    "two Windows paths side by side change one time each",
+    twice === "[/Users/ada/OpenBot/x.md](/Users/ada/OpenBot/x.md)",
+    twice,
+  );
+  const back = windows.lineToHome(JSON.stringify({ path: "C:\\Users\\ada\\OpenBot\\Runner\\h1\\Agents\\a\\b.txt" }));
+  check("paths change back from a Windows runner", JSON.parse(back).path === "/Users/ada/OpenBot/Agents/a/b.txt", back);
+  check(
+    "secrets and folders are not in the sent variables",
+    Object.keys(
+      runnerVariables({
+        ANTHROPIC_API_KEY: "x",
+        CLAUDE_CONFIG_DIR: "/x",
+        CLAUDE_CODE_OAUTH_TOKEN: "x",
+        DISABLE_AUTOUPDATER: "1",
+      }),
+    ).join() === "DISABLE_AUTOUPDATER",
+  );
+}
+
+await files().catch((error: unknown) => check("files finishes", false, String(error)));
 await world.close();
 rmSync(claudeDirectory, { recursive: true });
 report("files");

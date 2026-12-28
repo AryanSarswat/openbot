@@ -220,7 +220,7 @@ export async function runnerWorld(
       cli: () =>
         Effect.promise(async () => {
           await options.beforeCli?.();
-          return { executable: cli, version: "9.9.9" };
+          return { executable: cli, version: "9.9.9", source: "managed" as const };
         }),
     });
   const host = newHost();

@@ -10,6 +10,7 @@ import {
   decodeRunnerRemoveFileRequest,
   decodeRunnerStartRequest,
   decodeRunnerStopRequest,
+  decodeRunnerWaitsRequest,
   decodeRunnerWriteFileRequest,
   decodeRunnerWriteRequest,
   RUNNER_CODECS,
@@ -169,6 +170,8 @@ export async function routeRunner(
     case RUNNER_ROUTES.stop:
       await run(runner.stop(decode(decodeRunnerStopRequest, body)));
       return json(200, {});
+    case RUNNER_ROUTES.waits:
+      return json(200, { processIds: await run(runner.waits(decode(decodeRunnerWaitsRequest, body))) });
     case RUNNER_ROUTES.listFiles:
       return json(200, await listFiles(runner, body));
     case RUNNER_ROUTES.readFile:

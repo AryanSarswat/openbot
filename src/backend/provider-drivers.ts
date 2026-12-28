@@ -79,6 +79,7 @@ import {
   ANTIGRAVITY_UPDATE_ENV,
   antigravityTakesStateFolders,
   COPILOT_ENV,
+  claudeCommandEnvironment,
   cliPathEnvironment,
   kimiLoginArgs,
   resolveAntigravityCli,
@@ -296,12 +297,9 @@ interface ProviderAccountKeys {
   ): Effect.Effect<void, { readonly cause: unknown }>;
 }
 
-const CLAUDE_COMMAND_ENV = (cli: AgentCliInfo): Record<string, string> =>
-  cli.source === "managed" ? { DISABLE_AUTOUPDATER: "1" } : {};
-
 const CLAUDE_CODE_SIGN_IN: ProviderCliCommand = {
   argv: ["auth", "login", "--claudeai"],
-  env: CLAUDE_COMMAND_ENV,
+  env: claudeCommandEnvironment,
   timeoutMs: CLI_LOGIN_TIMEOUT_MS,
 };
 const GROK_CODE_SIGN_IN: ProviderCliCommand = {
@@ -311,7 +309,7 @@ const GROK_CODE_SIGN_IN: ProviderCliCommand = {
 };
 const CLAUDE_SIGN_IN: ProviderCliCommand = {
   argv: ["auth", "login", "--claudeai"],
-  env: CLAUDE_COMMAND_ENV,
+  env: claudeCommandEnvironment,
   timeoutMs: CLI_LOGIN_TIMEOUT_MS,
   pageByOpenBotOn: ["win32", "darwin"],
   failureText: claudeSignInFailure,
@@ -1058,7 +1056,7 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
       homeVariable: "CLAUDE_CONFIG_DIR",
       signIn: CLAUDE_SIGN_IN,
       codeSignIn: { flow: "paste", command: CLAUDE_CODE_SIGN_IN },
-      signOut: { argv: ["auth", "logout"], env: CLAUDE_COMMAND_ENV, timeoutMs: 30_000 },
+      signOut: { argv: ["auth", "logout"], env: claudeCommandEnvironment, timeoutMs: 30_000 },
       keyAccount: { variable: "ANTHROPIC_API_KEY", checkKey: checkAnthropicApiKey },
       modelHasOwnUsageWindow: claudeHasOwnWeeklyLimit,
     },

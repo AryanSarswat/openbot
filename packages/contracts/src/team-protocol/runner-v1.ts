@@ -11,6 +11,7 @@ export const RUNNER_ROUTES = {
   read: "/v1/runner/process/read",
   write: "/v1/runner/process/write",
   stop: "/v1/runner/process/stop",
+  waits: "/v1/runner/process/waits",
   listFiles: "/v1/runner/files/list",
   readFile: "/v1/runner/files/read",
   writeFile: "/v1/runner/files/write",
@@ -32,6 +33,8 @@ export const RUNNER_LIMITS = {
   waitMs: 25_000,
   runs: 256,
   runMessages: 256,
+  terminals: 100,
+  terminalCommand: 200_000,
   filesPerPage: 2_000,
   fileBytes: 100 * 1024 * 1024,
   error: 2_000,
@@ -99,6 +102,21 @@ export type RunnerWriteRequest = { homeId: string; processId: string; seq: numbe
 export const RUNNER_SIGNALS = ["SIGTERM", "SIGINT", "SIGKILL"] as const;
 export type RunnerSignal = (typeof RUNNER_SIGNALS)[number];
 export type RunnerStopRequest = { homeId: string; processId: string; signal: RunnerSignal };
+
+export const RUNNER_WAIT_REASONS = ["stop", "stall", "steer"] as const;
+export type RunnerWaitReason = (typeof RUNNER_WAIT_REASONS)[number];
+export type RunnerTerminal = { itemId: string; processId: string; command: string };
+export type RunnerWaitsRequest = {
+  homeId: string;
+  processId: string;
+  path: string;
+  threadId: string;
+  turnId: string;
+  reason: RunnerWaitReason;
+  terminals: RunnerTerminal[];
+  candidates: { itemId: string; processId: string }[];
+};
+export type RunnerWaitsAnswer = { processIds: string[] };
 
 export type RunnerFileEntry = { path: string; size: number; hash: string; executable: boolean };
 export type RunnerListFilesRequest = { homeId: string; folder: string; after: string | null };
@@ -314,6 +332,37 @@ export function decodeRunnerStopRequest(value: unknown): RunnerStopRequest {
   };
 }
 
+export function decodeRunnerWaitsRequest(value: unknown): RunnerWaitsRequest {
+  const waits = record(value);
+  const name = (entry: unknown) => text(entry, RUNNER_LIMITS.path, 1);
+  return {
+    homeId: identifier(waits.homeId),
+    processId: identifier(waits.processId),
+    path: name(waits.path),
+    threadId: identifier(waits.threadId),
+    turnId: name(waits.turnId),
+    reason: isOneOf(RUNNER_WAIT_REASONS, waits.reason) ? waits.reason : invalid(),
+    terminals: rows(waits.terminals, RUNNER_LIMITS.terminals, (row) => {
+      const terminal = record(row);
+      return {
+        itemId: name(terminal.itemId),
+        processId: name(terminal.processId),
+        command: text(terminal.command, RUNNER_LIMITS.terminalCommand),
+      };
+    }),
+    candidates: rows(waits.candidates, RUNNER_LIMITS.terminals, (row) => {
+      const candidate = record(row);
+      return { itemId: name(candidate.itemId), processId: name(candidate.processId) };
+    }),
+  };
+}
+
+export function decodeRunnerWaitsAnswer(value: unknown): RunnerWaitsAnswer {
+  return {
+    processIds: rows(record(value).processIds, RUNNER_LIMITS.terminals, (row) => text(row, RUNNER_LIMITS.path, 1)),
+  };
+}
+
 export function decodeRunnerListFilesRequest(value: unknown): RunnerListFilesRequest {
   const list = record(value);
   return {
@@ -388,6 +437,7 @@ export const RUNNER_CODECS: ReadonlyMap<string, OptionalRouteCodec> = new Map([
   [RUNNER_ROUTES.read, adminRoute(decodeRunnerReadRequest, decodeRunnerReadAnswer)],
   [RUNNER_ROUTES.write, adminRoute(decodeRunnerWriteRequest, empty)],
   [RUNNER_ROUTES.stop, adminRoute(decodeRunnerStopRequest, empty)],
+  [RUNNER_ROUTES.waits, adminRoute(decodeRunnerWaitsRequest, decodeRunnerWaitsAnswer)],
   [RUNNER_ROUTES.listFiles, adminRoute(decodeRunnerListFilesRequest, decodeRunnerListFilesAnswer)],
   [RUNNER_ROUTES.readFile, adminRoute(decodeRunnerReadFileRequest, decodeRunnerReadFileAnswer)],
   [RUNNER_ROUTES.writeFile, adminRoute(decodeRunnerWriteFileRequest, decodeRunnerFileChangeAnswer)],

@@ -35,6 +35,8 @@ Each part of the input and output has a sequence number, so nothing is lost or d
 - The runner selects its own executable. The home sends only the provider ID and arguments.
 - The runner uses its own sign-in. `runnerVariables` sends only a short list of CLI settings, and never a
   name that looks like a token, a key, a folder or an address.
+- `/v1/runner/process/waits` checks in the Codex session file of the runner which commands Codex waits for.
+  Stop ends only those, and a server that Codex left running stays.
 - Files that the CLI gets by path from the home, such as Claude settings, go as text and are deleted at the exit.
 - `RunnerPaths` changes the OpenBot root in each JSON line, in both directions.
 - Connected apps (MCP servers) are not sent, because they hold tokens. The agent finds their

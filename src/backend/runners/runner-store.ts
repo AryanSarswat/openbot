@@ -155,6 +155,10 @@ export class RunnerStore {
     return this.#changed();
   }
 
+  forgetThread(threadId: string) {
+    return this.#records.threads.delete(threadId) ? this.#changed() : Effect.void;
+  }
+
   forgetAgent(agentId: string, threadIds: readonly string[]) {
     let known = this.#records.agents.delete(agentId);
     for (const threadId of threadIds) known = this.#records.threads.delete(threadId) || known;

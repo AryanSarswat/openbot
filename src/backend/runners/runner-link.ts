@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 import { PassThrough } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
+import { agentProviderName } from "@openbot/contracts/agent-providers";
 import {
   decodeRunnerClaimAnswer,
   decodeRunnerFileChangeAnswer,
@@ -11,6 +12,8 @@ import {
   decodeRunnerReadAnswer,
   decodeRunnerReadFileAnswer,
   decodeRunnerStartAnswer,
+  decodeRunnerWaitsAnswer,
+  decodeRunnerWaitsRequest,
   RUNNER_LIMITS,
   RUNNER_ROUTES,
   type RunnerFileEntry,
@@ -20,9 +23,10 @@ import {
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
 import { Effect, Exit, Fiber, Result, Scope, Semaphore } from "effect";
-import { PROVIDER_LINE_LIMIT_BYTES } from "../jsonl";
+import { LineTooLongError, PROVIDER_LINE_LIMIT_BYTES } from "../jsonl";
 import { isPathInside } from "../path-containment";
-import type { LaunchedProcess, ProcessLaunch, ProcessLaunchOptions } from "../process-launch";
+import type { LaunchedProcess, ProcessLaunch, ProcessLaunchOptions, SessionWaitQuery } from "../process-launch";
+import { getString } from "../protocol";
 import { type JournalLine, type RunAttach, runAttach } from "./run-attach";
 import { runnerVariables } from "./runner-environment";
 import {
@@ -139,6 +143,7 @@ class RemoteProcess extends EventEmitter implements LaunchedProcess {
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   killed = false;
+  sessionWaits?: NonNullable<LaunchedProcess["sessionWaits"]>;
   #ended = false;
   #stop: ((signal: NodeJS.Signals) => void) | null;
 
@@ -188,16 +193,18 @@ class RemoteProcess extends EventEmitter implements LaunchedProcess {
 class LineTranslator {
   readonly #decoder = new StringDecoder("utf8");
   readonly #translate: (line: string) => string;
+  readonly #provider: RunnerProviderId;
   #held = "";
 
-  constructor(translate: (line: string) => string) {
+  constructor(provider: RunnerProviderId, translate: (line: string) => string) {
+    this.#provider = provider;
     this.#translate = translate;
   }
 
   push(chunk: Buffer): string[] {
     this.#held += this.#decoder.write(chunk);
     if (!this.#held.includes("\n")) {
-      if (this.#held.length > PROVIDER_LINE_LIMIT_BYTES) throw new Error("A line of the agent process is too long.");
+      if (this.#held.length > PROVIDER_LINE_LIMIT_BYTES) throw new LineTooLongError(agentProviderName(this.#provider));
       return [];
     }
     const lines = this.#held.split("\n");
@@ -277,6 +284,8 @@ export function runnerProcessLaunch(context: RunnerLaunchContext): ProcessLaunch
       Effect.runFork(stopRun(context, processId, sent).pipe(Effect.ignore));
       if (sent !== "SIGINT") setTimeout(() => child.end(null, sent), LOST_LINK_STOP_MS).unref();
     });
+    if (context.provider === "codex")
+      child.sessionWaits = (query) => waitingSessions(context, { homeId: context.homeId, processId }, query);
     const work = Effect.gen(function* () {
       const claimed =
         context.attachTo === null
@@ -340,6 +349,30 @@ function endLost(
   child.fail(asError(failure.cause));
 }
 
+function waitingSessions(context: RunnerLaunchContext, ids: RunIds, query: SessionWaitQuery) {
+  const { path, threadId, turnId, reason, candidates } = query;
+  const terminals = query.terminals.flatMap((terminal) => {
+    const itemId = getString(terminal, "itemId");
+    const processId = getString(terminal, "processId");
+    return itemId && processId ? [{ itemId, processId, command: getString(terminal, "command") ?? "" }] : [];
+  });
+  const translated = context.paths.lineToRunner(
+    JSON.stringify({
+      ...ids,
+      path,
+      threadId,
+      turnId,
+      reason,
+      terminals,
+      candidates: [...candidates].map(([itemId, processId]) => ({ itemId, processId })),
+    }),
+  );
+  return runnerSync(() => decodeRunnerWaitsRequest(JSON.parse(translated))).pipe(
+    Effect.flatMap((body) => context.requests.request(RUNNER_ROUTES.waits, body, decodeRunnerWaitsAnswer)),
+    Effect.map(({ processIds }) => processIds),
+  );
+}
+
 export function stopRun(
   context: Pick<RunnerLaunchContext, "homeId" | "requests" | "link">,
   processId: string,
@@ -379,7 +412,10 @@ const claimRun = Effect.fn("RunnerLink.claimRun")(function* (context: RunnerLaun
     START_LIMIT_MS,
   );
   const lines: JournalLine[] = [];
-  const held = { stdin: new LineTranslator(asIs), stdout: new LineTranslator(asIs) };
+  const held = {
+    stdin: new LineTranslator(context.provider, asIs),
+    stdout: new LineTranslator(context.provider, asIs),
+  };
   let after = 0;
   while (after < claim.last) {
     const page = yield* keepTrying(
@@ -454,7 +490,7 @@ const startRequest = Effect.fn("RunnerLink.startRequest")(function* (
     args,
     files,
     cwd: relativeFolder(context.homeRoot, options.cwd),
-    env: runnerVariables(options.env, process.env),
+    env: runnerVariables(options.env, context.provider === "codex" ? process.env : {}),
   };
 });
 
@@ -470,7 +506,7 @@ const sendInput = Effect.fn("RunnerLink.sendInput")(function* (
   child: RemoteProcess,
   run: RunState,
 ) {
-  const lines = new LineTranslator(asIs);
+  const lines = new LineTranslator(context.provider, asIs);
   let seq = run.lastWrite;
   const send = (data: Buffer, end: boolean) =>
     Effect.suspend(() => {
@@ -534,7 +570,10 @@ const receiveOutput = Effect.fn("RunnerLink.receiveOutput")(function* (
   run: RunState,
 ) {
   const translate = (line: string) => context.paths.lineToHome(line);
-  const streams = { stdout: new LineTranslator(translate), stderr: new LineTranslator(translate) };
+  const streams = {
+    stdout: new LineTranslator(context.provider, translate),
+    stderr: new LineTranslator(context.provider, translate),
+  };
   let after = run.after;
   for (;;) {
     const answer = yield* keepTrying(

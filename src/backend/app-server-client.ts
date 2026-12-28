@@ -125,7 +125,8 @@ const decodeTerminateResponse = Schema.decodeUnknownSync(Schema.Struct({ termina
 const SUBAGENT_OWNER_TOOLS: ReadonlySet<unknown> = new Set(["spawnAgent", "resumeAgent", "sendInput"]);
 const CODEX_STOP_GRACE_MS = 10_000;
 const CODEX_STEER_GRACE_MS = 1_000;
-const RUNNER_TERMINALS_TIMEOUT_MS = 5_000;
+const HOME_SESSION_CHECK_MS = 1_000;
+const RUNNER_SESSION_CHECK_MS = 10_000;
 const CODEX_THREAD_CLOSE_WAIT_MS = 10_000;
 const CODEX_MCP_RELOAD_TIMEOUT_MS = 5_000;
 const CODEX_MCP_STATUS_TIMEOUT_MS = 5_000;
@@ -172,7 +173,7 @@ interface CommandContinuation {
   moving?: {
     interrupted: Deferred.Deferred<DynamicRecord | null>;
     ready: Deferred.Deferred<void>;
-    polled: string[];
+    polled: readonly string[];
   };
   deliveries?: SteerInFlight[];
 }
@@ -1102,68 +1103,45 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     reason: "stop" | "stall" | "steer",
     listed?: readonly unknown[],
   ) =>
-    this.onRunner
-      ? this.#runnerSessionTargets(threadId, candidates, listed)
-      : this.#homeSessionTargets(threadId, turnId, candidates, reason, listed);
+    this.#waitingSessions(threadId, turnId, candidates, reason, listed).pipe(
+      Effect.timeoutOrElse({
+        duration: this.onRunner ? RUNNER_SESSION_CHECK_MS : HOME_SESSION_CHECK_MS,
+        orElse: () => Effect.succeed([]),
+      }),
+      Effect.orElseSucceed((): readonly string[] => []),
+    );
 
-  readonly #runnerSessionTargets = Effect.fn("CodexAppServer.runnerSessionTargets")(
-    function* (
-      this: CodexAppServerClient,
-      threadId: string,
-      candidates: ReadonlyMap<string, string>,
-      listed?: readonly unknown[],
-    ) {
-      const terminals =
-        listed ??
-        (yield* this.#send(
-          "thread/backgroundTerminals/list",
-          { threadId, limit: 100 },
-          decodeBackgroundTerminals,
-          RUNNER_TERMINALS_TIMEOUT_MS,
-        )).data;
-      return terminals.flatMap((terminal) => {
-        const session = getString(terminal, "processId");
-        const itemId = getString(terminal, "itemId");
-        return session && itemId && candidates.get(itemId) === session ? [session] : [];
-      });
-    },
-    Effect.orElseSucceed(() => []),
-  );
-
-  readonly #homeSessionTargets = Effect.fn("CodexAppServer.homeSessionTargets")(
-    function* (
-      this: CodexAppServerClient,
-      threadId: string,
-      turnId: string,
-      candidates: ReadonlyMap<string, string>,
-      reason: "stop" | "stall" | "steer",
-      listed?: readonly unknown[],
-    ) {
-      const [read, terminals] = yield* Effect.all(
-        [
-          this.#send("thread/read", { threadId, includeTurns: false }, decodeRecordResponse, 1_000),
-          listed
-            ? Effect.succeed({ data: listed })
-            : this.#send("thread/backgroundTerminals/list", { threadId, limit: 100 }, decodeBackgroundTerminals, 1_000),
-        ],
-        { concurrency: "unbounded" },
-      );
-      const thread = getRecord(read, "thread");
-      const path = getString(thread, "path");
-      if (!path || getString(thread, "id") !== threadId) return [];
-      return yield* sessionWaitTargets(
-        this.homeDirectory(),
-        path,
-        threadId,
-        turnId,
-        terminals.data,
-        candidates,
-        reason,
-      );
-    },
-    Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.succeed([]) }),
-    Effect.orElseSucceed(() => []),
-  );
+  readonly #waitingSessions = Effect.fn("CodexAppServer.waitingSessions")(function* (
+    this: CodexAppServerClient,
+    threadId: string,
+    turnId: string,
+    candidates: ReadonlyMap<string, string>,
+    reason: "stop" | "stall" | "steer",
+    listed?: readonly unknown[],
+  ) {
+    const child = this.#process;
+    const timeoutMs = this.onRunner ? RUNNER_SESSION_CHECK_MS : HOME_SESSION_CHECK_MS;
+    const [read, terminals] = yield* Effect.all(
+      [
+        this.#send("thread/read", { threadId, includeTurns: false }, decodeRecordResponse, timeoutMs),
+        listed
+          ? Effect.succeed({ data: listed })
+          : this.#send(
+              "thread/backgroundTerminals/list",
+              { threadId, limit: 100 },
+              decodeBackgroundTerminals,
+              timeoutMs,
+            ),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const thread = getRecord(read, "thread");
+    const path = getString(thread, "path");
+    if (!path || getString(thread, "id") !== threadId) return [];
+    if (child?.sessionWaits)
+      return yield* child.sessionWaits({ path, threadId, turnId, reason, terminals: terminals.data, candidates });
+    return yield* sessionWaitTargets(this.homeDirectory(), path, threadId, turnId, terminals.data, candidates, reason);
+  });
 
   readonly request = Effect.fn("CodexAppServer.request")(function* <T>(
     this: CodexAppServerClient,

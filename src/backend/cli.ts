@@ -1638,6 +1638,10 @@ export const cliLaunchPath = Effect.fn("Cli.launchPath")(function* (
   return folders.length > 0 ? folders.join(delimiter) : null;
 });
 
+export function claudeCommandEnvironment(cli: Pick<AgentCliInfo, "source">): Record<string, string> {
+  return cli.source === "managed" ? { DISABLE_AUTOUPDATER: "1" } : {};
+}
+
 export function cliPathEnvironment(cli: { readonly launchPath?: string }): Record<string, string> {
   if (!cli.launchPath) return {};
   return { [process.platform === "win32" ? windowsPathName(process.env) : "PATH"]: cli.launchPath };
