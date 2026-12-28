@@ -109,7 +109,8 @@ with the hashes of the last copy (`runner-sync/`):
 - A `.git` folder moves as one unit and in one direction. The direction is saved before the first file, so a copy that
   stopped in the middle continues the same way. It moves only when no chat of the agent works on that runner (in
   `Shared`: no chat of any agent), and not while it has a lock file. When both sides
-  changed it, home wins and the runner's files go to its recovery folder.
+  changed it, home wins and the runner's files go to its recovery folder. Git objects go first and are removed last. When
+  a file does not arrive, the branches and the old objects stay as they are until the next copy.
 - One file that cannot be read or written does not stop the others. OpenBot tries it again at the next copy, and shows a
   problem in the chat when a file does not arrive in two copies. Only a lost link or a refusal stops the copy.
 - A repository with a file that OpenBot does not copy (a link, or a pack over 100 MB) is not copied at all, because a
@@ -119,7 +120,8 @@ with the hashes of the last copy (`runner-sync/`):
 - Not copied: `Shared/Data` (SQLite), `Shared/Transfers` (an attachment goes when a prompt names it),
   excluded folders, links, `node_modules`, virtual environments, caches and files over 100 MB.
 
-An agent gets a file of another agent with `openbot.read_agent` and `path`. Only a Full access agent can,
+An agent gets a file of another agent with `openbot.read_agent` and `path`. On another runner, it gets a copy in
+`Shared/Transfers/agent-files/<agent ID>`, which is not copied back. Only a Full access agent can,
 and only for the agents that the people who asked can use.
 
 ## Wire

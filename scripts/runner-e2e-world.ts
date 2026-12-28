@@ -14,6 +14,7 @@ import { RunnerStore } from "../src/backend/runners/runner-store";
 import { RunnerDoor } from "../src/main/runner-door";
 import { HttpError } from "../src/main/team-api/http-error";
 import { type RunnerDoors, routeRunner } from "../src/main/team-api/route-runner";
+import { type E2eCheck, finishChecks, makeRecord } from "./e2e-report";
 import { waitFor } from "./wait-for";
 
 const OUT = join(resolve(import.meta.dirname, ".."), ".openbot-build", "runner-e2e");
@@ -104,17 +105,8 @@ export async function startAgent(
 
 export type RunnerRole = "owner" | "admin";
 
-interface Check {
-  name: string;
-  passed: boolean;
-  evidence: unknown;
-}
-const checks: Check[] = [];
-
-export function check(name: string, passed: boolean, evidence: unknown = null): void {
-  checks.push({ name, passed, evidence });
-  process.stdout.write(`${passed ? "ok" : "FAIL"} ${name}${passed ? "" : ` ${JSON.stringify(evidence)}`}\n`);
-}
+const checks: E2eCheck[] = [];
+export const check = makeRecord(checks);
 
 export const run = Effect.runPromise;
 export const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -333,6 +325,8 @@ export function report(name: string): never {
   mkdirSync(OUT, { recursive: true });
   const failed = checks.filter(({ passed }) => !passed);
   writeFileSync(join(OUT, `${name}.json`), `${JSON.stringify({ passed: failed.length === 0, checks }, null, 2)}\n`);
+  for (const { name: missed, detail } of failed) process.stdout.write(`${missed}: ${JSON.stringify(detail ?? null)}\n`);
   process.stdout.write(`${checks.length - failed.length}/${checks.length} checks passed\n`);
-  process.exit(failed.length === 0 ? 0 : 1);
+  finishChecks(OUT, checks, failed.length === 0);
+  process.exit(0);
 }

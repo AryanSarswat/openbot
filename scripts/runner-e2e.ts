@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
@@ -23,7 +24,7 @@ import { RunnerFailure, RunnerRefused } from "../src/backend/runners/runner-fail
 import { RemoteFolder } from "../src/backend/runners/runner-link";
 import { RunnerPaths, slashRoot } from "../src/backend/runners/runner-paths";
 import { SyncFolder } from "../src/backend/runners/sync-folder";
-import { NO_REPOSITORIES } from "../src/backend/runners/turn-files";
+import { noRepositories } from "../src/backend/runners/turn-files";
 import {
   check,
   Lines,
@@ -34,6 +35,7 @@ import {
   run,
   runnerWorld,
   setLink,
+  wait,
 } from "./runner-e2e-world";
 import { waitFor } from "./wait-for";
 
@@ -64,8 +66,8 @@ const write = (base: string, path: string, text: string) => {
 };
 const read = (base: string, path: string) =>
   statSync(join(base, path), { throwIfNoEntry: false })?.isFile() ? readFileSync(join(base, path), "utf8") : null;
-const ALL = { workspace: true, shared: true };
-const sync = (repositories = true) => run(service.syncAgent(ada, RUNNER_ID, repositories ? ALL : NO_REPOSITORIES));
+const ALL = () => ({ workspace: true, shared: true });
+const sync = (repositories = true) => run(service.syncAgent(ada, RUNNER_ID, repositories ? ALL : noRepositories));
 const recovered = (folder: string): string[] =>
   existsSync(folder) ? readdirSync(folder, { recursive: true }).map(String) : [];
 
@@ -254,7 +256,7 @@ const syncWindows = () =>
     windowsSync.sync({
       runner: { id: "linux", name: "Linux", side: linuxSide },
       folder: "Agents/a",
-      repositories: true,
+      repositories: () => true,
     }),
   );
 await syncWindows();
@@ -609,6 +611,106 @@ check(
   many.filter((path) => read(workspace, path) === null),
 );
 
+write(workspace, "pile.txt", "home one");
+await sync();
+write(workspace, "pile.txt", "home two");
+write(remoteWorkspace, "pile.txt", "runner two");
+link.before = async (path, body) => {
+  if (path.endsWith("/files/write") && JSON.stringify(body).includes("pile.txt"))
+    throw new RunnerRefused("The file is open.");
+};
+for (let round = 0; round < 3; round += 1) await sync();
+link.before = null;
+const piled = readdirSync(workspace).filter((name) => name.startsWith("pile (from"));
+check("a conflict that cannot end makes one copy", piled.length === 1, piled);
+await sync();
+check(
+  "the conflict ends when the file can be replaced",
+  read(remoteWorkspace, "pile.txt") === "home two" && read(workspace, piled[0] ?? "") === "runner two",
+);
+
+const git = (base: string, ...args: string[]) =>
+  spawnSync("git", ["-C", join(base, "real"), "-c", "user.name=Ada", "-c", "user.email=ada@example.com", ...args], {
+    encoding: "utf8",
+    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+  });
+const subjects = (base: string) => git(base, "log", "--format=%s").stdout.trim().split("\n").join();
+mkdirSync(join(workspace, "real"));
+git(workspace, "init", "-q", "-b", "main");
+rmSync(join(workspace, "real/.git/hooks"), { recursive: true, force: true });
+for (const subject of ["one", "two"]) {
+  write(workspace, `real/${subject}.txt`, subject);
+  git(workspace, "add", ".");
+  git(workspace, "commit", "-q", "-m", subject);
+}
+await sync();
+check("a Git repository works on the runner", subjects(remoteWorkspace) === "two,one", subjects(remoteWorkspace));
+write(remoteWorkspace, "real/three.txt", "three");
+git(remoteWorkspace, "add", ".");
+git(remoteWorkspace, "commit", "-q", "-m", "three");
+git(remoteWorkspace, "gc", "-q", "--prune=now");
+git(remoteWorkspace, "pack-refs", "--all", "--prune");
+link.before = async (path, body) => {
+  if (path.endsWith("/files/read") && JSON.stringify(body).includes(".pack"))
+    throw new RunnerRefused("The file cannot be read.");
+};
+await sync();
+link.before = null;
+check(
+  "a repository keeps its state at home when a pack does not arrive",
+  subjects(workspace) === "two,one" && git(workspace, "fsck", "--full").status === 0,
+  [git(workspace, "count-objects", "-v").stdout, subjects(workspace)],
+);
+await sync();
+check(
+  "a repository that Git packed works at home",
+  subjects(workspace) === "three,two,one" && git(workspace, "fsck", "--full").status === 0,
+  [git(workspace, "status").stderr, git(workspace, "fsck", "--full").stderr],
+);
+git(workspace, "gc", "-q", "--prune=now");
+rmSync(remoteWorkspace, { recursive: true });
+await sync();
+check("a first copy of a packed repository works", subjects(remoteWorkspace) === "three,two,one");
+rmSync(join(workspace, "real"), { recursive: true });
+await sync();
+check("a deleted repository leaves no folder", !existsSync(join(remoteWorkspace, "real")));
+
+const bob = { id: "agent-bob", workspacePath: join(homeRoot, "Agents", "agent-bob") };
+const fetched = await run(service.fetchAgentFiles(bob, RUNNER_ID, "bob.txt"));
+check(
+  "a file of another agent goes to a folder that is not the workspace of that agent",
+  fetched.copy &&
+    read(remoteRoot, "Shared/Transfers/agent-files/agent-bob/bob.txt") === "bob" &&
+    fetched.path === join(homeRoot, "Shared/Transfers/agent-files/agent-bob/bob.txt") &&
+    !existsSync(join(remoteRoot, "Agents", "agent-bob")),
+  fetched,
+);
+
+let letFirstSync = (): void => undefined;
+let firstWaits = false;
+link.before = async (path) => {
+  if (firstWaits || !path.endsWith("/files/list")) return;
+  firstWaits = true;
+  await new Promise<void>((done) => {
+    letFirstSync = done;
+  });
+};
+const firstSync = sync();
+await waitFor("the first copy", () => firstWaits);
+let askedEarly = false;
+const secondSync = run(
+  service.syncAgent(ada, RUNNER_ID, () => {
+    askedEarly = true;
+    return ALL();
+  }),
+);
+await wait(200);
+const early = askedEarly;
+letFirstSync();
+await Promise.all([firstSync, secondSync]);
+link.before = null;
+check("a copy looks for other work only when its turn comes", !early && askedEarly);
+
 write(workspace, "asked.txt", "asked");
 link.before = async (path, body) => {
   if (path.endsWith("/files/write") && JSON.stringify(body).includes("asked.txt"))
@@ -624,7 +726,7 @@ check(
 );
 
 role = "admin";
-const refused = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, NO_REPOSITORIES)));
+const refused = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, noRepositories)));
 check("only the owner can use a runner", refused._tag === "Failure");
 role = "owner";
 enabled = false;

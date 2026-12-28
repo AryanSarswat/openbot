@@ -19,6 +19,7 @@ import {
 import type { SyncFolder, SyncSide } from "./sync-folder";
 import {
   conflictPath,
+  copiesGitObject,
   fileVersion,
   isRepositoryDirection,
   planSync,
@@ -78,8 +79,16 @@ interface FolderSyncOptions {
 interface FolderSyncRequest {
   readonly runner: { readonly id: string; readonly name: string; readonly side: SyncSide };
   readonly folder: string;
-  readonly repositories: boolean;
+  readonly repositories: () => boolean;
   readonly progress?: (progress: SyncProgress) => void;
+}
+
+interface CopyState {
+  readonly record: Map<string, string>;
+  readonly atHome: ReadonlyMap<string, string>;
+  readonly taken: Set<string>;
+  readonly counts: { sent: number; received: number; removed: number; conflicts: number; unfinished: number };
+  readonly modes: boolean;
 }
 
 const copyFileBetween = Effect.fn("FolderSync.copyFile")(function* (
@@ -124,12 +133,14 @@ export class FolderSync {
     to: SyncSide,
     file: RunnerFileEntry,
     over: string | null,
+    target = file.path,
   ): Effect.Effect<boolean, RunnerFailure> {
-    return copyFileBetween(from, to, file, file.path, over);
+    return copyFileBetween(from, to, file, target, over);
   }
 
   readonly #sync = Effect.fn("FolderSync.sync")(function* (this: FolderSync, request: FolderSyncRequest) {
     const { runner, folder } = request;
+    const repositories = request.repositories();
     const record = this.#recordPath(runner.id, folder);
     const loaded = yield* readVersionedJsonFile(record, RECORD_FORMAT);
     const saved = loaded.value;
@@ -142,15 +153,22 @@ export class FolderSync {
     const forgets = oneSideEmpty && saved !== null && saved.files.size + saved.unfinished.size > 0;
     if (forgets) yield* this.#save(loaded.writePath, base, unfinished);
     const modes = this.#home.modes && runner.side.modes;
-    const plan = planSync({ home, runner: remote, base, unfinished, repositories: request.repositories, modes });
+    const plan = planSync({ home, runner: remote, base, unfinished, repositories, modes });
     const next = new Map(base);
     for (const [path, hash] of plan.same) next.set(path, hash);
     for (const path of plan.forgotten) next.delete(path);
     const counts = { sent: 0, received: 0, removed: 0, conflicts: 0, unfinished: 0, done: 0 };
-    const taken = new Set([...home.files, ...remote.files].map((file) => file.path));
+    const atHome = new Map(home.files.map((file) => [file.path, file.hash]));
+    const state: CopyState = {
+      record: next,
+      atHome,
+      taken: new Set([...atHome.keys(), ...remote.files.map((file) => file.path)]),
+      counts,
+      modes,
+    };
     const total = plan.steps.length + plan.repositories.reduce((sum, { steps }) => sum + steps.length, 0);
     const run = (step: SyncStep) =>
-      this.#apply(step, runner, next, taken, counts, modes).pipe(
+      this.#apply(step, runner, state).pipe(
         Effect.catch((failure) => {
           if (!concernsOneFile(failure.cause)) return Effect.fail(failure);
           counts.unfinished += 1;
@@ -180,6 +198,7 @@ export class FolderSync {
         yield* this.#save(loaded.writePath, next, unfinished);
         const before = counts.unfinished;
         for (const step of repository.steps) {
+          if (counts.unfinished > before && !copiesGitObject(step)) continue;
           yield* run(repository.resumed ? yield* this.#keepLocalChange(step, runner, base) : step);
         }
         if (counts.unfinished === before) unfinished.delete(repository.path);
@@ -195,7 +214,7 @@ export class FolderSync {
       });
     return {
       unfinished: counts.unfinished,
-      incomplete: request.repositories ? plan.incomplete.length : null,
+      incomplete: repositories ? plan.incomplete.length : null,
     } satisfies SyncResult;
   });
 
@@ -203,10 +222,7 @@ export class FolderSync {
     this: FolderSync,
     step: SyncStep,
     runner: FolderSyncRequest["runner"],
-    record: Map<string, string>,
-    taken: Set<string>,
-    counts: { sent: number; received: number; removed: number; conflicts: number; unfinished: number },
-    modes: boolean,
+    { record, atHome, taken, counts, modes }: CopyState,
   ) {
     const note = (applied: boolean, path: string, hash: string | null, count: "sent" | "received" | "removed") => {
       if (!applied) {
@@ -230,14 +246,21 @@ export class FolderSync {
         return;
       }
       case "conflict": {
-        const path = conflictPath(step.runner.path, runner.name, (candidate) => taken.has(candidate));
-        taken.add(path);
-        const kept = yield* copyFileBetween(runner.side, this.#home, step.runner, path, null);
-        if (!kept) {
-          counts.unfinished += 1;
-          return;
+        const hasCopy = (candidate: string) => atHome.get(candidate) === step.runner.hash;
+        const path = conflictPath(
+          step.runner.path,
+          runner.name,
+          (candidate) => taken.has(candidate) && !hasCopy(candidate),
+        );
+        if (!hasCopy(path)) {
+          taken.add(path);
+          const kept = yield* copyFileBetween(runner.side, this.#home, step.runner, path, null);
+          if (!kept) {
+            counts.unfinished += 1;
+            return;
+          }
+          counts.conflicts += 1;
         }
-        counts.conflicts += 1;
         const sent = yield* copyFileBetween(this.#home, runner.side, step.home, step.home.path, step.runner.hash);
         note(sent, step.home.path, fileVersion(step.home, modes), "sent");
         return;

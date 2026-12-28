@@ -12,7 +12,9 @@ export interface SyncedRepositories {
   readonly shared: boolean;
 }
 
-export const NO_REPOSITORIES: SyncedRepositories = { workspace: false, shared: false };
+export type IdleRepositories = () => SyncedRepositories;
+
+export const noRepositories: IdleRepositories = () => ({ workspace: false, shared: false });
 
 export class OpenTurns {
   readonly #working = new Map<object, string>();
@@ -30,12 +32,10 @@ export class OpenTurns {
     this.#working.delete(source);
   }
 
-  idle(agentId: string): SyncedRepositories {
-    if (this.#unknownWork()) return NO_REPOSITORIES;
-    return {
-      workspace: ![...this.#working.values()].includes(agentId),
-      shared: this.#working.size === 0,
-    };
+  idle(agentId: string, apartFrom: object | null = null): SyncedRepositories {
+    if (this.#unknownWork()) return noRepositories();
+    const working = [...this.#working].filter(([source]) => source !== apartFrom).map(([, id]) => id);
+    return { workspace: !working.includes(agentId), shared: working.length === 0 };
   }
 }
 
@@ -44,7 +44,7 @@ interface TurnFilesOptions {
   readonly root: string;
   readonly turns: OpenTurns;
   readonly agentId: string;
-  readonly sync: (repositories: SyncedRepositories) => Effect.Effect<void>;
+  readonly sync: (repositories: IdleRepositories) => Effect.Effect<void>;
 }
 
 export class TurnFiles {
@@ -52,7 +52,7 @@ export class TurnFiles {
   readonly #root: string;
   readonly #turns: OpenTurns;
   readonly #agentId: string;
-  readonly #sync: (repositories: SyncedRepositories) => Effect.Effect<void>;
+  readonly #sync: (repositories: IdleRepositories) => Effect.Effect<void>;
   #live: Fiber.Fiber<void> | null = null;
 
   constructor(options: TurnFilesOptions) {
@@ -64,23 +64,24 @@ export class TurnFiles {
   }
 
   beforeInput(line: string): Effect.Effect<void> {
-    const idle = this.#turns.idle(this.#agentId);
-    return this.#tracker.input(line) ? this.#begin(idle) : Effect.void;
+    const works = this.#tracker.open;
+    if (!this.#tracker.input(line)) return Effect.void;
+    return this.#begin(works ? noRepositories : () => this.#turns.idle(this.#agentId, this));
   }
 
   joined(line: string): Effect.Effect<void> {
-    return this.#tracker.input(line) ? this.#begin(NO_REPOSITORIES) : Effect.void;
+    return this.#tracker.input(line) ? this.#begin(noRepositories) : Effect.void;
   }
 
   beforeOutput(line: string): Effect.Effect<void> {
     const change = this.#tracker.output(line);
-    if (change?.kind === "opened") return this.#begin(NO_REPOSITORIES);
+    if (change?.kind === "opened") return this.#begin(noRepositories);
     if (change) {
       if (!this.#tracker.open) this.stop();
-      return this.#sync(this.#turns.idle(this.#agentId));
+      return this.#sync(() => this.#turns.idle(this.#agentId));
     }
     const usesFile = TOOL_CALL.test(line) && (FILE_ARGUMENT.test(line) || line.includes(this.#root));
-    return usesFile ? this.#sync(NO_REPOSITORIES) : Effect.void;
+    return usesFile ? this.#sync(noRepositories) : Effect.void;
   }
 
   stop(): void {
@@ -90,7 +91,7 @@ export class TurnFiles {
     if (live) Effect.runFork(Fiber.interrupt(live));
   }
 
-  #begin(repositories: SyncedRepositories): Effect.Effect<void> {
+  #begin(repositories: IdleRepositories): Effect.Effect<void> {
     this.#turns.add(this, this.#agentId);
     return this.#sync(repositories).pipe(Effect.andThen(Effect.sync(() => this.#startLive())));
   }
@@ -103,7 +104,7 @@ export class TurnFiles {
         for (;;) {
           yield* Effect.sleep(rest);
           const startedAt = Date.now();
-          yield* this.#sync(NO_REPOSITORIES);
+          yield* this.#sync(noRepositories);
           rest = Math.max(LIVE_SYNC_MS, (Date.now() - startedAt) * LIVE_SYNC_REST_FACTOR);
         }
       }),

@@ -48,7 +48,6 @@ export function decodeChatRunner(value: unknown): ChatRunner | null {
   const { sync } = value;
   if (sync !== null && (!isDynamicRecord(sync) || !isNumber(sync.done) || !isNumber(sync.total))) return invalid();
   return {
-    own: textOrNull(value.own),
     agentRunnerId: textOrNull(value.agentRunnerId),
     runnerId: textOrNull(value.runnerId),
     runnerName: textOrNull(value.runnerName),

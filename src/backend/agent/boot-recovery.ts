@@ -8,7 +8,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
-import { Cause, Clock, Duration, Effect, Schema } from "effect";
+import { Cause, Clock, Duration, Effect, Exit, Schema } from "effect";
 import { type AgentClient, type AgentProvider, MissingPiSessionError, RequestTimeoutError } from "../agent-client";
 import type { AgentStore } from "../agent-store";
 import { mergeConversationSnapshots } from "../conversation-snapshots";
@@ -437,7 +437,29 @@ export class BootRecovery {
     if (!saved || !threadId) return "none" as const;
     const agent = this.#hooks.threadAgent(saved, threadId);
     const ids = this.#runDeliveries(delivery, batchIds);
-    const found = yield* outlook(agent, threadId, ids).pipe(toBootRecoveryFailed);
+    const others = ids.filter((id) => id !== delivery.id && this.#orphanedDeliveryIds.delete(id));
+    for (const id of others) this.#recoveringDeliveryIds.add(id);
+    return yield* this.#followWholeRun(delivery, agent, ids, outlook(agent, threadId, ids)).pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          const continues = Exit.isSuccess(exit) && exit.value === "continues";
+          for (const id of others) {
+            this.#recoveringDeliveryIds.delete(id);
+            if (!continues) this.#orphanedDeliveryIds.add(id);
+          }
+        }),
+      ),
+    );
+  });
+
+  readonly #followWholeRun = Effect.fn("BootRecovery.followWholeRun")(function* <Failure extends { cause: unknown }>(
+    this: BootRecovery,
+    delivery: UnresolvedDelivery,
+    agent: AgentSummary,
+    ids: readonly string[],
+    outlook: Effect.Effect<RunOutlook, Failure>,
+  ) {
+    const found = yield* outlook.pipe(toBootRecoveryFailed);
     if (found === "waits") {
       if (!this.#awaitedRuns.has(delivery.id))
         recoveryLogger.info("A message waits for the runner that worked on it.", { agentId: agent.id });
@@ -448,7 +470,6 @@ export class BootRecovery {
     if (found !== "continues") return found;
     this.#hooks.runContinues?.(ids, new Set(ids.filter((id) => this.#mailbox.steeredIntoOtherWork(id))));
     yield* this.#mailbox.requeueForRun(ids).pipe(toBootRecoveryFailed);
-    for (const id of ids) this.#orphanedDeliveryIds.delete(id);
     recoveryLogger.info("A message continues on its runner after a restart.", { agentId: agent.id });
     this.#mailboxSync.emitQueue(agent.id);
     return found;

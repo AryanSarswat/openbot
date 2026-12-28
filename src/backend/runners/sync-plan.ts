@@ -44,6 +44,8 @@ interface SyncPlanInput {
   readonly modes: boolean;
 }
 
+const PACK_INDEX = /\/objects\/(?:info\/|pack\/.*\.(?!pack$)[a-z]+$)/u;
+
 type Files = ReadonlyMap<string, RunnerFileEntry>;
 
 export function fileVersion(file: RunnerFileEntry, modes: boolean): string {
@@ -114,7 +116,7 @@ export function planSync(input: SyncPlanInput): SyncPlan {
         if (paths.some((path) => version(home.get(path)) !== version(runner.get(path)))) incomplete.push(repository);
         continue;
       }
-      planRepository(repository, paths.sort(repositoryOrder));
+      planRepository(repository, paths);
     }
 
   function planFile(
@@ -160,7 +162,7 @@ export function planSync(input: SyncPlanInput): SyncPlan {
       path: repository,
       direction,
       resumed: unfinished !== undefined,
-      steps: different.flatMap((path): SyncStep[] => {
+      steps: repositorySteps(different, (path): SyncStep[] => {
         const atHome = home.get(path);
         const atRunner = runner.get(path);
         if (direction === "keep-home") return [{ kind: "keep-home", home: atHome ?? null, runner: atRunner ?? null }];
@@ -182,14 +184,39 @@ export function planSync(input: SyncPlanInput): SyncPlan {
   return { same, forgotten, steps, repositories: plannedRepositories, incomplete };
 }
 
-function repositoryRank(path: string) {
-  if (path.includes("/.git/objects/") || path.startsWith(".git/objects/")) return 0;
-  if (path.endsWith("/.git/HEAD") || path.endsWith("/.git/index")) return 2;
-  return 1;
+function pathOf(step: SyncStep): string {
+  if (step.kind === "copy") return step.file.path;
+  if (step.kind === "remove") return step.path;
+  return step.home?.path ?? step.runner?.path ?? "";
 }
 
-function repositoryOrder(left: string, right: string): number {
-  return repositoryRank(left) - repositoryRank(right) || (left < right ? -1 : 1);
+function onlyRemoves(step: SyncStep): boolean {
+  return step.kind === "remove" || (step.kind === "keep-home" && step.home === null);
+}
+
+function isGitObject(path: string): boolean {
+  return path.includes("/.git/") && path.includes("/objects/");
+}
+
+export function copiesGitObject(step: SyncStep): boolean {
+  const path = pathOf(step);
+  return !onlyRemoves(step) && isGitObject(path) && !PACK_INDEX.test(path);
+}
+
+function repositoryRank(step: SyncStep): number {
+  const path = pathOf(step);
+  if (copiesGitObject(step)) return 0;
+  if (isGitObject(path)) return onlyRemoves(step) ? 6 : 1;
+  if (path.endsWith("/packed-refs")) return 2;
+  if (path.endsWith("/.git/HEAD") || path.endsWith("/.git/index")) return 5;
+  return onlyRemoves(step) ? 3 : 4;
+}
+
+function repositorySteps(paths: readonly string[], stepsOf: (path: string) => SyncStep[]): SyncStep[] {
+  return [...paths]
+    .sort()
+    .flatMap(stepsOf)
+    .sort((left, right) => repositoryRank(left) - repositoryRank(right));
 }
 
 export function conflictPath(path: string, machine: string, taken: (path: string) => boolean): string {

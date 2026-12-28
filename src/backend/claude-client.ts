@@ -2851,7 +2851,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     const stateDirectory = this.#stateDirectory;
     const userSetup = !config.profileGeneration && this.#userSetup();
     const skillPlugin =
-      config.workspaceOnly && stateDirectory
+      config.workspaceOnly && stateDirectory && !this.onRunner
         ? yield* claudeWorkspaceSkillPlugin(stateDirectory, config.cwd).pipe(
             Effect.catch((error) =>
               Effect.sync(() => {

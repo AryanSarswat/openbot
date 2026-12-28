@@ -31,9 +31,10 @@ export function ServerRunnerSetting(props: {
   const [route, setRoute] = createSignal<RunnerSshRoute | null>(null);
   const shownCalls = createMemo(() => props.calls);
   const shownServer = createMemo(() => props.serverId);
+  const shownRemote = createMemo(() => props.remote);
 
   createEffect(
-    () => ({ calls: shownCalls(), serverId: shownServer(), remote: props.remote }),
+    () => ({ calls: shownCalls(), serverId: shownServer(), remote: shownRemote() }),
     ({ calls, serverId, remote }) => {
       let current = true;
       const read = () => {

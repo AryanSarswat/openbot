@@ -140,7 +140,6 @@ export function createRunnerChoices({ runners, agents }: RunnerChoicesOptions): 
     const waits = runnerId !== null && (runners.linkLost(runnerId) || agents.awaitsRunner(agentId));
     const name = runnerId === null ? null : runners.name(runnerId);
     return {
-      own: threadId === null ? null : runners.store.threadChoice(threadId),
       agentRunnerId: runners.store.agentRunner(agentId),
       runnerId,
       runnerName: name,

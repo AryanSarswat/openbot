@@ -1,6 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, copyFile, lstat, mkdir, open, opendir, rename, rm, rmdir, stat, unlink } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  open,
+  opendir,
+  readdir,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  unlink,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isRunnerPath, RUNNER_LIMITS, type RunnerFileEntry } from "@openbot/contracts/team-protocol/runner-v1";
 import { sourceText } from "@openbot/i18n/source";
@@ -24,6 +37,8 @@ const LEFT_OUT_FOLDERS: ReadonlySet<string> = new Set([
 const LEFT_OUT_FILES: ReadonlySet<string> = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 const LEFT_OUT_SHARED_FOLDERS: readonly string[] = ["Shared/Data", "Shared/Transfers"];
 const AGENTS_FOLDER = "Agents";
+const GIT_FOLDERS: ReadonlySet<string> = new Set(["refs", "objects"]);
+const GIT_HEAD = /\/\.git\/(?:modules\/(?!.*\/(?:logs|refs)\/).+\/)?HEAD$/u;
 const NEW_FILE_MODE = 0o600;
 const TEMPORARY_SUFFIX = ".openbot-sync";
 const PARTIAL_UPLOAD = /^\.[A-Za-z0-9-]{8,128}\.openbot-sync$/u;
@@ -65,6 +80,15 @@ interface SyncFolderOptions {
   readonly root: string;
   readonly recovery: string;
   readonly leftOut?: () => (path: string) => boolean;
+}
+
+const isThere = () => true;
+const isNotThere = () => false;
+
+async function removeEmptyFolders(folder: string): Promise<void> {
+  for (const entry of await readdir(folder, { withFileTypes: true }))
+    if (entry.isDirectory()) await removeEmptyFolders(join(folder, entry.name));
+  await rmdir(folder).catch(() => undefined);
 }
 
 function isLeftOutOfShared(path: string): boolean {
@@ -175,6 +199,9 @@ export class SyncFolder implements SyncSide {
       const executable = finish.executable ?? (mode & 0o100) !== 0;
       yield* runnerIO(() => chmod(temporary, executable ? mode | ((mode & 0o444) >> 2) : mode & ~0o111));
       yield* runnerIO(() => rename(temporary, target));
+      if (GIT_HEAD.test(path))
+        for (const name of GIT_FOLDERS)
+          yield* runnerIO(() => mkdir(join(dirname(target), name), { recursive: true, mode: 0o700 }));
       return true;
     }).pipe(Effect.ensuring(runnerIO(() => rm(temporary, { force: true })).pipe(Effect.ignore)));
   }).bind(this);
@@ -192,7 +219,17 @@ export class SyncFolder implements SyncSide {
     return runnerIO(async () => {
       const parts = path.split("/").slice(0, -1);
       const kept = parts[0] === AGENTS_FOLDER ? 2 : 1;
-      for (; parts.length > kept; parts.pop()) await rmdir(join(this.#root, ...parts));
+      const git = parts.indexOf(".git");
+      const repository = git === -1 ? null : join(this.#root, ...parts.slice(0, git + 1));
+      const works = repository !== null && (await lstat(join(repository, "HEAD")).then(isThere, isNotThere));
+      if (repository !== null && !works) {
+        await removeEmptyFolders(repository);
+        parts.length = git;
+      }
+      for (; parts.length > kept; parts.pop()) {
+        if (works && (parts.length <= git + 1 || GIT_FOLDERS.has(parts.at(-1) ?? ""))) return;
+        await rmdir(join(this.#root, ...parts));
+      }
     }).pipe(Effect.ignore);
   }
 

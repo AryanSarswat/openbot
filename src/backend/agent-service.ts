@@ -7646,7 +7646,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (isRunnerAccount(accountId)) return true;
     const agent = this.#store.get(agentId);
     return agent && this.#mainOnRunner(agent)
-      ? this.#tasks.threadIdsForAgent(agentId).some((threadId) => !this.#onRunner(agent, threadId))
+      ? [null, ...this.#tasks.threadIdsForAgent(agentId)].some((threadId) => !this.#onRunner(agent, threadId))
       : this.#waitsAtLimit(agentId);
   }
 

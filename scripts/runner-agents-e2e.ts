@@ -13,6 +13,7 @@ import { idleAgentBrowser } from "./provider-fakes/host";
 import { check, newLink, RUNNER_ID, report, runnerWorld, setLink, until } from "./runner-e2e-world";
 import { waitFor, waitForIdle } from "./wait-for";
 
+const realTimeout = globalThis.setTimeout;
 const PERSON = { id: "local", name: "Alex" };
 const MEMBER = { id: "member-remote", name: "Sam" };
 
@@ -70,6 +71,16 @@ interface FakeEntry {
   readonly result?: { readonly success: boolean; readonly contentItems: readonly { readonly text: string }[] };
 }
 
+const open = new Set<() => Promise<void>>();
+
+function closing(close: () => Promise<void>): () => Promise<void> {
+  const once = async () => {
+    if (open.delete(once)) await close();
+  };
+  open.add(once);
+  return once;
+}
+
 async function newWorld(name: string, beforeCli?: () => Promise<void>) {
   const world = await runnerWorld(name, {
     enabled: () => true,
@@ -124,15 +135,16 @@ async function newWorld(name: string, beforeCli?: () => Promise<void>) {
     });
     await runCauseEffect(agents.initialize());
     await runCauseEffect(runners.states());
-    const close = async () => {
+    const close = closing(async () => {
       await runCauseEffect(agents.stop());
       database.close();
-    };
+    });
     return { link, runners, agents, close };
   };
   const log = () => readJsonLines<FakeEntry>(join(world.root, "codex.jsonl"));
   return {
     ...world,
+    close: closing(world.close),
     hidden,
     openHome,
     log,
@@ -415,7 +427,6 @@ const failedDelivery = (agents: AgentService, agentId: string) =>
 
 async function limits(): Promise<void> {
   const long: (() => void)[] = [];
-  const realTimeout = globalThis.setTimeout;
   globalThis.setTimeout = Object.assign((run: () => void, ms?: number) => {
     if ((ms ?? 0) > 60_000) long.push(run);
     return realTimeout(run, ms);
@@ -520,7 +531,6 @@ async function limits(): Promise<void> {
   check("it runs when the limit ends", world.starts("held-again").length === 2, world.starts("held-again"));
   await waitForIdle(agents, remote.id);
 
-  globalThis.setTimeout = realTimeout;
   await close();
   await world.close();
 }
@@ -731,6 +741,12 @@ const scenarios = {
 };
 const chosen = process.argv[2];
 for (const [name, scenario] of Object.entries(scenarios))
-  if (chosen === undefined || chosen === name)
-    await scenario().catch((error: unknown) => check(`${name} finishes`, false, String(error)));
+  if (chosen === undefined || chosen === name) {
+    await scenario()
+      .catch((error: unknown) => check(`${name} finishes`, false, String(error)))
+      .finally(() => {
+        globalThis.setTimeout = realTimeout;
+      });
+    for (const close of [...open].reverse()) await close();
+  }
 report("agents");

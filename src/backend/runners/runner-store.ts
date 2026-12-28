@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
+import { HOME_COMPUTER } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isBoolean, isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { Effect, Semaphore } from "effect";
 import { writeJsonFileAtomically } from "../atomic-json-file";
@@ -9,7 +10,6 @@ import { readVersionedJsonFile, type VersionedJsonFormat } from "../versioned-js
 
 export const RUNNERS_FILE = "openbot-runners-v1.json";
 const SESSIONS_KEPT = 5_000;
-const THIS_COMPUTER = "home";
 
 interface RunnerRecords {
   homeId: string;
@@ -134,13 +134,13 @@ export class RunnerStore {
     return this.#records.agents.get(agentId) ?? null;
   }
 
-  threadChoice(threadId: string): string | null {
+  #threadChoice(threadId: string): string | null {
     return this.#records.threads.get(threadId) ?? null;
   }
 
   runnerFor(agentId: string, threadId: string | null): string | null {
-    const own = threadId === null ? null : this.threadChoice(threadId);
-    return own === THIS_COMPUTER ? null : (own ?? this.agentRunner(agentId));
+    const own = threadId === null ? null : this.#threadChoice(threadId);
+    return own === HOME_COMPUTER ? null : (own ?? this.agentRunner(agentId));
   }
 
   setAgent(agentId: string, runnerId: string | null) {

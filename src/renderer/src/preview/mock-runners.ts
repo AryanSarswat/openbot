@@ -26,12 +26,10 @@ export function createMockRunners(): OpenBotDesktopApi["runners"] {
   let enabled = false;
   const key = (agentId: string, taskId: string | null) => JSON.stringify([agentId, taskId]);
   const read = (agentId: string, taskId: string | null): ChatRunner => {
-    const own = chats.get(key(agentId, taskId)) ?? null;
     const agentRunnerId = agents.get(agentId) ?? null;
-    const chosen = own ?? agentRunnerId;
+    const chosen = chats.get(key(agentId, taskId)) ?? agentRunnerId;
     const runnerId = chosen === HOME_COMPUTER ? null : chosen;
     return {
-      own,
       agentRunnerId,
       runnerId,
       runnerName: RUNNERS.find((runner) => runner.id === runnerId)?.name ?? null,

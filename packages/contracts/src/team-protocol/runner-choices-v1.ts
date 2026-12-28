@@ -71,7 +71,6 @@ export function decodeChooseRunner(value: unknown): ChooseRunnerInput {
 export function decodeChatRunner(value: unknown): ChatRunner {
   if (!isDynamicRecord(value)) return invalid();
   return {
-    own: nullable(value.own, identifier),
     agentRunnerId: nullable(value.agentRunnerId, identifier),
     runnerId: nullable(value.runnerId, identifier),
     runnerName: nullable(value.runnerName, shortText),

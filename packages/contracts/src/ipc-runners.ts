@@ -17,7 +17,6 @@ export type RunnerChat = {
 };
 
 export type ChatRunner = {
-  own: string | null;
   agentRunnerId: string | null;
   runnerId: string | null;
   runnerName: string | null;

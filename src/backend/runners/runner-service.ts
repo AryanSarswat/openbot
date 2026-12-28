@@ -7,6 +7,7 @@ import {
   decodeRunnerOpenAnswer,
   RUNNER_PROVIDERS,
   RUNNER_ROUTES,
+  type RunnerFileEntry,
   type RunnerOpenAnswer,
   type RunnerProviderId,
   type RunnerRun,
@@ -25,7 +26,7 @@ import { RunnerPaths, slashRoot } from "./runner-paths";
 import { runnerPlatform } from "./runner-process-host";
 import type { RunnerStore } from "./runner-store";
 import { SyncFolder } from "./sync-folder";
-import { NO_REPOSITORIES, OpenTurns, type SyncedRepositories, TurnFiles } from "./turn-files";
+import { type IdleRepositories, noRepositories, OpenTurns, TurnFiles } from "./turn-files";
 
 const logger = createOpenBotLogger("runner-service");
 
@@ -35,6 +36,7 @@ const SHOWN_SYNC_FILES = 20;
 const SHARED_FOLDER = "Shared";
 const TRANSFER_FILE = /Shared[\\/]+Transfers[\\/]+(generated[\\/]+)?([^"\\/\s]+)/gu;
 const GENERATED_FILES = "generated";
+const FETCHED_FILES = `${SHARED_FOLDER}/Transfers/agent-files`;
 
 export interface RunnerComputer {
   readonly id: string;
@@ -434,7 +436,7 @@ export class RunnerService {
     this: RunnerService,
     agent: Pick<AgentSummary, "id" | "workspacePath">,
     runnerId: string,
-    repositories: SyncedRepositories,
+    repositories: IdleRepositories,
     progress?: (progress: SyncProgress) => void,
   ) {
     const { computer, folder } = yield* this.#openRunner(runnerId);
@@ -444,8 +446,8 @@ export class RunnerService {
     yield* runnerIO(() => mkdir(join(this.#openbotRoot, SHARED_FOLDER), { recursive: true }));
     const results: SyncResult[] = [];
     for (const [place, copies] of [
-      [workspace, repositories.workspace],
-      [SHARED_FOLDER, repositories.shared],
+      [workspace, () => repositories().workspace],
+      [SHARED_FOLDER, () => repositories().shared],
     ] as const)
       results.push(
         yield* this.#sync.sync({ runner, folder: place, repositories: copies, ...(progress ? { progress } : {}) }),
@@ -459,7 +461,7 @@ export class RunnerService {
     this: RunnerService,
     agent: Pick<AgentSummary, "id" | "workspacePath">,
     runnerId: string,
-    repositories: SyncedRepositories,
+    repositories: IdleRepositories,
   ) {
     const synced = yield* Effect.result(
       this.syncAgent(agent, runnerId, repositories, (progress) => this.#showSync(agent.id, runnerId, progress)).pipe(
@@ -564,35 +566,41 @@ export class RunnerService {
     readerRunnerId: string | null,
     path: string,
   ) {
-    if (owner.runnerId) yield* this.syncAgent(owner, owner.runnerId, NO_REPOSITORIES).pipe(Effect.ignore);
     const workspace = this.#folderOf(owner.workspacePath);
     if (workspace === null) return yield* runnerFailed(sourceText("error.runner.fileMissing", { path }));
+    if (owner.runnerId) yield* this.syncAgent(owner, owner.runnerId, noRepositories).pipe(Effect.ignore);
+    const copy = readerRunnerId !== null && readerRunnerId !== owner.runnerId;
+    if (copy && this.#sync.knows(readerRunnerId, workspace))
+      yield* this.syncAgent(owner, readerRunnerId, noRepositories).pipe(Effect.ignore);
     const wanted = `${workspace}/${path}`;
     const { files } = yield* this.#home.list(workspace);
-    const isWanted = (file: { readonly path: string }) => file.path === wanted || file.path.startsWith(`${wanted}/`);
-    const found = files.filter(isWanted);
+    const found = files.filter((file) => file.path === wanted || file.path.startsWith(`${wanted}/`));
     if (found.length === 0) return yield* runnerFailed(sourceText("error.runner.fileMissing", { path }));
-    const copy = readerRunnerId !== null && readerRunnerId !== owner.runnerId;
-    let missing = false;
-    if (copy && this.#sync.knows(readerRunnerId, workspace)) {
-      const [synced] = yield* this.syncAgent(owner, readerRunnerId, NO_REPOSITORIES);
-      if (synced && synced.unfinished > 0) {
-        const { folder } = yield* this.#openRunner(readerRunnerId);
-        const there = new Map((yield* folder.list(workspace)).files.map((file) => [file.path, file.hash]));
-        missing = (yield* this.#home.list(workspace)).files
-          .filter(isWanted)
-          .some((file) => there.get(file.path) !== file.hash);
-      }
-    } else if (copy) {
-      const { folder } = yield* this.#openRunner(readerRunnerId);
-      const there = new Map((yield* folder.list(workspace)).files.map((file) => [file.path, file.hash]));
-      for (const file of found)
-        if (there.get(file.path) !== file.hash)
-          missing = !(yield* this.#sync.send(this.#home, folder, file, there.get(file.path) ?? null)) || missing;
-    }
-    if (missing) return yield* runnerFailed(sourceText("error.runner.fileNotCopied", { path }));
-    return { path: join(owner.workspacePath, ...path.split("/")), files: found.length, copy };
+    const root = copy ? `${FETCHED_FILES}/${owner.id}` : workspace;
+    if (copy) yield* this.#copyFetched(readerRunnerId, root, path, found, workspace);
+    return { path: join(this.#openbotRoot, ...root.split("/"), ...path.split("/")), files: found.length, copy };
   }).bind(this);
+
+  readonly #copyFetched = Effect.fn("RunnerService.copyFetched")(function* (
+    this: RunnerService,
+    runnerId: string,
+    root: string,
+    path: string,
+    found: readonly RunnerFileEntry[],
+    workspace: string,
+  ) {
+    const { folder } = yield* this.#openRunner(runnerId);
+    const there = new Map((yield* folder.list(root)).files.map((file) => [file.path, file.hash]));
+    const targets = new Map(found.map((file) => [`${root}${file.path.slice(workspace.length)}`, file]));
+    const asked = `${root}/${path}`;
+    for (const [old, hash] of there)
+      if (!targets.has(old) && (old === asked || old.startsWith(`${asked}/`))) yield* folder.remove(old, hash);
+    let missing = false;
+    for (const [target, file] of targets)
+      if (there.get(target) !== file.hash)
+        missing = !(yield* this.#sync.send(this.#home, folder, file, there.get(target) ?? null, target)) || missing;
+    if (missing) return yield* runnerFailed(sourceText("error.runner.fileNotCopied", { path }));
+  });
 
   #folderOf(path: string): string | null {
     if (!isPathInside(this.#openbotRoot, path)) return null;
