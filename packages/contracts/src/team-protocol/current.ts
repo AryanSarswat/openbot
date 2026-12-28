@@ -385,6 +385,7 @@ import { STORAGE_DISK_CAPABILITY } from "./storage-disk-v1";
 import { STORAGE_SHARED_CAPABILITY } from "./storage-shared-v1";
 import { STORAGE_USER_FILES_CAPABILITY } from "./storage-user-files-v1";
 import { STORAGE_WORKFLOW_FILES_CAPABILITY } from "./storage-workflow-files-v1";
+import { STUDIO_APPS_CAPABILITY } from "./studio-apps-v1";
 import { STUDIO_HISTORY_CAPABILITY } from "./studio-history-v1";
 import { STUDIO_SHARE_CAPABILITY } from "./studio-share-v1";
 import { TEAM_SUBAGENTS_CAPABILITY } from "./subagents-v1";
@@ -755,6 +756,7 @@ export {
   STORAGE_CHANNEL_CAPABILITY,
   STORAGE_DISK_CAPABILITY,
   STORAGE_USER_FILES_CAPABILITY,
+  STUDIO_APPS_CAPABILITY,
   STUDIO_HISTORY_CAPABILITY,
   STUDIO_SHARE_CAPABILITY,
   SYNC_CAPABILITY,
@@ -1373,6 +1375,7 @@ const TEAM_CAPABILITY_REGISTRY = [
   [AGENT_AUTO_CONTINUE_CAPABILITY, V10],
   [AGENT_BACKUP_HOLD_CAPABILITY, V10],
   [GEMINI_LIVE_VOICE_EARLY_ANSWERS_CAPABILITY, V10],
+  [STUDIO_APPS_CAPABILITY, V10],
 ] as const satisfies readonly (readonly [string, TeamCapabilityPlacement])[];
 
 export const TEAM_CURRENT_CAPABILITIES = TEAM_CAPABILITY_REGISTRY.map(([capability]) => capability);
@@ -1388,11 +1391,13 @@ export const TEAM_CLIENT_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string
   SYNC_ONLY_RELOAD_CAPABILITY,
   GEMINI_LIVE_VOICE_EARLY_ANSWERS_CAPABILITY,
   STOPPED_NOTICE_TURN_CAPABILITY,
+  MCP_LINK_CHECK_CAPABILITY,
 ]);
 export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
   OUTLOOK_MCP_CAPABILITY,
   AGENT_AUTO_CONTINUE_CAPABILITY,
   RUNNER_CAPABILITY,
+  STUDIO_APPS_CAPABILITY,
 ]);
 export const TEAM_HOST_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CURRENT_CAPABILITIES.filter(
   (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability),
