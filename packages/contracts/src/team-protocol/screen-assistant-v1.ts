@@ -128,11 +128,66 @@ export function screenAssistantEditsText(answer: string): string {
 
 export const SCREEN_ASSISTANT_ACTION_LIMIT = 12;
 const ACTION_MODES = new Set<unknown>(["done", "continue"]);
-const STREAMED_ACTION_KINDS = new Set<unknown>(["click", "scroll", "wait", "key", "type", "drag", "tab"]);
+const SCROLL_DIRECTIONS = new Set<unknown>(["up", "down", "left", "right"]);
+
+const finiteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const actionCoord = (value: unknown) => finiteNumber(value) && value >= 0 && value <= 16_384;
 
 function isStreamedAction(value: unknown): boolean {
-  if (isValueArray(value)) return value.length >= 1 && value.length <= 6 && STREAMED_ACTION_KINDS.has(value[0]);
-  return isDynamicRecord(value) && STREAMED_ACTION_KINDS.has(value.kind);
+  if (isValueArray(value)) {
+    const [kind, a, b, c, d] = value;
+    switch (kind) {
+      case "click":
+        return value.length >= 3 && value.length <= 6 && actionCoord(a) && actionCoord(b);
+      case "scroll":
+        return (
+          value.length >= 4 &&
+          value.length <= 5 &&
+          actionCoord(a) &&
+          actionCoord(b) &&
+          SCROLL_DIRECTIONS.has(c) &&
+          (d === undefined || finiteNumber(d))
+        );
+      case "drag":
+        return (
+          value.length >= 5 && value.length <= 6 && actionCoord(a) && actionCoord(b) && actionCoord(c) && actionCoord(d)
+        );
+      case "key":
+        return value.length >= 2 && value.length <= 3 && isBoundedString(a, 32);
+      case "type":
+        return value.length === 2 && isBoundedString(a, 1_000);
+      case "wait":
+        return value.length === 2 && finiteNumber(a) && a >= 50 && a <= 5_000;
+      case "tab":
+        return value.length === 2 && finiteNumber(a) && Number.isSafeInteger(a) && a >= 1 && a <= 32;
+      default:
+        return false;
+    }
+  }
+  if (!isDynamicRecord(value)) return false;
+  switch (value.kind) {
+    case "click":
+      return actionCoord(value.x) && actionCoord(value.y);
+    case "scroll":
+      return (
+        actionCoord(value.x) &&
+        actionCoord(value.y) &&
+        SCROLL_DIRECTIONS.has(value.direction) &&
+        (value.amount === undefined || finiteNumber(value.amount))
+      );
+    case "drag":
+      return actionCoord(value.x) && actionCoord(value.y) && actionCoord(value.x2) && actionCoord(value.y2);
+    case "key":
+      return isBoundedString(value.name, 32);
+    case "type":
+      return isBoundedString(value.text, 1_000);
+    case "wait":
+      return finiteNumber(value.ms) && value.ms >= 50 && value.ms <= 5_000;
+    case "tab":
+      return finiteNumber(value.id) && Number.isSafeInteger(value.id) && value.id >= 1 && value.id <= 32;
+    default:
+      return false;
+  }
 }
 
 function isActionsRecord(value: DynamicRecord): boolean {

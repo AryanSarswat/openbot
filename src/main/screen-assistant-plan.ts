@@ -689,13 +689,22 @@ export function finalStep(
   request: string,
   named: readonly boolean[],
 ): "clear" | "unclear" | "final" {
-  if (plan.preparation || plan.mode === "confirm" || plan.edits || !plan.actions || undoableRemoval(plan))
+  if (
+    (plan.preparation && plan.mode === "continue") ||
+    plan.mode === "confirm" ||
+    plan.edits ||
+    !plan.actions ||
+    undoableRemoval(plan)
+  )
     return "clear";
   if (!consequentialRequest(request, undoableContent.test(request))) return "clear";
   const unknown = plan.actions.some((action, index) => {
     if (action.kind === "click") return !named[index];
     if (action.kind === "type") return action.text.includes("\n");
-    if (action.kind !== "key" || action.modifiers) return false;
+    if (action.kind !== "key") return false;
+    if (action.modifiers?.length) {
+      return action.name === "s" && action.modifiers.some((mod) => mod === "cmd" || mod === "ctrl");
+    }
     return pressesFocused(action) || (action.name === "delete" && !plan.undoable);
   });
   if (!unknown) return "clear";

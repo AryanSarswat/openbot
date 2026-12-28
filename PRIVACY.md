@@ -3172,7 +3172,7 @@ Waiting requests stay in memory on this computer. OpenBot can send related click
 to the model together. Clearing the queue cancels waiting requests. It cannot recall a
 request that OpenBot already sent to a provider.
 
-Screen control starts when Glide opens, also when the microphone is off.
+After you select **Start Glide** the first time, screen control starts when Glide opens, also when the microphone is off.
 To use Glide without it, turn off **Share the screen** in **Settings > Glide**.
 If you turn it off while Glide can see the screen, Glide closes.
 With screen control on, Glide can see the

@@ -60,14 +60,17 @@ export function observeInk({ size, display, region, show, reply, edits, actions 
   return (prefix: string, redact: (text: string) => string) => {
     const plan = prefix ? assistantPlan(prefix, size, 0, undefined, display, region) : null;
     if (edits) {
-      const text = plan?.edits ? prefix : "";
+      const text = plan?.edits && redact(prefix) === prefix ? prefix : "";
       if (previousEdits !== text) {
         previousEdits = text;
         edits(text ? plan : null, text);
       }
     }
     if (actions) {
-      const text = plan?.actions && !plan.edits && (plan.mode === "done" || plan.mode === "continue") ? prefix : "";
+      const text =
+        plan?.actions && !plan.edits && (plan.mode === "done" || plan.mode === "continue") && redact(prefix) === prefix
+          ? prefix
+          : "";
       if (previousActions !== text) {
         previousActions = text;
         actions(text ? plan : null, text);

@@ -276,7 +276,7 @@ export class ScreenAssistantController {
     const draw =
       onDrawing &&
       ((prefix: string, redact: (text: string) => string) => {
-        drawn = true;
+        if (prefix) drawn = true;
         onDrawing(prefix, redact);
       });
     const answerFrom = (option: AgentModelOption) =>

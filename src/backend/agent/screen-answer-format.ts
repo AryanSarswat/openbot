@@ -23,6 +23,12 @@ function matchesFormat(format: unknown, value: unknown): boolean {
   if (Array.isArray(value)) return items === undefined || value.every((item) => matchesFormat(items, item));
   if (!isDynamicRecord(value)) return true;
   if (Array.isArray(required) && required.some((name) => value[name] === undefined)) return false;
+  if (
+    format.additionalProperties === false &&
+    isDynamicRecord(properties) &&
+    Object.keys(value).some((name) => !Object.hasOwn(properties, name))
+  )
+    return false;
   return (
     !isDynamicRecord(properties) ||
     Object.entries(properties).every(([name, field]) => value[name] === undefined || matchesFormat(field, value[name]))
