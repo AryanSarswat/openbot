@@ -2,7 +2,7 @@ import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contract
 import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v1";
 import { parseLine, turnStart } from "./run-protocol";
 
-export const UNCERTAIN_CALL =
+const UNCERTAIN_CALL =
   "OpenBot restarted while this call ran, so its result is not known. It can have taken effect. Check that before you call it again.";
 
 export interface JournalLine {
@@ -11,7 +11,7 @@ export interface JournalLine {
   readonly seen: boolean;
 }
 
-export interface AttachStep {
+interface AttachStep {
   readonly send: readonly string[];
   readonly receive: readonly string[];
   readonly joined: boolean;
@@ -95,7 +95,10 @@ class ClaudeAttach implements RunAttach {
   #prompt(line: string): AttachStep {
     const id = turnStart("claude", line)?.message ?? null;
     const known = id === null ? -1 : this.#journal.findIndex((entry) => entry.input && messageOf(entry.line) === id);
-    if (known === -1) return sends(line);
+    if (known === -1) {
+      this.#joined = true;
+      return sends(line);
+    }
     if (this.#joined) return NOTHING;
     this.#joined = true;
     const send: string[] = [];
@@ -193,7 +196,9 @@ class CodexAttach implements RunAttach {
       start?.message == null
         ? undefined
         : this.#turns.findLast((turn) => turn.thread === start.thread && turn.message === start.message);
-    return known ? this.#join(known, id) : sends(this.#marked(message, id));
+    if (known) return this.#join(known, id);
+    if (start) this.#joined.add(start.thread);
+    return sends(this.#marked(message, id));
   }
 
   output(line: string): readonly string[] {

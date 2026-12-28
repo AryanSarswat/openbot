@@ -2,7 +2,7 @@ import { type ChatRunner, HOME_COMPUTER, type OpenBotDesktopApi, type RunnerSumm
 import { toast } from "@openbot/ui";
 import { RunnerPicker } from "@openbot/ui/features/conversation/RunnerPicker";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 
 export type ChatRunnerCalls = Pick<OpenBotDesktopApi["runners"], "list" | "readChat" | "choose" | "onChanged">;
 
@@ -15,7 +15,11 @@ export function ChatRunnerPicker(props: {
   const { t, errorMessage } = useText();
   const [state, setState] = createSignal<ChatRunner | null>(null);
   const [runners, setRunners] = createSignal<readonly RunnerSummary[]>([]);
-  const chat = () => ({ calls: props.calls, serverId: props.serverId, agentId: props.agent.id, taskId: props.taskId });
+  const calls = createMemo(() => props.calls);
+  const serverId = createMemo(() => props.serverId);
+  const agentId = createMemo(() => props.agent.id);
+  const taskId = createMemo(() => props.taskId);
+  const chat = () => ({ calls: calls(), serverId: serverId(), agentId: agentId(), taskId: taskId() });
 
   createEffect(chat, ({ calls, serverId, agentId, taskId }) => {
     let current = true;
@@ -38,7 +42,10 @@ export function ChatRunnerPicker(props: {
     setState(null);
     read();
     list();
-    const stop = calls.onChanged(read);
+    const stop = calls.onChanged(() => {
+      read();
+      list();
+    });
     return () => {
       current = false;
       stop();
@@ -46,10 +53,10 @@ export function ChatRunnerPicker(props: {
   });
 
   function choose(target: "chat" | "agent", runnerId: string | null): void {
-    const { calls, serverId, agentId, taskId } = chat();
-    calls.choose({ agentId, taskId, target, runnerId }, serverId).then(
+    const asked = chat();
+    asked.calls.choose({ agentId: asked.agentId, taskId: asked.taskId, target, runnerId }, asked.serverId).then(
       (next) => {
-        if (agentId === props.agent.id && taskId === props.taskId) setState(next);
+        if (asked.agentId === agentId() && asked.taskId === taskId()) setState(next);
       },
       (error: unknown) => {
         toast.error(errorMessage(error, t("composer.runner.changeFailed")));
@@ -70,8 +77,8 @@ export function ChatRunnerPicker(props: {
           state={current()}
           runners={runners()}
           onOpen={() => {
-            const { calls, serverId } = chat();
-            calls.list(serverId).then(setRunners, () => undefined);
+            const asked = chat();
+            asked.calls.list(asked.serverId).then(setRunners, () => undefined);
           }}
           onChoose={(runnerId) => {
             const follows = runnerId === (current().agentRunnerId ?? HOME_COMPUTER);

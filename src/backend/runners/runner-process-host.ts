@@ -76,6 +76,7 @@ export class RunnerHost {
   readonly #folders = new Map<string, SyncFolder>();
   readonly #homeRuns = new Map<string, string>();
   readonly #starts = Semaphore.makeUnsafe(1);
+  #disposed = false;
   readonly #unreadCheck: ReturnType<typeof setInterval>;
 
   constructor(options: RunnerHostOptions) {
@@ -93,7 +94,7 @@ export class RunnerHost {
       this.#homeRuns.set(homeId, homeRun);
       if (![...this.#processes.values()].some((entry) => entry.homeId === homeId))
         yield* runnerIO(() => rm(join(this.#root(homeId), ".launch"), { recursive: true, force: true }));
-      yield* this.#endProcesses((entry) => entry.homeId === homeId && !keptForHome(entry));
+      yield* this.#endProcesses((entry) => entry.homeId === homeId && entry.homeRun !== homeRun && !keptForHome(entry));
     }
     const enabled = this.#options.enabled();
     const root = this.#root(homeId);
@@ -143,6 +144,9 @@ export class RunnerHost {
         ? join(files, `${argument.slice(LAUNCH_FILE_ARGUMENT.length)}.json`)
         : argument,
     );
+    yield* this.#requireEnabled().pipe(
+      Effect.onError(() => runnerIO(() => rm(files, { recursive: true, force: true })).pipe(Effect.ignore)),
+    );
     const child = yield* runnerSync(() =>
       startProcess(cli, args, cwd, {
         ...runnerVariables(request.env),
@@ -155,7 +159,7 @@ export class RunnerHost {
       files,
       provider: request.provider,
       key: request.key,
-      homeRun: this.#homeRuns.get(request.homeId) ?? "",
+      homeRun: request.homeRun,
       journal: new ProcessJournal(join(root, ".launch", request.processId, "journal"), request.provider),
       input: new LineSplitter(),
       lastWrite: 0,
@@ -239,7 +243,7 @@ export class RunnerHost {
   }
 
   readonly endAll = Effect.fn("RunnerHost.endAll")(function* (this: RunnerHost) {
-    yield* this.#endProcesses(() => true);
+    yield* this.#starts.withPermit(this.#endProcesses(() => true));
   }).bind(this);
 
   #endProcesses(ends: (entry: RunnerProcess) => boolean): Effect.Effect<void> {
@@ -252,7 +256,8 @@ export class RunnerHost {
 
   readonly dispose = Effect.fn("RunnerHost.dispose")(function* (this: RunnerHost) {
     clearInterval(this.#unreadCheck);
-    yield* this.endAll();
+    this.#disposed = true;
+    yield* this.#endProcesses(() => true);
   }).bind(this);
 
   #root(homeId: string): string {
@@ -264,7 +269,7 @@ export class RunnerHost {
   }
 
   #requireEnabled(): Effect.Effect<void, RunnerFailure> {
-    return this.#options.enabled()
+    return this.#options.enabled() && !this.#disposed
       ? Effect.void
       : Effect.fail(new RunnerFailure({ cause: new RunnerOff(sourceText("error.runner.off")) }));
   }

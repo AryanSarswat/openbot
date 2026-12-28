@@ -236,7 +236,6 @@ export const messages = {
   "composer.picker.section.messages": "メッセージ内",
   "composer.runner.label": "{name} で実行中。コンピュータを変更",
   "composer.runner.menu": "このチャットのコンピュータ",
-  "composer.runner.home": "このコンピュータ",
   "composer.runner.runsOn": "{name} で実行",
   "composer.runner.copying": "ファイルをコピー中 {done}/{total}",
   "composer.runner.offline": "オフライン",

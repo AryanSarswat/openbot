@@ -118,7 +118,7 @@ export class Lines {
   }
 }
 
-function serveRunner(runner: RunnerHost, role: () => RunnerRole, doors: RunnerDoors): Promise<Server> {
+function serveRunner(runner: () => RunnerHost, role: () => RunnerRole, doors: RunnerDoors): Promise<Server> {
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://runner");
     const json = (status: number, value: object | null) => {
@@ -127,7 +127,7 @@ function serveRunner(runner: RunnerHost, role: () => RunnerRole, doors: RunnerDo
       return "handled" as const;
     };
     const context = { request, response, method: request.method ?? "", url, json, member: { role: role() } };
-    routeRunner(context, runner, doors).catch((error: unknown) => {
+    routeRunner(context, runner(), doors).catch((error: unknown) => {
       json(error instanceof HttpError ? error.status : 500, { error: String(error) });
     });
   });
@@ -138,11 +138,12 @@ export interface Link {
   up: boolean;
   online: boolean;
   dropNext: number;
+  before: ((path: string, body: unknown) => Promise<void>) | null;
   readonly changed: Set<() => void>;
 }
 
 export function newLink(): Link {
-  return { up: true, online: true, dropNext: 0, changed: new Set() };
+  return { up: true, online: true, dropNext: 0, before: null, changed: new Set() };
 }
 
 export function setLink(link: Link, up: boolean): void {
@@ -151,24 +152,39 @@ export function setLink(link: Link, up: boolean): void {
   for (const listener of link.changed) listener();
 }
 
-export async function runnerWorld(name: string, options: { enabled(): boolean; role(): RunnerRole }) {
+export async function runnerWorld(
+  name: string,
+  options: { enabled(): boolean; role(): RunnerRole; beforeCli?(): Promise<void>; program?(root: string): string },
+) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), `openbot-${name}-`)));
   const homeRoot = join(root, "home", "OpenBot");
   const homeData = join(root, "home-data");
   const runnerRoot = join(root, "office", "OpenBot", "Runner");
   const cli = join(root, "fake-cli.js");
-  writeFileSync(cli, FAKE_CLI);
+  writeFileSync(cli, options.program?.(root) ?? FAKE_CLI);
   chmodSync(cli, 0o755);
   mkdirSync(homeData, { recursive: true });
-  const host = new RunnerHost({
-    root: runnerRoot,
-    enabled: options.enabled,
-    cli: () => Effect.succeed({ executable: cli, version: "9.9.9" }),
-  });
+  const newHost = () =>
+    new RunnerHost({
+      root: runnerRoot,
+      enabled: options.enabled,
+      cli: () =>
+        Effect.promise(async () => {
+          await options.beforeCli?.();
+          return { executable: cli, version: "9.9.9" };
+        }),
+    });
+  const host = newHost();
+  let current = host;
+  const restartRunner = async (): Promise<RunnerHost> => {
+    await run(current.dispose());
+    current = newHost();
+    return current;
+  };
   const runnerStore = new RunnerStore(join(root, "office", "openbot-runners-v1.json"));
   await run(runnerStore.initialize());
   const door = new RunnerDoor({ host, store: runnerStore, ownerId: () => "owner" });
-  const server = await serveRunner(host, options.role, door);
+  const server = await serveRunner(() => current, options.role, door);
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("The test server has no port.");
   const { port } = address;
@@ -187,6 +203,7 @@ export async function runnerWorld(name: string, options: { enabled(): boolean; r
             link.dropNext = Math.max(0, link.dropNext - 1);
             throw new Error("The link is lost.");
           }
+          await link.before?.(path, body);
           const lost = new AbortController();
           const onChange = () => {
             if (!link.up) lost.abort(new Error("The link is lost."));
@@ -231,14 +248,14 @@ export async function runnerWorld(name: string, options: { enabled(): boolean; r
   };
 
   const close = async (): Promise<void> => {
-    await run(host.dispose());
+    await run(current.dispose());
     door.close();
     server.close();
     server.closeAllConnections();
     rmSync(root, { recursive: true, force: true });
   };
 
-  return { root, homeRoot, homeData, runnerRoot, runnerStore, door, host, home, close };
+  return { root, cli, homeRoot, homeData, runnerRoot, runnerStore, door, host, restartRunner, home, close };
 }
 
 export function report(name: string): never {

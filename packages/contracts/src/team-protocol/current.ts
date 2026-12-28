@@ -1387,15 +1387,15 @@ export type TeamCurrentCapability = (typeof TEAM_CURRENT_CAPABILITIES)[number];
 export const TEAM_CLIENT_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
   SYNC_ONLY_RELOAD_CAPABILITY,
   GEMINI_LIVE_VOICE_EARLY_ANSWERS_CAPABILITY,
+  STOPPED_NOTICE_TURN_CAPABILITY,
 ]);
 export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
   OUTLOOK_MCP_CAPABILITY,
   AGENT_AUTO_CONTINUE_CAPABILITY,
   RUNNER_CAPABILITY,
 ]);
-const TEAM_NAMES_ONLY_THE_HOST_READS: ReadonlySet<string> = new Set<string>([STOPPED_NOTICE_TURN_CAPABILITY]);
 export const TEAM_HOST_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CURRENT_CAPABILITIES.filter(
-  (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability) && !TEAM_NAMES_ONLY_THE_HOST_READS.has(capability),
+  (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability),
 );
 const TEAM_CLIENT_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CURRENT_CAPABILITIES.filter(
   (capability) => !TEAM_HOST_ONLY_CAPABILITIES.has(capability) && capability !== SYNC_ONLY_RELOAD_CAPABILITY,

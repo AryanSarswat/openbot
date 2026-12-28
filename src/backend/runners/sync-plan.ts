@@ -1,7 +1,7 @@
 import type { RunnerFileEntry } from "@openbot/contracts/team-protocol/runner-v1";
 import type { FolderListing } from "./sync-folder";
 
-export type SyncBase = ReadonlyMap<string, string>;
+type SyncBase = ReadonlyMap<string, string>;
 
 export type SyncStep =
   | {
@@ -132,7 +132,7 @@ export function planSync(input: SyncPlanInput): SyncPlan {
   return { same, forgotten, steps };
 }
 
-function repositoryRank(path: string): number {
+function repositoryRank(path: string) {
   if (path.includes("/.git/objects/") || path.startsWith(".git/objects/")) return 0;
   if (path.endsWith("/.git/HEAD") || path.endsWith("/.git/index")) return 2;
   return 1;

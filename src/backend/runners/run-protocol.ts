@@ -1,7 +1,7 @@
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v1";
 
-export const CLAUDE_THREAD = "session";
+const CLAUDE_THREAD = "session";
 
 export interface TurnStart {
   readonly thread: string;

@@ -238,7 +238,6 @@ export const messages = {
   "composer.picker.section.messages": "W wiadomościach",
   "composer.runner.label": "Działa na: {name}. Zmień komputer",
   "composer.runner.menu": "Komputer dla tego czatu",
-  "composer.runner.home": "Ten komputer",
   "composer.runner.runsOn": "Działa na: {name}",
   "composer.runner.copying": "Kopiowanie plików {done}/{total}",
   "composer.runner.offline": "Offline",

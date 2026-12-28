@@ -22,7 +22,7 @@ fi
 echo "${PROBE_MARK} $system $admin $openbot $signed"
 `;
 
-export interface SshComputer {
+interface SshComputer {
   readonly system: "linux" | "other";
   readonly admin: "root" | "sudo" | "none";
   readonly installed: boolean;

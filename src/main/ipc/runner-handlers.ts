@@ -25,6 +25,7 @@ export interface RunnerIpcDependencies {
   choices: TeamApiRunnerChoices | null;
   sharing: TeamApiRunnerSharing;
   ssh: Pick<RunnerSsh, "add" | "cancelAdd" | "connect" | "disconnect" | "list"> | null;
+  runnerChanged: (runnerId: string) => void;
   remoteServers: Pick<RemoteServerManager, "request" | "supportsCapability">;
 }
 
@@ -50,6 +51,7 @@ export function runnerIpcHandlers({
   choices,
   sharing,
   ssh,
+  runnerChanged,
   remoteServers,
 }: RunnerIpcDependencies): Pick<IpcGroupHandlers, "runners"> {
   function sshRunners() {
@@ -100,7 +102,11 @@ export function runnerIpcHandlers({
       }),
       setSharing: scopedHandler(parseSharing, {
         local: (input) => sharing.set(input),
-        remote: (input, serverId) => post(serverId, RUNNER_SHARING_ROUTES.set, decodeRunnerSharing, input),
+        remote: async (input, serverId) => {
+          const saved = await post(serverId, RUNNER_SHARING_ROUTES.set, decodeRunnerSharing, input);
+          runnerChanged(serverId);
+          return saved;
+        },
       }),
       sshRoutes: handler(() => ssh?.list() ?? []),
       connectSsh: payloadHandler(parseSshInput, async ({ serverId, address }) => {
@@ -108,7 +114,11 @@ export function runnerIpcHandlers({
         return route ?? { serverId, address, connected: false, problem: null };
       }),
       disconnectSsh: payloadHandler(parseSshText, (serverId) => runCauseEffect(sshRunners().disconnect(serverId))),
-      addOverSsh: payloadHandler(parseSshText, (address) => runCauseEffect(sshRunners().add(address, ""))),
+      addOverSsh: payloadHandler(parseSshText, async (address) => {
+        const serverId = await runCauseEffect(sshRunners().add(address, ""));
+        runnerChanged(serverId);
+        return serverId;
+      }),
       cancelAddOverSsh: handler(() => ssh?.cancelAdd()),
     },
   };

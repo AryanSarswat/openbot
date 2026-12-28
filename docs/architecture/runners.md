@@ -18,7 +18,9 @@ OpenBot tools (MCP over stdio of the CLI)  its own provider sign-in
 default runner of each agent, the choice of each chat, and the runner of each provider session.
 There is no database migration. `RunnerService.placed` puts `runnerId` on the agent of a run;
 `runnerId` is never in `agent_json`. Channels, routines and new threads use the default of the agent.
-A change is refused while the agent works. The next turn starts a new provider session with
+A change is refused while the agent works or starts work. A message that waits for an offline runner does
+not block it. One agent can work in a chat on a runner and in another chat at home at the same time.
+The end of one process affects only the chats on that computer. The next turn starts a new provider session with
 the usual history handoff, because a CLI session stays on the computer that made it.
 
 An offline runner fails the message with a clear error. OpenBot never runs it elsewhere.
@@ -100,12 +102,13 @@ with the hashes of the last copy (`runner-sync/`):
   `name (from <runner>).ext`.
 - A delete at home first copies the file to `runner-recovery/<day>`, for 30 days. When one side has no
   files at all, OpenBot deletes nothing.
-- A `.git` folder moves as one unit, only between turns, and not while it has a lock file. When both sides
+- A `.git` folder moves as one unit, only when no chat of the agent works on that runner, and not while it has a lock file. When both sides
   changed it, home wins and the runner's files go to its recovery folder.
 - Not copied: `Shared/Data` (SQLite), `Shared/Transfers` (an attachment goes when a prompt names it),
   excluded folders, links, `node_modules`, virtual environments, caches and files over 100 MB.
 
-An agent gets a file of another agent with `openbot.read_agent` and `path`. Only a Full access agent can.
+An agent gets a file of another agent with `openbot.read_agent` and `path`. Only a Full access agent can,
+and only for the agents that the people who asked can use.
 
 ## Wire
 
@@ -123,5 +126,6 @@ so the host no longer sends `stopped-notice-turn-v1`; no client in the support w
   connect SSH in its server settings.
 - A runner that restarts ends its runs. The message is then sent again one time.
 
-`bun run test:runner` runs three scripts with real processes: the file copy and the link, the runs that
-outlive the home, and SSH with a real `sshd` on the loopback address.
+`bun run test:runner` runs four scripts with real processes: the file copy and the link, the runs that
+outlive the home, the agent service with chats on two computers, and SSH with a real `sshd` on the
+loopback address.

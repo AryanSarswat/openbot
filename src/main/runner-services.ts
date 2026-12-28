@@ -14,7 +14,7 @@ import type { RemoteServerManager } from "./remote-server-manager";
 import type { RunnerSsh, RunnerSshOptions } from "./runner-ssh/runner-ssh";
 import type { TeamApiRunnerChoices, TeamApiRunnerSharing } from "./team-api/route-runner-choices";
 
-export function mayRun(server: ServerSummary): boolean {
+function mayRun(server: ServerSummary): boolean {
   return server.kind === "remote" && server.role === "owner" && server.thisComputer !== true && server.hidden !== true;
 }
 

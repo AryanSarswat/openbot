@@ -950,6 +950,7 @@ async function registerIpcHandlers({
   runnerChoices,
   runnerSharing,
   runnerSsh,
+  runnerChanged,
   onePasswordConnector,
   bitwardenConnector,
   passwordManagers,
@@ -1234,7 +1235,13 @@ async function registerIpcHandlers({
     ...hostedSiteIpcHandlers({ hostedSites, remoteServers }),
     ...githubConnectorIpcHandlers({ githubConnector, remoteServers, openExternal: openLink }),
     ...linkAccountIpcHandlers({ linkAccount }),
-    ...runnerIpcHandlers({ choices: runnerChoices, sharing: runnerSharing, ssh: runnerSsh, remoteServers }),
+    ...runnerIpcHandlers({
+      choices: runnerChoices,
+      sharing: runnerSharing,
+      ssh: runnerSsh,
+      runnerChanged,
+      remoteServers,
+    }),
     ...nearWalletIpcHandlers({
       nearWallet,
       remoteServers,

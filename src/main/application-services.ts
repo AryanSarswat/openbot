@@ -967,6 +967,7 @@ export interface ApplicationServices extends RemoteSessionServices {
   runnerSharing: TeamApiRunnerSharing;
   runnerSsh: RunnerSsh | null;
   onRunnersChanged: (listener: () => void) => () => void;
+  runnerChanged: (runnerId: string) => void;
   onePasswordConnector: OnePasswordConnectorService;
   bitwardenConnector: BitwardenConnectorService;
   passwordManagers: PasswordManagersService;
@@ -3136,7 +3137,13 @@ export async function createApplicationServices({
       ),
     environment: (provider) => {
       const key = provider === "claude" ? providerCredentials.get(provider) : null;
-      return { ...(key ? { ANTHROPIC_API_KEY: key } : {}), ...providerEnvironmentSetting.resolve(provider) };
+      const { SSL_CERT_FILE: certificates, ...agentEnvironment } = serverEnvironment;
+      return {
+        ...agentEnvironment,
+        ...(certificates && provider !== "codex" ? { SSL_CERT_FILE: certificates } : {}),
+        ...(key ? { ANTHROPIC_API_KEY: key } : {}),
+        ...providerEnvironmentSetting.resolve(provider),
+      };
     },
   });
   teardown.push(TEARDOWN_ORDER.runnerHost, "the agent processes of home computers", () =>
@@ -6648,6 +6655,7 @@ export async function createApplicationServices({
     runnerSharing,
     runnerSsh,
     onRunnersChanged: (listener) => runners.onChanged(listener),
+    runnerChanged: (runnerId) => runners.runnerChanged(runnerId),
     onePasswordConnector,
     bitwardenConnector,
     passwordManagers,

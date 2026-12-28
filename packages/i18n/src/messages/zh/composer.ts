@@ -217,7 +217,6 @@ export const messages = {
   "composer.picker.section.messages": "消息中",
   "composer.runner.label": "在 {name} 上运行。更换电脑",
   "composer.runner.menu": "此聊天使用的电脑",
-  "composer.runner.home": "这台电脑",
   "composer.runner.runsOn": "在 {name} 上运行",
   "composer.runner.copying": "正在复制文件 {done}/{total}",
   "composer.runner.offline": "离线",

@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
@@ -112,7 +121,20 @@ write(workspace, "large.txt", large);
 await sync();
 check("a file of several pieces is the same", read(remoteWorkspace, "large.txt") === large);
 
-process.env.OPENAI_API_KEY = SECRET;
+write(remoteWorkspace, "odd\\name.txt", "odd");
+write(remoteWorkspace, "beside-odd.txt", "beside");
+await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, true)));
+check("a file name with a backslash does not stop the copy", read(workspace, "beside-odd.txt") === "beside");
+
+const oldUpload = join(remoteWorkspace, ".0123456789abcdef.openbot-sync");
+const newUpload = join(remoteWorkspace, ".fedcba9876543210.openbot-sync");
+for (const path of [oldUpload, newUpload]) writeFileSync(path, "part");
+utimesSync(oldUpload, new Date(Date.now() - 2 * 60 * 60_000), new Date(Date.now() - 2 * 60 * 60_000));
+await sync();
+check("an old part of a broken copy is removed", !existsSync(oldUpload) && existsSync(newUpload));
+rmSync(newUpload, { force: true });
+rmSync(join(remoteWorkspace, "odd\\name.txt"));
+
 const launch = await run(service.launch(RUNNER_ID, "codex", ada));
 const settingsFile = join(homeData, "settings.json");
 writeFileSync(settingsFile, JSON.stringify({ allow: [`${workspace}/**`] }));
@@ -121,17 +143,20 @@ const start = () => {
     command: launch.cli.executable,
     args: ["app-server", "--settings", settingsFile],
     cwd: workspace,
-    env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: SECRET, CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" },
+    env: {
+      ...process.env,
+      OPENAI_API_KEY: SECRET,
+      HOME_ONLY_VALUE: SECRET,
+      CLAUDE_CODE_OAUTH_TOKEN: SECRET,
+      CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
+    },
   });
   return { child, lines: new Lines(child) };
 };
 const first = start();
 const hello = JSON.parse(await first.lines.until('"hello"'));
 check("the process runs in the runner workspace, shown with the home path", hello.cwd === workspace, hello.cwd);
-check(
-  "home secrets do not reach the runner",
-  !JSON.stringify(hello.env).includes(SECRET) || hello.env.OPENAI_API_KEY === SECRET,
-);
+check("home secrets do not reach the runner", !JSON.stringify(hello).includes(SECRET));
 check(
   "the sent variables hold no token",
   !("CLAUDE_CODE_OAUTH_TOKEN" in hello.env) && hello.env.CLAUDE_CODE_ENABLE_TODO_TOOLS === "1",
@@ -183,12 +208,32 @@ second.child.kill("SIGKILL");
 await killed;
 check("a stop ends the runner process", !host.busy);
 
+let notices = 0;
+const stopNotices = service.onChanged(() => {
+  notices += 1;
+});
+const third = start();
+await third.lines.until('"hello"');
+link.dropNext = 1;
+third.child.stdin.write(turn({ say: "no sync" }));
+await third.lines.until("no sync");
+check("a problem of the file copy is announced", notices > 0, service.syncOf(ada.id, RUNNER_ID));
+const announced = notices;
+await third.lines.until("turn/completed");
+check(
+  "its end is announced too",
+  notices > announced && service.syncOf(ada.id, RUNNER_ID).problem === null,
+  service.syncOf(ada.id, RUNNER_ID),
+);
+stopNotices();
+third.child.kill("SIGKILL");
+
 role = "admin";
 const refused = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, false)));
 check("only the owner can use a runner", refused._tag === "Failure");
 role = "owner";
 enabled = false;
-const third = await run(
+const offList = await run(
   Effect.result(
     computers.request(
       RUNNER_ID,
@@ -198,7 +243,7 @@ const third = await run(
     ),
   ),
 );
-check("a runner that is off refuses", third._tag === "Failure");
+check("a runner that is off refuses", offList._tag === "Failure");
 const offStart = Date.now();
 const whileOff = start();
 const offError = await new Promise<string>((done) => whileOff.child.once("error", (error) => done(error.message)));

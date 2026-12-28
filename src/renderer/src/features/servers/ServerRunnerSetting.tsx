@@ -12,7 +12,7 @@ import {
   Switch,
 } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 
 export type ServerRunnerCalls = Pick<
   OpenBotDesktopApi["runners"],
@@ -28,9 +28,11 @@ export function ServerRunnerSetting(props: {
 }) {
   const { t } = useText();
   const [sharing, setSharing] = createSignal<RunnerSharing | null>(null);
+  const shownCalls = createMemo(() => props.calls);
+  const shownServer = createMemo(() => props.serverId);
 
   createEffect(
-    () => ({ calls: props.calls, serverId: props.serverId }),
+    () => ({ calls: shownCalls(), serverId: shownServer() }),
     ({ calls, serverId }) => {
       let current = true;
       setSharing(null);
@@ -92,9 +94,11 @@ function RunnerSshItem(props: {
   const { t } = useText();
   const [route, setRoute] = createSignal<RunnerSshRoute | null>(null);
   const [address, setAddress] = createSignal("");
+  const shownCalls = createMemo(() => props.calls);
+  const shownServer = createMemo(() => props.serverId);
 
   createEffect(
-    () => ({ calls: props.calls, serverId: props.serverId }),
+    () => ({ calls: shownCalls(), serverId: shownServer() }),
     ({ calls, serverId }) => {
       let current = true;
       const read = () => {

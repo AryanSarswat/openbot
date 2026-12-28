@@ -14,7 +14,7 @@ import { conflictPath, planSync, type SyncStep } from "./sync-plan";
 const logger = createOpenBotLogger("runner-sync");
 
 const COPIES_AT_ONCE = 4;
-export const RECOVERY_DAYS = 30;
+const RECOVERY_DAYS = 30;
 
 const BASE_FORMAT: VersionedJsonFormat<Map<string, string>> = { current: 1, releases: { 1: decodeBase } };
 

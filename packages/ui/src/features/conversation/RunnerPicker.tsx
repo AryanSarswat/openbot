@@ -8,7 +8,6 @@ export interface RunnerPickerProps {
   agentName: string;
   state: ChatRunner;
   runners: readonly RunnerSummary[];
-  disabled?: boolean | undefined;
   onOpen: () => void;
   onChoose: (runnerId: string) => void;
   onMakeDefault: () => void;
@@ -20,7 +19,7 @@ export function RunnerPicker(props: RunnerPickerProps) {
   const chosen = () => props.state.runnerId ?? HOME_COMPUTER;
   const remote = () => props.state.runnerId !== null;
   const isDefault = () => props.state.runnerId === props.state.agentRunnerId;
-  const name = () => (remote() ? (props.state.runnerName ?? t("composer.runner.removed")) : t("composer.runner.home"));
+  const name = () => (remote() ? (props.state.runnerName ?? t("composer.runner.removed")) : props.state.homeName);
   const label = () => {
     const { sync } = props.state;
     return sync ? t("composer.runner.copying", { done: sync.done, total: sync.total }) : name();
@@ -51,7 +50,6 @@ export function RunnerPicker(props: RunnerPickerProps) {
           data-remote={remote() ? "" : undefined}
           data-problem={props.state.problem ? "" : undefined}
           aria-label={t("composer.runner.label", { name: name() })}
-          disabled={props.disabled ?? false}
         >
           <Show when={remote()} fallback={<Laptop aria-hidden="true" />}>
             <Server aria-hidden="true" />
@@ -67,8 +65,7 @@ export function RunnerPicker(props: RunnerPickerProps) {
             <DropdownMenu.RadioItem value={HOME_COMPUTER} closeOnSelect>
               <MenuMark on={!remote()} />
               <Laptop aria-hidden="true" />
-              <span>{t("composer.runner.home")}</span>
-              <span class="ui-menu-trailing">{props.state.homeName}</span>
+              <span>{props.state.homeName}</span>
             </DropdownMenu.RadioItem>
             <For each={shown()} keyed={(runner) => runner.id}>
               {(runner) => (

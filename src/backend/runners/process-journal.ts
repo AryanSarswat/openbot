@@ -46,7 +46,6 @@ interface Segment {
   readonly path: string;
   readonly file: number;
   bytes: number;
-  lastSeq: number;
 }
 
 interface JournalEntry {
@@ -191,7 +190,7 @@ export class ProcessJournal {
 
   #addSegment(): Segment {
     const path = join(this.#folder, `${this.#nextSeq}.log`);
-    const segment = { path, file: openSync(path, "w+", 0o600), bytes: 0, lastSeq: 0 };
+    const segment = { path, file: openSync(path, "w+", 0o600), bytes: 0 };
     this.#segments.push(segment);
     return segment;
   }
@@ -205,7 +204,6 @@ export class ProcessJournal {
         written += writeSync(segment.file, part, written, part.length - written, segment.bytes + written);
       this.#entries.push({ seq: this.#nextSeq, stream, segment, offset: segment.bytes, length: part.length });
       segment.bytes += part.length;
-      segment.lastSeq = this.#nextSeq;
       this.#nextSeq += 1;
       if (stream !== "stdin") this.#unseenBytes += part.length;
     }

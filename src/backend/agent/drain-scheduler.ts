@@ -533,12 +533,15 @@ export class DrainScheduler {
   }
 
   #startsProcessBesideOwnRun(lane: Lane, agent: AgentSummary, ownRun: AgentSummary | null): boolean {
+    if (agent.runnerId) return false;
     return (
       this.#providers.startsOwnProcess(agent) &&
       (ownRun !== null ||
-        this.#lanesOf(lane.agentId).some(
-          (other) => other.taskId !== lane.taskId && this.#laneRunning(other) && this.#ownRun(other) !== null,
-        ))
+        this.#lanesOf(lane.agentId).some((other) => {
+          if (other.taskId === lane.taskId || !this.#laneRunning(other)) return false;
+          const run = this.#ownRun(other);
+          return run !== null && !run.runnerId;
+        }))
     );
   }
 

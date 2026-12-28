@@ -24,7 +24,7 @@ import { isPathInside } from "../path-containment";
 import type { LaunchedProcess, ProcessLaunch, ProcessLaunchOptions } from "../process-launch";
 import { type JournalLine, type RunAttach, runAttach } from "./run-attach";
 import { runnerVariables } from "./runner-environment";
-import { type RunnerFailure, RunnerRefused, runnerFailed, runnerIO } from "./runner-failure";
+import { type RunnerFailure, RunnerProcessGone, RunnerRefused, runnerFailed, runnerIO } from "./runner-failure";
 import type { RunnerPaths } from "./runner-paths";
 import { LAUNCH_FILE_ARGUMENT } from "./runner-process-host";
 import type { FileFinish, FolderListing, SyncSide } from "./sync-folder";
@@ -68,7 +68,7 @@ export interface RunnerLaunchContext {
   readonly launchFileFolder: string | null;
   readonly beforeInput: (line: string) => Effect.Effect<void>;
   readonly beforeOutput: (line: string) => Effect.Effect<void>;
-  readonly joined: () => Effect.Effect<void>;
+  readonly joined: (line: string) => Effect.Effect<void>;
   readonly ended: () => void;
 }
 
@@ -250,9 +250,8 @@ interface RunState {
 
 export function runnerProcessLaunch(context: RunnerLaunchContext): ProcessLaunch {
   return (options) => {
-    const processId = context.attachTo ?? randomUUID();
+    let processId = context.attachTo ?? randomUUID();
     const scope = Scope.makeUnsafe();
-    const ids: RunIds = { homeId: context.homeId, processId };
     let running: Fiber.Fiber<void, never> | null = null;
     let started = false;
     const child = new RemoteProcess((signal) => {
@@ -269,8 +268,17 @@ export function runnerProcessLaunch(context: RunnerLaunchContext): ProcessLaunch
       if (sent !== "SIGINT") setTimeout(() => child.end(null, sent), LOST_LINK_STOP_MS).unref();
     });
     const work = Effect.gen(function* () {
-      const run =
-        context.attachTo === null ? yield* startRun(context, options, processId) : yield* claimRun(context, ids);
+      const claimed =
+        context.attachTo === null
+          ? null
+          : yield* claimRun(context, { homeId: context.homeId, processId }).pipe(
+              Effect.catch((failure) =>
+                failure.cause instanceof RunnerProcessGone ? Effect.succeed(null) : Effect.fail(failure),
+              ),
+            );
+      if (!claimed && context.attachTo !== null) processId = randomUUID();
+      const run = claimed ?? (yield* startRun(context, options, processId));
+      const ids: RunIds = { homeId: context.homeId, processId };
       started = true;
       child.emit("spawn");
       yield* sendInput(context, ids, child, run).pipe(
@@ -365,8 +373,9 @@ const claimRun = Effect.fn("RunnerLink.claimRun")(function* (context: RunnerLaun
       context.link,
       LOST_RUN_MS,
     );
-    if (page.output.length === 0) break;
+    if ((page.output[0]?.seq ?? Number.POSITIVE_INFINITY) > claim.last) break;
     for (const { seq, stream, data } of page.output) {
+      if (seq > claim.last) break;
       after = seq;
       if (stream === "stderr") continue;
       for (const line of held[stream].push(Buffer.from(data, "base64")))
@@ -384,7 +393,7 @@ const claimRun = Effect.fn("RunnerLink.claimRun")(function* (context: RunnerLaun
   return {
     order: Semaphore.makeUnsafe(1),
     attach: runAttach(context.provider, lines, randomUUID().slice(0, 8)),
-    after,
+    after: claim.last,
     lastWrite: claim.lastWrite,
   } satisfies RunState;
 });
@@ -419,6 +428,7 @@ const startRequest = Effect.fn("RunnerLink.startRequest")(function* (
   if (size > RUNNER_LIMITS.launchFileText * 2) return yield* runnerFailed(sourceText("error.runner.launchTooLarge"));
   return {
     homeId: context.homeId,
+    homeRun: context.homeRun,
     processId,
     provider: context.provider,
     key: context.key,
@@ -468,7 +478,7 @@ const sendInput = Effect.fn("RunnerLink.sendInput")(function* (
       ? yield* run.order.withPermit(
           Effect.gen(function* () {
             const next = attach.input(line);
-            if (next.joined) yield* context.joined();
+            if (next.joined) yield* context.joined(line);
             for (const received of next.receive) yield* deliver(context, child, received);
             return next;
           }),

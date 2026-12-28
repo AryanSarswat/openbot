@@ -6,10 +6,7 @@ import { LateWindow } from "../../LateScreen";
 import { InstallServerDialog } from "../../lazy-views";
 import { retryNewServer } from "./new-server-retry";
 
-export type InstallServerSshCalls = Pick<
-  OpenBotDesktopApi["runners"],
-  "addOverSsh" | "cancelAddOverSsh" | "onSshProgress"
->;
+type InstallServerSshCalls = Pick<OpenBotDesktopApi["runners"], "addOverSsh" | "cancelAddOverSsh" | "onSshProgress">;
 
 export interface InstallServerOverlayProps {
   open: boolean;
@@ -91,9 +88,11 @@ function InstallServerSession(props: InstallServerOverlayProps) {
       });
     } catch (error) {
       if (current !== sshRequest) return;
+      const online = untrack(() => props.servers.filter(({ state: connection }) => connection === "online"));
       setState((draft) => {
         draft.sshError = error;
         draft.sshProgress = null;
+        draft.knownIds = [...draft.knownIds, ...online.map(({ id }) => id)];
       });
     } finally {
       stop();
@@ -148,6 +147,7 @@ function InstallServerSession(props: InstallServerOverlayProps) {
   retryNewServer(newServer, (serverId) => props.retryConnection(serverId));
 
   function step(): InstallServerStep {
+    if (state.sshProgress !== null) return state.step;
     const server = newServer();
     if (!server) return state.step;
     return server.state === "online" ? "connected" : "starting";

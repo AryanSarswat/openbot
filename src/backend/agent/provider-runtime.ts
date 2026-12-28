@@ -457,6 +457,10 @@ function agentOfProcess(key: string): string {
   return key.split("\n", 1)[0] ?? key;
 }
 
+function runnerOfProcess(key: string): string | null {
+  return key.split("\n", 2)[1] ?? null;
+}
+
 interface OwnProcess {
   readonly runnerId?: string;
   readonly confinement?: ProcessConfinement;
@@ -512,7 +516,11 @@ export interface ProviderHooks {
   isProviderAssigned(provider: AgentProvider): boolean;
   isProviderAssignedToListedAgent?(provider: AgentProvider): boolean;
   afterIdleCheck?(): Effect.Effect<void>;
-  onAgentClientLost(agentId: string, client: AgentClient, lowMemoryStop: string | null): Effect.Effect<void>;
+  onAgentClientLost(
+    agent: { readonly id: string; readonly runnerId: string | null },
+    client: AgentClient,
+    lowMemoryStop: string | null,
+  ): Effect.Effect<void>;
   lowMemoryStopText?(provider: AgentProvider): string | null;
   sharedRoot(): string;
   onProviderResumed(provider: AgentProvider): void;
@@ -3968,8 +3976,8 @@ export class ProviderRuntime implements ProviderPort {
     return confined?.accountId === account.id ? confined.client : null;
   }
 
-  runsOnOwnProcess(agentId: string): boolean {
-    return [...this.#confined.keys(), ...this.#confinedStarts.keys()].some((key) => agentOfProcess(key) === agentId);
+  runsOnOwnProcess(agent: Pick<AgentSummary, "id" | "runnerId">): boolean {
+    return Boolean(agent.runnerId) || this.#confined.has(agent.id) || this.#confinedStarts.has(agent.id);
   }
 
   restartPending(provider: AgentProvider): boolean {
@@ -4371,7 +4379,11 @@ export class ProviderRuntime implements ProviderPort {
     if (this.#hooks.isStopping()) return true;
     Effect.runFork(client.stop().pipe(Effect.ignore, Effect.forkIn(this.#scope)));
     this.#conversation.unloadClientThreads(client);
-    Effect.runFork(this.#hooks.onAgentClientLost(agentId, client, lowMemoryStop).pipe(Effect.forkIn(this.#scope)));
+    Effect.runFork(
+      this.#hooks
+        .onAgentClientLost({ id: agentId, runnerId: runnerOfProcess(key) }, client, lowMemoryStop)
+        .pipe(Effect.forkIn(this.#scope)),
+    );
     this.#emitProviderError(client.provider, "exited", new Error(this.#redactMcp(error.message)), agentId);
     return true;
   }

@@ -1888,7 +1888,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         onProviderLost: (client, lowMemoryStop) => {
           this.#boot.orphanDeliveriesOf(
             client.provider,
-            (agentId) => this.#providers.runsOnOwnProcess(agentId),
+            (agent) => this.#providers.runsOnOwnProcess(agent),
             lowMemoryStop,
           );
           this.#compaction.clientEnded(client);
@@ -1922,12 +1922,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             yield* this.#turn.interruptTurnsOf(client);
           }),
         lowMemoryStopText: (provider) => lowMemoryStopText(hostMemory, agentProviderDescriptor(provider).displayName),
-        onAgentClientLost: (agentId, client, lowMemoryStop) =>
+        onAgentClientLost: ({ id: agentId, runnerId }, client, lowMemoryStop) =>
           Effect.gen({ self: this }, function* () {
             this.#attention.clearPrompts(client);
             this.#attention.clearBrowserTakeovers(client);
             this.#attention.clearApprovals(client);
-            this.#boot.orphanDeliveriesOfAgent(agentId, lowMemoryStop);
+            this.#boot.orphanDeliveriesOfAgent(agentId, runnerId, lowMemoryStop);
             this.#compaction.clientEnded(client);
             yield* this.#turn.interruptTurnsOf(client, { keepRecoverable: true, lowMemoryStop });
             const requesters = this.#mailbox
@@ -6299,7 +6299,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     provider: AgentProvider,
   ) {
     for (const agent of this.#store.list())
-      if (agent.provider === provider && !this.#providers.runsOnOwnProcess(agent.id))
+      if (agent.provider === provider && !this.#providers.runsOnOwnProcess(this.#runners?.placed(agent, null) ?? agent))
         yield* this.channels.settleAgentDeliveries(agent.id);
   });
 
@@ -9717,18 +9717,23 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         operation: "choose runner",
         cause: new Error(sourceText("error.runner.choicesUnsupported")),
       });
-    if (this.#runsTurn(agentId))
+    const threadId = target === "agent" ? null : yield* this.#runnerThread(agentId, taskId);
+    if (this.#runsTurn(agentId) || this.#startsWork(agentId))
       return yield* new AgentLifecycleFailed({
         operation: "choose runner",
         cause: new Error(sourceText("error.runner.chatBusy")),
       });
-    if (target === "agent") yield* runners.store.setAgent(agentId, runnerId).pipe(toLifecycleFailed("choose runner"));
-    else {
-      const threadId = yield* this.#runnerThread(agentId, taskId);
-      yield* runners.store.setThread(threadId, runnerId).pipe(toLifecycleFailed("choose runner"));
-    }
+    yield* (
+      threadId === null ? runners.store.setAgent(agentId, runnerId) : runners.store.setThread(threadId, runnerId)
+    ).pipe(toLifecycleFailed("choose runner"));
     this.#drain.scheduleDrain(agentId);
   }).bind(this);
+
+  #startsWork(agentId: string): boolean {
+    return this.#mailbox
+      .unresolvedDeliveries()
+      .some(({ delivery }) => delivery.recipientAgentId === agentId && !this.#boot.awaitsRecovery(delivery.id));
+  }
 
   ensureRunnerProvider(provider: AgentProvider): Effect.Effect<unknown, { readonly cause: unknown }> {
     return this.#providers.ensureProvider(provider);

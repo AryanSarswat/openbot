@@ -21,6 +21,8 @@ const TRIAL_READY_MS = 6_000;
 const TRIAL_POLL_MS = 100;
 const ONLINE_LIMIT_MS = 4 * 60_000;
 const ONLINE_POLL_MS = 3_000;
+const KNOWN_SERVER_LIMIT_MS = 45_000;
+const DIRECTORY_REFRESH_MS = 8_000;
 
 interface SavedRoute {
   readonly address: string;
@@ -44,7 +46,7 @@ function decodeRoutes(file: DynamicRecord): Map<string, SavedRoute> {
   );
 }
 
-export interface RunnerSshServer {
+interface RunnerSshServer {
   readonly id: string;
   readonly online: boolean;
   readonly supported: boolean;
@@ -80,6 +82,7 @@ export class RunnerSsh {
   readonly #progressListeners = new Set<(progress: RunnerSshProgress) => void>();
   readonly #writes = Semaphore.makeUnsafe(1);
   readonly #adds = Semaphore.makeUnsafe(1);
+  readonly #connecting = new Set<string>();
   #saved = new Map<string, SavedRoute>();
   #writePath: string;
   #adding: Fiber.Fiber<string, RunnerFailure> | null = null;
@@ -145,9 +148,12 @@ export class RunnerSsh {
 
   readonly connect = Effect.fn("RunnerSsh.connect")(function* (this: RunnerSsh, serverId: string, address: string) {
     const target = yield* readTarget(address);
-    const door = yield* this.#openDoor(serverId);
-    yield* this.#try(target, door);
-    yield* this.#replace(serverId, target, door);
+    this.#connecting.add(serverId);
+    yield* Effect.gen({ self: this }, function* () {
+      const door = yield* this.#openDoor(serverId);
+      yield* this.#try(target, door);
+      yield* this.#replace(serverId, target, door);
+    }).pipe(Effect.ensuring(Effect.sync(() => this.#connecting.delete(serverId))));
     return this.list().find((route) => route.serverId === serverId) ?? null;
   }).bind(this);
 
@@ -193,7 +199,7 @@ export class RunnerSsh {
     const target = yield* readTarget(address);
     this.#progress("checking");
     const computer = yield* probeComputer(this.#launch, target);
-    let onlineBy = Date.now();
+    let onlineBy = Date.now() + KNOWN_SERVER_LIMIT_MS;
     const known = new Set(this.#options.servers().map(({ id }) => id));
     if (!computer.signedIn && (computer.system === "linux" || !computer.installed)) {
       this.#progress("installing");
@@ -210,6 +216,7 @@ export class RunnerSsh {
     }
     this.#progress("waiting");
     const tried = new Set<string>();
+    const refreshedBy = Date.now() + DIRECTORY_REFRESH_MS;
     for (;;) {
       this.#options.refreshServers();
       const found = yield* this.#identify(target, known, tried);
@@ -219,9 +226,11 @@ export class RunnerSsh {
         yield* this.#replace(found.serverId, target, found.door);
         return found.serverId;
       }
-      if (Date.now() >= onlineBy)
+      const connecting = this.#options.servers().some(({ online }) => !online);
+      const notMine = computer.signedIn && !connecting && Date.now() >= refreshedBy;
+      if (notMine || Date.now() >= onlineBy)
         return yield* sshFailed(
-          sourceText(computer.signedIn ? "error.runner.sshOtherAccount" : "error.runner.sshNotOnline", {
+          sourceText(notMine ? "error.runner.sshOtherAccount" : "error.runner.sshNotOnline", {
             address: sshAddress(target),
           }),
         );
@@ -287,9 +296,6 @@ export class RunnerSsh {
     target: SshTarget,
     door: SshDoor,
   ) {
-    const before = this.#routes.get(serverId);
-    this.#routes.delete(serverId);
-    if (before) yield* before.tunnel.stop();
     yield* this.#saveDoor(serverId, sshAddress(target), door);
     this.#keep(serverId, target, door);
     this.#changed();
@@ -307,13 +313,15 @@ export class RunnerSsh {
         changed: () => this.#changed(),
       }),
     };
+    const replaced = this.#routes.get(serverId);
+    if (replaced) Effect.runFork(replaced.tunnel.stop());
     this.#routes.set(serverId, route);
     route.tunnel.start();
   }
 
   #renewDoor(serverId: string, route: Route): Effect.Effect<boolean> {
     const server = this.#options.servers().find(({ id }) => id === serverId);
-    if (!server?.online || !server.supported) return Effect.succeed(false);
+    if (!server?.online || !server.supported || this.#connecting.has(serverId)) return Effect.succeed(false);
     return this.#openDoor(serverId).pipe(
       Effect.tap((door) =>
         Effect.sync(() => {

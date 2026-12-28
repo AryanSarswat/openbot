@@ -1,0 +1,300 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { AGENT_PROVIDERS } from "@openbot/contracts/ipc";
+import { sourceText } from "@openbot/i18n/source";
+import { Effect } from "effect";
+import type { AgentService } from "../src/backend/agent-service";
+import { runCauseEffect } from "../src/backend/effect-boundary";
+import { StoredStateFailure } from "../src/backend/stored-state-effects";
+import { readJsonLines } from "./complete-lines";
+import { fakeCodexProgram } from "./provider-fakes/codex-app-server";
+import { idleAgentBrowser } from "./provider-fakes/host";
+import { check, newLink, RUNNER_ID, report, runnerWorld, setLink } from "./runner-e2e-world";
+import { waitFor } from "./wait-for";
+
+const PERSON = { id: "local", name: "Alex" };
+const MEMBER = { id: "member-remote", name: "Sam" };
+
+const program = (root: string) =>
+  fakeCodexProgram({
+    logPath: join(root, "codex.jsonl"),
+    setup: `
+const fs = require("node:fs");
+threads = process.pid * 1000;
+turns = process.pid * 1000;
+const place = process.cwd().includes("Runner") || __filename.includes("Runner") ? "runner" : "home";
+log({ pid: process.pid, cwd: process.cwd(), args: process.argv.slice(2) });
+const whenReleased = (step, run) => {
+  if (fs.existsSync(${JSON.stringify(root)} + "/release-" + step)) return run();
+  setTimeout(() => whenReleased(step, run), 15);
+};`,
+    cases: `
+    case "turn/start": {
+      const text = inputText(message);
+      const turnId = startTurn(message);
+      const step = [...text.matchAll(/STEP:([a-z0-9-]+)/g)].at(-1)?.[1] ?? "none";
+      log({ step, pid: process.pid });
+      if (step.startsWith("held-")) return whenReleased(step, () => finish(params.threadId, turnId, "Result of " + step));
+      if (step.startsWith("files-")) return callTool(params.threadId, turnId, "read_agent", { agentId: fs.readFileSync(${JSON.stringify(root)} + "/owner", "utf8"), path: "plan.md" });
+      return setTimeout(() => finish(params.threadId, turnId), 20);
+    }`,
+  });
+
+interface FakeEntry {
+  readonly pid?: number;
+  readonly cwd?: string;
+  readonly args?: readonly string[];
+  readonly step?: string;
+  readonly result?: { readonly success: boolean; readonly contentItems: readonly { readonly text: string }[] };
+}
+
+async function newWorld(name: string, beforeCli?: () => Promise<void>) {
+  const world = await runnerWorld(name, {
+    enabled: () => true,
+    role: () => "owner",
+    program,
+    ...(beforeCli ? { beforeCli } : {}),
+  });
+  const userHome = join(world.root, "home");
+  process.env.HOME = userHome;
+  process.env.CODEX_HOME = join(userHome, ".codex");
+  process.env.OPENBOT_CODEX_PATH = world.cli;
+  mkdirSync(process.env.CODEX_HOME, { recursive: true });
+  const [{ AgentService: Service }, { AgentStore }, { MailboxStore }, { OpenBotDatabase }] = await Promise.all([
+    import("../src/backend/agent-service"),
+    import("../src/backend/agent-store"),
+    import("../src/backend/mailbox-store"),
+    import("../src/backend/openbot-database"),
+  ]);
+  const hidden: { agentId: string | null } = { agentId: null };
+  const openHome = async (failingRequeues = 0) => {
+    const link = newLink();
+    const { service: runners } = await world.home(link);
+    const database = new OpenBotDatabase(world.homeData);
+    const store = new AgentStore(world.homeData, userHome, database);
+    const mailbox = new MailboxStore(world.homeData, store.sharedRoot, store.database);
+    const requeue = mailbox.requeueForRun;
+    let failures = failingRequeues;
+    mailbox.requeueForRun = (ids) => {
+      if (failures === 0) return requeue(ids);
+      failures -= 1;
+      return Effect.fail(new StoredStateFailure({ cause: new Error("The disk is full.") }));
+    };
+    const agents = new Service({
+      store,
+      mailbox,
+      runners,
+      credentials: { apiKey: () => null, customProviders: () => [], mcpServers: () => [], runners },
+      browser: idleAgentBrowser,
+      preferredProvider: "codex",
+      offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "codex"),
+      timezone: () => "UTC",
+      personCanAdminister: (personId) => personId === PERSON.id,
+      channelRemotePerson: (personId) => personId === MEMBER.id,
+      channelPersonAgentLevel: (personId, agentId) =>
+        personId === MEMBER.id && agentId === hidden.agentId ? "none" : "chat",
+    });
+    await runCauseEffect(agents.initialize());
+    await runCauseEffect(runners.states());
+    const close = async () => {
+      await runCauseEffect(agents.stop());
+      database.close();
+    };
+    return { link, runners, agents, close };
+  };
+  const log = () => readJsonLines<FakeEntry>(join(world.root, "codex.jsonl"));
+  return {
+    ...world,
+    hidden,
+    openHome,
+    log,
+    release: (step: string) => writeFileSync(join(world.root, `release-${step}`), ""),
+    starts: (step: string) => log().filter((entry) => entry.step === step),
+    results: () => log().flatMap((entry) => (entry.result ? [entry.result] : [])),
+  };
+}
+type World = Awaited<ReturnType<typeof newWorld>>;
+
+const statusOf = (agents: AgentService, agentId: string) =>
+  agents.listQueue(agentId).deliveries.map((delivery) => delivery.status);
+const idle = (agents: AgentService, agentId: string) =>
+  waitFor("the agent to finish", () =>
+    statusOf(agents, agentId).every((status) => !["queued", "starting", "running"].includes(status)),
+  );
+
+async function createAgent(agents: AgentService, name: string) {
+  const agent = await runCauseEffect(
+    agents.createAgent({
+      name,
+      description: `${name} helps with tests.`,
+      avatarSeed: name.toLowerCase(),
+      avatarHue: null,
+      initialMessage: "Hello.",
+    }),
+  );
+  await idle(agents, agent.id);
+  return agent;
+}
+
+const send = (agents: AgentService, agentId: string, text: string, taskId?: string, sender = PERSON) =>
+  runCauseEffect(agents.sendMessage({ agentId, text, ...(taskId ? { taskId } : {}) }, sender));
+const says = (messages: readonly { readonly text: string }[], text: string) =>
+  messages.some((message) => message.text === text);
+const chatSays = (agents: AgentService, agentId: string, text: string) =>
+  waitFor(`the chat to say ${text}`, async () =>
+    says((await runCauseEffect(agents.readConversation(agentId))).messages, text),
+  );
+const taskSays = (agents: AgentService, agentId: string, taskId: string, text: string) =>
+  waitFor(`the side chat to say ${text}`, () => says(agents.readTask(agentId, taskId).messages, text));
+const processOn = (world: World, place: "home" | "runner", step: string) => {
+  const pids = new Set(world.starts(step).map((entry) => entry.pid));
+  const entry = world
+    .log()
+    .find((started) => started.cwd !== undefined && started.pid !== undefined && pids.has(started.pid));
+  if (!entry?.pid || entry.cwd?.includes("/Runner/") !== (place === "runner"))
+    throw new Error(`${step} does not run on the ${place}.`);
+  return entry.pid;
+};
+
+async function choose(agents: AgentService, agentId: string, taskId: string | null, runnerId: string | null) {
+  await idle(agents, agentId);
+  await waitFor("the agent to have no work", () =>
+    runCauseEffect(agents.chooseRunner({ agentId, taskId, target: "chat", runnerId })).then(
+      () => true,
+      () => false,
+    ),
+  );
+}
+
+async function sideChat(agents: AgentService, agentId: string) {
+  const task = await runCauseEffect(agents.startTask({ agentId, text: "STEP:none" }, PERSON));
+  await taskSays(agents, agentId, task.id, "Done.");
+  return task.id;
+}
+
+async function lostProcess(place: "home" | "runner"): Promise<void> {
+  const other = place === "home" ? "runner" : "home";
+  const world = await newWorld(`agents-lost-${place}`);
+  const { agents, close } = await world.openHome();
+  const agent = await createAgent(agents, "Ada");
+  const taskId = await sideChat(agents, agent.id);
+  await choose(agents, agent.id, place === "runner" ? null : taskId, RUNNER_ID);
+  await send(agents, agent.id, "STEP:held-main");
+  await send(agents, agent.id, "STEP:held-side", taskId);
+  await waitFor("both turns", () => world.starts("held-main").length === 1 && world.starts("held-side").length === 1);
+  processOn(world, other, "held-side");
+  process.kill(processOn(world, place, "held-main"), "SIGKILL");
+  await idle(agents, agent.id);
+  await send(agents, agent.id, "STEP:held-after");
+  world.release("held-after");
+  await chatSays(agents, agent.id, "Result of held-after");
+  check(`${place}: the chat of the lost process works again`, true);
+  world.release("held-side");
+  await taskSays(agents, agent.id, taskId, "Result of held-side");
+  check(`${place}: the chat on the other computer keeps its turn`, world.starts("held-side").length === 1);
+  await close();
+  await world.close();
+}
+
+async function changeDuringStart(): Promise<void> {
+  const held: (() => void)[] = [];
+  let holds = false;
+  const world = await newWorld("agents-start", () =>
+    holds
+      ? new Promise<void>((done) => {
+          held.push(done);
+        })
+      : Promise.resolve(),
+  );
+  const { agents, close } = await world.openHome();
+  const agent = await createAgent(agents, "Ada");
+  await choose(agents, agent.id, null, RUNNER_ID);
+  holds = true;
+  await send(agents, agent.id, "STEP:held-start");
+  await waitFor("the start on the runner", () => held.length > 0);
+  const refused = await runCauseEffect(
+    agents.chooseRunner({ agentId: agent.id, taskId: null, target: "chat", runnerId: null }),
+  ).then(
+    () => "",
+    (error: unknown) => String(error),
+  );
+  check("the computer does not change during a start", refused.includes(sourceText("error.runner.chatBusy")), refused);
+  holds = false;
+  for (const done of held) done();
+  world.release("held-start");
+  await chatSays(agents, agent.id, "Result of held-start");
+  processOn(world, "runner", "held-start");
+  await close();
+  await world.close();
+}
+
+async function memberAccess(): Promise<void> {
+  const world = await newWorld("agents-access");
+  const { agents, close } = await world.openHome();
+  const reader = await createAgent(agents, "Reader");
+  const secret = await createAgent(agents, "Secret");
+  world.hidden.agentId = secret.id;
+  writeFileSync(join(world.root, "owner"), secret.id);
+  mkdirSync(secret.workspacePath, { recursive: true });
+  writeFileSync(join(secret.workspacePath, "plan.md"), "private plan");
+  const read = async (sender: typeof PERSON) => {
+    const before = world.results().length;
+    await send(agents, reader.id, `STEP:files-${sender.id}`, undefined, sender);
+    return waitFor("the tool result", () => world.results()[before]);
+  };
+  const member = await read(MEMBER);
+  await idle(agents, reader.id);
+  check(
+    "a member gets no files of an agent that they cannot use",
+    !member.success && !JSON.stringify(member).includes("plan.md"),
+    member,
+  );
+  const person = await read(PERSON);
+  check("the owner gets them", person.success && JSON.stringify(person).includes("plan.md"), person);
+  await idle(agents, reader.id);
+  await close();
+  await world.close();
+}
+
+async function homeRestart(): Promise<void> {
+  const world = await newWorld("agents-restart");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  const taskId = await sideChat(first.agents, agent.id);
+  await choose(first.agents, agent.id, taskId, RUNNER_ID);
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  await send(first.agents, agent.id, "STEP:held-main");
+  await send(first.agents, agent.id, "STEP:held-side", taskId);
+  await waitFor("both turns", () => world.starts("held-main").length === 1 && world.starts("held-side").length === 1);
+  await first.close();
+  setLink(first.link, false);
+  const second = await world.openHome(1);
+  world.release("held-main");
+  await chatSays(second.agents, agent.id, "Result of held-main");
+  world.release("held-side");
+  await taskSays(second.agents, agent.id, taskId, "Result of held-side");
+  check(
+    "each message reaches the CLI one time after a restart and a failed save",
+    world.starts("held-main").length === 1 && world.starts("held-side").length === 1,
+    [world.starts("held-main").length, world.starts("held-side").length],
+  );
+  await send(second.agents, agent.id, "STEP:held-next");
+  world.release("held-next");
+  await chatSays(second.agents, agent.id, "Result of held-next");
+  check("the next message works", true);
+  await second.close();
+  await world.close();
+}
+
+const scenarios = {
+  lostAtHome: () => lostProcess("home"),
+  lostOnRunner: () => lostProcess("runner"),
+  changeDuringStart,
+  memberAccess,
+  homeRestart,
+};
+const chosen = process.argv[2];
+for (const [name, scenario] of Object.entries(scenarios))
+  if (chosen === undefined || chosen === name)
+    await scenario().catch((error: unknown) => check(`${name} finishes`, false, String(error)));
+report("agents");

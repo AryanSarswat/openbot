@@ -8,7 +8,7 @@ import type { ServerSummary } from "@openbot/contracts/ipc";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { RUNNER_ROUTES } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect, Result } from "effect";
-import type { RunnerFailure } from "../src/backend/runners/runner-failure";
+import { RunnerFailure } from "../src/backend/runners/runner-failure";
 import { RunnerService } from "../src/backend/runners/runner-service";
 import { RemoteWorkflowError } from "../src/main/remote-service-effects";
 import { RunnerDoor } from "../src/main/runner-door";
@@ -121,7 +121,7 @@ async function newWorld(name: string) {
   const sshd = await startSshd(world.root);
   const link = newLink();
   const { store, computers } = await world.home(link);
-  const state = { registered: true, doorsOpened: 0, claims: 0 };
+  const state = { registered: true, foreign: false, doorsOpened: 0, claims: 0 };
   const summary: ServerSummary = {
     id: RUNNER_ID,
     name: "Office VPS",
@@ -144,6 +144,8 @@ async function newWorld(name: string) {
     },
     request: (serverId, path, decoder, init) => {
       if (path === RUNNER_ROUTES.door) state.doorsOpened += 1;
+      if (path === RUNNER_ROUTES.door && state.foreign)
+        return Effect.sync(() => decoder({ port: 9, token: "f".repeat(64) }));
       if (path === "/v1/runner/sharing/set") return Effect.sync(() => decoder({ enabled: true }));
       return computers
         .request(serverId, path, init?.body, decoder, init?.timeoutMs)
@@ -377,6 +379,29 @@ async function doors({ ssh, link, state, door, runnerStore, host }: World): Prom
   setLink(link, false);
 }
 
+async function changes({ ssh, sshd, link }: World): Promise<void> {
+  const noise = setInterval(() => ssh.serversChanged(), 1);
+  for (let round = 0; round < 4; round += 1) await run(ssh.connect(RUNNER_ID, "vps"));
+  clearInterval(noise);
+  await until(() => ssh.isUp(RUNNER_ID));
+  check("a changed connection leaves one SSH process", await until(() => sshd.children.size === 1), sshd.children.size);
+  await run(ssh.disconnect(RUNNER_ID));
+  check("a removed connection leaves none", await until(() => sshd.children.size === 0), sshd.children.size);
+
+  writeFileSync(sshd.file("probe"), "linux root installed yes");
+  setLink(link, false);
+  setTimeout(() => setLink(link, true), 3_500);
+  const serverId = await run(ssh.add("vps", ""));
+  check("a server that still connects is waited for", serverId === RUNNER_ID);
+}
+
+async function otherAccount({ ssh, sshd, state }: World): Promise<void> {
+  writeFileSync(sshd.file("probe"), "linux root installed yes");
+  state.foreign = true;
+  const problem = await problemOf(ssh.add("vps", ""));
+  check("a server of another account has a clear problem", problem.includes("is not one of your"), problem);
+}
+
 async function install({ ssh, sshd, state, homeData }: World): Promise<void> {
   state.registered = false;
   const stages: string[] = [];
@@ -422,14 +447,16 @@ if (!existsSync(SSHD)) {
   process.exit(1);
 }
 await addresses();
-const scenarios = { problems, overSsh, fallback, frozen, doors, install };
+const scenarios = { problems, overSsh, fallback, frozen, doors, install, changes, otherAccount };
 const chosen = process.argv[2];
 await Promise.all(
   Object.entries(scenarios)
     .filter(([name]) => chosen === undefined || name === chosen)
     .map(async ([name, scenario]) => {
       const world = await newWorld(`ssh-${name}`);
-      await scenario(world).catch((error: unknown) => check(`${name} finishes`, false, String(error)));
+      await scenario(world).catch((error: unknown) =>
+        check(`${name} finishes`, false, error instanceof RunnerFailure ? String(error.cause) : String(error)),
+      );
       const { children } = world.sshd;
       await world.end();
       for (const child of children) child.kill("SIGCONT");

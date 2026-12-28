@@ -225,7 +225,6 @@ export const messages = {
   "composer.picker.section.messages": "בהודעות",
   "composer.runner.label": "פועל על {name}. החלפת המחשב",
   "composer.runner.menu": "המחשב של הצ׳אט הזה",
-  "composer.runner.home": "המחשב הזה",
   "composer.runner.runsOn": "פועל על {name}",
   "composer.runner.copying": "מעתיק קבצים {done}/{total}",
   "composer.runner.offline": "לא מחובר",

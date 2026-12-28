@@ -225,7 +225,6 @@ export const messages = {
   "composer.picker.section.messages": "في الرسائل",
   "composer.runner.label": "يعمل على {name}. تغيير الكمبيوتر",
   "composer.runner.menu": "كمبيوتر هذه الدردشة",
-  "composer.runner.home": "هذا الكمبيوتر",
   "composer.runner.runsOn": "يعمل على {name}",
   "composer.runner.copying": "نسخ الملفات {done}/{total}",
   "composer.runner.offline": "غير متصل",

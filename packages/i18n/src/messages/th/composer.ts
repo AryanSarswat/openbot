@@ -220,7 +220,6 @@ export const messages = {
   "composer.picker.section.messages": "ในข้อความ",
   "composer.runner.label": "ทำงานบน {name} เปลี่ยนคอมพิวเตอร์",
   "composer.runner.menu": "คอมพิวเตอร์สำหรับแชตนี้",
-  "composer.runner.home": "คอมพิวเตอร์เครื่องนี้",
   "composer.runner.runsOn": "ทำงานบน {name}",
   "composer.runner.copying": "กำลังคัดลอกไฟล์ {done}/{total}",
   "composer.runner.offline": "ออฟไลน์",

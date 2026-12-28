@@ -3643,7 +3643,7 @@ export class OpenBotToolRouter {
         return yield* handleGetAgentFiles(
           { agentId: args.agentId ?? senderAgentId, path: args.path },
           reader && this.#hooks.threadAgent(reader, params.threadId),
-          this.#peerAgents(senderAgentId),
+          this.#reachableAgents(senderAgentId, this.#memberRequesters(senderAgentId, params.turnId)),
           this.#hooks.agentFiles ?? null,
         );
       }

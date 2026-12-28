@@ -190,24 +190,29 @@ export class BootRecovery {
     ];
   }
 
+  #runAgentOf(delivery: UnresolvedDelivery): AgentSummary | undefined {
+    const saved = this.#store.list().find((candidate) => candidate.id === delivery.recipientAgentId);
+    return saved && this.#hooks.threadAgent(saved, this.#hooks.deliveryThreadId(delivery.id) ?? saved.threadId);
+  }
+
   orphanDeliveriesOf(
     provider: AgentProvider,
-    runsOnOwnProcess: (agentId: string) => boolean,
+    runsOnOwnProcess: (agent: AgentSummary) => boolean,
     lowMemoryStop: string | null = null,
   ): void {
-    const agents = this.#store.list();
     for (const { delivery } of this.#mailbox.unresolvedDeliveries()) {
-      const saved = agents.find((candidate) => candidate.id === delivery.recipientAgentId);
-      const agent = saved && this.#hooks.threadAgent(saved, this.#hooks.deliveryThreadId(delivery.id));
-      if (agent && agent.provider === provider && !runsOnOwnProcess(agent.id)) {
+      const agent = this.#runAgentOf(delivery);
+      if (agent && agent.provider === provider && !runsOnOwnProcess(agent)) {
         this.#orphanForProviderExit(delivery.id, lowMemoryStop);
       }
     }
   }
 
-  orphanDeliveriesOfAgent(agentId: string, lowMemoryStop: string | null = null): void {
+  orphanDeliveriesOfAgent(agentId: string, runnerId: string | null, lowMemoryStop: string | null = null): void {
     for (const { delivery } of this.#mailbox.unresolvedDeliveries()) {
-      if (delivery.recipientAgentId === agentId) this.#orphanForProviderExit(delivery.id, lowMemoryStop);
+      if (delivery.recipientAgentId !== agentId) continue;
+      if ((this.#runAgentOf(delivery)?.runnerId ?? null) === runnerId)
+        this.#orphanForProviderExit(delivery.id, lowMemoryStop);
     }
   }
 
@@ -308,12 +313,12 @@ export class BootRecovery {
   }
 
   #goneProviderOf(delivery: UnresolvedDelivery): AgentProvider | null {
-    const agent = this.#store.list().find((candidate) => candidate.id === delivery.recipientAgentId);
+    const agent = this.#runAgentOf(delivery);
     if (
       !agent ||
       !this.#lostToProviderExit.has(delivery.id) ||
       !(this.#isChannelWork(delivery) || (delivery.sender.kind === "user" && this.#inOwnChatOf(delivery, agent.id))) ||
-      this.#providers.runsOnOwnProcess(agent.id) ||
+      this.#providers.runsOnOwnProcess(agent) ||
       this.#providers.startsOwnProcess(agent)
     )
       return null;
@@ -407,29 +412,29 @@ export class BootRecovery {
       }
       if (!this.#orphanedDeliveryIds.delete(delivery.id)) continue;
       const batchIds = delivery.turnId ? null : (unconfirmedStarts.get(laneOf(delivery)) ?? null);
-      if (yield* this.#awaitsRun(delivery, batchIds)) {
-        this.#orphanedDeliveryIds.add(delivery.id);
-        continue;
-      }
-      if (this.#mailbox.getDelivery(delivery.id)?.delivery.status === "queued") continue;
       yield* this.#recover(
         delivery,
         this.#laneOf(delivery),
-        this.#reconcileOrphanedDelivery(delivery, batchIds, goneProvider === null),
+        Effect.gen({ self: this }, function* () {
+          const outlook = yield* this.#followRun(delivery, batchIds);
+          if (outlook === "waits") this.#orphanedDeliveryIds.add(delivery.id);
+          else if (outlook !== "continues")
+            yield* this.#reconcileOrphanedDelivery(delivery, batchIds, goneProvider === null);
+        }),
       );
     }
   });
 
-  readonly #awaitsRun = Effect.fn("BootRecovery.awaitsRun")(function* (
+  readonly #followRun = Effect.fn("BootRecovery.followRun")(function* (
     this: BootRecovery,
     delivery: UnresolvedDelivery,
     batchIds: ReadonlySet<string> | null,
   ) {
     const outlook = this.#hooks.runOutlook;
-    if (!outlook || this.#lostToProviderExit.has(delivery.id) || this.#isChannelWork(delivery)) return false;
+    if (!outlook || this.#lostToProviderExit.has(delivery.id) || this.#isChannelWork(delivery)) return "none" as const;
     const saved = this.#store.list().find((candidate) => candidate.id === delivery.recipientAgentId);
     const threadId = this.#hooks.deliveryThreadId(delivery.id) ?? saved?.threadId;
-    if (!saved || !threadId) return false;
+    if (!saved || !threadId) return "none" as const;
     const agent = this.#hooks.threadAgent(saved, threadId);
     const ids = this.#runDeliveries(delivery, batchIds);
     const found = yield* outlook(agent, threadId, ids).pipe(toBootRecoveryFailed);
@@ -437,18 +442,16 @@ export class BootRecovery {
       if (!this.#awaitedRuns.has(delivery.id))
         recoveryLogger.info("A message waits for the runner that worked on it.", { agentId: agent.id });
       this.#awaitedRuns.add(delivery.id);
-      return true;
+      return found;
     }
     this.#awaitedRuns.delete(delivery.id);
-    if (found !== "continues") return false;
-    for (const id of ids) {
-      yield* this.#mailbox.requeueForRun(id).pipe(toBootRecoveryFailed);
-      this.#orphanedDeliveryIds.delete(id);
-    }
+    if (found !== "continues") return found;
     this.#hooks.runContinues?.(ids);
+    yield* this.#mailbox.requeueForRun(ids).pipe(toBootRecoveryFailed);
+    for (const id of ids) this.#orphanedDeliveryIds.delete(id);
     recoveryLogger.info("A message continues on its runner after a restart.", { agentId: agent.id });
     this.#mailboxSync.emitQueue(agent.id);
-    return false;
+    return found;
   });
 
   #runDeliveries(delivery: UnresolvedDelivery, batchIds: ReadonlySet<string> | null): string[] {
@@ -483,8 +486,7 @@ export class BootRecovery {
   }
 
   #waitsForProvider(delivery: UnresolvedDelivery): boolean {
-    const saved = this.#store.list().find((candidate) => candidate.id === delivery.recipientAgentId);
-    const agent = saved && this.#hooks.threadAgent(saved, this.#hooks.deliveryThreadId(delivery.id));
+    const agent = this.#runAgentOf(delivery);
     return (
       agent !== undefined &&
       this.#providers.clientForAgent(agent) === null &&

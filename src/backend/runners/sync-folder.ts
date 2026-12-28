@@ -21,10 +21,12 @@ const LEFT_OUT_FOLDERS: ReadonlySet<string> = new Set([
   ".gradle",
 ]);
 const LEFT_OUT_FILES: ReadonlySet<string> = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
-export const LEFT_OUT_SHARED_FOLDERS: readonly string[] = ["Shared/Data", "Shared/Transfers"];
+const LEFT_OUT_SHARED_FOLDERS: readonly string[] = ["Shared/Data", "Shared/Transfers"];
 const TEMPORARY_SUFFIX = ".openbot-sync";
+const PARTIAL_UPLOAD = /^\.[A-Za-z0-9-]{8,128}\.openbot-sync$/u;
+const PARTIAL_UPLOAD_KEPT_MS = 60 * 60_000;
 const YIELD_AFTER_ENTRIES = 200;
-export const SYNC_FILE_LIMIT = 50_000;
+const SYNC_FILE_LIMIT = 50_000;
 
 export interface FolderListing {
   readonly files: RunnerFileEntry[];
@@ -94,8 +96,12 @@ export class SyncFolder implements SyncSide {
         if (seen > SYNC_FILE_LIMIT) return yield* runnerFailed(`${folder} has more than ${SYNC_FILE_LIMIT} files.`);
         if (seen % YIELD_AFTER_ENTRIES === 0) yield* yieldToEventLoop;
         const child = `${path}/${entry.name}`;
-        if (entry.name.endsWith(TEMPORARY_SUFFIX) || LEFT_OUT_FILES.has(entry.name)) continue;
-        if (!isRunnerPath(child) || (!asked && this.#leavesOut(child))) skipped.push(child);
+        if (entry.name.endsWith(TEMPORARY_SUFFIX)) {
+          if (entry.isFile() && PARTIAL_UPLOAD.test(entry.name)) yield* this.#removeOldUpload(path, entry.name);
+          continue;
+        }
+        if (LEFT_OUT_FILES.has(entry.name) || !isRunnerPath(child)) continue;
+        if (!asked && this.#leavesOut(child)) skipped.push(child);
         else if (entry.isDirectory()) {
           if (LEFT_OUT_FOLDERS.has(entry.name)) skipped.push(child);
           else pending.push(child);
@@ -188,6 +194,13 @@ export class SyncFolder implements SyncSide {
       for await (const entry of await opendir(directory)) entries.push(entry);
       return entries;
     });
+  }
+
+  #removeOldUpload(folder: string, name: string): Effect.Effect<void> {
+    const partial = join(this.#root, ...folder.split("/"), name);
+    return runnerIO(async () => {
+      if (Date.now() - (await lstat(partial)).mtimeMs > PARTIAL_UPLOAD_KEPT_MS) await unlink(partial);
+    }).pipe(Effect.ignore);
   }
 
   readonly #fileEntry = Effect.fn("SyncFolder.fileEntry")(function* (this: SyncFolder, path: string) {

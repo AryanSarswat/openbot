@@ -9,7 +9,7 @@ import { readVersionedJsonFile, type VersionedJsonFormat } from "../versioned-js
 
 export const RUNNERS_FILE = "openbot-runners-v1.json";
 const SESSIONS_KEPT = 5_000;
-export const THIS_COMPUTER = "home";
+const THIS_COMPUTER = "home";
 
 interface RunnerRecords {
   homeId: string;

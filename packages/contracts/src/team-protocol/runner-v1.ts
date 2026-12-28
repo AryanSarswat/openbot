@@ -19,7 +19,6 @@ export const RUNNER_ROUTES = {
 
 export const RUNNER_LIMITS = {
   id: 128,
-  name: 80,
   path: 4_096,
   arguments: 512,
   argument: 200_000,
@@ -68,6 +67,7 @@ export type RunnerLaunchFile = { token: string; text: string };
 
 export type RunnerStartRequest = {
   homeId: string;
+  homeRun: string;
   processId: string;
   provider: RunnerProviderId;
   key: string | null;
@@ -226,6 +226,7 @@ export function decodeRunnerStartRequest(value: unknown): RunnerStartRequest {
   const start = record(value);
   return {
     homeId: identifier(start.homeId),
+    homeRun: identifier(start.homeRun),
     processId: identifier(start.processId),
     provider: provider(start.provider),
     key: start.key === null ? null : runKey(start.key),

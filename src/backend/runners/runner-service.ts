@@ -19,7 +19,7 @@ import { isPathInside } from "../path-containment";
 import type { ProcessLaunch, ProcessLaunchOptions } from "../process-launch";
 import { clearOldRecovery, FolderSync, type SyncProgress, type SyncResult } from "./folder-sync";
 import { runKeyOf } from "./run-protocol";
-import { type RunnerFailure, RunnerProcessGone, RunnerRefused, runnerFailed, runnerIO } from "./runner-failure";
+import { type RunnerFailure, RunnerRefused, runnerFailed, runnerIO } from "./runner-failure";
 import { RemoteFolder, type RunnerLink, type RunnerRequests, runnerProcessLaunch, stopRun } from "./runner-link";
 import { RunnerPaths } from "./runner-paths";
 import { runnerPlatform } from "./runner-process-host";
@@ -30,6 +30,7 @@ import { TurnFiles } from "./turn-files";
 const logger = createOpenBotLogger("runner-service");
 
 const OPEN_KEPT_MS = 60_000;
+const CLOSED_KEPT_MS = 5_000;
 const SHOWN_SYNC_FILES = 20;
 const SHARED_FOLDER = "Shared";
 const TRANSFER_FILE = /Shared[\\/]+Transfers[\\/]+([^"\\/\s]+)/gu;
@@ -75,7 +76,7 @@ export interface RunnerLaunch {
   readonly configDirectory: string;
 }
 
-export interface RunnerState extends RunnerComputer {
+interface RunnerState extends RunnerComputer {
   readonly enabled: boolean;
   readonly providers: readonly RunnerProviderId[];
 }
@@ -89,7 +90,7 @@ interface RunnerServiceOptions {
   readonly homeName: () => string;
 }
 
-export function runsOnRunners(provider: AgentProviderId): provider is RunnerProviderId {
+function runsOnRunners(provider: AgentProviderId): provider is RunnerProviderId {
   return isOneOf(RUNNER_PROVIDERS, provider);
 }
 
@@ -108,6 +109,7 @@ export class RunnerService {
   readonly #listeners = new Set<() => void>();
   readonly #waitingRuns = new Map<string, WaitingRun>();
   readonly #continued = new Map<string, ReadonlySet<string>>();
+  readonly #continuedSessions = new Map<string, readonly string[]>();
   readonly #lostLinks = new Map<string, number>();
   readonly #recoveries = new Map<string, Deferred.Deferred<void>>();
   readonly #ownRuns = new Set<string>();
@@ -134,9 +136,12 @@ export class RunnerService {
     this.#sync = new FolderSync({ home: this.#home, recordsDirectory: join(options.userDataPath, "runner-sync") });
     this.#computers.onChanged?.(() => {
       for (const { id, online } of this.#computers.list()) {
-        if (!online) this.#online.delete(id);
-        else if (!this.#online.has(id)) {
+        if (!online) {
+          if (!this.#online.delete(id)) continue;
+          this.runnerChanged(id);
+        } else if (!this.#online.has(id)) {
           this.#online.add(id);
+          this.runnerChanged(id);
           this.#recovered(id);
           const waiting = this.#anyRecovery;
           this.#anyRecovery = Deferred.makeUnsafe<void>();
@@ -211,7 +216,9 @@ export class RunnerService {
         this.#waitingRuns.delete(run.processId);
         this.#ownRuns.add(run.processId);
       }
-      const files = new TurnFiles(this.#openbotRoot, (repositories) => this.#syncTurn(agent, runnerId, repositories));
+      const files = new TurnFiles(provider, this.#openbotRoot, (repositories) =>
+        this.#syncTurn(agent, runnerId, repositories),
+      );
       return runnerProcessLaunch({
         homeId: this.store.homeId,
         homeRun: this.#homeRun,
@@ -226,7 +233,7 @@ export class RunnerService {
         launchFileFolder: this.#userDataPath,
         beforeInput: (line) => files.beforeInput(line).pipe(Effect.andThen(this.#sendTransfers(runnerId, line))),
         beforeOutput: (line) => files.beforeOutput(line),
-        joined: () => files.joined(),
+        joined: (line) => files.joined(line),
         ended: () => files.stop(),
       })(options);
     };
@@ -235,7 +242,7 @@ export class RunnerService {
       launchProcess: Object.assign(launch, {
         remote: true as const,
         outputDelayed: () => this.linkLost(runnerId),
-        continuesPrompt: (messageId: string) => this.#continued.has(messageId),
+        continuesPrompt: (messageId: string) => this.#promptSent(messageId),
       }),
       configDirectory,
     } satisfies RunnerLaunch;
@@ -271,7 +278,9 @@ export class RunnerService {
       (candidate) =>
         candidate.runnerId === runnerId && candidate.messages.some((message) => messages.includes(message)),
     );
-    return run ? ("continues" as const) : ("ended" as const);
+    if (!run) return "ended" as const;
+    this.#continuedSessions.set(sessionId, messages);
+    return "continues" as const;
   }).bind(this);
 
   leaveRuns(messages: readonly string[]): void {
@@ -295,11 +304,22 @@ export class RunnerService {
   }
 
   continuesSession(sessionId: string): boolean {
-    return [...this.#waitingRuns.values()].some(
-      (run) =>
-        (run.key === `claude:${sessionId}` || run.provider === "codex") &&
-        run.messages.some((message) => this.#continued.has(message)),
-    );
+    return this.#continuedSessions.has(sessionId);
+  }
+
+  #promptSent(message: string): boolean {
+    for (const [sessionId, messages] of this.#continuedSessions)
+      if (messages.includes(message)) this.#continuedSessions.delete(sessionId);
+    return this.#continued.has(message);
+  }
+
+  runnerChanged(runnerId: string): void {
+    this.#open.delete(runnerId);
+    this.#notify();
+  }
+
+  #notify(): void {
+    for (const listener of this.#listeners) listener();
   }
 
   endUnwantedRuns(wanted: (message: string) => boolean): void {
@@ -320,13 +340,14 @@ export class RunnerService {
     for (const run of [...this.#waitingRuns.values()])
       if (!run.messages.some((message) => wanted(message) && !this.#left.has(message))) this.#endWaiting(run);
     for (const message of [...this.#continued.keys()]) if (!wanted(message)) this.#continued.delete(message);
+    for (const [sessionId, messages] of this.#continuedSessions)
+      if (!messages.some(wanted)) this.#continuedSessions.delete(sessionId);
   }
 
   #endWaiting(run: WaitingRun): void {
     this.#waitingRuns.delete(run.processId);
     this.#ownRuns.add(run.processId);
-    const requests = this.#open.get(run.runnerId)?.requests;
-    if (!requests) return;
+    const requests = this.#requests(run.runnerId);
     logger.info("Ended a provider process on a runner that no message waits for.", { provider: run.provider });
     Effect.runFork(
       stopRun({ homeId: this.store.homeId, requests, link: this.#link(run.runnerId) }, run.processId, "SIGKILL").pipe(
@@ -387,7 +408,7 @@ export class RunnerService {
     );
     this.#showSync(agent.id, runnerId, null);
     if (Result.isSuccess(synced)) {
-      this.#syncProblems.delete(`${agent.id}\n${runnerId}`);
+      if (this.#syncProblems.delete(`${agent.id}\n${runnerId}`)) this.#notify();
       return;
     }
     const { cause } = synced.failure;
@@ -395,6 +416,7 @@ export class RunnerService {
     if (this.#syncProblems.get(`${agent.id}\n${runnerId}`) === problem) return;
     logger.warn("The files of an agent did not synchronize with its runner.", { agentId: agent.id, error: cause });
     this.#syncProblems.set(`${agent.id}\n${runnerId}`, problem);
+    this.#notify();
   });
 
   #showSync(agentId: string, runnerId: string, progress: SyncProgress | null): void {
@@ -493,17 +515,9 @@ export class RunnerService {
     if (!computer.supported)
       return yield* runnerFailed(sourceText("error.runner.unsupported", { name: computer.name }));
     const known = this.#open.get(runnerId);
-    if (known?.answer.enabled && Date.now() - known.openedAt < OPEN_KEPT_MS) return known;
-    const requests: RunnerRequests = {
-      request: (path, body, decode, timeoutMs) =>
-        this.#computers.request(runnerId, path, body, decode, timeoutMs).pipe(
-          Effect.tapError(({ cause }) =>
-            Effect.sync(() => {
-              if (cause instanceof RunnerRefused && !(cause instanceof RunnerProcessGone)) this.#open.delete(runnerId);
-            }),
-          ),
-        ),
-    };
+    const age = known ? Date.now() - known.openedAt : Number.POSITIVE_INFINITY;
+    if (known && (known.answer.enabled ? age < OPEN_KEPT_MS : mayBeOff && age < CLOSED_KEPT_MS)) return known;
+    const requests = this.#requests(runnerId);
     const answer = yield* requests.request(
       RUNNER_ROUTES.open,
       { homeId: this.store.homeId, homeRun: this.#homeRun },
@@ -520,9 +534,25 @@ export class RunnerService {
       openedAt: Date.now(),
     };
     this.#open.set(runnerId, opened);
+    const listed = new Set(answer.runs.map((run) => run.processId));
+    for (const run of this.#waitingRuns.values())
+      if (run.runnerId === runnerId && !listed.has(run.processId)) this.#waitingRuns.delete(run.processId);
     for (const run of answer.runs)
       if (!this.#waitingRuns.has(run.processId) && !this.#ownRuns.has(run.processId))
         this.#waitingRuns.set(run.processId, { ...run, runnerId });
     return opened;
   });
+
+  #requests(runnerId: string): RunnerRequests {
+    return {
+      request: (path, body, decode, timeoutMs) =>
+        this.#computers.request(runnerId, path, body, decode, timeoutMs).pipe(
+          Effect.tapError(({ cause }) =>
+            Effect.sync(() => {
+              if (cause instanceof RunnerRefused) this.#open.delete(runnerId);
+            }),
+          ),
+        ),
+    };
+  }
 }
