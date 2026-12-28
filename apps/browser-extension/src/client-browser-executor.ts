@@ -2136,8 +2136,17 @@ function pageLocate(input: {
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     if (!active) return false;
     const box = active.getBoundingClientRect();
-    const outside = box.right <= 0 || box.bottom <= 0 || box.left >= innerWidth || box.top >= innerHeight;
-    return outside || box.width < 4 || box.height < 4 || getComputedStyle(active).opacity === "0";
+    let { right, bottom } = box;
+    const parentOf = (node: Element) => {
+      const root = node.getRootNode();
+      return node.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    };
+    for (let parent = parentOf(active); parent; parent = parentOf(parent)) {
+      right += parent.scrollLeft;
+      bottom += parent.scrollTop;
+    }
+    const outOfReach = right <= 0 || bottom <= 0;
+    return outOfReach || box.width < 4 || box.height < 4 || getComputedStyle(active).opacity === "0";
   };
   const focused = input.focus && (field instanceof HTMLCanvasElement ? hiddenInputHasFocus() : holdsFocus(field));
   const typed = new WeakRef(field);

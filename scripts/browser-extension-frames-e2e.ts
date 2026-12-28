@@ -76,7 +76,9 @@ const top = Bun.serve({
       ? htmlPage(
           `<title>Groups ${run}</title><input id="note"><input id="secret" type="password"><plain-box>Plain</plain-box>
 <canvas id="drawing" width="60" height="30"></canvas><div id="sink" contenteditable style="position:absolute;left:-5000px;width:20px;height:20px"></div>
-<script>drawing.onmousedown = (event) => { event.preventDefault(); sink.focus(); };</script><iframe src="${framedOrigin}/group" style="width:600px;height:400px"></iframe>`,
+<script>drawing.onmousedown = (event) => { event.preventDefault(); sink.focus(); };</script><iframe src="${framedOrigin}/group" style="width:600px;height:400px"></iframe>
+<div style="height:100px;overflow:auto"><input id="paneNote"><div style="height:2000px"></div><canvas id="paneDrawing" width="60" height="30"></canvas></div>
+<div style="height:3000px"></div><canvas id="farDrawing" width="60" height="30"></canvas>`,
         )
       : htmlPage(`<title>Outer ${run}</title><h1>Outer page</h1>
 <iframe src="${framedOrigin}/report" style="width:600px;height:240px;border:4px solid #888"></iframe>
@@ -321,17 +323,23 @@ try {
   await typeAt("#note", "Note");
   await assert.rejects(typeAt("plain-box", "Lost"), /did not take the focus/);
   assert.equal(await groupPage.locator("#note").inputValue(), "Note", "The text did not go into the field before it.");
-  for (const id of ["note", "secret"]) {
+  for (const [id, canvas] of [
+    ["note", "#drawing"],
+    ["secret", "#drawing"],
+    ["note", "#farDrawing"],
+    ["paneNote", "#paneDrawing"],
+  ] as const) {
     await groupPage.locator(`#${id}`).focus();
     await assert.rejects(
-      typeAt("canvas", "Lost"),
+      typeAt(canvas, "Lost"),
       /did not take the focus/,
       "A canvas does not write into another field.",
     );
   }
   assert.equal(await groupPage.locator("#secret").inputValue(), "");
-  await command({ kind: "click", tabId: groupTab, target: { css: "canvas" } });
-  await typeAt("canvas", "Drawn");
+  assert.equal(await groupPage.locator("#paneNote").inputValue(), "");
+  await command({ kind: "click", tabId: groupTab, target: { css: "#drawing" } });
+  await typeAt("#drawing", "Drawn");
   assert.equal(await groupPage.locator("#sink").innerText(), "Drawn", "A drawn editor takes the text after a click.");
   assert.match(await typeInGroup("Group name", "Marketing"), /Typed 9 characters/);
   assert.match(await typeInGroup("Members picker", "Bob"), /Typed 3 characters/);
