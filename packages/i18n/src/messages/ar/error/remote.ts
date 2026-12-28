@@ -212,8 +212,6 @@ export const messages = {
   "error.remote.directoryTimeout": "لم ترد خدمة OpenBot في الوقت المحدد. أعد المحاولة.",
   "error.remote.inviteAlreadyUsed": "استُخدمت هذه الدعوة بالفعل. اطلب دعوة جديدة.",
   "error.remote.inviteNotFound": "هذه الدعوة غير موجودة أو انتهت صلاحيتها. اطلب دعوة جديدة.",
-  "error.remote.freePlacesUsed":
-    "كل الأماكن المجانية على هذا الخادم مستخدمة. يمكن للمالك إتاحة مكان أو منح ترخيص لشخص.",
   "error.remote.memberLimitReached": "وصل هذا المضيف إلى الحد الأقصى للأعضاء. اطلب من المالك إتاحة مكان.",
   "error.remote.hostNotRegistered": "لم يعد هذا المضيف مسجّلًا في خدمة OpenBot.",
   "error.remote.membershipEnded": "لم تعد عضوًا في هذا المضيف. اطلب دعوة جديدة من المالك.",

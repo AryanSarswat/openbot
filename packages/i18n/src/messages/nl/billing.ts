@@ -113,7 +113,6 @@ export const messages = {
   "billing.lifecycle.failed": "De wijziging kan niet worden bevestigd. Vernieuw Facturering en probeer het opnieuw.",
   "billing.license.title": "Licentie",
   "billing.licensed.badge": "OpenBot-licentie",
-  "billing.licensed.place": "Gebruikt geen gratis plek op de server",
   "billing.license.description":
     "Voor werk bij een bedrijf. Elke persoon heeft een licentie nodig. Bij een licentie is geen server inbegrepen.",
   "billing.license.loadFailed": "Kan de licentie niet laden.",
@@ -128,7 +127,7 @@ export const messages = {
   "billing.license.reminder.description":
     "OpenBot is gratis voor niet-commercieel gebruik. Koop een commerciële licentie als je OpenBot zakelijk gebruikt.",
   "billing.license.reminder.serverTitle": "Meer dan {limit} mensen op één server",
-  "billing.license.reminder.server": "Mensen met een licentie gebruiken geen gratis plek op je server.",
+  "billing.license.reminder.server": "Met Team kan je zelfgehoste server één persoon per licentie hebben.",
   "billing.license.reminder.creditsTitle": "Elke maand OpenBot-credits",
   "billing.license.reminder.credits": "{amount} credits voor elke licentie.",
   "billing.license.reminder.supportTitle": "Steun toekomstige updates",
@@ -249,10 +248,14 @@ export const messages = {
   "billing.license.invite.title": "Deze persoon een licentie geven?",
   "billing.license.invite.only": "Alleen uitnodigen",
   "billing.license.invite.assign": "Toewijzen en uitnodigen",
-  "billing.license.invite.seatFree":
-    "Je hebt een niet-toegewezen licentie voor {email}. Een persoon met een licentie gebruikt geen gratis plek op je server.",
-  "billing.license.invite.description": "Hiermee voeg je 1 licentie toe: {price} meer per maand.",
-  "billing.license.invite.confirm": "Licentie toevoegen en uitnodigen",
+  "billing.license.invite.seatFree": "Je hebt een niet-toegewezen licentie voor {email}.",
+  "billing.license.invite.fullTitle": "Licenties toevoegen om meer mensen uit te nodigen?",
+  "billing.license.invite.raise": {
+    one: "Je server is vol. Voeg {count} licentie toe om nog één persoon uit te nodigen: {price} meer per maand.",
+    other: "Je server is vol. Voeg {count} licenties toe om nog één persoon uit te nodigen: {price} meer per maand.",
+  },
+  "billing.license.invite.gets": "{email} krijgt een van je licenties.",
+  "billing.license.invite.confirm": "Toevoegen en uitnodigen",
   "billing.license.invite.oneUser":
     "Je hebt 1 licentie. Hiermee wordt het Team met {users} licenties: {price} meer per maand.",
   "billing.license.invite.max": {

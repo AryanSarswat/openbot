@@ -130,7 +130,9 @@ import {
   getServerEntitlement,
   joinedServerPayersColumnsSql,
   licensedUserIds,
+  type OwnerLicense,
   type OwnerLicenseJsonRow,
+  ownerLicenseForHost,
   ownerLicenseFromRows,
   ownerLicenseRows,
   SERVER_MEMBER_LIMIT_SQL,
@@ -424,15 +426,13 @@ function ownerTransferInvalid(): RemoteControlPlaneError {
 }
 const MEMBER_PLACE_AVAILABLE_SQL = `(
   EXISTS(SELECT 1 FROM remote_memberships WHERE host_id = ? AND user_id = ? AND status = 'active')
-  OR ? IN (SELECT value FROM json_each(?))
-  OR (SELECT COUNT(*) FROM remote_memberships WHERE host_id = ? AND status = 'active'
-       AND user_id NOT IN (SELECT value FROM json_each(?))) < ?
+  OR (SELECT COUNT(*) FROM remote_memberships WHERE host_id = ? AND status = 'active') < ?
 )`;
 
 interface MemberPlace {
   readonly sql: string;
   readonly binds: readonly (string | number)[];
-  readonly limit: MemberLimit;
+  readonly limit: number;
 }
 
 interface ServerMemberLimitRow {
@@ -441,7 +441,7 @@ interface ServerMemberLimitRow {
 
 interface MemberLimit {
   readonly limit: number;
-  readonly licensedIsExtra: boolean;
+  readonly licenseRaises: boolean;
 }
 
 const JOINED_NOW_SQL = `EXISTS(
@@ -694,10 +694,17 @@ function largerPlanRaisesMemberLimit(row: ListedHostRow, plan: BillingEntitlemen
   );
 }
 
-function memberLimitFrom(custom: ServerMemberLimitRow | null, plan: BillingEntitlement | null): MemberLimit {
-  if (custom) return { limit: custom.member_limit, licensedIsExtra: false };
-  if (plan?.hosted) return { limit: plan.memberLimit, licensedIsExtra: false };
-  return { limit: Math.max(plan?.memberLimit ?? 0, DEFAULT_TEAM_MEMBER_LIMIT), licensedIsExtra: true };
+function memberLimitFrom(
+  custom: ServerMemberLimitRow | null,
+  plan: BillingEntitlement | null,
+  license: OwnerLicense | null,
+): MemberLimit {
+  if (custom) return { limit: custom.member_limit, licenseRaises: false };
+  if (plan?.hosted) return { limit: plan.memberLimit, licenseRaises: false };
+  return {
+    limit: Math.max(plan?.memberLimit ?? 0, license?.entitled ? license.users : 0, DEFAULT_TEAM_MEMBER_LIMIT),
+    licenseRaises: license?.entitled === true,
+  };
 }
 
 function keyHandoversStatement(database: D1Database, condition: SqlCondition): D1PreparedStatement {
@@ -1163,8 +1170,7 @@ function listedHost(row: ListedHostRow, now: number) {
   const license = ownerLicenseFromRows(newestFirst(row.owner_license_rows), now);
   const plan = serverEntitlementFromRows(newestFirst(row.server_entitlement_rows), now);
   const custom = row.custom_member_limit === null ? null : { member_limit: row.custom_member_limit };
-  const { limit, licensedIsExtra } = memberLimitFrom(custom, plan);
-  const paidMembers = licensedIsExtra && license?.entitled ? license.users : 0;
+  const { limit, licenseRaises } = memberLimitFrom(custom, plan, license);
   return {
     hostId: row.host_id,
     name: row.name,
@@ -1178,9 +1184,8 @@ function listedHost(row: ListedHostRow, now: number) {
     authEpoch: row.auth_epoch,
     membershipId: row.membership_id,
     role: row.role,
-    memberLimit: limit + paidMembers,
-    ...(licensedIsExtra ? { freeMemberLimit: limit } : {}),
-    licenseRaisesMemberLimit: row.role === "owner" && licensedIsExtra,
+    memberLimit: limit,
+    licenseRaisesMemberLimit: row.role === "owner" && licenseRaises,
     planRaisesMemberLimit: largerPlanRaisesMemberLimit(row, plan),
     hosted: row.hosted_plan !== null,
     ...(row.hidden_at === null ? {} : { hidden: true as const }),
@@ -6440,30 +6445,7 @@ export class RemoteControlPlane {
     userId: string,
   ): Effect.fn.Return<MemberPlace, RemoteFailure, RemoteDependencies> {
     const limit = yield* this.#memberLimit(hostId);
-    const licensed = JSON.stringify(limit.licensedIsExtra ? [...(yield* this.#licensedPeople(hostId, userId))] : []);
-    return {
-      sql: MEMBER_PLACE_AVAILABLE_SQL,
-      binds: [hostId, userId, userId, licensed, hostId, licensed, limit.limit],
-      limit,
-    };
-  });
-
-  readonly #licensedPeople = Effect.fn("RemoteControlPlane.licensedPeople")(function* (
-    hostId: string,
-    joiningUserId: string,
-  ): Effect.fn.Return<ReadonlySet<string>, RemoteFailure, RemoteDependencies> {
-    const dependencies = yield* RemoteDependencies;
-    const active = yield* remoteCall(() =>
-      hostTruthPrimary(dependencies, dependencies.database)
-        .prepare("SELECT user_id FROM remote_memberships WHERE host_id = ? AND status = 'active'")
-        .bind(hostId)
-        .all<{ user_id: string }>(),
-    );
-    return yield* licensedUserIds(
-      dependencies.database,
-      [joiningUserId, ...active.results.map((member) => member.user_id)],
-      dependencies.now(),
-    ).pipe(Effect.mapError(() => new RemoteOperationError({})));
+    return { sql: MEMBER_PLACE_AVAILABLE_SQL, binds: [hostId, userId, hostId, limit], limit };
   });
 
   readonly #requireMemberPlace = Effect.fn("RemoteControlPlane.requireMemberPlace")(function* (
@@ -6575,7 +6557,7 @@ export class RemoteControlPlane {
   readonly #memberLimit = Effect.fn("RemoteControlPlane.memberLimit")(function* (
     this: RemoteControlPlane,
     hostId: string,
-  ): Effect.fn.Return<MemberLimit, RemoteFailure, RemoteDependencies> {
+  ): Effect.fn.Return<number, RemoteFailure, RemoteDependencies> {
     const dependencies = yield* RemoteDependencies;
     const custom = yield* remoteCall(() =>
       hostTruthPrimary(dependencies, dependencies.database)
@@ -6583,11 +6565,15 @@ export class RemoteControlPlane {
         .bind(hostId)
         .first<{ member_limit: number }>(),
     );
-    if (custom) return memberLimitFrom(custom, null);
+    if (custom) return memberLimitFrom(custom, null, null).limit;
     const plan = yield* getServerEntitlement(entitlementReads(dependencies), hostId, dependencies.now()).pipe(
       Effect.mapError((error) => (error instanceof RemoteControlPlaneError ? error : new RemoteOperationError({}))),
     );
-    return memberLimitFrom(null, plan);
+    if (plan?.hosted) return memberLimitFrom(null, plan, null).limit;
+    const license = yield* ownerLicenseForHost(entitlementReads(dependencies), hostId, dependencies.now()).pipe(
+      Effect.mapError(() => new RemoteOperationError({})),
+    );
+    return memberLimitFrom(null, plan, license).limit;
   });
 
   readonly #googleMcpDailyUnits = Effect.fn("RemoteControlPlane.googleMcpDailyUnits")(function* (
@@ -8291,12 +8277,8 @@ function telegramLinkInvalid(): RemoteControlPlaneError {
   return new RemoteControlPlaneError(404, "telegram_link_invalid", "The Telegram link is invalid or expired.");
 }
 
-function memberLimitReached({ limit, licensedIsExtra }: MemberLimit): RemoteControlPlaneError {
-  return new RemoteControlPlaneError(
-    409,
-    "member_limit_reached",
-    licensedIsExtra ? sourceText("error.remote.freePlacesUsed") : `A host can have up to ${limit} members.`,
-  );
+function memberLimitReached(limit: number): RemoteControlPlaneError {
+  return new RemoteControlPlaneError(409, "member_limit_reached", `A host can have up to ${limit} members.`);
 }
 
 function handoverConflict(): RemoteControlPlaneError {

@@ -936,7 +936,9 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
         hidden: host.hidden === true,
         ...(appearance === undefined ? {} : { appearance }),
         ...(host.memberLimit === undefined ? {} : { memberLimit: host.memberLimit }),
-        ...(host.freeMemberLimit === undefined ? {} : { freeMemberLimit: host.freeMemberLimit }),
+        ...(host.licenseRaisesMemberLimit === undefined
+          ? {}
+          : { licenseRaisesMemberLimit: host.licenseRaisesMemberLimit }),
         ...(host.planRaisesMemberLimit === undefined ? {} : { planRaisesMemberLimit: host.planRaisesMemberLimit }),
         ...(host.hosted === undefined ? {} : { hosted: host.hosted }),
         ...(host.restartAvailable === undefined ? {} : { restartAvailable: host.restartAvailable }),

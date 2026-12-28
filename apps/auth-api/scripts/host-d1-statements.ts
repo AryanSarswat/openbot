@@ -212,7 +212,7 @@ export const HOST_D1_KEPT_STATEMENTS: readonly HostD1KeptStatement[] = [
     writeModeTest: AUTH_EVENT_OUTBOX_TEST,
   },
   {
-    key: "src/server/remote-control-plane.ts#batch:4d4f5ebbe36a",
+    key: "src/server/remote-control-plane.ts#batch:337d1d8af35c",
     reason: AUTH_EVENTS,
     writeModeTest: AUTH_EVENT_OUTBOX_TEST,
   },
@@ -237,12 +237,12 @@ export const HOST_D1_KEPT_STATEMENTS: readonly HostD1KeptStatement[] = [
     writeModeTest: AUTH_EVENT_OUTBOX_TEST,
   },
   {
-    key: "src/server/remote-control-plane.ts#batch:8cbc16daf1c8",
+    key: "src/server/remote-control-plane.ts#batch:6a7edf0aaed9",
     reason: AUTH_EVENTS,
     writeModeTest: AUTH_EVENT_OUTBOX_TEST,
   },
   {
-    key: "src/server/remote-control-plane.ts#batch:90f99e0bd04f",
+    key: "src/server/remote-control-plane.ts#batch:af66b7141cbb",
     reason: AUTH_EVENTS,
     writeModeTest: AUTH_EVENT_OUTBOX_TEST,
   },

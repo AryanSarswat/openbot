@@ -475,7 +475,7 @@ function renderLicenseAssigned(input: LicenseAssignedEmailInput): RenderedEmail 
     title: "You have an OpenBot license",
     paragraphs: [
       `${input.buyerEmail} gave you an OpenBot license.`,
-      "You can use OpenBot for work, and you do not use a free place on a server that you join. Sign in to OpenBot with this email address to use the license.",
+      "You can use OpenBot for work. Sign in to OpenBot with this email address to use the license.",
     ],
     rows: [
       ["Plan", "OpenBot license"],

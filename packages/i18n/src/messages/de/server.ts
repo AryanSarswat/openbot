@@ -611,7 +611,6 @@ export const messages = {
   "server.members.limitCount": {
     other: "{count} von {limit} Mitgliedern",
   },
-  "server.members.freePlaces": { other: "{count} von {limit} Gratisplätzen belegt" },
   "server.members.search": "Mitglieder suchen",
   "server.members.noMatch": "Keine Mitglieder entsprechen dieser Suche.",
   "server.members.inactiveTitle": "Inaktive Mitglieder",
@@ -689,10 +688,10 @@ export const messages = {
     other:
       "Der Tarif dieses Servers erlaubt {count} Mitglieder, den Eigentümer eingeschlossen. Um mehr Personen einzuladen, ändere den Tarif unter „Abrechnung“.",
   },
-  "server.invite.freePlacesFull": {
-    one: "Der Gratisplatz ({count}) ist belegt. Eine neue Person braucht eine Lizenz, um beizutreten. Du kannst sie unter Einstellungen > Abrechnung kaufen.",
+  "server.invite.fullLicense": {
+    one: "Dieser Server hat die maximale Anzahl von {count} Mitglied. Um mehr Personen einzuladen, hole dir weitere Lizenzen unter Einstellungen > Abrechnung. Dein Server kann dann eine Person pro Lizenz haben.",
     other:
-      "Alle {count} Gratisplätze sind belegt. Eine neue Person braucht eine Lizenz, um beizutreten. Du kannst sie unter Einstellungen > Abrechnung kaufen.",
+      "Dieser Server hat die maximale Anzahl von {count} Mitgliedern. Um mehr Personen einzuladen, hole dir weitere Lizenzen unter Einstellungen > Abrechnung. Dein Server kann dann eine Person pro Lizenz haben.",
   },
   "server.invite.planFullAskOwner": {
     one: "Der Tarif dieses Servers erlaubt {count} Mitglied, den Eigentümer eingeschlossen. Um mehr Personen einzuladen, bitte den Eigentümer, den Tarif zu ändern.",

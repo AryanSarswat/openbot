@@ -171,7 +171,7 @@ async function memberLimitReadsTruth() {
   );
 }
 
-async function memberSeatReadsTruth() {
+async function memberPlaceReadsTruth() {
   const { target } = await registered();
   const invite = await runOperation(target.plane().createInvite(OWNER, { hostId: HOST, role: "member" }));
   copyHostRows(target.main, target.host);
@@ -181,15 +181,15 @@ async function memberSeatReadsTruth() {
   );
   for (const seat of SEATS) insert.run(`membership-${seat.id}`, HOST, seat.id, NOW, NOW);
   const result = await attempt(target.plane({ write: true }).acceptInvite(MEMBER, invite.token));
-  noteReplicaReads("requireMemberSeat", target);
+  noteReplicaReads("requireMemberPlace", target);
   check(
-    "#requireMemberSeat: stale extra members on the main D1 do not use the seats that HOST_DB has free",
+    "#requireMemberPlace: stale extra members on the main D1 do not use the places that HOST_DB has free",
     result.ok && role(target.host, MEMBER.id) === "member:active",
     { error: failed(result), host: role(target.host, MEMBER.id) },
   );
 }
 
-async function licensedMembersReadTruth() {
+async function ownerLicenseReadsTruth() {
   const { target } = await registered();
   const invite = await runOperation(target.plane().createInvite(OWNER, { hostId: HOST, role: "member" }));
   copyHostRows(target.main, target.host);
@@ -207,14 +207,10 @@ async function licensedMembersReadTruth() {
        VALUES ('sub_write_reads', ?, 'cus_write_reads', 10, 'eur', 'active', ?, ?)`,
     )
     .run(OWNER.id, NOW + 30 * 86_400_000, NOW);
-  const assign = target.main.prepare(
-    "INSERT INTO license_seats(owner_user_id, seat, email, created_at) VALUES (?, ?, ?, ?)",
-  );
-  for (const [index, member] of SEATS.entries()) assign.run(OWNER.id, index + 1, member.email, NOW);
   const result = await attempt(target.plane({ write: true }).acceptInvite(MEMBER, invite.token));
-  noteReplicaReads("licensedMembers", target);
+  noteReplicaReads("ownerLicense", target);
   check(
-    "#licensedPeople: the members come from HOST_DB and the seats from the main D1, so licensed members use no free place",
+    "#memberLimit: the owner comes from HOST_DB and the license from the main D1, so a license of 10 seats admits a fifth member",
     result.ok && role(target.host, MEMBER.id) === "member:active",
     { error: failed(result), host: role(target.host, MEMBER.id) },
   );
@@ -671,8 +667,8 @@ async function unsetFlow() {
 const scenarios: [string, () => Promise<void>][] = [
   ["acceptInvite", acceptInviteReadsTruth],
   ["memberLimit", memberLimitReadsTruth],
-  ["requireMemberSeat", memberSeatReadsTruth],
-  ["licensedMembers", licensedMembersReadTruth],
+  ["requireMemberPlace", memberPlaceReadsTruth],
+  ["ownerLicense", ownerLicenseReadsTruth],
   ["changeMembership", changeMembershipReadsTruth],
   ["requireRole", requireRoleReadsTruth],
   ["requireRole stale admin", requireRoleRefusesStaleAdmin],

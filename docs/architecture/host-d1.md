@@ -707,8 +707,8 @@ These statements read one database now. The host part reads `dependencies.hosts`
 | `remote-control-plane.ts` | `incomingOwnerTransfers`, `acceptOwnerTransfer`, `#ownerTransfer`, the transfers of `listHostsWithTransfers` | `remote_owner_transfers`, `remote_hosts` | `users` | The transfer read has no sender columns. `ownerTransferRows` reads the senders in one `users` read and drops a transfer whose sender is gone. No read when there are no transfers. |
 | `remote-control-plane.ts` | `listMembers` | `remote_memberships` | `users` | The memberships, then one `users` read. A membership whose user is gone is dropped, as the inner join did. |
 | `billing-entitlement.ts` | `getServerEntitlement` | `remote_hosts`, `hosted_servers`, `remote_owner_transfers`, server member limits | `licenses`, `billing_subscriptions` | The payers read and the payments read run in parallel. `serverEntitlementRows` keeps a subscription when the host exists and the payer is the owner or an accepted transfer sender, or when the payer is the hosted owner. |
-| `billing-entitlement.ts` | `accountHasServerPlan` | `hosted_servers` | `billing_subscriptions` | Two reads in parallel. |
-| `remote-control-plane.ts` | `#licensedPeople`, `listMembers` | `remote_memberships` | `users`, `license_seats`, `licenses` | The active members on the host database, then `licensedUserIds` on the main D1 with `json_each`. No read when licensed members are not extra. |
+| `billing-entitlement.ts` | `accountHasServerPlan`, `ownerLicenseForHost` | `hosted_servers`, `remote_hosts` | `billing_subscriptions`, `licenses` | `accountHasServerPlan`: two reads in parallel. `ownerLicenseForHost`: the host owner, then the owner licenses. |
+| `remote-control-plane.ts` | `listMembers` | `remote_memberships` | `users`, `license_seats`, `licenses` | The active members on the host database, then `licensedUserIds` on the main D1 with `json_each`. |
 | `credit-spending.ts` | `spendAccess` | `remote_memberships`, `remote_hosts` | `users` | The host check and the account check run in parallel. The host check also decides if a server can use the owner's paid credits. A server wallet makes only the host check. |
 | `credit-codes.ts`, `credit-service.ts` | `redeemCreditCode`, `#fulfil` | `remote_memberships` | `users` | The account read and the membership read run in parallel. No membership read without a server. |
 | `license-seats.ts` | `sweepLicenseSeats` | `remote_hosts`, `remote_memberships` | `licenses`, `license_seats`, `users` | Only for licenses from before the seats. The waiting licenses, then the people of the buyer's servers on the host database, then one batch on the main D1. The delete of the seats of ended licenses uses only the main D1. |
@@ -1447,7 +1447,7 @@ replica, because each result decides a write:
 
 - The reads before the batch in `acceptInvite`, `changeMembership`, `joinByCompanySignIn`,
   `disconnectSlackWorkspace`, `reconcileDiscordGuilds`, `disconnectTelegramChat`,
-  `#telegramLinkState`, `#requireMemberSeat` and `#memberLimit`. The repair `UPDATE` of
+  `#telegramLinkState`, `#requireMemberPlace` and `#memberLimit`. The repair `UPDATE` of
   `#telegramLinkState` writes on the database of the host outbox (`authEventWrites`), with the
   same SQL.
 - The reads of `registerHost`: the read before the batch, the owner and current membership reads,

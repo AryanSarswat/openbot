@@ -35,7 +35,7 @@ export interface StoredRemoteServer {
   memberId?: string;
   transport?: "webrtc-v2";
   memberLimit?: number;
-  freeMemberLimit?: number;
+  licenseRaisesMemberLimit?: boolean;
   planRaisesMemberLimit?: boolean;
   hosted?: boolean;
   restartAvailable?: boolean;
@@ -281,7 +281,7 @@ function readStoredRemoteServer(value: unknown): StoredRemoteServer | null {
     ...(value.memberId === undefined ? {} : { memberId: value.memberId }),
     ...(value.transport === undefined ? {} : { transport: value.transport }),
     ...(isPositiveInteger(value.memberLimit) ? { memberLimit: value.memberLimit } : {}),
-    ...(isPositiveInteger(value.freeMemberLimit) ? { freeMemberLimit: value.freeMemberLimit } : {}),
+    ...(isBoolean(value.licenseRaisesMemberLimit) ? { licenseRaisesMemberLimit: value.licenseRaisesMemberLimit } : {}),
     ...(isBoolean(value.planRaisesMemberLimit) ? { planRaisesMemberLimit: value.planRaisesMemberLimit } : {}),
     ...(isBoolean(value.hosted) ? { hosted: value.hosted } : {}),
     ...(isBoolean(value.restartAvailable) ? { restartAvailable: value.restartAvailable } : {}),

@@ -112,7 +112,6 @@ export const messages = {
   "billing.lifecycle.failed": "변경 사항을 확인할 수 없었어요. 결제 정보를 새로 고치고 다시 시도해 주세요.",
   "billing.license.title": "라이선스",
   "billing.licensed.badge": "OpenBot 라이선스",
-  "billing.licensed.place": "서버의 무료 멤버 자리를 차지하지 않아요",
   "billing.license.description":
     "회사 업무용이에요. 사람마다 라이선스가 하나씩 필요해요. 라이선스에 서버는 포함되지 않아요.",
   "billing.license.loadFailed": "라이선스를 불러올 수 없어요.",
@@ -128,7 +127,7 @@ export const messages = {
   "billing.license.reminder.description":
     "OpenBot은 비상업적 용도로 무료로 사용할 수 있습니다. 상업적 용도로 사용한다면 상업용 라이선스를 구매해 주세요.",
   "billing.license.reminder.serverTitle": "한 서버에서 {limit}명 초과 사용 가능",
-  "billing.license.reminder.server": "라이선스가 있는 사람은 서버의 무료 멤버 자리를 차지하지 않아요.",
+  "billing.license.reminder.server": "Team을 사용하면 셀프 호스팅 서버에 라이선스 1개당 한 명이 참여할 수 있어요.",
   "billing.license.reminder.creditsTitle": "매월 받는 OpenBot 크레딧",
   "billing.license.reminder.credits": "라이선스마다 크레딧 {amount}개를 받아요.",
   "billing.license.reminder.supportTitle": "향후 업데이트 지원",
@@ -288,10 +287,13 @@ export const messages = {
   "billing.license.invite.title": "이 사람에게 라이선스를 제공할까요?",
   "billing.license.invite.only": "초대만 하기",
   "billing.license.invite.assign": "할당 후 초대",
-  "billing.license.invite.seatFree":
-    "{email}에 할당할 수 있는 미할당 라이선스가 있어요. 라이선스가 있는 사람은 서버의 무료 멤버 자리를 차지하지 않아요.",
-  "billing.license.invite.description": "라이선스 1개가 추가돼요. 월 {price}가 더 들어요.",
-  "billing.license.invite.confirm": "라이선스 추가 후 초대",
+  "billing.license.invite.seatFree": "{email}에 할당할 수 있는 미할당 라이선스가 있어요.",
+  "billing.license.invite.fullTitle": "라이선스를 추가해 더 많은 사람을 초대할까요?",
+  "billing.license.invite.raise": {
+    other: "서버가 가득 찼어요. 한 명을 더 초대하려면 라이선스 {count}개를 추가하세요. 월 {price}가 더 들어요.",
+  },
+  "billing.license.invite.gets": "{email}에 라이선스 1개가 할당돼요.",
+  "billing.license.invite.confirm": "추가 후 초대",
   "billing.license.invite.oneUser":
     "라이선스가 1개 있어요. 라이선스 {users}개의 Team으로 변경되고 월 {price}가 더 들어요.",
   "billing.license.invite.confirmTeam": "Team으로 변경 후 초대",

@@ -202,7 +202,6 @@ export const messages = {
   "error.remote.directoryTimeout": "บริการ OpenBot ไม่ตอบกลับภายในเวลาที่กำหนด ลองอีกครั้ง",
   "error.remote.inviteAlreadyUsed": "คำเชิญนี้ถูกใช้แล้ว ขอคำเชิญใหม่",
   "error.remote.inviteNotFound": "คำเชิญนี้ไม่มีอยู่หรือหมดอายุแล้ว ขอคำเชิญใหม่",
-  "error.remote.freePlacesUsed": "ใช้โควตาสมาชิกฟรีของเซิร์ฟเวอร์นี้ครบแล้ว เจ้าของสามารถเพิ่มที่ว่างหรือให้ไลเซนส์แก่บางคนได้",
   "error.remote.memberLimitReached": "โฮสต์นี้มีสมาชิกครบขีดจำกัดแล้ว ขอให้เจ้าของเพิ่มที่ว่าง",
   "error.remote.hostNotRegistered": "โฮสต์นี้ไม่ได้ลงทะเบียนกับบริการ OpenBot แล้ว",
   "error.remote.membershipEnded": "คุณไม่ได้เป็นสมาชิกของโฮสต์นี้แล้ว ขอคำเชิญใหม่จากเจ้าของ",

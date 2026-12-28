@@ -607,7 +607,6 @@ export const messages = {
   "server.members.limitCount": {
     other: "{count} de {limit} miembros",
   },
-  "server.members.freePlaces": { other: "{count} de {limit} plazas gratuitas en uso" },
   "server.members.search": "Buscar miembros",
   "server.members.noMatch": "Ningún miembro coincide con esta búsqueda.",
   "server.members.inactiveTitle": "Miembros inactivos",
@@ -685,11 +684,11 @@ export const messages = {
     other:
       "El plan de este servidor permite {count} miembros, incluido el propietario. Para invitar a más personas, cambia el plan en Facturación.",
   },
-  "server.invite.freePlacesFull": {
-    one: "La única plaza gratuita ({count}) está en uso. Una persona nueva necesita una licencia para unirse. Puedes comprarla en Ajustes > Facturación.",
-    many: "Las {count} plazas gratuitas están en uso. Una persona nueva necesita una licencia para unirse. Puedes comprarla en Ajustes > Facturación.",
+  "server.invite.fullLicense": {
+    one: "Este servidor tiene el máximo de {count} miembro. Para invitar a más personas, consigue más licencias en Ajustes > Facturación. Tu servidor podrá tener entonces una persona por cada licencia.",
+    many: "Este servidor tiene el máximo de {count} de miembros. Para invitar a más personas, consigue más licencias en Ajustes > Facturación. Tu servidor podrá tener entonces una persona por cada licencia.",
     other:
-      "Las {count} plazas gratuitas están en uso. Una persona nueva necesita una licencia para unirse. Puedes comprarla en Ajustes > Facturación.",
+      "Este servidor tiene el máximo de {count} miembros. Para invitar a más personas, consigue más licencias en Ajustes > Facturación. Tu servidor podrá tener entonces una persona por cada licencia.",
   },
   "server.invite.planFullAskOwner": {
     one: "El plan de este servidor permite {count} miembro, incluido el propietario. Para invitar a más personas, pide al propietario que cambie el plan.",

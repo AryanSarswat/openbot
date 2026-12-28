@@ -582,7 +582,6 @@ export const messages = {
   "server.members.limitCount": {
     other: "{count}/{limit} 位成員",
   },
-  "server.members.freePlaces": { other: "已使用 {count} / {limit} 個免費成員名額" },
   "server.members.search": "查詢成員",
   "server.members.noMatch": "沒有匹配此搜尋的成員。",
   "server.members.inactiveTitle": "不活躍的成員",
@@ -681,8 +680,9 @@ export const messages = {
   "server.invite.planFull": {
     other: "此伺服器的方案最多允許 {count} 名成員（含擁有者）。如需邀請更多人，請在「帳單與付款」中更改方案。",
   },
-  "server.invite.freePlacesFull": {
-    other: "{count} 個免費成員名額已全部用完。新成員需要許可證才能加入。你可以在「設定 > 帳單與付款」中購買。",
+  "server.invite.fullLicense": {
+    other:
+      "該伺服器成員已達上限 {count} 人。要邀請更多人，請在「設定 > 帳單與付款」中增加許可證。之後，每份許可證可讓一人加入你的伺服器。",
   },
   "server.invite.planFullAskOwner": {
     other: "此伺服器的方案最多允許 {count} 名成員（含擁有者）。如需邀請更多人，請讓擁有者更改方案。",

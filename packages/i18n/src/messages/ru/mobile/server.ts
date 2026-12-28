@@ -522,13 +522,6 @@ export const messages = {
     many: "Участников: {count} из {limit}",
     other: "Участников: {count} из {limit}",
   },
-  "mobile.server.members.freePlaces": { other: "Занято бесплатных слотов: {count} из {limit}" },
-  "mobile.server.members.freePlacesFull": {
-    one: "Все бесплатные слоты заняты ({count}). Новый участник может присоединиться только с лицензией.",
-    few: "Все бесплатные слоты заняты ({count}). Новый участник может присоединиться только с лицензией.",
-    many: "Все бесплатные слоты заняты ({count}). Новый участник может присоединиться только с лицензией.",
-    other: "Все бесплатные слоты заняты ({count}). Новый участник может присоединиться только с лицензией.",
-  },
   "mobile.server.members.licensed": "Лицензия OpenBot",
   "mobile.server.members.licensedCredits": {
     one: "{amount} кредит в месяц",
@@ -536,7 +529,6 @@ export const messages = {
     many: "{amount} кредитов в месяц",
     other: "{amount} кредита в месяц",
   },
-  "mobile.server.members.licensedPlace": "Не занимает бесплатный слот на сервере",
   "mobile.server.members.loadFailedTitle": "Не удалось загрузить участников",
   "mobile.server.members.empty": "Пока нет участников.",
   "mobile.server.members.loading": "Участники загружаются…",

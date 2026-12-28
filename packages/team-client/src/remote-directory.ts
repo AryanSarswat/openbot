@@ -63,7 +63,7 @@ export interface RemoteTeamHost {
   membershipId: string;
   role: "owner" | "admin" | "member";
   memberLimit?: number;
-  freeMemberLimit?: number;
+  licenseRaisesMemberLimit?: boolean;
   planRaisesMemberLimit?: boolean;
   hosted?: boolean;
   hidden?: true;
@@ -172,8 +172,6 @@ function isGoneSession(error: DirectoryFailure): boolean {
   return error instanceof RemoteDirectoryError && (error.status === 403 || error.status === 404);
 }
 
-const FREE_PLACES_USED = sourceText("error.remote.freePlacesUsed");
-
 const DIRECTORY_ERROR_TEXT = new Map<string, string>([
   ["invite_already_used", sourceText("error.remote.inviteAlreadyUsed")],
   ["invite_not_found", sourceText("error.remote.inviteNotFound")],
@@ -266,7 +264,7 @@ export class RemoteTeamDirectoryClient {
             if (!isDynamicRecord(candidate) || !isString(candidate.devicePublicKey) || !candidate.devicePublicKey)
               return [];
             const memberLimit = candidate.memberLimit;
-            const freeMemberLimit = candidate.freeMemberLimit;
+            const licenseRaisesMemberLimit = candidate.licenseRaisesMemberLimit;
             const planRaisesMemberLimit = candidate.planRaisesMemberLimit;
             const hosted = candidate.hosted;
             const restartAvailable = candidate.restartAvailable;
@@ -309,9 +307,7 @@ export class RemoteTeamDirectoryClient {
                 membershipId: candidate.membershipId,
                 role: candidate.role,
                 ...(memberLimit === undefined ? {} : { memberLimit }),
-                ...(isNumber(freeMemberLimit) && Number.isSafeInteger(freeMemberLimit) && freeMemberLimit >= 1
-                  ? { freeMemberLimit }
-                  : {}),
+                ...(isBoolean(licenseRaisesMemberLimit) ? { licenseRaisesMemberLimit } : {}),
                 ...(isBoolean(planRaisesMemberLimit) ? { planRaisesMemberLimit } : {}),
                 ...(isBoolean(hosted) ? { hosted } : {}),
                 ...(candidate.hidden === true ? { hidden: true as const } : {}),
@@ -863,8 +859,7 @@ function directoryError(status: number, value: unknown, retryAfter?: number): Re
   if (isString(body)) return new RemoteDirectoryError(status, body);
   if (!isDynamicRecord(body)) return new RemoteDirectoryError(status, sourceText("error.remote.serviceRequestFailed"));
   const code = isString(body.code) && /^[a-z][a-z0-9_]{0,39}$/u.test(body.code) ? body.code : null;
-  const freePlacesUsed = code === "member_limit_reached" && body.message === FREE_PLACES_USED;
-  const known = code === null || freePlacesUsed ? undefined : DIRECTORY_ERROR_TEXT.get(code);
+  const known = code === null ? undefined : DIRECTORY_ERROR_TEXT.get(code);
   const message = known
     ? known
     : isString(body.message)

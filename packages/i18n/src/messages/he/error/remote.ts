@@ -212,7 +212,6 @@ export const messages = {
   "error.remote.directoryTimeout": "שירות OpenBot לא ענה בזמן. יש לנסות שוב.",
   "error.remote.inviteAlreadyUsed": "ההזמנה הזו כבר נוצלה. יש לבקש הזמנה חדשה.",
   "error.remote.inviteNotFound": "ההזמנה הזו אינה קיימת או שפג תוקפה. יש לבקש הזמנה חדשה.",
-  "error.remote.freePlacesUsed": "כל המקומות החינמיים בשרת הזה בשימוש. הבעלים יכולים לפנות מקום או להעניק רישיון לאדם.",
   "error.remote.memberLimitReached": "המארח הזה הגיע למגבלת החברים. יש לבקש מהבעלים לפנות מקום.",
   "error.remote.hostNotRegistered": "המארח הזה כבר אינו רשום בשירות OpenBot.",
   "error.remote.membershipEnded": "אינך עוד חבר במארח הזה. יש לבקש הזמנה חדשה מהבעלים.",

@@ -93,7 +93,7 @@ export interface ServerSummary {
   username?: string;
   active: boolean;
   memberLimit?: number;
-  freeMemberLimit?: number;
+  licenseRaisesMemberLimit?: boolean;
   planRaisesMemberLimit?: boolean;
   hosted?: boolean;
   restartAvailable?: boolean;

@@ -112,7 +112,6 @@ export const messages = defineMessages("billing", {
   "billing.lifecycle.failed": "The change could not be confirmed. Refresh Billing and try again.",
   "billing.license.title": "License",
   "billing.licensed.badge": "OpenBot license",
-  "billing.licensed.place": "Uses no free server place",
   "billing.license.description":
     "For work at a company. Each person needs a license. A license does not include a server.",
   "billing.license.loadFailed": "Could not load the license.",
@@ -128,7 +127,7 @@ export const messages = defineMessages("billing", {
   "billing.license.reminder.description":
     "OpenBot is free for noncommercial use. If you use it for business, please buy a commercial license.",
   "billing.license.reminder.serverTitle": "More than {limit} people on one server",
-  "billing.license.reminder.server": "People with a license do not use a free place on your server.",
+  "billing.license.reminder.server": "With Team, your self-hosted server can have one person for each license.",
   "billing.license.reminder.creditsTitle": "OpenBot credits every month",
   "billing.license.reminder.credits": "{amount} credits for each license.",
   "billing.license.reminder.supportTitle": "Support for future updates",
@@ -296,10 +295,14 @@ export const messages = defineMessages("billing", {
   "billing.license.invite.title": "Give a license to this person?",
   "billing.license.invite.only": "Invite only",
   "billing.license.invite.assign": "Assign and invite",
-  "billing.license.invite.seatFree":
-    "You have an unassigned license for {email}. A person with a license does not use a free place on your server.",
-  "billing.license.invite.description": "This adds 1 license: {price} more a month.",
-  "billing.license.invite.confirm": "Add license and invite",
+  "billing.license.invite.seatFree": "You have an unassigned license for {email}.",
+  "billing.license.invite.fullTitle": "Add licenses to invite more people?",
+  "billing.license.invite.raise": {
+    one: "Your server is full. To invite one more person, add {count} license: {price} more a month.",
+    other: "Your server is full. To invite one more person, add {count} licenses: {price} more a month.",
+  },
+  "billing.license.invite.gets": "{email} gets one of your licenses.",
+  "billing.license.invite.confirm": "Add and invite",
   "billing.license.invite.oneUser":
     "You have 1 license. This changes it to Team with {users} licenses: {price} more a month.",
   "billing.license.invite.confirmTeam": "Change to Team and invite",

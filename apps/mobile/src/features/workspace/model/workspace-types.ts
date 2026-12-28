@@ -362,7 +362,6 @@ export interface MobileServer {
   membershipId: string;
   role: "owner" | "admin" | "member";
   memberLimit?: number;
-  freeMemberLimit?: number;
   planRaisesMemberLimit?: boolean;
   hosted?: boolean;
   hidden?: true;

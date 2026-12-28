@@ -113,7 +113,6 @@ export const messages = {
   "billing.lifecycle.failed": "Perubahan tidak dapat dikonfirmasi. Segarkan Tagihan dan coba lagi.",
   "billing.license.title": "Lisensi",
   "billing.licensed.badge": "Lisensi OpenBot",
-  "billing.licensed.place": "Tidak memakai slot gratis server",
   "billing.license.description":
     "Untuk bekerja di perusahaan. Setiap orang memerlukan lisensi. Lisensi tidak termasuk server.",
   "billing.license.loadFailed": "Gagal memuat lisensi.",
@@ -129,7 +128,8 @@ export const messages = {
   "billing.license.reminder.description":
     "OpenBot gratis untuk penggunaan nonkomersial. Jika Anda menggunakannya untuk bisnis, belilah lisensi komersial.",
   "billing.license.reminder.serverTitle": "Lebih dari {limit} orang di satu server",
-  "billing.license.reminder.server": "Orang dengan lisensi tidak memakai slot gratis di server Anda.",
+  "billing.license.reminder.server":
+    "Dengan Team, server yang Anda host sendiri dapat memiliki satu orang untuk setiap lisensi.",
   "billing.license.reminder.creditsTitle": "Kredit OpenBot setiap bulan",
   "billing.license.reminder.credits": "{amount} kredit untuk setiap lisensi.",
   "billing.license.reminder.supportTitle": "Dukungan untuk pembaruan mendatang",
@@ -294,9 +294,14 @@ export const messages = {
   "billing.license.invite.only": "Undang saja",
   "billing.license.invite.assign": "Berikan dan undang",
   "billing.license.invite.seatFree":
-    "Anda memiliki lisensi yang belum diberikan kepada siapa pun dan tersedia untuk {email}. Orang dengan lisensi tidak memakai slot gratis di server Anda.",
-  "billing.license.invite.description": "Tindakan ini menambahkan 1 lisensi dengan biaya tambahan {price} per bulan.",
-  "billing.license.invite.confirm": "Tambah lisensi dan undang",
+    "Anda memiliki lisensi yang belum diberikan kepada siapa pun dan tersedia untuk {email}.",
+  "billing.license.invite.fullTitle": "Tambah lisensi untuk mengundang lebih banyak orang?",
+  "billing.license.invite.raise": {
+    other:
+      "Server Anda penuh. Untuk mengundang satu orang lagi, tambahkan {count} lisensi dengan biaya tambahan {price} per bulan.",
+  },
+  "billing.license.invite.gets": "{email} mendapatkan salah satu lisensi Anda.",
+  "billing.license.invite.confirm": "Tambah dan undang",
   "billing.license.invite.oneUser":
     "Anda memiliki 1 lisensi. Tindakan ini mengubahnya menjadi Team dengan {users} lisensi dan biaya tambahan {price} per bulan.",
   "billing.license.invite.confirmTeam": "Beralih ke Team dan undang",

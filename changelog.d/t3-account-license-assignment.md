@@ -12,7 +12,7 @@
 - A license now belongs to a person, not to a server. It works on every server that the person uses, and
   you can remove a person and assign the license to a different one. OpenBot asks before it removes a
   license, and tells the person by email. They keep the credits that they already have until those expire.
-- Members with a license no longer use one of the 3 free member places of your own server. Hosted servers
+- Your own server can have as many members as you have licenses, and always at least 3. Hosted servers
   keep the member limit of their plan.
 - Each person with a license gets their own 50 credits each month and 3 hosted sites. If you bought your
   licenses before this change, you keep the old credits and sites until the end of the paid period, and

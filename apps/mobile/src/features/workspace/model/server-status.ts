@@ -121,7 +121,6 @@ export function serverFromHost(
     membershipId: host.membershipId,
     role: host.role,
     ...(host.memberLimit === undefined ? {} : { memberLimit: host.memberLimit }),
-    ...(host.freeMemberLimit === undefined ? {} : { freeMemberLimit: host.freeMemberLimit }),
     ...(host.planRaisesMemberLimit === undefined ? {} : { planRaisesMemberLimit: host.planRaisesMemberLimit }),
     ...(host.hosted === undefined ? {} : { hosted: host.hosted }),
     ...(host.hidden ? { hidden: host.hidden } : {}),

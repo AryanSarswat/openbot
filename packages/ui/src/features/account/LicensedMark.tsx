@@ -1,5 +1,5 @@
 import { LICENSE_SEAT_MONTHLY_CREDITS, LICENSE_SITES_PER_USER } from "@openbot/contracts/license";
-import { Button, Globe2, LicensedStar, Popover, UsersRound } from "@openbot/ui";
+import { Button, Globe2, LicensedStar, Popover } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
 import { createSignal, Show } from "solid-js";
 import { useText } from "../../text";
@@ -32,10 +32,6 @@ export function LicensedMark(props: { own?: boolean; onOpenBilling?: (() => void
             <li>
               <Globe2 aria-hidden="true" />
               {t("settings.hostedServers.plan.sites", { count: LICENSE_SITES_PER_USER })}
-            </li>
-            <li>
-              <UsersRound aria-hidden="true" />
-              {t("billing.licensed.place")}
             </li>
           </ul>
           <Show when={props.onOpenBilling}>

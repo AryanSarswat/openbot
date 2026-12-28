@@ -113,7 +113,6 @@ export const messages = {
   "billing.lifecycle.failed": "Не удалось подтвердить изменение. Обновите раздел «Оплата» и повторите попытку.",
   "billing.license.title": "Лицензия",
   "billing.licensed.badge": "Лицензия OpenBot",
-  "billing.licensed.place": "Не занимает бесплатный слот на сервере",
   "billing.license.description": "Для работы в компании. Лицензия нужна каждому человеку. Сервер в лицензию не входит.",
   "billing.license.loadFailed": "Не удалось загрузить лицензию.",
   "billing.license.actionFailed": "Не удалось изменить лицензию.",
@@ -128,7 +127,8 @@ export const messages = {
   "billing.license.reminder.description":
     "Для некоммерческих целей OpenBot бесплатен. Если вы используете его для бизнеса, пожалуйста, купите коммерческую лицензию.",
   "billing.license.reminder.serverTitle": "Более {limit} человек на одном сервере",
-  "billing.license.reminder.server": "Люди с лицензией не занимают бесплатные слоты на вашем сервере.",
+  "billing.license.reminder.server":
+    "С Team на вашем собственном сервере может быть по одному человеку на каждую лицензию.",
   "billing.license.reminder.creditsTitle": "Кредиты OpenBot каждый месяц",
   "billing.license.reminder.credits": "{amount} кредитов на каждую лицензию.",
   "billing.license.reminder.supportTitle": "Поддержка будущих обновлений",
@@ -329,10 +329,17 @@ export const messages = {
   "billing.license.invite.title": "Дать лицензию этому человеку?",
   "billing.license.invite.only": "Только пригласить",
   "billing.license.invite.assign": "Назначить и пригласить",
-  "billing.license.invite.seatFree":
-    "У вас есть неназначенная лицензия для {email}. Человек с лицензией не занимает бесплатный слот на вашем сервере.",
-  "billing.license.invite.description": "Добавится 1 лицензия: на {price} больше в месяц.",
-  "billing.license.invite.confirm": "Добавить лицензию и пригласить",
+  "billing.license.invite.seatFree": "У вас есть неназначенная лицензия для {email}.",
+  "billing.license.invite.fullTitle": "Добавить лицензии, чтобы пригласить больше людей?",
+  "billing.license.invite.raise": {
+    one: "Ваш сервер заполнен. Чтобы пригласить ещё одного человека, добавьте {count} лицензию: на {price} больше в месяц.",
+    few: "Ваш сервер заполнен. Чтобы пригласить ещё одного человека, добавьте {count} лицензии: на {price} больше в месяц.",
+    many: "Ваш сервер заполнен. Чтобы пригласить ещё одного человека, добавьте {count} лицензий: на {price} больше в месяц.",
+    other:
+      "Ваш сервер заполнен. Чтобы пригласить ещё одного человека, добавьте {count} лицензии: на {price} больше в месяц.",
+  },
+  "billing.license.invite.gets": "{email} получит одну из ваших лицензий.",
+  "billing.license.invite.confirm": "Добавить и пригласить",
   "billing.license.invite.oneUser":
     "У вас 1 лицензия. Вы перейдёте на Team (лицензий: {users}): на {price} больше в месяц.",
   "billing.license.invite.confirmTeam": "Перейти на Team и пригласить",

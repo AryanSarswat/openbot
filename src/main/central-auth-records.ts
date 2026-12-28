@@ -35,7 +35,7 @@ export interface RemoteHostSummary {
   membershipId: string;
   role: "owner" | "admin" | "member";
   memberLimit?: number;
-  freeMemberLimit?: number;
+  licenseRaisesMemberLimit?: boolean;
   planRaisesMemberLimit?: boolean;
   hosted?: boolean;
   restartAvailable?: boolean;
@@ -193,7 +193,6 @@ export function decodeRemoteHosts(value: unknown): RemoteHostSummary[] {
       throw new Error("Invalid remote host role.");
     const memberLimit = host.memberLimit;
     const validLimit = isNumber(memberLimit) && Number.isSafeInteger(memberLimit) && memberLimit >= 1;
-    const freeMemberLimit = host.freeMemberLimit;
     const storageGb = host.storageGb;
     const validStorage = isNumber(storageGb) && Number.isSafeInteger(storageGb) && storageGb >= 1;
     return {
@@ -207,9 +206,7 @@ export function decodeRemoteHosts(value: unknown): RemoteHostSummary[] {
       membershipId: requiredString(host, "membershipId"),
       role: host.role,
       ...(validLimit ? { memberLimit } : {}),
-      ...(isNumber(freeMemberLimit) && Number.isSafeInteger(freeMemberLimit) && freeMemberLimit >= 1
-        ? { freeMemberLimit }
-        : {}),
+      ...(isBoolean(host.licenseRaisesMemberLimit) ? { licenseRaisesMemberLimit: host.licenseRaisesMemberLimit } : {}),
       ...(isBoolean(host.planRaisesMemberLimit) ? { planRaisesMemberLimit: host.planRaisesMemberLimit } : {}),
       ...(isBoolean(host.hosted) ? { hosted: host.hosted } : {}),
       ...(isBoolean(host.restartAvailable) ? { restartAvailable: host.restartAvailable } : {}),

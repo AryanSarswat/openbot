@@ -561,15 +561,6 @@ export const messages = {
     many: "{count} من {limit} عضو",
     other: "{count} من {limit} عضو",
   },
-  "mobile.server.members.freePlaces": { other: "الأماكن المجانية المستخدمة: {count} من {limit}" },
-  "mobile.server.members.freePlacesFull": {
-    zero: "كل الأماكن المجانية مستخدمة ({count}). لا يمكن لشخص جديد الانضمام إلا بترخيص.",
-    one: "المكان المجاني الوحيد مستخدم ({count}). لا يمكن لشخص جديد الانضمام إلا بترخيص.",
-    two: "المكانان المجانيان مستخدمان ({count}). لا يمكن لشخص جديد الانضمام إلا بترخيص.",
-    few: "كل الأماكن المجانية مستخدمة ({count}). لا يمكن لشخص جديد الانضمام إلا بترخيص.",
-    many: "كل الأماكن المجانية مستخدمة ({count}). لا يمكن لشخص جديد الانضمام إلا بترخيص.",
-    other: "كل الأماكن المجانية مستخدمة ({count}). لا يمكن لشخص جديد الانضمام إلا بترخيص.",
-  },
   "mobile.server.members.licensed": "ترخيص OpenBot",
   "mobile.server.members.licensedCredits": {
     zero: "لا أرصدة شهريًا",
@@ -579,7 +570,6 @@ export const messages = {
     many: "{amount} رصيدًا شهريًا",
     other: "{amount} رصيد شهريًا",
   },
-  "mobile.server.members.licensedPlace": "لا يشغل مكانًا مجانيًا على الخادم",
   "mobile.server.members.loadFailedTitle": "تعذّر تحميل الأعضاء",
   "mobile.server.members.empty": "لا أعضاء.",
   "mobile.server.members.loading": "جارٍ تحميل الأعضاء…",

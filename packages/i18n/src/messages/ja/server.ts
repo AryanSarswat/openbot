@@ -585,7 +585,6 @@ export const messages = {
   "server.members.title": "サーバーのメンバー",
   "server.members.count": { other: "{count} 人のメンバー" },
   "server.members.limitCount": { other: "メンバー {count} / {limit} 人" },
-  "server.members.freePlaces": { other: "無料メンバー枠 {count} / {limit} を使用中" },
   "server.members.search": "メンバーを検索",
   "server.members.noMatch": "この検索に一致するメンバーはいません。",
   "server.members.inactiveTitle": "非アクティブなメンバー",
@@ -660,9 +659,9 @@ export const messages = {
     other:
       "このサーバーのプランのメンバー数は、オーナーを含めて {count} 人までです。さらに招待するには、「お支払い」でプランを変更してください。",
   },
-  "server.invite.freePlacesFull": {
+  "server.invite.fullLicense": {
     other:
-      "無料メンバー枠 {count} 人分はすべて使用中です。新しい人が参加するにはライセンスが必要です。設定 > お支払い で購入できます。",
+      "このサーバーのメンバーは上限の {count} 人です。さらに招待するには、設定 > お支払い でライセンスを追加してください。サーバーにはライセンス 1 件につき 1 人が参加できるようになります。",
   },
   "server.invite.planFullAskOwner": {
     other:

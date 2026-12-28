@@ -111,7 +111,6 @@ export const messages = {
   "billing.lifecycle.failed": "לא ניתן היה לאשר את השינוי. יש לרענן את החיוב ולנסות שוב.",
   "billing.license.title": "רישיון",
   "billing.licensed.badge": "רישיון OpenBot",
-  "billing.licensed.place": "לא תופס מקום חינמי בשרת",
   "billing.license.description": "לעבודה בחברה. כל אדם צריך רישיון. הרישיון אינו כולל שרת.",
   "billing.license.loadFailed": "לא ניתן היה לטעון את הרישיון.",
   "billing.license.actionFailed": "לא ניתן היה לשנות את הרישיון.",
@@ -126,7 +125,7 @@ export const messages = {
   "billing.license.reminder.description":
     "השימוש ב-OpenBot בחינם למטרות לא מסחריות. לשימוש עסקי, אנא רכשו רישיון מסחרי.",
   "billing.license.reminder.serverTitle": "יותר מ-{limit} אנשים בשרת אחד",
-  "billing.license.reminder.server": "אנשים עם רישיון לא תופסים מקום חינמי בשרת שלך.",
+  "billing.license.reminder.server": "עם Team, השרת באירוח עצמי שלך יכול לכלול אדם אחד לכל רישיון.",
   "billing.license.reminder.creditsTitle": "קרדיטים של OpenBot בכל חודש",
   "billing.license.reminder.credits": "{amount} קרדיטים לכל רישיון.",
   "billing.license.reminder.supportTitle": "תמיכה בעדכונים עתידיים",
@@ -312,10 +311,15 @@ export const messages = {
   "billing.license.invite.title": "להעניק רישיון לאדם הזה?",
   "billing.license.invite.only": "הזמנה בלבד",
   "billing.license.invite.assign": "הקצאה והזמנה",
-  "billing.license.invite.seatFree":
-    "יש לך רישיון שעדיין לא הוקצה, וניתן להקצות אותו ל-{email}. אדם עם רישיון לא תופס מקום חינמי בשרת שלך.",
-  "billing.license.invite.description": "הפעולה הזו מוסיפה רישיון אחד: {price} נוספים לחודש.",
-  "billing.license.invite.confirm": "הוספת רישיון והזמנה",
+  "billing.license.invite.seatFree": "יש לך רישיון שעדיין לא הוקצה, וניתן להקצות אותו ל-{email}.",
+  "billing.license.invite.fullTitle": "להוסיף רישיונות כדי להזמין עוד אנשים?",
+  "billing.license.invite.raise": {
+    one: "השרת שלך מלא. כדי להזמין עוד אדם אחד, יש להוסיף רישיון אחד: {price} נוספים לחודש.",
+    two: "השרת שלך מלא. כדי להזמין עוד אדם אחד, יש להוסיף שני רישיונות: {price} נוספים לחודש.",
+    other: "השרת שלך מלא. כדי להזמין עוד אדם אחד, יש להוסיף {count} רישיונות: {price} נוספים לחודש.",
+  },
+  "billing.license.invite.gets": "אחד הרישיונות שלך יוקצה ל-{email}.",
+  "billing.license.invite.confirm": "הוספה והזמנה",
   "billing.license.invite.oneUser":
     "יש לך רישיון אחד. הפעולה הזו מעבירה אותך ל-Team עם {users} רישיונות: {price} נוספים לחודש.",
   "billing.license.invite.confirmTeam": "מעבר ל-Team והזמנה",

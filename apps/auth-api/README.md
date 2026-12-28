@@ -137,7 +137,7 @@ failed renewal, cancel at the period end, plan change, self-serve plan change (`
 deleted customer, a refund, a dispute, the welcome email of a first plan, and the storage tiers
 (`storage-tier`, which needs the storage Prices of the bootstrap). The `license-*`
 scenarios check the license: buy, Checkout, one open Checkout page, change seats, assign seats,
-renewal, failed renewal, currency, isolation from the server plans, and the free places at a join. The `credits`
+renewal, failed renewal, currency, isolation from the server plans, and the member limit at a join. The `credits`
 scenario buys the smallest credit pack and checks the invoice: Polish VAT for PL and DE, the OSS amount for DE, and no VAT
 for US. Each scenario uses a Stripe
 test clock and deletes it at the end. Start the Worker

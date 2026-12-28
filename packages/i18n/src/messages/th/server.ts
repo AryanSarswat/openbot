@@ -602,7 +602,6 @@ export const messages = {
   "server.members.title": "สมาชิกเซิร์ฟเวอร์",
   "server.members.count": { other: "สมาชิก {count} คน" },
   "server.members.limitCount": { other: "สมาชิก {count} จาก {limit} คน" },
-  "server.members.freePlaces": { other: "ใช้โควตาสมาชิกฟรีแล้ว {count} จาก {limit}" },
   "server.members.search": "ค้นหาสมาชิก",
   "server.members.noMatch": "ไม่มีสมาชิกที่ตรงกับการค้นหานี้",
   "server.members.inactiveTitle": "สมาชิกที่ไม่ได้ใช้งาน",
@@ -697,8 +696,9 @@ export const messages = {
   "server.invite.planFull": {
     other: "แพ็กเกจของเซิร์ฟเวอร์นี้รองรับสมาชิก {count} คน รวมเจ้าของ หากต้องการเชิญเพิ่ม ให้เปลี่ยนแพ็กเกจในการเรียกเก็บเงิน",
   },
-  "server.invite.freePlacesFull": {
-    other: "ใช้โควตาสมาชิกฟรีครบทั้ง {count} คนแล้ว คนใหม่ต้องมีไลเซนส์จึงจะเข้าร่วมได้ คุณซื้อได้ใน การตั้งค่า > การเรียกเก็บเงิน",
+  "server.invite.fullLicense": {
+    other:
+      "เซิร์ฟเวอร์นี้มีสมาชิกครบสูงสุด {count} คนแล้ว หากต้องการเชิญคนเพิ่ม ให้ซื้อไลเซนส์เพิ่มใน การตั้งค่า > การเรียกเก็บเงิน จากนั้นเซิร์ฟเวอร์ของคุณจะมีได้หนึ่งคนต่อหนึ่งไลเซนส์",
   },
   "server.invite.planFullAskOwner": {
     other: "แพ็กเกจของเซิร์ฟเวอร์นี้รองรับสมาชิก {count} คน รวมเจ้าของ หากต้องการเชิญเพิ่ม ให้ขอให้เจ้าของเปลี่ยนแพ็กเกจ",

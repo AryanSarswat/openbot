@@ -587,7 +587,6 @@ export const messages = {
   "server.members.title": "서버 멤버",
   "server.members.count": { other: "멤버 {count}명" },
   "server.members.limitCount": { other: "멤버 {count}/{limit}명" },
-  "server.members.freePlaces": { other: "무료 멤버 자리 {limit}개 중 {count}개 사용 중" },
   "server.members.search": "멤버 검색",
   "server.members.noMatch": "검색과 일치하는 멤버가 없어요.",
   "server.members.inactiveTitle": "비활성 멤버",
@@ -687,9 +686,9 @@ export const messages = {
     other:
       "이 서버의 요금제는 소유자를 포함해 멤버를 {count}명까지 허용해요. 더 초대하려면 결제에서 요금제를 변경하세요.",
   },
-  "server.invite.freePlacesFull": {
+  "server.invite.fullLicense": {
     other:
-      "무료 멤버 자리 {count}개가 모두 사용 중이에요. 새로운 사람이 참여하려면 라이선스가 필요해요. 설정 > 결제에서 구매할 수 있어요.",
+      "이 서버의 멤버는 최대 {count}명이에요. 더 많은 사람을 초대하려면 설정 > 결제에서 라이선스를 추가하세요. 그러면 라이선스 1개당 한 명이 서버에 참여할 수 있어요.",
   },
   "server.invite.planFullAskOwner": {
     other:

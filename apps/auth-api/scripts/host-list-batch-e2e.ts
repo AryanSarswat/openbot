@@ -262,10 +262,8 @@ async function main() {
   check("the host list has the four servers", hosts.length === 4, { hosts: hosts.map((host) => host.hostId) });
   check("a custom member limit row sets the limit", byId.get("host-custom")?.memberLimit === 4, limits);
   check(
-    "a license adds its seats to the free places of its owner's server",
-    byId.get("host-licensed")?.memberLimit === DEFAULT_TEAM_MEMBER_LIMIT + 7 &&
-      byId.get("host-licensed")?.freeMemberLimit === DEFAULT_TEAM_MEMBER_LIMIT &&
-      byId.get("host-licensed")?.licenseRaisesMemberLimit === true,
+    "a license of 7 seats sets the limit of its owner's server",
+    byId.get("host-licensed")?.memberLimit === 7 && byId.get("host-licensed")?.licenseRaisesMemberLimit === true,
     limits,
   );
   check("a server plan sets the limit", byId.get("host-plan")?.memberLimit === LEGACY_MEMBER_LIMITS.pro, limits);

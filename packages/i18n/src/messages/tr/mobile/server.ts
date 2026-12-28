@@ -464,14 +464,8 @@ export const messages = {
   "mobile.server.members.limitCount": {
     other: "{limit} üyenin {count} tanesi",
   },
-  "mobile.server.members.freePlaces": { other: "{count}/{limit} ücretsiz yer kullanılıyor" },
-  "mobile.server.members.freePlacesFull": {
-    one: "{count} ücretsiz yer kullanımda. Yeni bir kişi yalnızca lisansla katılabilir.",
-    other: "{count} ücretsiz yerin tümü kullanımda. Yeni bir kişi yalnızca lisansla katılabilir.",
-  },
   "mobile.server.members.licensed": "OpenBot lisansı",
   "mobile.server.members.licensedCredits": { one: "Ayda {amount} kredi", other: "Ayda {amount} kredi" },
-  "mobile.server.members.licensedPlace": "Sunucuda ücretsiz yer kullanmaz",
   "mobile.server.members.loadFailedTitle": "Üyeler yüklenemedi",
   "mobile.server.members.empty": "Hiç üye yok.",
   "mobile.server.members.loading": "Üyeler getiriliyor…",

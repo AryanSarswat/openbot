@@ -712,7 +712,6 @@ export const messages = defineMessages("server", {
   "server.members.title": "Server members",
   "server.members.count": { one: "{count} member", other: "{count} members" },
   "server.members.limitCount": { other: "{count} of {limit} members" },
-  "server.members.freePlaces": { other: "{count} of {limit} free places used" },
   "server.members.search": "Search members",
   "server.members.noMatch": "No members match this search.",
   "server.members.inactiveTitle": "Inactive members",
@@ -814,10 +813,10 @@ export const messages = defineMessages("server", {
     other:
       "This server's plan allows {count} members, including the owner. To invite more people, change the plan in Billing.",
   },
-  "server.invite.freePlacesFull": {
-    one: "The {count} free place is used. A new person needs a license to join. You can buy it in Settings > Billing.",
+  "server.invite.fullLicense": {
+    one: "This server has the maximum of {count} member. To invite more people, get more licenses in Settings > Billing. Your server can then have one person for each license.",
     other:
-      "All {count} free places are used. A new person needs a license to join. You can buy it in Settings > Billing.",
+      "This server has the maximum of {count} members. To invite more people, get more licenses in Settings > Billing. Your server can then have one person for each license.",
   },
   "server.invite.planFullAskOwner": {
     one: "This server's plan allows {count} member, including the owner. To invite more people, ask the owner to change the plan.",

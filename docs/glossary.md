@@ -47,7 +47,7 @@ table, IPC channel or product string, or when a term in the code disagrees with 
   has (`LicenseState.licensed`, `TeamMemberSummary.licensed`, `member-licensed-v1`). In code, a **seat** is
   one assigned license (`license_seats`, `LicenseSeatRequest`; the released name of the count is `users`).
   Do not show "seat" or "Premium" in the product; the license agreement keeps "Seat". A **place** is room for a member on a server
-  (`freeMemberLimit`). The things that a person buys are the "Starter license" and the "Team license".
+  (`memberLimit`). The things that a person buys are the "Starter license" and the "Team license".
 - **server**: a joined team server (`ServerSummary`, `servers:*`), the local Team API host
   (`HostStatus`, `host:*`, `src/main/team-api-server.ts`), the account API (`apps/auth-api`,
   `auth:*`), or an MCP server (`createSdkMcpServer`).

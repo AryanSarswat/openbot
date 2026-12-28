@@ -114,7 +114,6 @@ export const messages = {
   "billing.lifecycle.failed": "Non è stato possibile confermare la modifica. Aggiorna Fatturazione e riprova.",
   "billing.license.title": "Licenza",
   "billing.licensed.badge": "Licenza OpenBot",
-  "billing.licensed.place": "Non occupa un posto gratuito sul server",
   "billing.license.description":
     "Per il lavoro in un'azienda. Ogni persona ha bisogno di una licenza. La licenza non include un server.",
   "billing.license.loadFailed": "Impossibile caricare la licenza.",
@@ -130,7 +129,7 @@ export const messages = {
   "billing.license.reminder.description":
     "OpenBot è gratuito per uso non commerciale. Se lo usi per scopi commerciali, acquista una licenza commerciale.",
   "billing.license.reminder.serverTitle": "Più di {limit} persone su un server",
-  "billing.license.reminder.server": "Le persone con una licenza non occupano un posto gratuito sul tuo server.",
+  "billing.license.reminder.server": "Con Team, il tuo server self-hosted può avere una persona per ogni licenza.",
   "billing.license.reminder.creditsTitle": "Crediti OpenBot ogni mese",
   "billing.license.reminder.credits": "{amount} crediti per ogni licenza.",
   "billing.license.reminder.supportTitle": "Sostieni i prossimi aggiornamenti",
@@ -315,10 +314,15 @@ export const messages = {
   "billing.license.invite.title": "Dare una licenza a questa persona?",
   "billing.license.invite.only": "Invita soltanto",
   "billing.license.invite.assign": "Assegna e invita",
-  "billing.license.invite.seatFree":
-    "Hai una licenza non ancora assegnata per {email}. Una persona con una licenza non occupa un posto gratuito sul tuo server.",
-  "billing.license.invite.description": "Questo aggiunge 1 licenza: {price} in più al mese.",
-  "billing.license.invite.confirm": "Aggiungi licenza e invita",
+  "billing.license.invite.seatFree": "Hai una licenza non ancora assegnata per {email}.",
+  "billing.license.invite.fullTitle": "Aggiungere licenze per invitare altre persone?",
+  "billing.license.invite.raise": {
+    one: "Il tuo server è pieno. Per invitare un’altra persona, aggiungi {count} licenza: {price} in più al mese.",
+    many: "Il tuo server è pieno. Per invitare un’altra persona, aggiungi {count} di licenze: {price} in più al mese.",
+    other: "Il tuo server è pieno. Per invitare un’altra persona, aggiungi {count} licenze: {price} in più al mese.",
+  },
+  "billing.license.invite.gets": "{email} riceve una delle tue licenze.",
+  "billing.license.invite.confirm": "Aggiungi e invita",
   "billing.license.invite.oneUser":
     "Hai 1 licenza. Questo la cambia in Team con {users} licenze: {price} in più al mese.",
   "billing.license.invite.confirmTeam": "Passa a Team e invita",

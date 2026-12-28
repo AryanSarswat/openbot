@@ -368,12 +368,12 @@ a Claude subscription on a server, read [provider terms](provider-terms.md#claud
 ## Members
 
 The plan sets the number of active members, owner included: Starter 1, Standard 5 and Pro 25
-(`BILLING_PLANS`). A host with no hosted plan, such as a self-hosted server, has 3 free places
-(`DEFAULT_TEAM_MEMBER_LIMIT`), and a member with [a license](architecture/servers.md#licensed-seats)
-does not use a place. The Worker reads the limit in this order: a `server_member_limits` row, a hosted
-plan, the free places. A self-hosted host can keep a plan from before the license; it takes the larger
-of that plan and 3 as its free places. Hosted servers and custom limits count each member, with or
-without a license. When a license opens or closes, changes its seats, or starts or stops being valid,
+(`BILLING_PLANS`). A host with no hosted plan, such as a self-hosted server, takes one member for each
+seat of its owner's [license](architecture/servers.md#licensed-seats), and at least 3
+(`DEFAULT_TEAM_MEMBER_LIMIT`). The Worker reads the limit in this order: a `server_member_limits` row, a
+hosted plan, the owner's license. A self-hosted host can keep a plan from before the license; it takes
+the largest of that plan, the license and 3. Each active member counts, with or without a license.
+When a license opens or closes, changes its seats, or starts or stops being valid,
 the Worker sends `account-servers-changed` to each active member of the owner's servers. When a person
 gets or loses a seat, the Worker sends it to that person. A renewal sends nothing. A `past_due` license
 that passes its period end sends it when the lapse sweep reads the license. A server made before
@@ -408,8 +408,7 @@ self-hosted host that has a plan.
   again.
 - A lower limit after a plan change, a plan end or a custom limit removes no one. Active members
   keep their seats. A new join or a reactivation waits for a free seat.
-- The host list (`GET /v2/remote/hosts/`) gives `memberLimit` for each host, and `freeMemberLimit` when
-  licensed members are extra. The desktop, web and
+- The host list (`GET /v2/remote/hosts/`) gives `memberLimit` for each host. The desktop, web and
   mobile member screens show it. They use 3 when an older Worker sends no limit.
 - `planRaisesMemberLimit` of the host list is `true` only when a larger plan raises the limit of the
   plan: the plan of a hosted server sets the limit, is `active` and renews, and is not a configured server. It is

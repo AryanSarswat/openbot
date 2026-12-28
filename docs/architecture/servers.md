@@ -3016,11 +3016,11 @@ the tiers used the same lookup key. The license terms allow 3 devices for each u
 - Refunds are by email only; the app and the Worker have no refund action. A customer emails
   licenses@openbot.run within 24 hours of the first payment for a refund less a €3 / $3.60 /
   13.20 zł fee, once per account. There are no refunds for later changes.
-- When a self-hosted server has no free place, the owner who creates an email invite gets a step that
-  gives a license seat to that email address, then creates the invite. With no free seat, the step
-  first adds a seat, or changes a 1-user license to Team, and shows the extra price. The step also
-  offers to create the invite only. Admins get no step; the join tells the person that no place is
-  free.
+- When a self-hosted server is full, an owner with a license who creates an invite gets a step that
+  adds the seats for one more member, or changes a 1-user license to Team, and shows the extra price.
+  For an email invite, the step also gives a seat to that email address. When the server is not full
+  and the license has a free seat, the step for an email invite offers that seat, and the owner can
+  create the invite only. An owner with no license, and an admin, cannot invite to a full server.
 - Desktop calls the `license` IPC group; the web client calls the browser routes. Both render
   `@openbot/ui/features/billing/LicenseSection` in the license slot of `BillingPanel`.
 
@@ -3050,11 +3050,12 @@ number and the email address. `apps/auth-api/src/server/license-seats.ts` owns i
   or its number of seats when that is more. The email shows the address of the buyer.
 - **Privacy.** The buyer sees only the email address of a person, never if an account exists or its
   name. A person with a seat sees the name and the email address of the buyer (`coveredBy`).
-- **Self-hosted servers.** A server with no hosted plan and no custom limit has 3 free places, the
-  owner included. A member with a license does not use a place. The join, the company sign-in and the
-  reactivation read the licensed members first, then check the free places in the same statement as the
-  write. A server with no free place refuses with 409 `member_limit_reached`. No one is removed when
-  a license ends. Hosted servers and custom limits count each member.
+- **Self-hosted servers.** The limit of a server with no hosted plan and no custom limit is the number
+  of seats that its owner bought, and at least 3. Each active member counts, the owner included, with
+  or without a seat of their own. The limit applies to each server of the owner. The join, the company
+  sign-in and the reactivation check it in the same statement as the write. A full server refuses with
+  409 `member_limit_reached`. No one is removed when a license ends. A license does not change a custom
+  limit or the limit of a hosted plan. Decided by the developer on 2026-12-28.
 - **Credits.** Each licensed account gets 50 credits a month (`LICENSE_SEAT_MONTHLY_CREDITS`). The
   source of the grant is the license and the seat number, so a seat that moves to another person gives
   no second grant in the same month. A person has one live seat grant, also with seats of two
@@ -3075,9 +3076,9 @@ number and the email address. `apps/auth-api/src/server/license-seats.ts` owns i
   license agreement promises this in 30 days (clause 7.6). `licenses.ended_at` is the time of the first
   sync with an ended status. A later sync does not move it, and a new open status clears it. A row that
   an older Worker ended has no `ended_at` and uses `updated_at`.
-- **Released clients.** The host list still sends `memberLimit` and `licenseRaisesMemberLimit`. For a
-  self-hosted server, `memberLimit` is the free places and the license seats together, and new clients
-  read `freeMemberLimit`. `used` in the license state is at least 1, because an older client expects the
+- **Released clients.** The host list still sends `memberLimit` and `licenseRaisesMemberLimit`. The
+  second one is `true` only for the owner of a self-hosted server who has a valid license and no custom
+  limit. `used` in the license state is at least 1, because an older client expects the
   buyer to use a seat. The Worker does not send `license_users_full` now.
 
 ## Servers on this computer

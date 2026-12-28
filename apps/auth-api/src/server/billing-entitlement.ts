@@ -239,6 +239,11 @@ export interface OwnerLicenseRow {
   current_period_end: number | null;
 }
 
+const HOST_OWNER_SQL = "SELECT owner_user_id FROM remote_hosts WHERE host_id = ?";
+
+const OWNER_LICENSES_SQL = `SELECT user_id AS owner_id, users, status, current_period_end FROM licenses
+  WHERE user_id = ? AND status IN ${OPEN_STATUSES_SQL} ORDER BY updated_at DESC`;
+
 export interface OwnerLicenseJsonRow extends OwnerLicenseRow {
   updated_at: number;
 }
@@ -248,6 +253,21 @@ export function ownerLicenseFromRows(rows: readonly OwnerLicenseRow[], now: numb
   if (!row) return null;
   return { ownerId: row.owner_id, users: row.users, entitled: licenseEntitled(row, now) };
 }
+
+export const ownerLicenseForHost = Effect.fn("Billing.ownerLicenseForHost")(function* (
+  databases: EntitlementDatabases,
+  hostId: string,
+  now = Date.now(),
+): Effect.fn.Return<OwnerLicense | null, BillingEntitlementError> {
+  const host = yield* entitlementRead(() =>
+    databases.hosts.prepare(HOST_OWNER_SQL).bind(hostId).first<{ owner_user_id: string }>(),
+  );
+  if (!host) return null;
+  const rows = yield* entitlementRead(() =>
+    databases.database.prepare(OWNER_LICENSES_SQL).bind(host.owner_user_id).all<OwnerLicenseRow>(),
+  );
+  return ownerLicenseFromRows(rows.results, now);
+});
 
 const LICENSED_USERS_SQL = `SELECT u.id AS user_id, l.status, l.current_period_end
   FROM json_each(?1) requested

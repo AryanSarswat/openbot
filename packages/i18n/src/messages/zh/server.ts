@@ -581,7 +581,6 @@ export const messages = {
   "server.members.limitCount": {
     other: "{count}/{limit} 位成员",
   },
-  "server.members.freePlaces": { other: "已使用 {count} / {limit} 个免费成员名额" },
   "server.members.search": "查找成员",
   "server.members.noMatch": "没有匹配此搜索的成员。",
   "server.members.inactiveTitle": "不活跃的成员",
@@ -680,8 +679,9 @@ export const messages = {
   "server.invite.planFull": {
     other: "此服务器的套餐最多允许 {count} 名成员（含拥有者）。如需邀请更多人，请在“账单与付款”中更改套餐。",
   },
-  "server.invite.freePlacesFull": {
-    other: "{count} 个免费成员名额已全部用完。新成员需要许可证才能加入。你可以在“设置 > 账单与付款”中购买。",
+  "server.invite.fullLicense": {
+    other:
+      "该服务器成员已达上限 {count} 人。要邀请更多人，请在“设置 > 账单与付款”中增加许可证。之后，每份许可证可让一人加入你的服务器。",
   },
   "server.invite.planFullAskOwner": {
     other: "此服务器的套餐最多允许 {count} 名成员（含拥有者）。如需邀请更多人，请让拥有者更改套餐。",

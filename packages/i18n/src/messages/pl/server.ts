@@ -626,7 +626,6 @@ export const messages = {
     many: "{count} z {limit} członków",
     other: "{count} z {limit} członków",
   },
-  "server.members.freePlaces": { other: "Zajęte bezpłatne miejsca: {count} z {limit}" },
   "server.members.search": "Szukaj członków",
   "server.members.noMatch": "Żaden członek nie pasuje do wyszukiwania.",
   "server.members.inactiveTitle": "Nieaktywni członkowie",
@@ -726,12 +725,12 @@ export const messages = {
     other:
       "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, zmień plan w sekcji Rozliczenia.",
   },
-  "server.invite.freePlacesFull": {
-    one: "Bezpłatne miejsce ({count}) jest zajęte. Nowa osoba potrzebuje licencji, aby dołączyć. Możesz ją kupić w Ustawienia > Rozliczenia.",
-    few: "Wszystkie {count} bezpłatne miejsca są zajęte. Nowa osoba potrzebuje licencji, aby dołączyć. Możesz ją kupić w Ustawienia > Rozliczenia.",
-    many: "Wszystkie bezpłatne miejsca ({count}) są zajęte. Nowa osoba potrzebuje licencji, aby dołączyć. Możesz ją kupić w Ustawienia > Rozliczenia.",
+  "server.invite.fullLicense": {
+    one: "Ten serwer ma maksymalną liczbę członków ({count}). Aby zaprosić więcej osób, dokup licencje w Ustawienia > Rozliczenia. Twój serwer może wtedy mieć jedną osobę na każdą licencję.",
+    few: "Ten serwer ma maksymalną liczbę członków ({count}). Aby zaprosić więcej osób, dokup licencje w Ustawienia > Rozliczenia. Twój serwer może wtedy mieć jedną osobę na każdą licencję.",
+    many: "Ten serwer ma maksymalną liczbę członków ({count}). Aby zaprosić więcej osób, dokup licencje w Ustawienia > Rozliczenia. Twój serwer może wtedy mieć jedną osobę na każdą licencję.",
     other:
-      "Wszystkie bezpłatne miejsca ({count}) są zajęte. Nowa osoba potrzebuje licencji, aby dołączyć. Możesz ją kupić w Ustawienia > Rozliczenia.",
+      "Ten serwer ma maksymalną liczbę członków ({count}). Aby zaprosić więcej osób, dokup licencje w Ustawienia > Rozliczenia. Twój serwer może wtedy mieć jedną osobę na każdą licencję.",
   },
   "server.invite.planFullAskOwner": {
     one: "Limit członków w planie tego serwera, razem z właścicielem: {count}. Aby zaprosić więcej osób, poproś właściciela o zmianę planu.",

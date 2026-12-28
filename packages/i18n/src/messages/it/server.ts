@@ -603,7 +603,6 @@ export const messages = {
     one: "{count} membri su {limit}",
     other: "{count} membri su {limit}",
   },
-  "server.members.freePlaces": { other: "{count} di {limit} posti gratuiti occupati" },
   "server.members.search": "Trova membri",
   "server.members.noMatch": "Nessun membro trovato con questa ricerca.",
   "server.members.inactiveTitle": "Membri non attivi",
@@ -681,11 +680,11 @@ export const messages = {
     other:
       "Il piano di questo server consente {count} membri, proprietario incluso. Per invitare altre persone, cambia il piano in Fatturazione.",
   },
-  "server.invite.freePlacesFull": {
-    one: "Il posto gratuito ({count}) è occupato. Una nuova persona ha bisogno di una licenza per unirsi. Puoi acquistarla in Impostazioni > Fatturazione.",
-    many: "Tutti i {count} di posti gratuiti sono occupati. Una nuova persona ha bisogno di una licenza per unirsi. Puoi acquistarla in Impostazioni > Fatturazione.",
+  "server.invite.fullLicense": {
+    one: "Questo server ha il massimo di {count} membro. Per invitare altre persone, acquista altre licenze in Impostazioni > Fatturazione. Il tuo server potrà così avere una persona per ogni licenza.",
+    many: "Questo server ha il massimo di {count} di membri. Per invitare altre persone, acquista altre licenze in Impostazioni > Fatturazione. Il tuo server potrà così avere una persona per ogni licenza.",
     other:
-      "Tutti i {count} posti gratuiti sono occupati. Una nuova persona ha bisogno di una licenza per unirsi. Puoi acquistarla in Impostazioni > Fatturazione.",
+      "Questo server ha il massimo di {count} membri. Per invitare altre persone, acquista altre licenze in Impostazioni > Fatturazione. Il tuo server potrà così avere una persona per ogni licenza.",
   },
   "server.invite.planFullAskOwner": {
     one: "Il piano di questo server consente {count} membro, proprietario incluso. Per invitare altre persone, chiedi al proprietario di cambiare il piano.",

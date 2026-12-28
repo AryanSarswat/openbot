@@ -113,7 +113,6 @@ export const messages = {
   "billing.lifecycle.failed": "変更を確認できませんでした。「お支払い」を再読み込みして、もう一度お試しください。",
   "billing.license.title": "ライセンス",
   "billing.licensed.badge": "OpenBot ライセンス",
-  "billing.licensed.place": "サーバーの無料メンバー枠を使いません",
   "billing.license.description":
     "企業での業務向けです。1 人につき 1 件のライセンスが必要です。ライセンスにサーバーは含まれません。",
   "billing.license.loadFailed": "ライセンスを読み込めませんでした。",
@@ -129,7 +128,7 @@ export const messages = {
   "billing.license.reminder.description":
     "OpenBot は非商用なら無料です。商用でお使いの場合は、商用ライセンスをご購入ください。",
   "billing.license.reminder.serverTitle": "1 台のサーバーを {limit} 人を超えるチームで利用",
-  "billing.license.reminder.server": "ライセンスを持つ人は、サーバーの無料メンバー枠を使いません。",
+  "billing.license.reminder.server": "Team なら、セルフホストのサーバーにライセンス 1 件につき 1 人が参加できます。",
   "billing.license.reminder.creditsTitle": "毎月の OpenBot クレジット",
   "billing.license.reminder.credits": "ライセンスごとに {amount} クレジットが付きます。",
   "billing.license.reminder.supportTitle": "今後のアップデートを支援",
@@ -292,10 +291,14 @@ export const messages = {
   "billing.license.invite.title": "この人にライセンスを付与しますか？",
   "billing.license.invite.only": "招待のみ",
   "billing.license.invite.assign": "割り当てて招待",
-  "billing.license.invite.seatFree":
-    "{email} に割り当てられる未割り当てのライセンスがあります。ライセンスを持つ人は、サーバーの無料メンバー枠を使いません。",
-  "billing.license.invite.description": "ライセンスが 1 件追加され、月額が {price} 増えます。",
-  "billing.license.invite.confirm": "ライセンスを追加して招待",
+  "billing.license.invite.seatFree": "{email} に割り当てられる未割り当てのライセンスがあります。",
+  "billing.license.invite.fullTitle": "ライセンスを追加して、さらに招待しますか？",
+  "billing.license.invite.raise": {
+    other:
+      "サーバーは満員です。あと 1 人招待するには、ライセンスを {count} 件追加してください。月額が {price} 増えます。",
+  },
+  "billing.license.invite.gets": "{email} にライセンスを 1 件割り当てます。",
+  "billing.license.invite.confirm": "追加して招待",
   "billing.license.invite.oneUser":
     "ライセンスは 1 件です。ライセンス {users} 件の Team に変更され、月額が {price} 増えます。",
   "billing.license.invite.confirmTeam": "Team に変更して招待",

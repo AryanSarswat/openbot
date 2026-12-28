@@ -617,7 +617,6 @@ export const messages = {
   "server.members.title": "Serverleden",
   "server.members.count": { one: "{count} lid", other: "{count} leden" },
   "server.members.limitCount": { other: "{count} van {limit} leden" },
-  "server.members.freePlaces": { other: "{count} van {limit} gratis plekken gebruikt" },
   "server.members.search": "Zoek leden",
   "server.members.noMatch": "Geen leden gevonden voor deze zoekopdracht.",
   "server.members.inactiveTitle": "Inactieve leden",
@@ -720,10 +719,10 @@ export const messages = {
     other:
       "Het abonnement van deze server staat {count} leden toe, inclusief de eigenaar. Wijzig het abonnement bij Facturering om meer mensen uit te nodigen.",
   },
-  "server.invite.freePlacesFull": {
-    one: "De gratis plek ({count}) is gebruikt. Een nieuwe persoon heeft een licentie nodig om mee te doen. Je kunt die kopen in Instellingen > Facturering.",
+  "server.invite.fullLicense": {
+    one: "Deze server heeft het maximum van {count} lid. Neem meer licenties in Instellingen > Facturering om meer mensen uit te nodigen. Je server kan dan één persoon per licentie hebben.",
     other:
-      "Alle {count} gratis plekken zijn gebruikt. Een nieuwe persoon heeft een licentie nodig om mee te doen. Je kunt die kopen in Instellingen > Facturering.",
+      "Deze server heeft het maximum van {count} leden. Neem meer licenties in Instellingen > Facturering om meer mensen uit te nodigen. Je server kan dan één persoon per licentie hebben.",
   },
   "server.invite.planFullAskOwner": {
     one: "Het abonnement van deze server staat {count} lid toe, inclusief de eigenaar. Vraag de eigenaar het abonnement te wijzigen om meer mensen uit te nodigen.",

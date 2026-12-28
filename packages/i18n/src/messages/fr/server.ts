@@ -604,7 +604,6 @@ export const messages = {
   "server.members.title": "Membres du serveur",
   "server.members.count": { one: "{count} membre", other: "{count} membres" },
   "server.members.limitCount": { one: "{count} membre sur {limit}", other: "{count} membres sur {limit}" },
-  "server.members.freePlaces": { other: "{count} places gratuites utilisées sur {limit}" },
   "server.members.search": "Rechercher des membres",
   "server.members.noMatch": "Aucun membre ne correspond à cette recherche.",
   "server.members.inactiveTitle": "Membres inactifs",
@@ -681,11 +680,11 @@ export const messages = {
     other:
       "L’offre de ce serveur permet {count} membres, propriétaire compris. Pour inviter plus de personnes, changez d’offre dans Facturation.",
   },
-  "server.invite.freePlacesFull": {
-    one: "La seule place gratuite ({count}) est utilisée. Une nouvelle personne a besoin d’une licence pour rejoindre le serveur. Vous pouvez l’acheter dans Réglages > Facturation.",
-    many: "Les {count} places gratuites sont utilisées. Une nouvelle personne a besoin d’une licence pour rejoindre le serveur. Vous pouvez l’acheter dans Réglages > Facturation.",
+  "server.invite.fullLicense": {
+    one: "Ce serveur a atteint la limite de {count} membre. Pour inviter plus de personnes, obtenez d’autres licences dans Réglages > Facturation. Votre serveur pourra alors avoir une personne par licence.",
+    many: "Ce serveur a atteint la limite de {count} de membres. Pour inviter plus de personnes, obtenez d’autres licences dans Réglages > Facturation. Votre serveur pourra alors avoir une personne par licence.",
     other:
-      "Les {count} places gratuites sont utilisées. Une nouvelle personne a besoin d’une licence pour rejoindre le serveur. Vous pouvez l’acheter dans Réglages > Facturation.",
+      "Ce serveur a atteint la limite de {count} membres. Pour inviter plus de personnes, obtenez d’autres licences dans Réglages > Facturation. Votre serveur pourra alors avoir une personne par licence.",
   },
   "server.invite.planFullAskOwner": {
     one: "L’offre de ce serveur permet {count} membre, propriétaire compris. Pour inviter plus de personnes, demandez au propriétaire de changer d’offre.",

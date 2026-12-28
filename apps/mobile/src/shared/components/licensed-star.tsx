@@ -12,13 +12,10 @@ export function LicensedStar() {
   function explain(): void {
     showConfirmSheet(
       t("mobile.server.members.licensed"),
-      [
-        t("mobile.server.members.licensedCredits", {
-          count: LICENSE_SEAT_MONTHLY_CREDITS,
-          amount: format.number(LICENSE_SEAT_MONTHLY_CREDITS),
-        }),
-        t("mobile.server.members.licensedPlace"),
-      ].join("\n"),
+      t("mobile.server.members.licensedCredits", {
+        count: LICENSE_SEAT_MONTHLY_CREDITS,
+        amount: format.number(LICENSE_SEAT_MONTHLY_CREDITS),
+      }),
     );
   }
   return (

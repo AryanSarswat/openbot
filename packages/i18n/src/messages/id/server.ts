@@ -705,7 +705,6 @@ export const messages = {
   "server.members.title": "Anggota server",
   "server.members.count": { other: "{count} anggota" },
   "server.members.limitCount": { other: "{count} dari {limit} anggota" },
-  "server.members.freePlaces": { other: "{count} dari {limit} slot gratis terpakai" },
   "server.members.search": "Cari anggota",
   "server.members.noMatch": "Tidak ada anggota yang cocok dengan pencarian ini.",
   "server.members.inactiveTitle": "Anggota tidak aktif",
@@ -807,9 +806,9 @@ export const messages = {
     other:
       "Paket server ini mengizinkan {count} anggota, termasuk pemilik. Untuk mengundang lebih banyak orang, ganti paket di Tagihan.",
   },
-  "server.invite.freePlacesFull": {
+  "server.invite.fullLicense": {
     other:
-      "Semua {count} slot gratis sudah terpakai. Orang baru memerlukan lisensi untuk bergabung. Anda dapat membelinya di Pengaturan > Tagihan.",
+      "Server ini telah mencapai batas {count} anggota. Untuk mengundang lebih banyak orang, tambah lisensi di Pengaturan > Tagihan. Server Anda kemudian dapat memiliki satu orang untuk setiap lisensi.",
   },
   "server.invite.planFullAskOwner": {
     other:

@@ -20,18 +20,8 @@ import { useText } from "@/shared/lib/text";
 export function ServerMembersScreen() {
   const { t, errorMessage } = useText();
   const { serverId } = useLocalSearchParams<{ serverId: string }>();
-  const {
-    server,
-    canManage,
-    members,
-    invites,
-    activeMembers,
-    countedMembers,
-    pendingInvites,
-    memberLimit,
-    licensedIsExtra,
-    refresh,
-  } = useServerMembers(serverId);
+  const { server, canManage, members, invites, activeMembers, pendingInvites, memberLimit, refresh } =
+    useServerMembers(serverId);
   const roles = useServerRoles(serverId);
   if (!server)
     return (
@@ -65,11 +55,8 @@ export function ServerMembersScreen() {
       ) : null}
       <SettingsSection
         title={
-          countedMembers
-            ? t(licensedIsExtra ? "mobile.server.members.freePlaces" : "mobile.server.members.limitCount", {
-                count: countedMembers.length,
-                limit: memberLimit,
-              })
+          activeMembers
+            ? t("mobile.server.members.limitCount", { count: activeMembers.length, limit: memberLimit })
             : undefined
         }
       >

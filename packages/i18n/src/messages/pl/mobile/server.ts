@@ -527,13 +527,6 @@ export const messages = {
     many: "{count} z {limit} członków",
     other: "{count} z {limit} członków",
   },
-  "mobile.server.members.freePlaces": { other: "Zajęte bezpłatne miejsca: {count} z {limit}" },
-  "mobile.server.members.freePlacesFull": {
-    one: "Bezpłatne miejsce ({count}) jest zajęte. Nowa osoba może dołączyć tylko z licencją.",
-    few: "Wszystkie {count} bezpłatne miejsca są zajęte. Nowa osoba może dołączyć tylko z licencją.",
-    many: "Wszystkie bezpłatne miejsca ({count}) są zajęte. Nowa osoba może dołączyć tylko z licencją.",
-    other: "Wszystkie bezpłatne miejsca ({count}) są zajęte. Nowa osoba może dołączyć tylko z licencją.",
-  },
   "mobile.server.members.licensed": "Licencja OpenBot",
   "mobile.server.members.licensedCredits": {
     one: "{amount} kredyt miesięcznie",
@@ -541,7 +534,6 @@ export const messages = {
     many: "{amount} kredytów miesięcznie",
     other: "{amount} kredytu miesięcznie",
   },
-  "mobile.server.members.licensedPlace": "Nie zajmuje bezpłatnego miejsca na serwerze",
   "mobile.server.members.loadFailedTitle": "Nie udało się wczytać członków",
   "mobile.server.members.empty": "Brak członków.",
   "mobile.server.members.loading": "Wczytywanie członków…",

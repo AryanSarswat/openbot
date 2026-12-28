@@ -113,7 +113,6 @@ export const messages = {
   "billing.lifecycle.failed": "Değişiklik doğrulanamadı. Faturalandırma'yı yenileyin ve tekrar deneyin.",
   "billing.license.title": "Lisans",
   "billing.licensed.badge": "OpenBot lisansı",
-  "billing.licensed.place": "Sunucuda ücretsiz yer kullanmaz",
   "billing.license.description":
     "Bir şirketteki iş için. Her kişinin bir lisansa ihtiyacı vardır. Lisans, sunucu içermez.",
   "billing.license.loadFailed": "Lisans yüklenemedi.",
@@ -129,7 +128,7 @@ export const messages = {
   "billing.license.reminder.description":
     "OpenBot ticari olmayan kullanım için ücretsizdir. Ticari amaçla kullanıyorsanız lütfen ticari lisans satın alın.",
   "billing.license.reminder.serverTitle": "Tek sunucuda {limit} kişiden fazlası",
-  "billing.license.reminder.server": "Lisansı olan kişiler sunucunuzda ücretsiz yer kullanmaz.",
+  "billing.license.reminder.server": "Team ile kendi barındırdığınız sunucuda her lisans için bir kişi olabilir.",
   "billing.license.reminder.creditsTitle": "Her ay OpenBot kredisi",
   "billing.license.reminder.credits": "Her lisans için {amount} kredi.",
   "billing.license.reminder.supportTitle": "Gelecekteki güncellemeleri destekleyin",
@@ -298,10 +297,14 @@ export const messages = {
   "billing.license.invite.title": "Bu kişiye lisans verilsin mi?",
   "billing.license.invite.only": "Yalnızca davet et",
   "billing.license.invite.assign": "Ata ve davet et",
-  "billing.license.invite.seatFree":
-    "{email} için kullanabileceğiniz, henüz atanmamış bir lisansınız var. Lisansı olan bir kişi sunucunuzda ücretsiz yer kullanmaz.",
-  "billing.license.invite.description": "Bu işlem 1 lisans ekler: ayda {price} daha fazla.",
-  "billing.license.invite.confirm": "Lisans ekle ve davet et",
+  "billing.license.invite.seatFree": "{email} için kullanabileceğiniz, henüz atanmamış bir lisansınız var.",
+  "billing.license.invite.fullTitle": "Daha fazla kişi davet etmek için lisans eklensin mi?",
+  "billing.license.invite.raise": {
+    one: "Sunucunuz dolu. Bir kişi daha davet etmek için {count} lisans ekleyin: ayda {price} daha fazla.",
+    other: "Sunucunuz dolu. Bir kişi daha davet etmek için {count} lisans ekleyin: ayda {price} daha fazla.",
+  },
+  "billing.license.invite.gets": "{email} lisanslarınızdan birini alır.",
+  "billing.license.invite.confirm": "Ekle ve davet et",
   "billing.license.invite.oneUser":
     "1 lisansınız var. Bu işlem sizi {users} lisanslı Team'e geçirir: ayda {price} daha fazla.",
   "billing.license.invite.confirmTeam": "Team'e geç ve davet et",

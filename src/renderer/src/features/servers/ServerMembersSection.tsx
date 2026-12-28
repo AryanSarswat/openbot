@@ -108,9 +108,11 @@ interface ServerMembersSection {
 }
 
 interface LicensedStep {
-  email: string;
+  email: string | null;
   license: License;
   assigned: number;
+  assigns: boolean;
+  neededPlaces: number;
   error: string | null;
 }
 
@@ -176,14 +178,17 @@ export function createServerMembersSection(
     );
   const activeMembers = createMemo(() => props.members.filter((member) => !member.disabled));
   const memberLimit = () => (permanentSupported() ? (props.server.memberLimit ?? DEFAULT_TEAM_MEMBER_LIMIT) : null);
-  const licensedIsExtra = () => props.server.freeMemberLimit !== undefined;
-  const freeMembers = createMemo(() => activeMembers().filter((member) => member.licensed !== true));
   const membersFull = () => {
-    if (props.server.freeMemberLimit !== undefined) return freeMembers().length >= props.server.freeMemberLimit;
     const limit = memberLimit();
     return limit !== null && activeMembers().length >= limit;
   };
-  const inviteBlocked = () => membersFull() && !licensedIsExtra();
+  const licenseRaisesLimit = () => props.server.licenseRaisesMemberLimit === true && props.license !== undefined;
+  const licenseWouldRaiseLimit = () =>
+    props.server.role === "owner" &&
+    props.server.hosted !== true &&
+    props.license !== undefined &&
+    memberLimit() === DEFAULT_TEAM_MEMBER_LIMIT;
+  const inviteBlocked = () => membersFull() && !licenseRaisesLimit();
   const ownerNeedsPlan = createMemo(
     () =>
       shown() &&
@@ -201,13 +206,14 @@ export function createServerMembersSection(
   });
   const fullText = () => {
     const count = memberLimit() ?? DEFAULT_TEAM_MEMBER_LIMIT;
-    if (props.server.planRaisesMemberLimit !== true) return t("server.invite.full", { count });
+    if (props.server.planRaisesMemberLimit !== true)
+      return t(licenseWouldRaiseLimit() ? "server.invite.fullLicense" : "server.invite.full", { count });
     return props.server.role === "owner"
       ? t("server.invite.planFull", { count })
       : t("server.invite.planFullAskOwner", { count });
   };
   createEffect(
-    () => membersFull() && canManage(),
+    () => inviteBlocked() && canManage(),
     (full) => {
       if (full) desktopAnalytics.track("limit_reached", { kind: "members", action: "shown" });
     },
@@ -220,10 +226,8 @@ export function createServerMembersSection(
       role: panels.invite.role,
     });
   const membersCount = () => {
-    if (props.server.freeMemberLimit !== undefined && canManage())
-      return t("server.members.freePlaces", { count: freeMembers().length, limit: props.server.freeMemberLimit });
     const count = activeMembers().length;
-    const limit = licensedIsExtra() ? null : memberLimit();
+    const limit = memberLimit();
     return limit === null ? t("server.members.count", { count }) : t("server.members.limitCount", { count, limit });
   };
   const inactiveLegacyMembers = createMemo(() =>
@@ -312,15 +316,17 @@ export function createServerMembersSection(
     }, duration);
   }
 
-  async function licensedOffer(email: string): Promise<LicensedStep | null> {
+  async function licensedOffer(email: string | null): Promise<LicensedStep | null> {
     const calls = props.license;
-    if (!calls || !licensedIsExtra() || props.server.role !== "owner") return null;
+    const neededPlaces = membersFull() ? activeMembers().length + 1 : 0;
+    if (!calls || !licenseRaisesLimit() || (!email && neededPlaces === 0)) return null;
     const state = await calls.getState().catch(() => null);
     const license = state?.license;
     if (!license || !isOpenBillingStatus(license.status)) return null;
-    if (state.users.some((user) => normalizeEmailAddress(user.email) === email)) return null;
     const assigned = state.users.length;
-    return assigned < license.users || membersFull() ? { email, license, assigned, error: null } : null;
+    const assigns = email !== null && !state.users.some((user) => normalizeEmailAddress(user.email) === email);
+    if (license.users >= neededPlaces && !(assigns && assigned < license.users)) return null;
+    return { email, license, assigned, assigns, neededPlaces, error: null };
   }
 
   async function createInvite(licensedChecked = false): Promise<void> {
@@ -332,7 +338,7 @@ export function createServerMembersSection(
       });
       return;
     }
-    if (email && !licensedChecked) {
+    if (!licensedChecked) {
       const check: { offer: LicensedStep | null } = { offer: null };
       await run("invite", async () => {
         check.offer = await licensedOffer(email);
@@ -434,7 +440,7 @@ export function createServerMembersSection(
             title={
               <span class="server-settings-members-title">
                 {t("server.members.title")}
-                <Badge variant={canManage() && membersFull() ? "warning-light" : "secondary"}>{membersCount()}</Badge>
+                <Badge variant={membersFull() ? "warning-light" : "secondary"}>{membersCount()}</Badge>
               </span>
             }
             actions={
@@ -692,11 +698,6 @@ export function createServerMembersSection(
             <Show when={panels.invite.mode === "perma" && !inviteBlocked()}>
               <Text variant="caption" tone="muted" class="server-settings-invite-hint">
                 {t("server.invite.permaHint")}
-              </Text>
-            </Show>
-            <Show when={licensedIsExtra() && membersFull()}>
-              <Text variant="caption" tone="muted" class="server-settings-invite-hint">
-                {t("server.invite.freePlacesFull", { count: props.server.freeMemberLimit ?? 0 })}
               </Text>
             </Show>
             <Show when={inviteBlocked()}>
@@ -1024,28 +1025,28 @@ export function createServerMembersSection(
       <Show when={licensedStep()}>
         {(step) => {
           const plan = () => licensePlanOf(step().license);
-          const seatFree = () => step().assigned < step().license.users;
-          const toTeam = () => !seatFree() && plan().tier !== "team";
-          const seats = () => {
-            if (seatFree()) return step().license.users;
-            const next = Math.max(step().license.users, step().assigned) + 1;
-            return toTeam() ? Math.max(LICENSE_INCLUDED_USERS, next) : next;
+          const raises = () => step().license.users < step().neededPlaces;
+          const toTeam = () => raises() && plan().tier !== "team";
+          const licenses = () => {
+            if (!raises()) return step().license.users;
+            const needed = Math.max(step().neededPlaces, step().assigns ? step().assigned + 1 : 0);
+            return toTeam() ? Math.max(LICENSE_INCLUDED_USERS, needed) : needed;
           };
-          const tooMany = () => seats() > LICENSE_MAX_USERS;
+          const tooMany = () => licenses() > LICENSE_MAX_USERS;
           const description = () => {
             const { email, license } = step();
-            if (seatFree()) return t("billing.license.invite.seatFree", { email });
+            if (!raises()) return t("billing.license.invite.seatFree", { email: email ?? "" });
             if (tooMany()) return t("billing.license.invite.max", { count: LICENSE_MAX_USERS });
             const amount =
-              licenseMonthlyAmount(toTeam() ? { ...plan(), tier: "team" } : plan(), seats(), license.currency) -
+              licenseMonthlyAmount(toTeam() ? { ...plan(), tier: "team" } : plan(), licenses(), license.currency) -
               license.amount;
             const price = formatMinorMoney(format, amount, license.currency);
             return toTeam()
-              ? t("billing.license.invite.oneUser", { users: format.number(seats()), price })
-              : t("billing.license.invite.description", { price });
+              ? t("billing.license.invite.oneUser", { users: format.number(licenses()), price })
+              : t("billing.license.invite.raise", { count: licenses() - license.users, price });
           };
           const confirmLabel = () => {
-            if (seatFree()) return t("billing.license.invite.assign");
+            if (!raises()) return t("billing.license.invite.assign");
             if (tooMany()) return t("billing.license.contact.action");
             return toTeam() ? t("billing.license.invite.confirmTeam") : t("billing.license.invite.confirm");
           };
@@ -1057,15 +1058,19 @@ export function createServerMembersSection(
               tone="default"
               icon={<UserRound />}
               pending={busy() === "invite"}
-              title={t("billing.license.invite.title")}
+              title={t(raises() ? "billing.license.invite.fullTitle" : "billing.license.invite.title")}
               description={description()}
               confirmLabel={confirmLabel()}
-              secondaryLabel={t("billing.license.invite.only")}
-              onSecondary={() => {
-                setLicensedStep(null);
-                desktopAnalytics.track("limit_reached", { kind: "license_users", action: "invite_only" });
-                void createInvite(true);
-              }}
+              {...(raises()
+                ? {}
+                : {
+                    secondaryLabel: t("billing.license.invite.only"),
+                    onSecondary: () => {
+                      setLicensedStep(null);
+                      desktopAnalytics.track("limit_reached", { kind: "license_users", action: "invite_only" });
+                      void createInvite(true);
+                    },
+                  })}
               error={error()}
               onCancel={() => {
                 setLicensedStep(null);
@@ -1083,7 +1088,8 @@ export function createServerMembersSection(
                 }
                 desktopAnalytics.track("limit_reached", { kind: "license_users", action: "confirmed" });
                 const serverId = props.server.id;
-                const { email, license } = step();
+                const current = step();
+                const { email, license, assigns } = current;
                 const failure: { error: unknown } = { error: null };
                 const change = async (
                   action: "plan_change_requested" | "users_change_requested" | "seat_assigned",
@@ -1106,31 +1112,32 @@ export function createServerMembersSection(
                 };
                 await run("invite", async () => {
                   try {
-                    if (!seatFree()) {
-                      const users = seats();
+                    if (raises()) {
+                      const users = licenses();
                       const interval = plan().interval;
                       const state = toTeam()
                         ? await change("plan_change_requested", () => calls.changePlan({ interval, users }))
                         : await change("users_change_requested", () => calls.setUsers({ users }));
                       if (licensedStep())
                         setLicensedStep({
-                          email,
+                          ...current,
                           license: state.license ?? { ...license, users },
                           assigned: state.users.length,
                           error: null,
                         });
                     }
-                    await change("seat_assigned", () => calls.changeSeat({ action: "assign", email }));
+                    if (email && assigns)
+                      await change("seat_assigned", () => calls.changeSeat({ action: "assign", email }));
                   } catch (error) {
                     failure.error = error;
                   }
                 });
                 if (props.server.id !== serverId) return;
                 if (failure.error) {
-                  const current = licensedStep();
-                  if (current)
+                  const open = licensedStep();
+                  if (open)
                     setLicensedStep({
-                      ...current,
+                      ...open,
                       error: errorMessage(failure.error, t("billing.license.actionFailed")),
                     });
                   return;
@@ -1138,7 +1145,13 @@ export function createServerMembersSection(
                 setLicensedStep(null);
                 await createInvite(true);
               }}
-            />
+            >
+              <Show when={raises() && !tooMany() && step().assigns}>
+                <Text variant="caption" tone="muted">
+                  {t("billing.license.invite.gets", { email: step().email ?? "" })}
+                </Text>
+              </Show>
+            </ConfirmDialog>
           );
         }}
       </Show>

@@ -453,13 +453,8 @@ export const messages = {
   "mobile.server.members.linkHint": "1 回限りのリンクを共有して、このサーバーにユーザーを招待します。",
   "mobile.server.members.updateFailed": "このメンバーを更新できませんでした。もう一度お試しください。",
   "mobile.server.members.limitCount": { other: "メンバー {count} / {limit} 人" },
-  "mobile.server.members.freePlaces": { other: "無料メンバー枠 {count} / {limit} を使用中" },
-  "mobile.server.members.freePlacesFull": {
-    other: "無料メンバー枠 {count} 人分はすべて使用中です。新しい人はライセンスがある場合のみ参加できます。",
-  },
   "mobile.server.members.licensed": "OpenBot ライセンス",
   "mobile.server.members.licensedCredits": { other: "毎月 {amount} クレジット" },
-  "mobile.server.members.licensedPlace": "サーバーの無料メンバー枠を使いません",
   "mobile.server.members.loadFailedTitle": "メンバーを読み込めませんでした",
   "mobile.server.members.empty": "メンバーはいません。",
   "mobile.server.members.loading": "メンバーを読み込んでいます…",

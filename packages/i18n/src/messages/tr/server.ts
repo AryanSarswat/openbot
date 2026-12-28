@@ -600,7 +600,6 @@ export const messages = {
   "server.members.limitCount": {
     other: "{count}/{limit} üye",
   },
-  "server.members.freePlaces": { other: "{count}/{limit} ücretsiz yer kullanılıyor" },
   "server.members.search": "Üyelerde ara",
   "server.members.noMatch": "Aramanıza uyan katılımcı yok.",
   "server.members.inactiveTitle": "Pasif katılımcılar",
@@ -678,10 +677,10 @@ export const messages = {
     other:
       "Bu sunucunun planı, sahibi dahil {count} üyeye izin verir. Daha fazla kişi davet etmek için Faturalama bölümünde planı değiştirin.",
   },
-  "server.invite.freePlacesFull": {
-    one: "{count} ücretsiz yer kullanımda. Yeni bir kişinin katılması için lisans gerekir. Ayarlar > Faturalama bölümünden satın alabilirsiniz.",
+  "server.invite.fullLicense": {
+    one: "Bu sunucu {count} üye sınırına ulaştı. Daha fazla kişi davet etmek için Ayarlar > Faturalama bölümünden daha fazla lisans alın. Sunucunuzda o zaman her lisans için bir kişi olabilir.",
     other:
-      "{count} ücretsiz yerin tümü kullanımda. Yeni bir kişinin katılması için lisans gerekir. Ayarlar > Faturalama bölümünden satın alabilirsiniz.",
+      "Bu sunucu {count} üye sınırına ulaştı. Daha fazla kişi davet etmek için Ayarlar > Faturalama bölümünden daha fazla lisans alın. Sunucunuzda o zaman her lisans için bir kişi olabilir.",
   },
   "server.invite.planFullAskOwner": {
     one: "Bu sunucunun planı, sahibi dahil {count} üyeye izin verir. Daha fazla kişi davet etmek için sunucu sahibinden planı değiştirmesini isteyin.",
