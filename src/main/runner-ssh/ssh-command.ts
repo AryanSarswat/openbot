@@ -8,7 +8,7 @@ const STOP_GRACE_MS = 1_000;
 const OUTPUT_KEPT = 64 * 1024;
 const ERROR_SHOWN = 400;
 const HOST = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,252}$/u;
-const ADDRESS_HOST = /^[A-Za-z0-9_:.%[\]-]{1,255}$/u;
+const IPV6 = /^[A-Fa-f0-9:.]{2,64}(?:%[A-Za-z0-9_.-]{1,64})?$/u;
 const USER = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/u;
 
 export interface SshTarget {
@@ -33,19 +33,19 @@ export function parseSshAddress(text: string): SshTarget | null {
   const at = address.lastIndexOf("@");
   const user = at === -1 ? null : address.slice(0, at);
   const place = address.slice(at + 1);
-  const bracketed = /^\[([A-Fa-f0-9:.%]+)\](?::(\d{1,5}))?$/u.exec(place);
+  const bracketed = /^\[([^\]]+)\](?::(\d{1,5}))?$/u.exec(place);
   const named = /^([^:]+)(?::(\d{1,5}))?$/u.exec(place);
-  const host = bracketed?.[1] ?? named?.[1] ?? (/^[A-Fa-f0-9:.]+$/u.test(place) ? place : "");
+  const host = bracketed?.[1] ?? named?.[1] ?? (IPV6.test(place) ? place : "");
   const portText = bracketed?.[2] ?? named?.[2];
   const port = portText === undefined ? null : Number(portText);
   if (user !== null && !USER.test(user)) return null;
-  if (!(host.includes(":") ? ADDRESS_HOST : HOST).test(host)) return null;
+  if (!(host.includes(":") ? IPV6 : HOST).test(host)) return null;
   if (port !== null && (port < 1 || port > 65_535)) return null;
   return { host, user, port };
 }
 
 export function sshAddress({ host, user, port }: SshTarget): string {
-  const place = port !== null && host.includes(":") ? `[${host}]` : host;
+  const place = host.includes(":") ? `[${host}]` : host;
   return `${user === null ? "" : `${user}@`}${place}${port === null ? "" : `:${port}`}`;
 }
 

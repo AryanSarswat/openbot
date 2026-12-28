@@ -161,6 +161,18 @@ export class RunnerHost {
     const cwd = request.cwd === null ? root : join(root, ...request.cwd.split("/"));
     const files = join(root, LAUNCH_FOLDER, request.processId);
     yield* runnerIO(() => mkdir(cwd, { recursive: true, mode: 0o700 }));
+    return yield* this.#startIn(request, cli, cwd, files).pipe(
+      Effect.onError(() => runnerIO(() => rm(files, { recursive: true, force: true })).pipe(Effect.ignore)),
+    );
+  }, Effect.uninterruptible);
+
+  readonly #startIn = Effect.fn("RunnerHost.startIn")(function* (
+    this: RunnerHost,
+    request: RunnerStartRequest,
+    cli: AgentCliInfo,
+    cwd: string,
+    files: string,
+  ) {
     yield* runnerIO(() => mkdir(files, { recursive: true, mode: 0o700 }));
     yield* runnerIO(() => writeFile(join(files, OWNER_FILE), String(process.pid), { mode: 0o600 }));
     const environment = this.#options.environment?.(request.provider) ?? {};
@@ -172,12 +184,8 @@ export class RunnerHost {
         : argument,
     );
     if (request.provider === "claude") yield* this.#addClaudeSignIn(args, files, environment);
-    yield* this.#requireEnabled().pipe(
-      Effect.onError(() => runnerIO(() => rm(files, { recursive: true, force: true })).pipe(Effect.ignore)),
-    );
-    const journal = yield* runnerSync(
-      () => new ProcessJournal(join(root, LAUNCH_FOLDER, request.processId, "journal"), request.provider),
-    );
+    yield* this.#requireEnabled();
+    const journal = yield* runnerSync(() => new ProcessJournal(join(files, "journal"), request.provider));
     const child = yield* runnerSync(() =>
       startProcess(cli, args, cwd, {
         ...runnerVariables(request.env),
@@ -205,11 +213,11 @@ export class RunnerHost {
       child.once("spawn", () => resume(Effect.succeed(child.pid ?? 0)));
       child.once("error", (cause) => resume(Effect.fail(new RunnerFailure({ cause }))));
       this.#follow(request.processId, entry);
-    }).pipe(Effect.onError(() => runnerIO(() => rm(files, { recursive: true, force: true })).pipe(Effect.ignore)));
+    });
     this.#processes.set(request.processId, entry);
     logger.info("Started a provider process for a home computer.", { provider: request.provider, pid });
     return { pid };
-  }, Effect.uninterruptible);
+  });
 
   readonly #addClaudeSignIn = Effect.fn("RunnerHost.addClaudeSignIn")(function* (
     this: RunnerHost,

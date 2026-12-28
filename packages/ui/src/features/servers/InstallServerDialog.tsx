@@ -53,6 +53,7 @@ export function InstallServerDialog(props: InstallServerDialogProps) {
   const serverName = () => props.serverName ?? "";
   const canCopy = () => props.step === "waiting";
   const expired = () => props.step === "expired";
+  const installs = () => Boolean(props.ssh?.progress);
 
   return (
     <Dialog.Root open={true} onOpenChange={(open) => !open && props.onClose()}>
@@ -83,7 +84,7 @@ export function InstallServerDialog(props: InstallServerDialogProps) {
                 <Show when={props.step !== "connected" && props.ssh}>{(ssh) => <InstallOverSsh ssh={ssh()} />}</Show>
 
                 <Switch>
-                  <Match when={props.ssh?.progress && props.step !== "connected"}>{null}</Match>
+                  <Match when={installs() && props.step !== "connected"}>{null}</Match>
                   <Match when={props.step === "making"}>
                     <div class="install-server-placeholder" role="status">
                       <LoaderCircle class="install-server-spin" aria-hidden="true" />
@@ -144,7 +145,7 @@ export function InstallServerDialog(props: InstallServerDialogProps) {
                 </Switch>
 
                 <footer class="join-server-actions">
-                  <Show when={props.step === "waiting" && props.onSetUpWithAgent}>
+                  <Show when={props.step === "waiting" && !installs() && props.onSetUpWithAgent}>
                     {(setUp) => (
                       <Button variant="secondary" size="lg" fullWidth onClick={() => setUp()()}>
                         {t("server.install.setUpWithAgent")}
@@ -152,7 +153,7 @@ export function InstallServerDialog(props: InstallServerDialogProps) {
                     )}
                   </Show>
                   <Show
-                    when={expired()}
+                    when={expired() && !installs()}
                     fallback={
                       <Button size="lg" fullWidth disabled={props.step !== "connected"} onClick={props.onOpenServer}>
                         {t("server.hosted.open")}

@@ -147,8 +147,8 @@ adding a module or moving ownership between workspaces.
   `Shared` folder, without `Shared/Data` and `Shared/Transfers`, in `~/OpenBot/Runner/<home ID>`. A runner is
   another computer of the same owner, and the files go over the encrypted host connection. The home
   computer stays the source of truth. It also keeps the messages and output of a
-  running provider process in `.launch/` there, so the work continues while the home is away; they are
-  deleted when the process ends. Decided by the developer on 2026-12-28.
+  running provider process in `.launch/` there, so the work continues while the home is away. They are
+  deleted a few minutes after the process ends, or after 24 hours when the home did not read them. Decided by the developer on 2026-12-28.
 - Cloudflare holds accounts, avatars, host configuration, memberships, invitations, and logical
   sessions; it does not hold chats, files, or commands. It also holds the signed JavaScript bundles
   of mobile over-the-air updates (`apps/mobile-updates`), which are public code and have no user data.

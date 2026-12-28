@@ -1,6 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { connect } from "node:net";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { ServerSummary } from "@openbot/contracts/ipc";
@@ -28,13 +29,14 @@ import {
   until,
   wait,
 } from "./runner-e2e-world";
+import { waitFor } from "./wait-for";
 
 const SSHD = "/usr/sbin/sshd";
 const CLAIM = "claim-0123456789abcdef";
 
 const FORCED = `#!/bin/sh
 case "$SSH_ORIGINAL_COMMAND" in
-  cat) exec cat ;;
+  "cat || findstr x") exec cat ;;
   "sh -s") cat >/dev/null; echo "openbot-probe $(command cat "$STATE/probe")" ;;
   *"bash -s"*) printf '%s\\n' "$SSH_ORIGINAL_COMMAND" > "$STATE/install-command"; cat > "$STATE/install-input"
     if [ -f "$STATE/install-fails" ]; then echo "The disk is full." >&2; exit 1; fi
@@ -88,7 +90,7 @@ async function startSshd(root: string) {
   writeFileSync(
     file("ssh_config"),
     [
-      host("vps", "client", "known_hosts"),
+      `${host("vps", "client", "known_hosts")}\n  LocalForward 127.0.0.1:${port} 127.0.0.1:9`,
       host("stranger", "stranger", "known_hosts"),
       host("unknown", "client", "empty_hosts"),
     ].join("\n"),
@@ -106,7 +108,13 @@ async function startSshd(root: string) {
     child.once("exit", () => children.delete(child));
     return child;
   };
-  await wait(300);
+  const listens = () =>
+    new Promise<boolean>((done) => {
+      const socket = connect({ port, host: "127.0.0.1" });
+      socket.once("connect", () => done(socket.destroy() !== null));
+      socket.once("error", () => done(false));
+    });
+  await waitFor("the SSH server", listens);
   return {
     file,
     launch,
@@ -249,8 +257,27 @@ async function addresses(): Promise<void> {
   };
   check("a user, host and port are read", round("root@203.0.113.7:2222") === "root@203.0.113.7:2222");
   check("an alias and a typed ssh command are read", round("vps") === "vps" && round("ssh root@vps") === "root@vps");
-  check("an IPv6 address is read", round("root@[2001:db8::1]:22") === "root@[2001:db8::1]:22");
-  const refused = ["-oProxyCommand=x", "root@-oProxyCommand=x", "a b", "root@", "x;y", "$(x)", "h:99999", "-l@h", ""];
+  const again = (text: string) => round(round(text) ?? "nothing:read");
+  check(
+    "an IPv6 address is read, also after it is saved",
+    round("root@[2001:db8::1]:22") === "root@[2001:db8::1]:22" &&
+      again("[fe80::1%en0]") === "[fe80::1%en0]" &&
+      again("2001:db8::1") === "[2001:db8::1]",
+    [again("[fe80::1%en0]"), again("2001:db8::1")],
+  );
+  const refused = [
+    "-oProxyCommand=x",
+    "root@-oProxyCommand=x",
+    "a b",
+    "root@",
+    "x;y",
+    "$(x)",
+    "h:99999",
+    "-l@h",
+    "[-x::1]",
+    "[::1%-o x]",
+    "",
+  ];
   check(
     "an address that ssh can read as an option is refused",
     refused.every((text) => round(text) === null),

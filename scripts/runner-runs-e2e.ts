@@ -568,6 +568,29 @@ async function undecidedRun({ open, gate, openGate, prompts }: World): Promise<v
   check("that chat continues in the same process", prompts("agent-undecided") === 2);
 }
 
+async function olderRun({ open, gate, openGate }: World): Promise<void> {
+  const before = await open();
+  const first = await before.start("codex", "agent-older", "thread-older");
+  send(first, codexTurn("thread-older", "m-older", [{ say: "older" }, { gate: gate("never") }], 1));
+  await first.lines.until("older");
+  const second = await before.start("codex", "agent-older", "thread-newer");
+  const steps = [{ say: "newer" }, { gate: gate("newer") }, { say: "newer end" }];
+  send(second, codexTurn("thread-newer", "m-newer", steps, 2));
+  await second.lines.until("newer");
+  before.crash();
+  const home = await open();
+  await outlook(home, "thread-newer", "m-newer");
+  home.service.continueRun(["m-newer"]);
+  const next = await home.start("codex", "agent-older", "thread-newer");
+  send(next, codexTurn("thread-newer", "m-newer", steps, 3));
+  openGate("newer");
+  await next.lines.until("newer end");
+  check(
+    "an older run of the same agent ends when home continues another",
+    await hasEnded(open, "thread-older", "m-older"),
+  );
+}
+
 async function oldFiles({ open, gate, runnerRoot, restartRunner }: World): Promise<void> {
   const home = await open();
   const started = await home.start("codex", "agent-files", "thread-files");
@@ -792,6 +815,7 @@ const scenarios = {
   lateStartAnswer,
   claimStops,
   undecidedRun,
+  olderRun,
   oldFiles,
   claimAnswerLost,
   claudeSteers,

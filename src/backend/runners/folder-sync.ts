@@ -167,8 +167,9 @@ export class FolderSync {
       modes,
     };
     const total = plan.steps.length + plan.repositories.reduce((sum, { steps }) => sum + steps.length, 0);
-    const run = (step: SyncStep) =>
-      this.#apply(step, runner, state).pipe(
+    const run = (step: SyncStep, resumed = false) =>
+      (resumed ? this.#keepLocalChange(step, runner, base) : Effect.succeed(step)).pipe(
+        Effect.flatMap((kept) => this.#apply(kept, runner, state)),
         Effect.catch((failure) => {
           if (!concernsOneFile(failure.cause)) return Effect.fail(failure);
           counts.unfinished += 1;
@@ -192,14 +193,14 @@ export class FolderSync {
       const removes = plan.steps.filter((step) => step.kind === "remove");
       const copies = plan.steps.filter((step) => step.kind !== "remove");
       for (const steps of [removes, copies])
-        yield* Effect.forEach(steps, run, { concurrency: COPIES_AT_ONCE, discard: true });
+        yield* Effect.forEach(steps, (step) => run(step), { concurrency: COPIES_AT_ONCE, discard: true });
       for (const repository of plan.repositories) {
         unfinished.set(repository.path, repository.direction);
         yield* this.#save(loaded.writePath, next, unfinished);
         const before = counts.unfinished;
         for (const step of repository.steps) {
           if (counts.unfinished > before && !copiesGitObject(step)) continue;
-          yield* run(repository.resumed ? yield* this.#keepLocalChange(step, runner, base) : step);
+          yield* run(step, repository.resumed);
         }
         if (counts.unfinished === before) unfinished.delete(repository.path);
       }

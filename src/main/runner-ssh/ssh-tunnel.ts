@@ -19,6 +19,7 @@ const LOST_HEARTBEATS = 2;
 const RETRY_FIRST_MS = 1_000;
 const RETRY_MAX_MS = 60_000;
 const STABLE_MS = 30_000;
+const HOLD_COMMAND = "cat || findstr x";
 const ERRORS_KEPT = 16_000;
 
 export interface SshDoor {
@@ -61,6 +62,10 @@ function reservePort(): Effect.Effect<number, RunnerFailure> {
         });
       }),
   );
+}
+
+function lostPort(errors: string, port: number): boolean {
+  return new RegExp(`(?:\\]:|port:? )${port}\\b`, "u").test(errors);
 }
 
 function accepts(port: number): Promise<boolean> {
@@ -204,13 +209,7 @@ export class SshTunnel {
     let errors = "";
     const child = yield* Effect.acquireRelease(
       Effect.sync(() =>
-        launch(
-          sshArguments(
-            target,
-            ["ExitOnForwardFailure=yes", `LocalForward=127.0.0.1:${port} 127.0.0.1:${door.port}`],
-            ["cat"],
-          ),
-        ),
+        launch(sshArguments(target, [`LocalForward=127.0.0.1:${port} 127.0.0.1:${door.port}`], [HOLD_COMMAND])),
       ),
       (started) => Effect.sync(() => endSsh(started)),
     );
@@ -233,8 +232,10 @@ export class SshTunnel {
     const serve = Effect.gen({ self: this }, function* () {
       const hello = Effect.promise(() => sayHello(port, homeId, door));
       const forwardBy = Date.now() + FORWARD_LIMIT_MS;
-      while (!(yield* Effect.promise(() => accepts(port))) && Date.now() < forwardBy)
+      while (!(yield* Effect.promise(() => accepts(port))) && Date.now() < forwardBy) {
+        if (lostPort(errors, port)) return yield* sshFailed(sshProblem(target, errors));
         yield* Effect.sleep(READY_POLL_MS);
+      }
       const readyBy = Date.now() + (this.#options.readyLimitMs ?? READY_LIMIT_MS);
       let answer = yield* hello;
       while (answer.state === "silent" && Date.now() < readyBy) {

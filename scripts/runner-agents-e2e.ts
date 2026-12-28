@@ -352,6 +352,12 @@ async function runnerChat(): Promise<void> {
   const requests = (method: string) => world.log().filter((entry) => entry.method === method);
   await send(agents, agent.id, "STEP:none");
   await waitForIdle(agents, agent.id);
+  const homePid = world.log().find((entry) => entry.cwd && !entry.cwd.includes("/Runner/"))?.pid;
+  check(
+    "a chat that moves to a runner closes its session at home",
+    requests("thread/unsubscribe").some((entry) => entry.pid === homePid),
+    requests("thread/unsubscribe"),
+  );
   const sessions = requests("thread/start").length;
   await send(agents, agent.id, "STEP:none");
   await waitForIdle(agents, agent.id);

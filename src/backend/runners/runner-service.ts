@@ -228,7 +228,7 @@ export class RunnerService {
         sameKey.find((run) => run.messages.some((message) => this.#continued.has(message))) ??
         sameKey.find((run) => run.messages.some(this.#awaitsDecision)) ??
         null;
-      for (const run of sameKey) if (run !== attachTo) this.#take(run);
+      for (const run of sameKey) if (run !== attachTo) this.#endWaiting(run);
       if (attachTo) this.#claiming.add(attachTo.processId);
       const files = new TurnFiles({
         provider,

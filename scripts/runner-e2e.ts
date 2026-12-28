@@ -370,6 +370,33 @@ check(
   JSON.parse(hello.settings).allow[0] === `${workspace}/**`,
   hello.settings,
 );
+const launchFolders = () => readdirSync(join(remoteRoot, ".launch"));
+const foldersBefore = launchFolders().length;
+const badStart = await run(
+  Effect.result(
+    computers.request(
+      RUNNER_ID,
+      "/v1/runner/process/start",
+      {
+        homeId: store.homeId,
+        homeRun: "other",
+        processId: randomUUID(),
+        provider: "claude",
+        key: null,
+        args: ["--settings", "{not json"],
+        files: [],
+        cwd: null,
+        env: {},
+      },
+      (value) => value,
+    ),
+  ),
+);
+check(
+  "a start that fails leaves no files on the runner",
+  badStart._tag === "Failure" && launchFolders().length === foldersBefore,
+  launchFolders(),
+);
 const received = JSON.parse(read(remoteWorkspace, "received.json") ?? "{}");
 check(
   "the runner process gets the paths of the runner",
@@ -710,6 +737,38 @@ letFirstSync();
 await Promise.all([firstSync, secondSync]);
 link.before = null;
 check("a copy looks for other work only when its turn comes", !early && askedEarly);
+
+for (const name of ["aa-repo", "zz-repo"]) {
+  write(workspace, `${name}/.git/HEAD`, "ref: main");
+  write(workspace, `${name}/.git/config`, "first");
+}
+await sync();
+for (const name of ["1", "2", "3", "4"]) write(workspace, `aa-repo/.git/objects/${name}`, name);
+write(workspace, "aa-repo/.git/config", "home");
+let sentObjects = 0;
+link.before = async (path) => {
+  if (!path.endsWith("/files/write")) return;
+  sentObjects += 1;
+  if (sentObjects > 2) throw new Error("The link is lost.");
+};
+await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
+write(remoteWorkspace, "aa-repo/.git/config", "runner");
+write(workspace, "zz-repo/.git/config", "later");
+link.before = async (path) => {
+  if (path.endsWith("/files/remove")) throw new RunnerRefused("The file is open.");
+};
+const resumed = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, ALL)));
+link.before = null;
+check(
+  "a file that cannot be replaced in a resumed repository does not stop the next repository",
+  resumed._tag === "Success" && read(remoteWorkspace, "zz-repo/.git/config") === "later",
+  resumed,
+);
+await sync();
+check(
+  "the resumed repository ends later",
+  read(remoteWorkspace, "aa-repo/.git/config") === "home" && read(remoteWorkspace, "aa-repo/.git/objects/4") === "4",
+);
 
 write(workspace, "asked.txt", "asked");
 link.before = async (path, body) => {

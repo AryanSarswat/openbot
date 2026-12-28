@@ -6442,6 +6442,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       agentId,
       ...(laneId === null ? {} : { lane: laneId }),
     });
+    yield* this.#settleLane(lane);
+  });
+
+  readonly #settleLane = Effect.fn("AgentService.settleLane")(function* (this: AgentService, lane: DeliveryLane) {
+    const { agentId, laneId } = lane;
     const reportFailure = (failure: { readonly cause: unknown }) =>
       Effect.sync(() => this.#emitError("delivery_reconcile_failed", failure.cause, agentId));
     yield* this.#boot.reconcileUnresolvedDeliveries({ lane }).pipe(Effect.catch(reportFailure));
@@ -10031,25 +10036,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       yield* Effect.raceFirst(Effect.sleep(RUNNER_CHECK_MS), runners.anyRecovered());
       if (this.#stopping) return;
       if (this.#providers.isBlocked()) this.#drain.scheduleDrains(this.#store.list().map((agent) => agent.id));
-      for (const lane of this.#providersSettled() ? this.#boot.lanesAwaitingRunner() : []) {
-        yield* this.#boot
-          .reconcileUnresolvedDeliveries({ lane })
-          .pipe(
-            Effect.catch((failure) =>
-              Effect.sync(() => this.#emitError("delivery_reconcile_failed", failure.cause, lane.agentId)),
-            ),
-          );
-        if (this.#boot.hasUnfinishedRecovery(lane)) continue;
-        if (lane.laneId !== null)
-          yield* this.channels
-            .settleAgentDeliveries(lane.agentId)
-            .pipe(
-              Effect.catch((failure) =>
-                Effect.sync(() => this.#emitError("delivery_reconcile_failed", failure.cause, lane.agentId)),
-              ),
-            );
-        this.#drain.scheduleDrain(lane.agentId);
-      }
+      for (const lane of this.#providersSettled() ? this.#boot.lanesAwaitingRunner() : [])
+        yield* this.#settleLane(lane);
       if (checks % RUNNER_CLEANUP_CHECKS === 0) this.endUnwantedRuns();
     }
   });

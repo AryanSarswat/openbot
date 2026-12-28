@@ -917,10 +917,13 @@ export class ThreadLifecycle {
       );
       if (Result.isSuccess(handoff)) this.#pendingHandoffs.set(session.externalSessionId, handoff.success);
       else if (!missingSessionFile(handoff.failure.cause)) return yield* handoff.failure;
-      const replaceSession = (reason: "configuration-change" | "held-session") =>
+      const replaceSession = (
+        reason: "configuration-change" | "held-session",
+        holder: AgentClient | undefined = client,
+      ) =>
         Effect.gen({ self: this }, function* () {
           const replacement = yield* this.startProviderThread(currentAgent, client, publicThreadId, reason);
-          yield* this.#releaseProviderSession(session.externalSessionId, client);
+          yield* this.#releaseProviderSession(session.externalSessionId, holder);
           yield* threadStep(() => {
             this.#forgetSession(session.externalSessionId);
             this.#hooks.logRecovery(currentAgent.id, client.provider, "replaced");
@@ -929,7 +932,8 @@ export class ThreadLifecycle {
         });
       if ((this.#hooks.sessionRunner?.(session.externalSessionId) ?? null) !== (currentAgent.runnerId ?? null)) {
         this.#compaction.forgetThread(session.externalSessionId);
-        return yield* replaceSession("configuration-change");
+        const holder = this.#conversation.openClientFor(session.externalSessionId);
+        return yield* replaceSession("configuration-change", holder ?? client);
       }
       if (
         this.#hooks.continuesSession?.(session.externalSessionId) !== true &&

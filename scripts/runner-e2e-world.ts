@@ -322,11 +322,12 @@ export async function runnerWorld(
 }
 
 export function report(name: string): never {
-  mkdirSync(OUT, { recursive: true });
+  const out = join(OUT, name);
+  mkdirSync(out, { recursive: true });
   const failed = checks.filter(({ passed }) => !passed);
-  writeFileSync(join(OUT, `${name}.json`), `${JSON.stringify({ passed: failed.length === 0, checks }, null, 2)}\n`);
+  writeFileSync(join(out, "report.json"), `${JSON.stringify({ passed: failed.length === 0, checks }, null, 2)}\n`);
   for (const { name: missed, detail } of failed) process.stdout.write(`${missed}: ${JSON.stringify(detail ?? null)}\n`);
   process.stdout.write(`${checks.length - failed.length}/${checks.length} checks passed\n`);
-  finishChecks(OUT, checks, failed.length === 0);
+  finishChecks(out, checks, failed.length === 0);
   process.exit(0);
 }

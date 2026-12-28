@@ -2531,7 +2531,9 @@ export class DrainScheduler {
 
   readonly #retryReplyStart = Effect.fn("DrainScheduler.retryReplyStart")(
     function* (this: DrainScheduler, deliveryId: string, agentId: string, provider: AgentProvider) {
-      if (this.#mailbox.unreadReply(deliveryId) && this.#store.providerOf(agentId) === provider)
+      const lane = this.#mailbox.laneIdForDelivery(deliveryId);
+      const onRunner = this.laneOnRunner(agentId, lane);
+      if (!onRunner && this.#mailbox.unreadReply(deliveryId) && this.#store.providerOf(agentId) === provider)
         yield* this.#providers.refreshProvider(provider).pipe(Effect.ignore);
       if (this.#hooks.isStopping()) return;
       const reply = this.#mailbox.unreadReply(deliveryId);
@@ -2542,10 +2544,9 @@ export class DrainScheduler {
         yield* this.#giveUpStart(deliveryId, agentId);
         return;
       }
-      const available = this.#providers
-        .status()
-        .providers?.some((row) => row.id === agent.provider && row.state === "available");
-      const lane = this.#mailbox.laneIdForDelivery(deliveryId);
+      const available =
+        onRunner ||
+        this.#providers.status().providers?.some((row) => row.id === agent.provider && row.state === "available");
       const chatBusy =
         this.#mailbox.laneActive(agentId, lane) || this.#mailbox.laneQueuedIds(agentId, lane, true).length > 0;
       if (chatBusy || !available) {
@@ -2622,6 +2623,10 @@ export class DrainScheduler {
     const agent = this.#runAgent({ agentId, taskId: this.#mailbox.taskIdForDelivery(deliveryId) });
     if (!agent || agent.provider !== provider) {
       this.#startRetry.forget(deliveryId);
+      this.scheduleDrain(agentId);
+      return;
+    }
+    if (agent.runnerId) {
       this.scheduleDrain(agentId);
       return;
     }
