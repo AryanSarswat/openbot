@@ -36,6 +36,7 @@ import { ScreenAssistantDesktop } from "./screen-assistant-desktop";
 import { publicFailure } from "./screen-assistant-failure";
 import type { ScreenFrameHistory } from "./screen-assistant-frames";
 import { observeInk, safeReplyPreview } from "./screen-assistant-ink-stream";
+import type { InspectRegion } from "./screen-assistant-plan";
 
 export interface AssistantPanel {
   workspace: GlideWorkspace;
@@ -68,26 +69,40 @@ const logger = createOpenBotLogger("screen-assistant");
 const REPLY_CLOSE_MS = 400;
 const CURSOR_REST_MS = 2_000;
 
-function encodeDisplay(image: ScreenAskImage, history: ScreenFrameHistory) {
-  const { bgra, width, height } = history.appendTo(image);
+function encodeDisplay(image: ScreenAskImage, history: ScreenFrameHistory, region?: InspectRegion) {
+  const frame = region ? image : history.appendTo(image);
+  const { bgra, width, height } = frame;
   try {
-    const source = nativeImage.createFromBitmap(Buffer.from(bgra.buffer, bgra.byteOffset, bgra.byteLength), {
+    let source = nativeImage.createFromBitmap(Buffer.from(bgra.buffer, bgra.byteOffset, bgra.byteLength), {
       width,
       height,
     });
+    let logicalHeight = image.height;
+    let totalHeight = height;
+    if (region) {
+      const left = Math.max(0, Math.min(width - 1, Math.floor((region.x * width) / 1000)));
+      const top = Math.max(0, Math.min(height - 1, Math.floor((region.y * height) / 1000)));
+      const right = Math.max(left + 1, Math.min(width, Math.ceil((region.x2 * width) / 1000)));
+      const bottom = Math.max(top + 1, Math.min(height, Math.ceil((region.y2 * height) / 1000)));
+      source = source.crop({ x: left, y: top, width: right - left, height: bottom - top });
+      logicalHeight = bottom - top;
+      totalHeight = logicalHeight;
+    }
+    const sourceSize = source.getSize();
     for (const [limit, quality] of [
       [1440, 75],
       [1280, 56],
       [960, 42],
     ] as const) {
-      const resize = width > height ? { width: limit } : { height: limit };
-      const scaled = Math.max(width, height) > limit ? source.resize({ ...resize, quality: "good" }) : source;
+      const resize = sourceSize.width > sourceSize.height ? { width: limit } : { height: limit };
+      const scaled =
+        Math.max(sourceSize.width, sourceSize.height) > limit ? source.resize({ ...resize, quality: "good" }) : source;
       const bytes = scaled.toJPEG(quality);
       if (bytes.length > 0 && bytes.length * 4 <= SCREEN_ASSISTANT_IMAGE_LIMIT * 3) {
         const size = scaled.getSize();
         return {
           jpeg: bytes.toString("base64"),
-          size: { width: size.width, height: Math.round((size.height * image.height) / height) },
+          size: { width: size.width, height: Math.round((size.height * logicalHeight) / totalHeight) },
         };
       }
     }
@@ -232,8 +247,8 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
         })
         .pipe(Effect.ignore);
     },
-    step: (prompt, image, drawing) => {
-      const input = { prompt, ...(image ? { image } : {}), ...modelChoice };
+    step: (prompt, image, drawing, taskId) => {
+      const input = { prompt, ...(image ? { image } : {}), ...(taskId ? { taskId } : {}), ...modelChoice };
       if (serverId === LOCAL_SERVER_ID)
         return options.service
           .screenAssistantStep(input, drawing ? observeInk(drawing) : undefined)
@@ -249,10 +264,10 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
             timeoutMs: 5_000,
           })
           .pipe(Effect.ignore, Effect.forkDetach({ startImmediately: true }));
-      if (drawing && (drawing.show || drawing.edits || drawing.reply)) {
-        const { size, display, show, edits } = drawing;
+      if (drawing && (drawing.show || drawing.edits || drawing.actions || drawing.reply)) {
+        const { size, display, region, show, edits, actions } = drawing;
         const receive = observeInk({ size: { width: 1000, height: 1000 }, show });
-        const receiveEdits = observeInk({ size, display, edits });
+        const receiveEdits = observeInk({ size, display, region, edits, actions });
         let sequence = 0;
         const onInk = (source: string, event: ScreenAssistantPreviewEvent) => {
           if (source !== serverId || event.requestId !== requestId || event.sequence <= sequence) return;

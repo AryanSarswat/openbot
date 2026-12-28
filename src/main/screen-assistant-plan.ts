@@ -8,6 +8,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isValueArray } from "@openbot/contracts/runtime-values";
 import {
+  GLIDE_STATE_MARKER,
   SCREEN_ASSISTANT_EDIT_LIMIT,
   SCREEN_ASSISTANT_PROMPT_LIMIT,
 } from "@openbot/contracts/team-protocol/screen-assistant-v1";
@@ -92,6 +93,7 @@ const Action = Schema.Union([
     path: Schema.Array(singleLine(100)).check(Schema.isBetweenLength(2, 6)),
   }),
   Schema.Struct({ kind: Schema.Literal("frame"), ...point, ...end }),
+  Schema.Struct({ kind: Schema.Literal("inspect"), ...point, ...end }),
   Schema.Struct({ kind: Schema.Literal("wait"), ms: integer(30, 3000) }),
 ]);
 
@@ -248,16 +250,93 @@ function summaryBesideEdits(plan: DynamicRecord): DynamicRecord {
   return summary === undefined ? plan : { ...plan, summary, edits };
 }
 
-function normalizedPlan(data: unknown, size: AssistantImageSize) {
+function expandedAction(action: unknown) {
+  if (!isValueArray(action)) return action;
+  const [kind, a, b, c, d, e] = action;
+  switch (kind) {
+    case "click":
+      if (action.length === 3) return { kind, x: a, y: b };
+      if (action.length === 4)
+        return typeof c === "number" ? { kind, x: a, y: b, count: c } : { kind, x: a, y: b, button: c };
+      if (action.length === 5) return { kind, x: a, y: b, button: c, count: d };
+      return null;
+    case "type":
+      return action.length === 2 ? { kind, text: a } : null;
+    case "key":
+      if (action.length === 2) return { kind, name: a };
+      if (action.length === 3) return { kind, name: a, modifiers: b };
+      return null;
+    case "scroll":
+      return action.length === 5 ? { kind, x: a, y: b, direction: c, amount: d } : null;
+    case "drag":
+      if (action.length === 5) return { kind, x: a, y: b, x2: c, y2: d };
+      if (action.length === 6) return { kind, x: a, y: b, x2: c, y2: d, ms: e };
+      return null;
+    case "launch":
+    case "focus":
+      return action.length === 2 ? { kind, app: a } : null;
+    case "open":
+      return action.length === 2 ? { kind, url: a } : null;
+    case "menu":
+      return action.length === 2 ? { kind, path: a } : null;
+    case "frame":
+    case "inspect":
+      return action.length === 5 ? { kind, x: a, y: b, x2: c, y2: d } : null;
+    case "wait":
+      return action.length === 2 ? { kind, ms: a } : null;
+    default:
+      return null;
+  }
+}
+
+export interface InspectRegion {
+  x: number;
+  y: number;
+  x2: number;
+  y2: number;
+}
+
+function mapRegionPoint(value: unknown, size: AssistantImageSize, region: InspectRegion) {
+  if (!isDynamicRecord(value)) return value;
+  const spanX = region.x2 - region.x;
+  const spanY = region.y2 - region.y;
+  const mapX = (point: unknown) =>
+    typeof point === "number" ? Math.round((region.x + (point / size.width) * spanX) * 1000) / 1000 : point;
+  const mapY = (point: unknown) =>
+    typeof point === "number" ? Math.round((region.y + (point / size.height) * spanY) * 1000) / 1000 : point;
+  return {
+    ...value,
+    ...("x" in value ? { x: mapX(value.x) } : {}),
+    ...("y" in value ? { y: mapY(value.y) } : {}),
+    ...("x2" in value ? { x2: mapX(value.x2) } : {}),
+    ...("y2" in value ? { y2: mapY(value.y2) } : {}),
+    ...(isValueArray(value.points)
+      ? {
+          points: value.points.map((pair) =>
+            isValueArray(pair) && pair.length === 2 ? [mapX(pair[0]), mapY(pair[1])] : pair,
+          ),
+        }
+      : {}),
+  };
+}
+
+function normalizedPlan(data: unknown, size: AssistantImageSize, region?: InspectRegion) {
   const { width, height } = size;
   if (!isDynamicRecord(data)) return null;
-  const normalize = (item: unknown) => convertPoint(item, 1000 / width, 1000 / height);
+  const normalize = (item: unknown) =>
+    region ? mapRegionPoint(item, size, region) : convertPoint(item, 1000 / width, 1000 / height);
   const normalizeAction = (item: unknown) => {
-    if (isDynamicRecord(item) && item.kind === "key" && isValueArray(item.modifiers) && !item.modifiers.length) {
-      const { modifiers, ...key } = item;
+    const expanded = expandedAction(item);
+    if (
+      isDynamicRecord(expanded) &&
+      expanded.kind === "key" &&
+      isValueArray(expanded.modifiers) &&
+      !expanded.modifiers.length
+    ) {
+      const { modifiers, ...key } = expanded;
       return key;
     }
-    return normalize(item);
+    return normalize(expanded);
   };
   const { actions, marks, edits, check, replyPosition, ...rest } = summaryBesideEdits(data);
   if (marks !== undefined && !isValueArray(marks)) return null;
@@ -290,6 +369,7 @@ export function assistantPlan(
   expected: number | "point" = 0,
   positions?: readonly ButtonPosition[],
   display: AssistantImageSize = size,
+  region?: InspectRegion,
 ): AssistantPlan | null {
   let data: unknown;
   try {
@@ -341,8 +421,22 @@ export function assistantPlan(
     }
     data = { mode, actions, summary };
   }
-  const plan: AssistantPlan | null = Option.getOrNull(decodePlan(normalizedPlan(data, size)));
+  const plan: AssistantPlan | null = Option.getOrNull(decodePlan(normalizedPlan(data, size, region)));
   if (!plan) return null;
+  if (plan.actions?.some((action) => action.kind === "inspect")) {
+    const inspect = plan.actions[0];
+    if (
+      expected ||
+      plan.actions.length !== 1 ||
+      plan.mode !== "continue" ||
+      plan.repeat ||
+      plan.check ||
+      inspect?.kind !== "inspect" ||
+      inspect.x2 <= inspect.x ||
+      inspect.y2 <= inspect.y
+    )
+      return null;
+  }
   if (plan.check) {
     const { x, y, x2, y2 } = plan.check;
     if (
@@ -371,7 +465,7 @@ export function assistantPlan(
   if (plan.mode === "confirm" && (!plan.summary || plan.actions?.length !== 1)) return null;
   if ((plan.mode === "ask" || plan.mode === "ignore") && plan.actions) return null;
   if (plan.mode === "ask" && !plan.reply) return null;
-  if (plan.actions && !plan.summary) return null;
+  if (plan.actions && !plan.summary && !(plan.actions.length === 1 && plan.actions[0]?.kind === "inspect")) return null;
   if (plan.repeat && (plan.actions?.length !== 1 || plan.mode === "confirm" || !repeatable(plan.actions[0])))
     return null;
   if (expected === "point") {
@@ -438,6 +532,7 @@ function commits(action: AssistantAction): boolean {
     case "launch":
     case "wait":
     case "frame":
+    case "inspect":
       return false;
     case "type":
       return action.text.includes("\n");
@@ -703,7 +798,7 @@ const actions = [
   "For a turn-based paper game, such as tic-tac-toe, play in the drawing editor in front with edits, else on the overlay with marks. When the user starts or restarts a game, draw a new board even if memory has an old one. Draw the board first, with clear space around it. Keep the game in memory: the board bounds and each cell in pixels, the content of each cell, your symbol and whose turn it is. Read drawn moves from the latest picture. When the user names a cell, draw their move for them. Then make your own move in the same batch: win if you can, else block a win of the user, else take the center, a free corner, then a side. Draw X as two crossing lines and O as an ellipse, inside the cell with a margin of one fifth of the cell. Check for a win or a full board after each move and say the result. Then use done with a short reply that asks for the next move. Never choose a move for the user. A game in memory does not make each request a move. A request that names no cell and is not about the game is a new task: do it, keep the game in memory and do not ask for a move.",
   "For actions with a predictable local effect you can include check:{x,y,x2,y2} around the small region expected to change in the same window. Use continue if the result determines the next step or you need to verify meaning or details. An input or pixel change alone does not establish success. Do not repeat uncertain input. Stop and ask if progress is unclear. Use done for direct inputs or a verified result.",
   "Batch independent inputs on the same visible window in one actions array, in execution order. Use this for multiple visible targets, a field click and typing, or key sequences. Inputs run back to back. Use continue and observe a fresh screen before any step that depends on a change, navigation, a new dialog or a new target. Never guess later coordinates. Do not batch consequential actions.",
-  'With control available you may return 1..12 safe actions. Act inside the actual app for edits. For input inside another app, launch or focus it in a separate step and observe. This does not apply to open. Never ask the user to focus an app. Shapes: {kind:"launch"|"focus",app:"Application name"}, {kind:"open",url:"https://..."}, {kind:"click",x,y,count?:1..3,button?:"left"|"right",modifier?}, {kind:"drag",x,y,x2,y2,ms?:40..2000,modifier?}, {kind:"scroll",x,y,direction:"up"|"down"|"left"|"right",amount:1..50}, {kind:"key",name:"return"|"tab"|"escape"|"space"|"delete"|"up"|"down"|"left"|"right"|one lowercase letter or digit, modifiers?:array of "cmd"|"ctrl"|"shift"|"option"|"alt"|"win"}, {kind:"type",text:"literal text up to 1200 chars"}, {kind:"menu",path:["File","Save"]}, {kind:"frame",x,y,x2,y2}, {kind:"wait",ms:30..3000}. For precise timed actions a single arrow key or repeat-transform shortcut (cmd+d or ctrl+d) may have top-level repeat:{count:2..300,intervalMs:100..10000}. Use the requested pace. Work on one visible app per step. If control is unavailable, do not issue actions; explain what is needed if relevant.',
+  'With control available you may return 1..12 safe actions. Act inside the actual app for edits. For input inside another app, launch or focus it in a separate step and observe. This does not apply to open. Never ask the user to focus an app. Write actions before summary so safe steps start while you stream. You may use compact arrays or objects: ["click",x,y] or {kind:"click",x,y,count?:1..3,button?:"left"|"right",modifier?}, ["type","text"] or {kind:"type",text:"literal text up to 1200 chars"}, ["key","return"] or ["key","t",["cmd"]] or {kind:"key",name:"return"|"tab"|"escape"|"space"|"delete"|"up"|"down"|"left"|"right"|one lowercase letter or digit,modifiers?:array of "cmd"|"ctrl"|"shift"|"option"|"alt"|"win"}, ["scroll",x,y,"down",3] or {kind:"scroll",x,y,direction:"up"|"down"|"left"|"right",amount:1..50}, ["drag",x,y,x2,y2] or {kind:"drag",x,y,x2,y2,ms?:40..2000,modifier?}, ["launch"|"focus","App name"], ["open","https://..."], ["menu",["File","Save"]], ["frame",x,y,x2,y2], ["wait",300]. To read tiny text, small icons or dense UI clearly before acting, return mode "continue" with one action ["inspect",x,y,x2,y2] (in current canvas pixels); the next frame will show that region at 1:1 native detail. For precise timed actions a single arrow key or repeat-transform shortcut (cmd+d or ctrl+d) may have top-level repeat:{count:2..300,intervalMs:100..10000}. Use the requested pace. Work on one visible app per step. If control is unavailable, do not issue actions; explain what is needed if relevant.',
 ].join("\n");
 
 export interface AssistantRequest {
@@ -715,6 +810,8 @@ export interface AssistantContext {
   request: string;
   source: AssistantRequest["source"];
   canvas?: AssistantImageSize;
+  zoomed?: boolean;
+  elapsedMs?: number;
   letterWidth?: number;
   earlier?: number[];
   update: string | null;
@@ -927,10 +1024,10 @@ export function assistantPrompt(
   const state = {
     ...context,
     canvas,
-    date: new Date().toString(),
     platform: process.platform,
     title,
     reply: reply && { text: reply.text, color: reply.color, size: reply.size },
+    date: new Date().toISOString().slice(0, 16),
   };
   if (context.control && context.linkBrowser) {
     return redactSecrets(
@@ -953,7 +1050,16 @@ export function assistantPrompt(
   const pointerRule = context.userPointer ? `${USER_POINTER_RULE}\n` : "";
   const spokenRule = context.source === "voice" ? `${VOICE_RULE}\n${stutterRule(context.request)}` : "";
   const followUpRule = context.recent.length ? `${FOLLOW_UP_RULE}\n` : "";
-  const prefix = `${instructions}\n${history}${access}\n${pointerRule}${spokenRule}${followUpRule}Current session. Use update if present to steer or replace the request. The user can say update while you still work. For background speech, a broken phrase or words not meant for you, set update:"ignored" and decide the request as if update is absent. If it adds to or changes the request, set update:"added" and do both parts. If it is a new request or a correction, set update:"replaced" and do only that. For simple questions, reply in at most 12 words. Lead with the answer.\n`;
+  const zoomedRule = context.zoomed
+    ? "This image is a 1:1 zoomed crop of the region you requested with inspect. Give all x,y,x2,y2 coordinates in this cropped image's canvas pixels; Glide maps them back to the display automatically.\n"
+    : "";
+  const elapsedRule =
+    context.elapsedMs !== undefined
+      ? "elapsedMs is milliseconds since your last input finished. If a slow app transition is still loading, wait instead of clicking or typing again.\n"
+      : "";
+  const staticPrefix = `${instructions}\n${access}\nCurrent session. Use update if present to steer or replace the request. The user can say update while you still work. For background speech, a broken phrase or words not meant for you, set update:"ignored" and decide the request as if update is absent. If it adds to or changes the request, set update:"added" and do both parts. If it is a new request or a correction, set update:"replaced" and do only that. For simple questions, reply in at most 12 words. Lead with the answer.`;
+  const dynamicRules = `${history}${zoomedRule}${elapsedRule}${pointerRule}${spokenRule}${followUpRule}`;
+  const prefix = `${staticPrefix}${GLIDE_STATE_MARKER}${dynamicRules}`;
   const prompt = (items: readonly unknown[], turns = context.recent) =>
     redactSecrets(
       prefix +

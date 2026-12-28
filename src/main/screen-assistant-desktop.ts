@@ -764,6 +764,7 @@ export class ScreenAssistantDesktop {
     const scrollSize = shortcut && action.kind === "scroll" ? this.#scrollSize : null;
     this.#scrollSize = null;
     if (action.kind === "wait") return yield* Effect.sleep(action.ms);
+    if (action.kind === "inspect") return;
     if (action.kind === "launch" || action.kind === "focus")
       return yield* this.#activate(action.app, action.kind === "launch");
     if (action.kind === "open") {

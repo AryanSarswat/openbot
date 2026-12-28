@@ -41,7 +41,7 @@ import {
   type ScreenButton,
 } from "./screen-assistant-buttons";
 import { editPlaces, editSamples, missingEdits, undrawnEdits } from "./screen-assistant-canvas";
-import { consequentialButton } from "./screen-assistant-consequence";
+import { consequentialButton, consequentialRequest } from "./screen-assistant-consequence";
 import {
   type AssistantTarget,
   DriverRefusal,
@@ -59,6 +59,7 @@ import {
   TextFieldLeft,
   type WindowRaise,
 } from "./screen-assistant-desktop";
+import { EarlyActions, safeEarlyAction } from "./screen-assistant-early-actions";
 import { type DrawingItem, EarlyDrawing } from "./screen-assistant-early-drawing";
 import { publicFailure } from "./screen-assistant-failure";
 import {
@@ -95,6 +96,7 @@ import {
   directClickCount,
   finalStep,
   groupClicks,
+  type InspectRegion,
   needsAssistantConfirmation,
   overlayCue,
   plainClick,
@@ -159,12 +161,17 @@ export interface ScreenAssistantOptions {
   observe?: () => boolean;
   replyStyle?: ReplyStyle;
   capture: () => Effect.Effect<ScreenAskImage, Error>;
-  encode: (image: ScreenAskImage, history: ScreenFrameHistory) => { jpeg: string; size: AssistantImageSize };
+  encode: (
+    image: ScreenAskImage,
+    history: ScreenFrameHistory,
+    region?: InspectRegion,
+  ) => { jpeg: string; size: AssistantImageSize };
   prepare?: () => Effect.Effect<void>;
   step: (
     prompt: string,
     image: string | undefined,
     drawing?: ScreenInkProgress,
+    taskId?: string,
   ) => Effect.Effect<ScreenAssistantAnswer, Error>;
   preview: (spot: Point | null) => void;
   publish: (view: ScreenAssistantView, prepare?: boolean) => void;
@@ -262,7 +269,11 @@ const WINDOW_RECOVERIES = 2;
 const WINDOW_CHANGED =
   "The screen or the front window changed before Glide finished the last step. Some input of that step may have been sent. Inspect this fresh picture and continue the request. If the right window is not in front, focus its app yourself.";
 const INPUT_REFUSED =
-  "The computer did not accept the last step. Some input of that step may have been sent. Inspect this fresh picture and continue the request with another safe method. Do not repeat input that already had its effect.";
+  "The computer did not accept the last step before sending input, so nothing reached the app. Inspect this fresh picture and continue the request with another safe method.";
+const INPUT_PARTIAL =
+  "The computer stopped mid-step after earlier inputs may have reached the app. Inspect this fresh picture before repeating any action.";
+const INPUT_PARTIAL_TYPED =
+  "The computer stopped mid-step while typing. Some text may already be in the field. Inspect this fresh picture and do not re-type text that already appears.";
 const STEP_TITLE = 56;
 const WINDOW_FOCUS_MS = 700;
 const MIXED_APPROVAL =
@@ -527,6 +538,8 @@ export class ScreenAssistant {
   #updates = "";
   #steer: "closed" | "update" | "replace" = "closed";
   #restarts = 0;
+  #lastActionEndedAt: number | null = null;
+  #sentTyped = false;
   #sourceBeforeUpdate: "voice" | "typed" | null = null;
   #following = false;
   #revision = 0;
@@ -1167,11 +1180,25 @@ export class ScreenAssistant {
           this.#options.desktop.stopped()
         )
           return Effect.fail(error);
-        logger.info("Glide looks again after an interrupted step.", { left, refused });
+        logger.info("Glide looks again after an interrupted step.", {
+          left,
+          refused,
+          sentInputs: this.#sentInputs,
+          sentTyped: this.#sentTyped,
+        });
         this.#target = null;
         this.#previewAt(null);
         this.#observation.invalidate();
-        this.#result = `${refused ? INPUT_REFUSED : WINDOW_CHANGED}${this.#undrawn}`;
+        const detail = refused
+          ? this.#sentInputs > 0
+            ? this.#sentTyped
+              ? INPUT_PARTIAL_TYPED
+              : INPUT_PARTIAL
+            : INPUT_REFUSED
+          : this.#sentInputs > 0 && this.#sentTyped
+            ? `${WINDOW_CHANGED} Some text may already be in the field; do not re-type text that already appears.`
+            : WINDOW_CHANGED;
+        this.#result = `${detail}${this.#undrawn}`;
         return this.#recovered(this.#loop(this.#updates || null, verify), verify, left - 1);
       }),
     );
@@ -1757,6 +1784,55 @@ export class ScreenAssistant {
     }
   });
 
+  readonly #runEarlyActions = Effect.fn("ScreenAssistant.runEarlyActions")(function* (
+    this: ScreenAssistant,
+    early: EarlyActions,
+    target: AssistantTarget,
+    knownButtons: readonly ScreenButton[],
+  ) {
+    let buttons: readonly ScreenButton[] | null = knownButtons.length ? knownButtons : null;
+    for (;;) {
+      const item = yield* early.next();
+      if (!item || early.closed) return;
+      const action = item.plan.actions[item.from];
+      if (!action || !safeEarlyAction(action)) {
+        early.abort();
+        return;
+      }
+      const { desktop, surface } = this.#options;
+      if (
+        !desktop.containsPoints([action], target) ||
+        ((action.kind === "click" || action.kind === "scroll" || action.kind === "drag") &&
+          (!visiblePoint(surface, action) ||
+            (action.kind === "drag" && !visiblePoint(surface, { x: action.x2, y: action.y2 }))))
+      ) {
+        early.abort();
+        return;
+      }
+      let bound: (ScreenButton | undefined)[] = [];
+      if (action.kind === "click") {
+        buttons ??= yield* desktop.buttons(target);
+        const matched = bindButtons(buttons, [action], [], surface.display);
+        const button = matched?.[0];
+        if (!matched || (button && (!visiblePoint(surface, button.center) || consequentialButton(button.name)))) {
+          early.abort();
+          return;
+        }
+        bound = new Array<ScreenButton | undefined>(item.plan.actions.length);
+        bound[item.from] = button;
+      }
+      if (needsAssistantConfirmation({ ...item.plan, actions: [action] }, this.#request, target)) {
+        early.abort();
+        return;
+      }
+      if (!early.started) this.#hidePointer();
+      this.#steer = "closed";
+      early.begin(item);
+      yield* this.#execute(item.plan, target, { buttons: bound, range: item });
+      early.finish(item);
+    }
+  });
+
   readonly #earlyItemFits = Effect.fn("ScreenAssistant.earlyItemFits")(function* (
     this: ScreenAssistant,
     early: EarlyDrawing,
@@ -1932,6 +2008,9 @@ export class ScreenAssistant {
     let repairs = 0;
     let sent: SentInput | null = null;
     let withoutEffect = 0;
+    let inspectRegion: InspectRegion | undefined;
+    const taskId = randomUUID();
+    this.#lastActionEndedAt = null;
     for (let step = 0; step < MAX_STEPS; step++) {
       if (desktop.stopped()) return yield* Effect.fail(stoppedByUser());
       const began = performance.now();
@@ -2026,12 +2105,15 @@ export class ScreenAssistant {
       const image: StepImage | undefined = screen
         ? yield* this.#withFrame((frame): StepImage => {
             if (reference && target) this.#locatePointer(target, frame);
-            const encoded = options.encode(frame, history);
-            history.begin(frame);
+            const encoded = options.encode(frame, history, inspectRegion);
+            if (!inspectRegion) history.begin(frame);
             return {
               ...encoded,
               tiles: control ? screenTiles(frame) : undefined,
-              regions: direct || verify || watching ? undefined : replyRegions(frame, options.surface.display),
+              regions:
+                direct || verify || watching || inspectRegion
+                  ? undefined
+                  : replyRegions(frame, options.surface.display),
               panel: options.surface.panel(),
             };
           })
@@ -2044,13 +2126,14 @@ export class ScreenAssistant {
       if (reference && this.#tracked !== reference) return yield* Effect.fail(windowChanged());
       const selectedMark = reference?.mark;
       const canvas: AssistantImageSize = image?.size ?? overlayCanvas(options.surface.display);
-      const browser =
+      const browser: ReturnType<typeof requestedLinkBrowser> =
         control && (step === 0 || reviewPage) && !update && !this.#result && !this.#userPointer
           ? requestedLinkBrowser(this.#request, this.#pendingRequest?.browser, options.linkBrowser)
           : undefined;
       if (reviewPage && !browser?.answering) return;
-      const checkOpen =
-        !reviewPage && browser?.answering && this.#view.reply && target && !matchesApp(target, browser.name);
+      const checkOpen: boolean = Boolean(
+        !reviewPage && browser?.answering && this.#view.reply && target && !matchesApp(target, browser.name),
+      );
       const current: AssistantContext = {
         request: this.#request,
         source: this.#source,
@@ -2070,6 +2153,10 @@ export class ScreenAssistant {
           ? this.#view
           : { ...this.#view, marks: this.#view.marks.filter((mark) => !this.#privateMarks.has(mark)) },
         canvas,
+        ...(inspectRegion ? { zoomed: true } : {}),
+        ...(step > 0 && this.#lastActionEndedAt !== null
+          ? { elapsedMs: Math.max(0, Math.round(performance.now() - this.#lastActionEndedAt)) }
+          : {}),
         ...(control && {
           letterWidth: Math.round((EDITOR_LETTER_WIDTH * 10 * canvas.width) / options.surface.display.width) / 10,
         }),
@@ -2108,21 +2195,50 @@ export class ScreenAssistant {
       const preparationMs = Math.round(asked - began);
       logger.info("Glide asks the model.", { step, preparationMs, pictureMs });
       const early: EarlyDrawing | null =
-        control && image?.tiles && !clicks && !watching && !update && !direct && !reference && !reviewPage && !checkOpen
+        control &&
+        image?.tiles &&
+        !clicks &&
+        !watching &&
+        !update &&
+        !direct &&
+        !reference &&
+        !reviewPage &&
+        !checkOpen &&
+        !inspectRegion
           ? new EarlyDrawing()
           : null;
       const earlyWork =
         early && target && image?.tiles
           ? yield* this.#drawEarly(early, target, image.tiles).pipe(Effect.result, Effect.forkChild)
           : null;
+      const earlyActions: EarlyActions | null =
+        control &&
+        target &&
+        !clicks &&
+        !watching &&
+        !update &&
+        !direct &&
+        !reference &&
+        !reviewPage &&
+        !checkOpen &&
+        !this.#pendingRequest &&
+        !consequentialRequest(this.#request, false)
+          ? new EarlyActions()
+          : null;
+      const earlyActionsWork =
+        earlyActions && target
+          ? yield* this.#runEarlyActions(earlyActions, target, buttons).pipe(Effect.result, Effect.forkChild)
+          : null;
       const decision = this.#step(
         prompt,
         image?.jpeg,
-        ink || early
+        ink || early || earlyActions
           ? {
               size: canvas,
               display: options.surface.display,
+              region: inspectRegion,
               edits: early ? (offered) => early.offer(offered) : undefined,
+              actions: earlyActions ? (offered) => earlyActions.offer(offered) : undefined,
               show:
                 ink && streamMarks
                   ? (marks) => {
@@ -2145,6 +2261,7 @@ export class ScreenAssistant {
                   : undefined,
             }
           : undefined,
+        taskId,
       );
       const received: Result.Result<ScreenAssistantAnswer, Error> = yield* (
         watching && screen ? Effect.raceFirst(decision, this.#sample(history, false)) : decision
@@ -2153,9 +2270,13 @@ export class ScreenAssistant {
       this.#steer = "closed";
       if (Result.isSuccess(received)) this.#restarts = 0;
       early?.close();
+      earlyActions?.close();
       const drawn = earlyWork ? yield* Fiber.join(earlyWork) : null;
+      const earlyRan = earlyActionsWork ? yield* Fiber.join(earlyActionsWork) : null;
       const started: EarlyDrawing | null = early?.started ? early : null;
-      if (Result.isFailure(received) && (!started || desktop.stopped())) return yield* Effect.fail(received.failure);
+      const streamedActions: EarlyActions | null = earlyActions?.started ? earlyActions : null;
+      if (Result.isFailure(received) && ((!started && !streamedActions) || desktop.stopped()))
+        return yield* Effect.fail(received.failure);
       const answer: ScreenAssistantAnswer | null = Result.isSuccess(received) ? received.success : null;
       const abandoned = ink && this.#ink !== ink;
       this.#ink = null;
@@ -2163,26 +2284,31 @@ export class ScreenAssistant {
         this.#queue.length = 0;
         return;
       }
-      if (abandoned && cleared !== this.#cleared && !started) return;
+      if (abandoned && cleared !== this.#cleared && !started && !streamedActions) return;
       const model = answer?.model ?? this.#view.model;
       if (ink) this.#view = { ...this.#view, model };
       else this.#show({ model });
       let plan: AssistantPlan | null = answer
-        ? assistantPlan(redactSecrets(answer.text), canvas, clicks, positions, options.surface.display)
+        ? assistantPlan(redactSecrets(answer.text), canvas, clicks, positions, options.surface.display, inspectRegion)
         : null;
+      const activeRegion = inspectRegion;
+      inspectRegion = undefined;
       logger.info("Glide planned a step.", {
         step,
+        taskId,
         source: this.#source,
         update: update !== null,
         requestChars: context.request.length,
         screen,
         control,
+        zoomed: Boolean(activeRegion),
         front: target?.appName ?? null,
         model,
         ms: answered,
         preparationMs,
         pictureMs,
         ...(started ? { drawnEarly: started.sent } : {}),
+        ...(streamedActions ? { earlyActions: streamedActions.sent } : {}),
         mode: plan?.mode ?? null,
         actions: plan?.actions?.map((action) => action.kind) ?? [],
         ...(logsRequestText
@@ -2195,6 +2321,21 @@ export class ScreenAssistant {
           : {}),
       });
       if (!plan?.actions) this.#previewAt(null);
+      if (streamedActions) {
+        if (earlyRan && Result.isFailure(earlyRan)) return yield* Effect.fail(earlyRan.failure);
+        if (!streamedActions.continues(plan)) {
+          logger.info("Glide looks again after early streamed actions.", {
+            step,
+            sent: streamedActions.sent,
+            valid: false,
+          });
+          this.#result = `Glide already executed the first ${streamedActions.sent} action(s) while streaming. Inspect this fresh picture before continuing.`;
+          this.#observation.invalidate();
+          history.clear();
+          checkWindow = true;
+          continue;
+        }
+      }
       if (started) {
         const rest = started.continues(plan) ? { plan, from: started.sent, to: plan.actions.length } : null;
         if (rest)
@@ -2306,6 +2447,15 @@ export class ScreenAssistant {
       if (plan.actions && verify) {
         logger.info("Glide dropped input from a final check.", { step });
         return yield* Effect.fail(new Error(sourceText("error.computerUse.limit")));
+      }
+      const inspectAction = plan.actions?.length === 1 && plan.actions[0]?.kind === "inspect" ? plan.actions[0] : null;
+      if (inspectAction) {
+        if (!screen) return yield* Effect.fail(new Error(sourceText("error.computerUse.enable")));
+        inspectRegion = { x: inspectAction.x, y: inspectAction.y, x2: inspectAction.x2, y2: inspectAction.y2 };
+        history.clear();
+        this.#result = "Zoomed into the requested region at 1:1 native detail.";
+        this.#observation.invalidate();
+        continue;
       }
       if (plan.actions && (!control || !desktop.available()))
         return yield* Effect.fail(new Error(sourceText("error.computerUse.enable")));
@@ -2522,14 +2672,33 @@ export class ScreenAssistant {
           tiles,
         };
       }
-      const outcome = yield* this.#execute(plan, target, {
-        prepared: prepared?.success,
-        waiting,
-        buttons: bound,
-        drawing: !!plan.edits,
-        shortcut: !!plan.edits,
-        ...(started ? { range: { from: started.sent, to: planned.length } } : {}),
-      }).pipe(Effect.result);
+      const executedAt = performance.now();
+      const earlyRange = started
+        ? { from: started.sent, to: planned.length }
+        : streamedActions
+          ? { from: streamedActions.sent, to: planned.length }
+          : undefined;
+      const outcome =
+        earlyRange && earlyRange.from >= earlyRange.to
+          ? Result.succeed(true)
+          : yield* this.#execute(plan, target, {
+              prepared: prepared?.success,
+              waiting,
+              buttons: bound,
+              drawing: !!plan.edits,
+              shortcut: !!plan.edits,
+              ...(earlyRange ? { range: earlyRange } : {}),
+            }).pipe(Effect.result);
+      if (Result.isSuccess(outcome) && plan.actions?.length) {
+        const execMs = Math.round(performance.now() - executedAt);
+        logger.info("Glide executed actions.", {
+          step,
+          taskId,
+          execMs,
+          count: planned.length,
+          streamed: streamedActions?.sent ?? started?.sent ?? 0,
+        });
+      }
       if (Result.isFailure(outcome)) {
         if (
           dragUnavailable ||
@@ -2676,6 +2845,7 @@ export class ScreenAssistant {
     const to = range?.to ?? actions.length;
     const batch = actions.slice(from, to);
     this.#sentInputs = from;
+    if (from === 0) this.#sentTyped = false;
     const usesPointer = (action: AssistantAction) =>
       action.kind === "click" || action.kind === "scroll" || action.kind === "drag";
     const repeatedPoint = actions.filter(usesPointer).length > 1;
@@ -2723,6 +2893,7 @@ export class ScreenAssistant {
           this.#queue.shift();
         }
         this.#sentInputs = i * actions.length + index;
+        if (action.kind === "type") this.#sentTyped = true;
         const button = buttons[index];
         if (!visible(action, index)) return yield* Effect.fail(windowChanged());
         if (usesPointer(action)) this.#canvasCursor = drawing;
@@ -2764,6 +2935,7 @@ export class ScreenAssistant {
     }
     this.#pace = null;
     this.#sentInputs = (count - 1) * actions.length + to;
+    if (to > from) this.#lastActionEndedAt = performance.now();
     if (actions.some((action) => action.kind === "launch" || action.kind === "focus")) this.#target = null;
     return true;
   });
@@ -2779,6 +2951,8 @@ export class ScreenAssistant {
     this.#following = false;
     this.#pace = null;
     this.#updates = "";
+    this.#lastActionEndedAt = null;
+    this.#sentTyped = false;
     this.#sentence.drop();
     this.#forgetApproval();
     const running = this.#active;

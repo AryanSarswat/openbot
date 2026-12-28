@@ -39,6 +39,7 @@ const actionChoices = [
   object({ kind: kind("scroll"), ...position, direction: kind("up", "down", "left", "right"), amount: integer }),
   object({ kind: kind("menu"), path: strings }),
   object({ kind: kind("frame"), ...position, ...end }),
+  object({ kind: kind("inspect"), ...position, ...end }),
   object({ kind: kind("wait"), ms: integer }),
 ];
 
@@ -86,7 +87,7 @@ export const SCREEN_ASSISTANT_OUTPUT = object(
     clear: { type: "boolean" },
     marks: { type: "array", items: { anyOf: [drawing, pointer, shortRow] } },
     remove: strings,
-    actions: { type: "array", items: { anyOf: actionChoices } },
+    actions: { type: "array", items: { anyOf: [...actionChoices, shortRow] } },
     clicks: { type: "array", items: integer },
     check: object({ ...position, ...end }),
     summary: string,
@@ -156,6 +157,9 @@ export function screenAssistantPrompt(provider: AgentSummary["provider"], prompt
 const AUTOMATIC_SCREEN_MODELS: readonly Pick<AgentModelOption, "provider" | "id">[] = [
   { provider: "claude", id: "claude-sonnet-5-6" },
   { provider: "codex", id: "gpt-6.1-terra" },
+  { provider: "antigravity", id: "gemini-4-hydrogen" },
+  { provider: "antigravity", id: "gemini-4-carbon" },
+  { provider: "antigravity", id: "gemini-4-neon" },
 ];
 
 export function automaticScreenModel(

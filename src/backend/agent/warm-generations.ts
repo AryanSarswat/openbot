@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import type { AgentModelOption } from "@openbot/contracts/ipc";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
-import { isScreenAssistantProvider } from "@openbot/contracts/team-protocol/screen-assistant-v1";
+import { GLIDE_STATE_MARKER, isScreenAssistantProvider } from "@openbot/contracts/team-protocol/screen-assistant-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { Cause, Deferred, Effect, Fiber, Option } from "effect";
 import type { AgentClient, AgentProvider } from "../agent-client";
@@ -21,6 +22,49 @@ import {
 
 const WARM_IDLE_MS = 5 * 60_000;
 const SCREEN_SETUP_JOIN_MS = 150;
+const MAX_TASK_THREAD_TURNS = 8;
+const GLIDE_DELTA_PREFIX =
+  "Continue the current Glide task with this updated screen and state. Follow the exact same JSON format and safety rules.\n";
+
+interface TaskThread {
+  readonly id: string;
+  readonly taskId: string;
+  readonly modelId: string;
+  readonly effort: string;
+  readonly serviceTier: string | null;
+  readonly prefixHash: string | null;
+  turns: number;
+}
+
+function splitPrompt(prompt: string): { prefixHash: string | null; full: string; delta: string | null } {
+  const index = prompt.indexOf(GLIDE_STATE_MARKER);
+  if (index < 0) return { prefixHash: null, full: prompt, delta: null };
+  const prefix = prompt.slice(0, index);
+  const state = prompt.slice(index + GLIDE_STATE_MARKER.length);
+  return {
+    prefixHash: createHash("sha256").update(prefix).digest("hex"),
+    full: `${prefix}\n${state}`,
+    delta: `${GLIDE_DELTA_PREFIX}${state}`,
+  };
+}
+
+function matchesTaskThread(
+  task: TaskThread | null,
+  taskId: string | undefined,
+  model: AgentModelOption,
+  outputSchema: DynamicRecord | null,
+): task is TaskThread {
+  return (
+    task !== null &&
+    taskId !== undefined &&
+    outputSchema === null &&
+    task.taskId === taskId &&
+    task.modelId === model.id &&
+    task.effort === model.defaultReasoningEffort &&
+    task.serviceTier === (model.fastServiceTier ?? null) &&
+    task.turns < MAX_TASK_THREAD_TURNS
+  );
+}
 
 interface ClientTarget {
   readonly provider: AgentProvider;
@@ -56,6 +100,7 @@ interface WarmClient extends WarmThreadState {
   readonly onNotification: GenerationObserver;
   current?: () => boolean;
   busy: boolean;
+  task: TaskThread | null;
   timer: ReturnType<typeof setTimeout> | null;
   readonly releasing: Set<Fiber.Fiber<void>>;
 }
@@ -68,11 +113,15 @@ function warmClient(owner: AgentClient, client: AgentClient, cwd: string): WarmC
     busy: false,
     stale: false,
     prepared: null,
+    task: null,
     timer: null,
     releasing: new Set(),
     release: (id) => releaseThread(warm, id),
     onNotification: ({ method, params }) => {
-      if (method === "thread/closed" && warm.prepared?.id === getString(params, "threadId")) warm.prepared = null;
+      if (method !== "thread/closed") return;
+      const closedId = getString(params, "threadId");
+      if (warm.prepared?.id === closedId) warm.prepared = null;
+      if (warm.task?.id === closedId) warm.task = null;
     },
   };
   if (client.provider === "codex") client.on("notification", warm.onNotification);
@@ -138,7 +187,9 @@ export class WarmGenerations {
     images: readonly string[] = [],
     outputSchema: DynamicRecord | null = null,
     mode: "text" | "screen" = "text",
+    taskId?: string,
   ) {
+    const parts = mode === "screen" ? splitPrompt(prompt) : { prefixHash: null, full: prompt, delta: null };
     const target = this.#target(provider);
     if (target && mode === "screen") {
       const preparing = this.#preparing.get(provider);
@@ -161,7 +212,7 @@ export class WarmGenerations {
         generateTextWithoutTools(
           client,
           model,
-          prompt,
+          parts.full,
           () => cancelled() || target?.current() === false,
           observe,
           mode,
@@ -171,22 +222,71 @@ export class WarmGenerations {
       );
     }
     return yield* this.#useWarm(target, warm, "generate", (entry, prepare) =>
-      toollessTurn(
-        entry.client,
-        entry.cwd,
-        model,
-        prompt,
-        prepare,
-        observe,
-        mode,
-        images,
-        outputSchema,
-        undefined,
-        entry,
-      ).pipe(
-        Effect.tap(({ threadId }) => entry.release(threadId)),
-        Effect.map((turn) => turn.text),
-      ),
+      Effect.gen(function* () {
+        const activeTask = entry.task;
+        const reuse =
+          mode === "screen" &&
+          isScreenAssistantProvider(entry.client.provider) &&
+          matchesTaskThread(activeTask, taskId, model, outputSchema);
+        const existingThread = reuse && activeTask ? activeTask.id : undefined;
+        if (!reuse && activeTask) {
+          entry.task = null;
+          yield* entry.release(activeTask.id);
+        }
+        const effectivePrompt =
+          reuse &&
+          activeTask &&
+          parts.delta !== null &&
+          parts.prefixHash !== null &&
+          activeTask.prefixHash === parts.prefixHash
+            ? parts.delta
+            : parts.full;
+        const turn = yield* toollessTurn(
+          entry.client,
+          entry.cwd,
+          model,
+          effectivePrompt,
+          prepare,
+          observe,
+          mode,
+          images,
+          outputSchema,
+          existingThread,
+          entry,
+        ).pipe(
+          Effect.tapError(() =>
+            Effect.gen(function* () {
+              if (!existingThread || entry.task?.id !== existingThread) return;
+              entry.task = null;
+              yield* entry.release(existingThread);
+            }),
+          ),
+        );
+        if (
+          mode === "screen" &&
+          taskId !== undefined &&
+          outputSchema === null &&
+          isScreenAssistantProvider(entry.client.provider) &&
+          entry.client.releaseThread
+        ) {
+          const turns = reuse && entry.task?.id === turn.threadId ? entry.task.turns + 1 : 1;
+          if (turns < MAX_TASK_THREAD_TURNS) {
+            entry.task = {
+              id: turn.threadId,
+              taskId,
+              modelId: model.id,
+              effort: model.defaultReasoningEffort,
+              serviceTier: model.fastServiceTier ?? null,
+              prefixHash: parts.prefixHash ?? entry.task?.prefixHash ?? null,
+              turns,
+            };
+            return turn.text;
+          }
+          entry.task = null;
+        }
+        yield* entry.release(turn.threadId);
+        return turn.text;
+      }),
     );
   });
 
@@ -344,6 +444,7 @@ export class WarmGenerations {
       warm.timer = null;
       if (warm.client.provider === "codex") warm.client.off("notification", warm.onNotification);
       warm.prepared = null;
+      warm.task = null;
       return Fiber.awaitAll([...warm.releasing]).pipe(
         Effect.andThen(stopToolless(warm.client)),
         Effect.ignore,

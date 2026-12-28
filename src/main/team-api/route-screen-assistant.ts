@@ -11,6 +11,7 @@ import {
   SCREEN_ASSISTANT_PREPARE_ROUTE,
   SCREEN_ASSISTANT_REPLY_LIMIT,
   type ScreenAssistantPreviewEvent,
+  screenAssistantActionsText,
   screenAssistantEditsText,
 } from "@openbot/contracts/team-protocol/screen-assistant-v1";
 import { isFixedSourceText, sourceText } from "@openbot/i18n/source";
@@ -48,6 +49,7 @@ function inkObserver(
     },
     show: (marks) => sendInk(marks.length ? JSON.stringify({ mode: "done", marks }) : ""),
     edits: (_plan, answer) => sendInk(answer && screenAssistantEditsText(answer)),
+    actions: (_plan, answer) => sendInk(answer && screenAssistantActionsText(answer)),
   });
 }
 

@@ -170,13 +170,17 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
   readonly #openStreamSocket: OpenVoiceStreamSocket;
   #host: VoiceTranscriptionHostProcess | null = null;
   #hostModelId: LocalVoiceModelId | null = null;
+  #checkHost: VoiceTranscriptionHostProcess | null = null;
   #stream: ActiveStream | null = null;
   #pending: PendingRequest | null = null;
+  #checkPending: PendingRequest | null = null;
   #nextRequestId = 1;
   #recognizedAt = 0;
   #idleTimer: NodeJS.Timeout | null = null;
+  #checkIdleTimer: NodeJS.Timeout | null = null;
   #busy = false;
   readonly #queue = Semaphore.makeUnsafe(1);
+  readonly #checkQueue = Semaphore.makeUnsafe(1);
 
   constructor(options: VoiceTranscriptionServiceOptions) {
     super();
@@ -442,6 +446,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
   readonly shutdown = Effect.fn("VoiceTranscription.shutdown")(function* (this: VoiceTranscriptionService) {
     this.#endStream();
     this.#stopHost();
+    this.#stopCheckHost();
     for (const modelId of LOCAL_VOICE_MODEL_IDS) yield* this.#models[modelId].shutdown();
     yield* Scope.close(this.#scope, Exit.void);
   }, Effect.uninterruptible).bind(this);
@@ -704,11 +709,10 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
   }
 
   #checkWhenFree(check: Pick<VoiceSpeechCheckRequest, "pcm" | "smartTurn">): Effect.Effect<HostAnswer | null> {
-    return this.#queue
+    return this.#checkQueue
       .withPermitsIfAvailable(1)(
-        this.#ask(
+        this.#askCheck(
           { addonPath: this.#addonPath, speechDetector: this.#speechDetector, ...check },
-          null,
           SPEECH_CHECK_TIMEOUT_MS,
         ).pipe(Effect.orElseSucceed(() => null)),
       )
@@ -819,6 +823,83 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     const host = this.#host;
     this.#host = null;
     this.#hostModelId = null;
+    host?.kill();
+  }
+
+  #askCheck(
+    question: Omit<VoiceSpeechCheckRequest, "id">,
+    timeoutMs: number,
+  ): Effect.Effect<HostAnswer, VoiceOperationError> {
+    return Effect.callback<HostAnswer, VoiceOperationError>((resume) => {
+      this.#cancelCheckIdleStop();
+      const host = this.#ensureCheckHost();
+      const id = this.#nextRequestId++;
+      let settled = false;
+      this.#checkPending = {
+        id,
+        settle: (result) => {
+          settled = true;
+          resume(result);
+        },
+      };
+      host.send({ ...question, id });
+      return Effect.sync(() => {
+        if (this.#checkPending?.id === id) this.#checkPending = null;
+        if (!settled) this.#stopCheckHost();
+      });
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: timeoutMs,
+        orElse: () =>
+          Effect.fail(new VoiceOperationError({ cause: new Error(sourceText("error.voice.transcriptionTimedOut")) })),
+      }),
+      Effect.ensuring(Effect.sync(() => this.#scheduleCheckIdleStop())),
+    );
+  }
+
+  #ensureCheckHost(): VoiceTranscriptionHostProcess {
+    if (this.#checkHost) return this.#checkHost;
+    const host = this.#spawnHost();
+    this.#checkHost = host;
+    host.onResponse((response) => {
+      if (this.#checkHost !== host) return;
+      if ("detail" in response) logger.warn("The voice host could not load the voice runtime.", response.detail);
+      this.#settleCheck(response.id, responseResult(response));
+    });
+    host.onExit(() => {
+      if (this.#checkHost !== host) return;
+      this.#checkHost = null;
+      this.#cancelCheckIdleStop();
+      const pending = this.#checkPending;
+      if (pending)
+        this.#settleCheck(pending.id, Effect.fail(new VoiceOperationError({ cause: new HostFailure("host-exited") })));
+    });
+    return host;
+  }
+
+  #settleCheck(id: number, result: Effect.Effect<HostAnswer, VoiceOperationError>): void {
+    const pending = this.#checkPending;
+    if (pending?.id !== id) return;
+    this.#checkPending = null;
+    pending.settle(result);
+  }
+
+  #scheduleCheckIdleStop(): void {
+    this.#cancelCheckIdleStop();
+    if (!this.#checkHost) return;
+    this.#checkIdleTimer = setTimeout(() => this.#stopCheckHost(), SPEECH_CHECK_IDLE_MS);
+    this.#checkIdleTimer.unref();
+  }
+
+  #cancelCheckIdleStop(): void {
+    if (this.#checkIdleTimer) clearTimeout(this.#checkIdleTimer);
+    this.#checkIdleTimer = null;
+  }
+
+  #stopCheckHost(): void {
+    this.#cancelCheckIdleStop();
+    const host = this.#checkHost;
+    this.#checkHost = null;
     host?.kill();
   }
 }

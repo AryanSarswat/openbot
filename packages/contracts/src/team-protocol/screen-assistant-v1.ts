@@ -14,6 +14,7 @@ export const SCREEN_ASSISTANT_PROMPT_LIMIT = 32_000;
 export const SCREEN_ASSISTANT_IMAGE_LIMIT = 740_000;
 export const SCREEN_ASSISTANT_REPLY_LIMIT = 20_000;
 export const SCREEN_ASSISTANT_EDIT_LIMIT = 12;
+export const GLIDE_STATE_MARKER = "\n<<<GLIDE_STATE>>>\n";
 
 export type ScreenAssistantPreparation = {
   model?: AgentModelId;
@@ -23,6 +24,7 @@ export type ScreenAssistantPreparation = {
 export type ScreenAssistantStep = ScreenAssistantPreparation & {
   prompt: string;
   image?: string;
+  taskId?: string;
 };
 
 export interface ScreenAssistantAnswer {
@@ -42,7 +44,11 @@ export interface ScreenReplyPreview {
   replyPosition?: ScreenReplyPosition;
 }
 
-export const SCREEN_ASSISTANT_PROVIDERS = ["codex", "claude"] as const satisfies readonly AgentProviderId[];
+export const SCREEN_ASSISTANT_PROVIDERS = [
+  "codex",
+  "claude",
+  "antigravity",
+] as const satisfies readonly AgentProviderId[];
 
 export function isScreenAssistantProvider(provider: string): provider is (typeof SCREEN_ASSISTANT_PROVIDERS)[number] {
   return SCREEN_ASSISTANT_PROVIDERS.some((id) => id === provider);
@@ -120,6 +126,32 @@ export function screenAssistantEditsText(answer: string): string {
   }
 }
 
+const ACTION_MODES = new Set<unknown>(["done", "continue"]);
+
+function isActionsRecord(value: DynamicRecord): boolean {
+  const { mode, actions } = value;
+  return (
+    Object.keys(value).length === 2 &&
+    ACTION_MODES.has(mode) &&
+    isValueArray(actions) &&
+    actions.length > 0 &&
+    actions.length <= 12
+  );
+}
+
+export function screenAssistantActionsText(answer: string): string {
+  let data: unknown;
+  try {
+    data = JSON.parse(answer);
+    if (!isDynamicRecord(data)) return "";
+    const { mode, actions } = data;
+    const text = JSON.stringify({ mode, actions });
+    return text.length <= SCREEN_ASSISTANT_REPLY_LIMIT && isDrawingText(text) ? text : "";
+  } catch {
+    return "";
+  }
+}
+
 function isDrawingText(text: unknown): text is string {
   if (text === "") return true;
   if (!isBoundedString(text, SCREEN_ASSISTANT_REPLY_LIMIT)) return false;
@@ -127,6 +159,7 @@ function isDrawingText(text: unknown): text is string {
   try {
     data = JSON.parse(text);
     if (isDynamicRecord(data) && Object.hasOwn(data, "edits")) return isEditsRecord(data);
+    if (isDynamicRecord(data) && Object.hasOwn(data, "actions")) return isActionsRecord(data);
     if (
       !isDynamicRecord(data) ||
       Object.keys(data).length !== 2 ||
@@ -187,7 +220,7 @@ export function screenAssistantPreviewEvent(value: unknown): ScreenAssistantPrev
 }
 
 const PREPARATION_KEYS = new Set(["model", "fastMode"]);
-const STEP_KEYS = new Set([...PREPARATION_KEYS, "prompt", "image"]);
+const STEP_KEYS = new Set([...PREPARATION_KEYS, "prompt", "image", "taskId"]);
 
 function isModelChoice(value: DynamicRecord): boolean {
   return (
@@ -216,6 +249,7 @@ export function parseScreenAssistantStep(value: unknown): ScreenAssistantStep {
     !isModelChoice(value) ||
     !isBoundedString(value.prompt, SCREEN_ASSISTANT_PROMPT_LIMIT) ||
     !value.prompt.trim() ||
+    (value.taskId !== undefined && (!isIdentifier(value.taskId) || !value.taskId.trim())) ||
     (value.image !== undefined &&
       (!isBoundedString(value.image, SCREEN_ASSISTANT_IMAGE_LIMIT) ||
         !/^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(value.image) ||
@@ -225,6 +259,7 @@ export function parseScreenAssistantStep(value: unknown): ScreenAssistantStep {
   return {
     prompt: value.prompt,
     ...(value.image ? { image: value.image } : {}),
+    ...(value.taskId ? { taskId: value.taskId } : {}),
     ...modelChoice(value),
   };
 }

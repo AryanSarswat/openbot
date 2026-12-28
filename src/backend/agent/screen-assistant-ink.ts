@@ -141,10 +141,53 @@ export function redactScreenAnswer(answer: string, redact: Redact): string {
   return safe.length <= SCREEN_ASSISTANT_REPLY_LIMIT ? safe : "";
 }
 
+function actionsPrefix(text: string) {
+  if (!text.startsWith("{")) return null;
+  const scopes = ["{"];
+  let field = "";
+  let mode: string | null = null;
+  let end = 0;
+  let count = 0;
+  for (let i = 1; i < text.length; i++) {
+    const token = text[i];
+    if (token === '"') {
+      const last = stringEnd(text, i);
+      if (last < 0) break;
+      const value = text.slice(i + 1, last);
+      if (/^\s*:/u.test(text.slice(last + 1, last + 20))) {
+        if (scopes.length === 1) {
+          field = value;
+          if (field === "repeat" || field === "check" || field === "edits") return null;
+        }
+      } else if (scopes.length === 1 && field === "mode") {
+        if (value !== "done" && value !== "continue") return null;
+        mode = value;
+      }
+      i = last;
+    } else if (token === "[" || token === "{") {
+      scopes.push(token);
+    } else if (token === "]" || token === "}") {
+      if (scopes.pop() !== (token === "]" ? "[" : "{")) return null;
+      if (field !== "actions") continue;
+      if (scopes.length === 2) {
+        end = i + 1;
+        count++;
+        if (count > 12) return null;
+      } else if (scopes.length < 2) break;
+    }
+  }
+  if (!end || !mode) return null;
+  const actionsStart = text.indexOf('"actions"');
+  if (actionsStart < 0 || actionsStart >= end) return null;
+  const arrayStart = text.indexOf("[", actionsStart);
+  if (arrayStart < 0 || arrayStart >= end) return null;
+  return `{"mode":"${mode}","actions":${text.slice(arrayStart, end)}],"summary":"step"}`;
+}
+
 function inkCandidate(prefix: string) {
   if (prefix.length > SCREEN_ASSISTANT_REPLY_LIMIT) return "";
   const text = prefix.trim();
-  const candidate = drawingPrefix(text) ?? editsPrefix(text);
+  const candidate = drawingPrefix(text) ?? editsPrefix(text) ?? actionsPrefix(text);
   return candidate && candidate.length <= SCREEN_ASSISTANT_REPLY_LIMIT ? candidate : "";
 }
 

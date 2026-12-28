@@ -1,6 +1,11 @@
 import type { ScreenInkMark } from "@openbot/contracts/ipc";
 import type { ScreenReplyPreview } from "@openbot/contracts/team-protocol/screen-assistant-v1";
-import { type AssistantImageSize, type AssistantPlan, assistantPlan } from "./screen-assistant-plan";
+import {
+  type AssistantImageSize,
+  type AssistantPlan,
+  assistantPlan,
+  type InspectRegion,
+} from "./screen-assistant-plan";
 
 function drawingMarks(plan: AssistantPlan | null): ScreenInkMark[] | null {
   if (!plan?.marks?.length || (plan.mode !== "done" && plan.mode !== "follow") || plan.actions || plan.edits)
@@ -40,22 +45,32 @@ export function safeReplyPreview(preview: ScreenReplyPreview | null, redact: (te
 export interface ScreenInkProgress {
   size: AssistantImageSize;
   display?: AssistantImageSize | undefined;
+  region?: InspectRegion | undefined;
   show?: ((marks: ScreenInkMark[]) => void) | undefined;
   reply?: ((preview: ScreenReplyPreview | null) => void) | undefined;
   edits?: ((plan: AssistantPlan | null, text: string) => void) | undefined;
+  actions?: ((plan: AssistantPlan | null, text: string) => void) | undefined;
 }
 
-export function observeInk({ size, display, show, reply, edits }: ScreenInkProgress) {
+export function observeInk({ size, display, region, show, reply, edits, actions }: ScreenInkProgress) {
   let previous = "";
   let previousReply = "";
   let previousEdits = "";
+  let previousActions = "";
   return (prefix: string, redact: (text: string) => string) => {
-    const plan = prefix ? assistantPlan(prefix, size, 0, undefined, display) : null;
+    const plan = prefix ? assistantPlan(prefix, size, 0, undefined, display, region) : null;
     if (edits) {
       const text = plan?.edits ? prefix : "";
       if (previousEdits !== text) {
         previousEdits = text;
         edits(text ? plan : null, text);
+      }
+    }
+    if (actions) {
+      const text = plan?.actions && !plan.edits && (plan.mode === "done" || plan.mode === "continue") ? prefix : "";
+      if (previousActions !== text) {
+        previousActions = text;
+        actions(text ? plan : null, text);
       }
     }
     if (show) {

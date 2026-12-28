@@ -5200,10 +5200,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     );
     const snapshot = () => this.#mcp.redactionSnapshot();
     const preview = onDrawing && screenInkObserver(snapshot, onDrawing);
+    const startedAt = performance.now();
+    let firstTokenMs: number | null = null;
     const observe: GenerationObserver = (notification, prefix) => {
       usage(notification);
       if (notification.method === "error") this.#providers.reportSideRefusal(provider, notification.params);
-      if (prefix !== undefined) preview?.(prefix);
+      if (prefix !== undefined) {
+        if (firstTokenMs === null && prefix.length > 0) firstTokenMs = Math.round(performance.now() - startedAt);
+        preview?.(prefix);
+      }
     };
     const prompt = snapshot()(screenAssistantPrompt(provider, input.prompt));
     const answer = yield* withAssistantImage(input.image, (paths) =>
@@ -5212,7 +5217,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           attempt: (watched) =>
             this.#stopping
               ? Effect.fail(profileBusy())
-              : this.#warmGenerations.generate(provider, model, prompt, watched, paths, outputSchema, "screen"),
+              : this.#warmGenerations.generate(
+                  provider,
+                  model,
+                  prompt,
+                  watched,
+                  paths,
+                  outputSchema,
+                  "screen",
+                  input.taskId,
+                ),
           observe,
           isLost: isLostProvider,
         }),
@@ -5223,6 +5237,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ),
       Effect.mapError(screenFailure),
     );
+    const totalMs = Math.round(performance.now() - startedAt);
+    logger.info("Glide model answered.", {
+      provider,
+      model: model.id,
+      taskId: input.taskId ?? null,
+      ttfbMs: firstTokenMs,
+      totalMs,
+      answerChars: answer.length,
+    });
     this.#screenHealth.used(provider);
     this.#screenHealth.answered(provider);
     this.#providers.acceptSideAnswer(provider);
