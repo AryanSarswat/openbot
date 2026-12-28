@@ -43,8 +43,8 @@ function repeatedText(text: string): TextRange | null {
   const repeatedWord = words.find((word) => isRepeatLoop(word.text)) ?? null;
   const run = longestRun(words);
   if (!run) return repeatedWord;
-  const first = firstWholeCopy(words, run);
-  const last = lastRepeatedWord(words, run, first);
+  const last = lastWordToCut(words, run);
+  const first = firstWordToCut(words, run, last);
   const repeat = { start: words[first]?.start ?? 0, end: words[last]?.end ?? text.length };
   return repeatedWord && lengthOf(repeatedWord) > lengthOf(repeat) ? repeatedWord : repeat;
 }
@@ -71,26 +71,27 @@ function longestRun(words: readonly Word[]): WordRun | null {
   return longest;
 }
 
-function firstWholeCopy(words: readonly Word[], { first, period }: WordRun): number {
+function firstWordToCut(words: readonly Word[], { first, period }: WordRun, last: number): number {
   if (first === 0) return first;
-  const starts = Array.from({ length: period + 1 }, (_, offset) => first + offset);
-  const startsAfter = (mark: RegExp) => starts.find((start) => mark.test(words[start - 1]?.text ?? ""));
-  return startsAfter(SENTENCE_END) ?? startsAfter(PHRASE_END) ?? first;
+  const startsAfter = (mark: RegExp, from: number, to: number) => {
+    for (let start = from; start <= to; start += 1) if (mark.test(words[start - 1]?.text ?? "")) return start;
+    return null;
+  };
+  const afterOneCopy = first + period;
+  return (
+    startsAfter(SENTENCE_END, first, afterOneCopy) ??
+    startsAfter(PHRASE_END, afterOneCopy, Math.min(afterOneCopy + period, last)) ??
+    afterOneCopy
+  );
 }
 
-function lastRepeatedWord(words: readonly Word[], { after, period }: WordRun, first: number): number {
+function lastWordToCut(words: readonly Word[], { after, period }: WordRun): number {
   const isCutOff = after === words.length - 1 && words[after - period]?.key.startsWith(words[after]?.key ?? "");
   if (after === words.length || isCutOff) return words.length - 1;
-  const last = first + Math.floor((after - first) / period) * period - 1;
-  return startsNextSentence(words[last]?.text ?? "", words[last - period]?.text ?? "") ? last - period : last;
-}
-
-function startsNextSentence(lastWord: string, sameWordBefore: string): boolean {
-  return (
-    PHRASE_END.test(sameWordBefore) &&
-    !SENTENCE_END.test(lastWord) &&
-    lastWord.toLowerCase() !== sameWordBefore.toLowerCase()
-  );
+  const beforeOneCopy = after - period - 1;
+  for (let last = after - 1; last > beforeOneCopy; last -= 1)
+    if (SENTENCE_END.test(words[last]?.text ?? "")) return last;
+  return beforeOneCopy;
 }
 
 function wordsOf(text: string): Word[] {
