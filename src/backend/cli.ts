@@ -762,6 +762,14 @@ export function claudeRestoresUsageTotals(version: string): boolean {
   return isMinimumVersion(version, [2, 1, 280]);
 }
 
+export function claudeLeavesOutRefusedTools(version: string): boolean {
+  return isMinimumVersion(version, [2, 1, 349]);
+}
+
+export function claudeTakesNullToolFields(version: string): boolean {
+  return isMinimumVersion(version, [2, 1, 326]);
+}
+
 export function claudeTakesPromptSnapshotFlag(version: string): boolean {
   return isMinimumVersion(version, [2, 1, 263]);
 }
