@@ -6233,7 +6233,7 @@ export class ProviderRuntime implements ProviderPort {
     this.#logUnshownOutput(client.provider, exit);
     const detailed = this.#withExitDetail(exit);
     const lowMemoryStop =
-      KILLED.test(exit.message) && KILLED.test(detailed.message)
+      !client.onRunner && KILLED.test(exit.message) && KILLED.test(detailed.message)
         ? (this.#hooks.lowMemoryStopText?.(client.provider, exit) ?? null)
         : null;
     if (lowMemoryStop !== null) {
