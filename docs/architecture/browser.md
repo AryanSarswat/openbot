@@ -498,9 +498,8 @@ watcher stops at the end of the wait, or after 30 seconds. When its document is 
 navigation, the loop waits for the new document; otherwise the wait starts a new watcher.
 The session `webRequest` hooks of `BrowserHost` feed the request count (`BrowserPageRequests` in
 `browser-page-requests.ts`): only documents, frames and `xhr` (also fetch) requests count, and a
-repeat of a URL that already finished after the action does not count, so a polling page does not
-keep the wait open. `open` and `navigate` also end at `dom-ready` (`navigateAndWait` with
-`end: "ready"`) and then settle. The page keeps loading its images after the result: the action
+repeat of a URL that already finished after the action does not count as open. `open` and `navigate`
+also end at `dom-ready` (`navigateAndWait` with `end: "ready"`) and then settle. The page keeps loading its images after the result: the action
 does not stop a page that settled. When the current document has arrived but does not reach
 `dom-ready` before the deadline, the settle wait and the load of a saved tab after a restart
 (`BrowserCdpEngine.navigate`) leave it loading too, so a page that its own slow script draws does not
@@ -515,6 +514,15 @@ submit 1657 → 300 ms, a click that loads data 310 ms without the data → 508 
 After an `evaluate`, a document that has arrived and still loads at the deadline is not an error: the
 agent gets the value with a note. A navigation that did not arrive by then is stopped, and the
 `evaluate` fails, so a script does not read the previous page as the new one.
+
+A page that sends requests all the time never has 100 ms without a request, so each action took the
+full 800 ms and then 150 ms (#43525). When such steady traffic was there before the action, the
+limit is 300 ms, and only a sent form or save starts the 150 ms again. Traffic is steady when the
+same document had 20 request starts or ends, with no gap of 500 ms, in 2 seconds in which no agent
+action ran. So a page load, the agent's own steps and a poll every 300 ms do not count. The state
+ends at a gap of 500 ms or at a new document. A document that the action opens, and a `POST`, `PUT`
+or `PATCH` that is still open, keep the 800 ms limit. On such a page, an agent can read the page
+before a `GET` answer that takes longer than about 300 ms.
 
 Four changes remove agent turns at the start of a browser task:
 

@@ -60,6 +60,14 @@ const server = createServer((request, response) => {
     setTimeout(() => response.end("Instances: vm-1, vm-2"), 2_500);
     return;
   }
+  if (url.pathname === "/save-redirect") {
+    response.writeHead(303, { Location: "/slow-save" }).end();
+    return;
+  }
+  if (url.pathname === "/slow-save") {
+    setTimeout(() => response.end("Saved"), 500);
+    return;
+  }
   if (url.pathname === "/list") response.end(listPage(Number(url.searchParams.get("page") ?? "1")));
   else if (url.pathname in PAGES) response.end(PAGES[url.pathname]);
   else response.end(formPage());
@@ -571,6 +579,27 @@ async function main(): Promise<void> {
     measurements.stuckSkeletonSecondSnapshotMs = stuckAgain.ms;
     recordCases("snapshot-waits-once-per-document");
 
+    const trafficTab = await runCauseEffect(host.open(`${origin}/steady-traffic`, "fixture-thread", "fixture-agent"));
+    const trafficRun = runScript({
+      tabId: trafficTab.id,
+      finalSnapshot: false,
+      script: `
+        await sleep(2500);
+        const times = [];
+        for (let index = 0; index < 5; index++) {
+          const started = Date.now();
+          await evaluate("1");
+          times.push(Date.now() - started);
+        }
+        await click(role("button", { name: "Save", exact: true }));
+        const saved = await evaluate("document.querySelector('#result').textContent");
+        await click(role("link", { name: "Orders", exact: true }));
+        const opened = await evaluate("document.querySelector('#result').textContent");
+        await click(role("button", { name: "Save and reload", exact: true }));
+        const reloaded = await evaluate("document.querySelector('#result').textContent");
+        return { fastest: Math.min(...times), saved, opened, reloaded };`,
+    });
+
     phase("challenge");
     const interstitial = await readPage("navigate", { tabId: settleTab.id, url: `${origin}/challenge` });
     assert.equal(interstitial.page.url, `${origin}/form`, "The snapshot did not wait for the interstitial.");
@@ -681,6 +710,18 @@ async function main(): Promise<void> {
     measurements.modalOutsideButtonInSnapshot = names(modal.page).includes("Outside");
     assert(names(modal.page).includes("Inside"), "The modal button is missing.");
     recordCases("snapshot-reads-modal");
+
+    phase("steady-traffic");
+    const traffic = await trafficRun;
+    assert.equal(traffic.outcome.status, "completed", traffic.outcome.error);
+    const { fastest, ...shown } = z
+      .object({ fastest: z.number(), saved: z.string(), opened: z.string(), reloaded: z.string() })
+      .parse(traffic.outcome.value);
+    measurements.steadyTrafficEvaluateMs = fastest;
+    assert(fastest < 700, `An evaluate waited for the requests that the page always sends: ${fastest} ms.`);
+    assert.deepEqual(shown, { saved: "Saved", opened: "Saved", reloaded: "Saved again" });
+    await close(trafficTab.id);
+    recordCases("steady-traffic-does-not-hold-actions", "steady-traffic-keeps-saved-and-opened-data");
 
     phase("evaluate-while-loading");
     const stillLoading = await readPage("navigate", {
@@ -1128,6 +1169,27 @@ const PAGES: Record<string, string> = {
     </script>`,
   "/late-rows": `<!doctype html><meta charset="utf-8"><title>Orders</title>
     <main>Starting</main><script defer src="/late-rows.js"></script>`,
+  "/steady-traffic": `<!doctype html><meta charset="utf-8"><title>Traffic</title>
+    <button type="button" onclick="save()">Save</button><a href="/quiet-orders">Orders</a><p id="result"></p>
+    <script>
+      let sent = 0;
+      setInterval(() => fetch("/form?tick=" + ++sent).catch(() => {}), 60);
+      const save = () =>
+        fetch("/save-redirect", { method: "POST" })
+          .then((response) => response.text())
+          .then((text) => (document.querySelector("#result").textContent = text));
+    </script>`,
+  "/quiet-orders": `<!doctype html><meta charset="utf-8"><title>Orders</title>
+    <button type="button" onclick="reload()">Save and reload</button><p id="result"></p>
+    <script>
+      const show = (text) => (document.querySelector("#result").textContent = text);
+      fetch("/slow-save").then((response) => response.text()).then(show);
+      const reload = () =>
+        fetch("/form?save", { method: "POST" })
+          .then(() => fetch("/slow-save?again"))
+          .then((response) => response.text())
+          .then((text) => show(text + " again"));
+    </script>`,
   "/pending-script": `<!doctype html><meta charset="utf-8"><title>Console</title>
     <main>New message</main><script defer src="/stalled-image"></script>`,
   "/slow-console": `<!doctype html><meta charset="utf-8"><title>Console</title>

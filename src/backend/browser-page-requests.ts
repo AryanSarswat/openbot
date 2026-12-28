@@ -2,6 +2,10 @@ const PAGE_WORK: ReadonlySet<string> = new Set(["mainFrame", "subFrame", "xhr"])
 const SENDING_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
 const REQUEST_KEEP_MS = 60_000;
 const FINISHED_PRUNE_SIZE = 256;
+const STEADY_GAP_MS = 500;
+const STEADY_TRAFFIC_MS = 2_000;
+const STEADY_TRAFFIC_EVENTS = 20;
+const TRAFFIC_KEEP_MS = 5_000;
 
 export interface PageRequestDetails {
   readonly id: number;
@@ -14,11 +18,15 @@ export interface PageRequestDetails {
 export interface PageRequestState {
   readonly pending: number;
   readonly changedAt: number;
+  readonly steadyTraffic: boolean;
+  readonly pendingAwaited: number;
+  readonly awaitedEndedAt: number;
 }
 
 interface OpenRequest {
   readonly url: string;
   readonly startedAt: number;
+  readonly awaited: boolean;
 }
 
 interface ContentsRequests {
@@ -28,6 +36,11 @@ interface ContentsRequests {
   readonly sending: Set<number>;
   changedAt: number;
   sentAt: number;
+  readonly trafficTimes: number[];
+  trafficSince: number;
+  steadyTraffic: boolean;
+  awaitedEndedAt: number;
+  actionSettledAt: number;
 }
 
 export class BrowserPageRequests {
@@ -41,13 +54,16 @@ export class BrowserPageRequests {
     const now = Date.now();
     if (isScript) {
       if (requests.scripts.size > FINISHED_PRUNE_SIZE) pruneOpen(requests.scripts, now);
-      requests.scripts.set(details.id, { url: details.url, startedAt: now });
+      requests.scripts.set(details.id, { url: details.url, startedAt: now, awaited: false });
       return;
     }
     if (requests.open.size > FINISHED_PRUNE_SIZE) pruneOpen(requests.open, now);
-    requests.open.set(details.id, { url: details.url, startedAt: now });
-    requests.changedAt = now;
-    if (!SENDING_METHODS.has(details.method)) return;
+    const sends = SENDING_METHODS.has(details.method);
+    const redirectsAwaited = requests.open.get(details.id)?.awaited === true;
+    const awaited = sends || redirectsAwaited || details.resourceType === "mainFrame";
+    requests.open.set(details.id, { url: details.url, startedAt: now, awaited });
+    noteTraffic(requests, now);
+    if (!sends) return;
     requests.sending.add(details.id);
     requests.sentAt = now;
   }
@@ -62,7 +78,8 @@ export class BrowserPageRequests {
     const now = Date.now();
     requests.open.delete(details.id);
     requests.finished.set(request.url, now);
-    requests.changedAt = now;
+    if (request.awaited) requests.awaitedEndedAt = now;
+    noteTraffic(requests, now);
     if (requests.finished.size > FINISHED_PRUNE_SIZE) pruneFinished(requests.finished, now);
   }
 
@@ -70,17 +87,37 @@ export class BrowserPageRequests {
     this.#contents.delete(webContentsId);
   }
 
+  documentChanged(webContentsId: number): void {
+    const requests = this.#contents.get(webContentsId);
+    if (!requests) return;
+    requests.trafficSince = Date.now();
+    requests.steadyTraffic = false;
+  }
+
+  actionSettled(webContentsId: number): void {
+    const requests = this.#contents.get(webContentsId);
+    if (requests) requests.actionSettledAt = Date.now();
+  }
+
   state(webContentsId: number, since: number): PageRequestState {
     const requests = this.#contents.get(webContentsId);
-    if (!requests) return { pending: 0, changedAt: 0 };
+    if (!requests) return { pending: 0, changedAt: 0, steadyTraffic: false, pendingAwaited: 0, awaitedEndedAt: 0 };
     let pending = 0;
+    let pendingAwaited = 0;
     for (const request of requests.open.values()) {
       if (request.startedAt < since) continue;
       const finishedAt = requests.finished.get(request.url);
       if (finishedAt !== undefined && finishedAt >= since && finishedAt <= request.startedAt) continue;
       pending += 1;
+      if (request.awaited) pendingAwaited += 1;
     }
-    return { pending, changedAt: requests.changedAt };
+    return {
+      pending,
+      changedAt: requests.changedAt,
+      steadyTraffic: hasSteadyTraffic(requests, since),
+      pendingAwaited,
+      awaitedEndedAt: requests.awaitedEndedAt,
+    };
   }
 
   loadsContent(webContentsId: number, since: number): boolean {
@@ -104,10 +141,36 @@ export class BrowserPageRequests {
       sending: new Set(),
       changedAt: 0,
       sentAt: 0,
+      trafficTimes: [],
+      trafficSince: 0,
+      steadyTraffic: false,
+      awaitedEndedAt: 0,
+      actionSettledAt: 0,
     };
     this.#contents.set(webContentsId, created);
     return created;
   }
+}
+
+function noteTraffic(requests: ContentsRequests, now: number): void {
+  if (now - requests.changedAt >= STEADY_GAP_MS) {
+    requests.trafficSince = now;
+    requests.steadyTraffic = false;
+  }
+  requests.changedAt = now;
+  const times = requests.trafficTimes;
+  times.push(now);
+  while (now - (times[0] ?? now) > TRAFFIC_KEEP_MS) times.shift();
+}
+
+function hasSteadyTraffic(requests: ContentsRequests, actionStartedAt: number): boolean {
+  if (Date.now() - requests.changedAt >= STEADY_GAP_MS) return false;
+  if (requests.steadyTraffic) return true;
+  const from = actionStartedAt - STEADY_TRAFFIC_MS;
+  if (from < Math.max(requests.trafficSince, requests.actionSettledAt)) return false;
+  const events = requests.trafficTimes.filter((time) => time >= from && time < actionStartedAt).length;
+  requests.steadyTraffic = events >= STEADY_TRAFFIC_EVENTS;
+  return requests.steadyTraffic;
 }
 
 function pruneOpen(open: Map<number, OpenRequest>, now: number): void {
