@@ -128,7 +128,6 @@ async function main(): Promise<void> {
       permitted: () => true,
       display: first.bounds,
       target: { agentId: "glide-click", serverId: "local" },
-      serverName: "Test",
       agentName: "Test",
       coveringWindows: () => new Set(),
       toDesktop: (rect) => rect,

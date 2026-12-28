@@ -40,7 +40,6 @@ export interface AssistantDesktopOptions {
   display: Rectangle;
   target: ChatWindowTarget;
   agentName: string;
-  serverName: string;
   permitted: () => boolean;
   openPage?: (url: string) => Effect.Effect<void, unknown>;
   linkBrowser?: () => string;
@@ -217,7 +216,6 @@ export class ScreenAssistantDesktop {
       serverId: `screen-${randomUUID()}`,
       agentId: options.target.agentId,
       agentName: options.agentName,
-      serverName: options.serverName,
       agentColor: null,
     };
   }

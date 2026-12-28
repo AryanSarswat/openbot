@@ -67,8 +67,7 @@ async function testClient(provider: Provider): Promise<{ version: string; create
   const state = join(process.cwd(), ".openbot-build", "screen-assistant", "provider-state");
   return {
     version: claude.version,
-    create: () =>
-      new ClaudeAgentClient(claude, undefined, undefined, 60000, undefined, undefined, undefined, undefined, state),
+    create: () => new ClaudeAgentClient(claude, undefined, 60000, undefined, undefined, undefined, undefined, state),
   };
 }
 

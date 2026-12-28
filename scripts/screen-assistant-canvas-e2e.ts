@@ -277,7 +277,6 @@ export async function testCanvas(
         display,
         coveringWindows: () => new Set(),
         toDesktop: (r) => r,
-        serverName: "Test",
         agentName: "Test",
         permitted: () => !page.isClosed(),
       });

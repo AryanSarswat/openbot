@@ -17,11 +17,12 @@ import { currentText } from "@openbot/ui/text";
 import { isDigitallySilent, recordingToSamples, recordingToWav } from "@openbot/ui/voice-recording";
 import { createEffect, createStore, onCleanup } from "solid-js";
 import { desktopAnalytics } from "../../../analytics";
-import { holdSpeech, releaseSpeech, speechReading } from "../../speech/speech-playback";
+import { holdSpeech, releaseSpeech, type SpeechAgent, speechReading } from "../../speech/speech-playback";
 import { speechPort, type VoiceCapturePort } from "../../speech/speech-port";
 import {
   dropDictatedReply,
   forgetDictatedMessage,
+  forgetVoiceTurns,
   noteDictatedMessage,
   onDictatedReplyEnd,
   onDictatedReplyStart,
@@ -32,6 +33,7 @@ import type { ConversationRuntime } from "../conversation-runtime";
 import type { ComposerDraft, ConversationTarget } from "../conversation-types";
 import { createSmartTurn, SMART_TURN_MINIMUM_PAUSE_MS } from "../smart-turn";
 import { createSpeechCheck, SPEECH_CHECK_WINDOW_MS } from "../speech-check";
+import { createInterruptionCheck, type InterruptionCheck } from "../voice-interruption-check";
 import {
   microphoneName,
   notUnderstoodError,
@@ -43,6 +45,7 @@ import { createTalkControl } from "../voice-talk-mode";
 import { createVoiceTap, screenCommandWav, type VoiceTap } from "../voice-tap";
 import type { VoiceSend } from "./composer-actions";
 import { LEVEL_INTERVAL_MS, quietLevels } from "./live-voice-levels";
+import { usesUnsavedDefaultModel } from "./voice-store";
 
 const SPEECH_LOUDNESS = 0.3;
 const MODEL_CHECK_MS = 80;
@@ -100,6 +103,8 @@ interface VoiceCaptureDeps {
 
 interface ScreenVoiceDeps extends VoiceCaptureDeps {
   agentId?: string;
+  taskId?: never;
+  startMuted?: never;
   screenCommand: (text: string, utteranceId?: number) => Promise<boolean>;
   screenUtterance?: (phase: "start" | "end" | "cancel", utteranceId: number) => void;
   quick?: boolean;
@@ -107,6 +112,8 @@ interface ScreenVoiceDeps extends VoiceCaptureDeps {
 
 export interface VoiceConversationDeps extends VoiceCaptureDeps {
   agentId: string;
+  taskId: string | null;
+  startMuted: boolean;
   screenCommand?: never;
   agent: Pick<ConversationRuntime["agent"], "importAttachmentData" | "discardDraftAttachment">;
   hearsAudio: () => boolean;
@@ -121,6 +128,9 @@ export interface VoiceConversationDeps extends VoiceCaptureDeps {
   inChannel: boolean;
   agentName: () => string | undefined;
   end: () => void;
+  keepWords: (words: string) => void;
+  showFailure: (message: string) => void;
+  offerLanguageChoice: ((target: ConversationTarget) => void) | undefined;
 }
 
 interface Recording {
@@ -147,6 +157,7 @@ interface Turn extends Recording {
   speechCheck?: ReturnType<typeof createSpeechCheck>;
   sound?: { at: number; enough: boolean };
   early?: Promise<string>;
+  interruption: InterruptionCheck | undefined;
   timers: Array<ReturnType<typeof setInterval>>;
   spoke: boolean;
   roomNoise: boolean;
@@ -154,13 +165,19 @@ interface Turn extends Recording {
 
 export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoiceDeps) {
   const commands: SpokenCommand[] = [];
-  const target = { agentId: deps.agentId ?? GLIDE_USAGE_ID, serverId: deps.serverId };
+  const target = {
+    agentId: deps.agentId ?? GLIDE_USAGE_ID,
+    serverId: deps.serverId,
+    taskId: deps.taskId ?? undefined,
+  };
+  const isTarget = (agent: SpeechAgent) =>
+    agent.serverId === target.serverId && agent.agentId === target.agentId && agent.taskId === target.taskId;
   const quick = Boolean(deps.screenCommand && deps.quick);
   const notifyUtterance = deps.screenCommand && deps.quick ? deps.screenUtterance : undefined;
   let nextUtteranceId = 0;
   const speechStartMs = quick ? SCREEN_COMMAND_START_MS : SPEECH_START_MS;
   let step: VoiceConversationStep = quick ? "listening" : "starting";
-  let muted = quick;
+  let muted = quick || deps.startMuted === true;
   const [state, setState] = createStore<VoiceConversationState>({
     phase: step,
     muted,
@@ -176,6 +193,9 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
   let generation = 0;
   let captureRequest = 0;
   let disposed = false;
+  let endedGeneration: number | undefined;
+  let finishing: Promise<void> = Promise.resolve();
+  let keptAfterEnd = false;
   let turn: Turn | undefined;
   let preparation: "idle" | "loading" | "ready" = "idle";
   let releaseWhenListening = false;
@@ -196,6 +216,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
   let leaving = false;
   const serverKind = deps.serverId === LOCAL_SERVER_ID ? "local" : "remote";
   let ownServer = false;
+  let usesDefaultParakeet = false;
   const downloadListeners: Array<() => void> = [];
   const downloads: Array<{ modelId: string; bytes: number; share: number }> = [];
   const transcription = () => {
@@ -209,6 +230,9 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     setState((draft) => {
       draft.unheard = unheard;
     });
+  const stale = (own: number) =>
+    disposed ? Boolean(deps.screenCommand) || own !== endedGeneration : own !== generation;
+  const speaking = (current: Turn) => current.spoke || releaseWhenListening || talk.holding();
 
   const talk = createTalkControl({
     modeChanged(push) {
@@ -286,9 +310,16 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       });
   }
 
+  function showNoSpeechAfterHold(): void {
+    if (disposed || !online || !talk.push() || talk.holding() || state.error !== null) return;
+    setState((draft) => {
+      draft.error = currentText().t("composer.voice.noSpeechDetected");
+    });
+  }
+
   const stopReplyStart = onDictatedReplyStart((agent) => {
     if (deps.screenCommand) return;
-    if (agent.serverId !== deps.serverId || agent.agentId !== deps.agentId) return;
+    if (!isTarget(agent)) return;
     if (held) {
       if (heldReplyEnded) heldReplyEnded = false;
       else followingReplies += 1;
@@ -314,7 +345,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
 
   const stopReplyEnd = onDictatedReplyEnd((agent, end) => {
     if (deps.screenCommand) return;
-    if (agent.serverId !== deps.serverId || agent.agentId !== deps.agentId) return;
+    if (!isTarget(agent)) return;
     if (followingReplies > 0) followingReplies -= 1;
     else if (held) heldReplyEnded = true;
     else if (step === "waiting") resumeListening();
@@ -482,10 +513,11 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       ]);
       if (own !== generation || disposed) return;
       if (model) requireReady(model);
-      if (!deps.screenCommand && !deps.inChannel)
+      if (!deps.screenCommand && !deps.inChannel && deps.taskId === null)
         void speech.prepareAgent(deps.agentId, deps.serverId).catch(() => undefined);
       const selected = VOICE_MODELS.find((candidate) => candidate.id === settings.modelId);
       ownServer = server?.routes.dictation === true;
+      usesDefaultParakeet = usesUnsavedDefaultModel(settings, server);
       cloud = !ownServer && selected?.kind === "cloud";
       preparation = "ready";
       if (!model) {
@@ -534,7 +566,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       return;
     }
     turn.own = ++generation;
-    if (!turn.spoke) {
+    if (!speaking(turn)) {
       turn.tap?.clear();
       forgetSound(turn);
       restartRecording(turn);
@@ -586,7 +618,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
   }
 
   async function listenWhileWaiting(own: number): Promise<void> {
-    if (turn?.spoke) holdReply();
+    if (turn && speaking(turn)) holdReply();
     else if (!turn) await openTurn(own);
   }
 
@@ -624,6 +656,9 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       recorder: createRecorder(stream),
       chunks: [],
       context: undefined,
+      interruption: deps.screenCommand
+        ? undefined
+        : createInterruptionCheck(stream, (pcm) => speechPort().voice.hasSpeech({ pcm })),
       timers: [],
       startedAt: performance.now(),
       spoke: false,
@@ -667,7 +702,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       }
       const ended = currentRecording(current);
       releaseTurn();
-      if (step === "listening") void finishTurn(ended, current.own);
+      if (step === "listening") finishing = finishTurn(ended, current.own);
     });
     recorder.start(RECORDING_SLICE_MS);
   }
@@ -763,20 +798,21 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
         const level = loudness * loudness;
         shown += (level - shown) * (level > shown ? 0.7 : 0.45);
         const value = shown;
-        if (acceptingSpeech())
-          setState((draft) => {
-            draft.levels = [...draft.levels.slice(1), value];
-            draft.speaking = current.spoke;
-          });
+        setState((draft) => {
+          draft.levels = [...draft.levels.slice(1), value];
+          draft.speaking = current.spoke;
+        });
         silentFor = loudness >= SPEECH_LOUDNESS ? 0 : silentFor + LEVEL_INTERVAL_MS;
         if (
           !current.spoke &&
           !talk.holding() &&
+          !current.interruption?.checking() &&
           silentFor >= RESTART_QUIET_MS &&
           performance.now() - current.startedAt >= SILENT_RECORDING_MS
         )
           restartRecording(current);
         const replying = step === "waiting" && reading() !== null;
+        const interruption = replying && !talk.push() ? current.interruption : undefined;
         const speechCheck = talk.push() ? undefined : current.speechCheck;
         const loud = loudness >= (replying ? REPLY_SPEECH_LOUDNESS : SPEECH_LOUDNESS);
         const noise = loud && current.spoke && speechCheck?.noise() === true;
@@ -798,6 +834,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
         } else {
           loudFor = 0;
           quietFor = Math.max(quietFor + LEVEL_INTERVAL_MS, noise ? SPEECH_CHECK_WINDOW_MS : 0);
+          interruption?.keepWarm();
           if (current.spoke && !noise && speechCheck?.continuesSoftly(quietFor)) {
             current.smartTurn?.resume();
             delete current.early;
@@ -808,8 +845,14 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
           if (current.sound && loudFor >= (replying ? REPLY_SPEECH_START_MS : speechStartMs))
             current.sound.enough = true;
           const enough = current.sound?.enough === true;
-          if (speechCheck ? speechCheck.speech() || (enough && speechCheck.unavailable()) : enough)
-            startSpeech(current);
+          if (speechCheck ? speechCheck.speech() || (enough && speechCheck.unavailable()) : enough) {
+            if (!interruption) startSpeech(current);
+            else if (loudFor > 0)
+              interruption.check(() => {
+                if (turn === current && !current.spoke && step === "waiting" && reading() !== null)
+                  startSpeech(current);
+              });
+          }
         } else if (quietFor > 0 && !talk.push()) {
           endUtterance(current);
           if (noise && !speechCheck?.heard()) dropNoise(current);
@@ -937,7 +980,9 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       draft.levels = quietLevels();
     });
     const own = current.own;
-    ended.recorder.addEventListener("stop", () => void finishTurn(ended, own, spoken), { once: true });
+    finishing = new Promise((resolve) => {
+      ended.recorder.addEventListener("stop", () => resolve(finishTurn(ended, own, spoken)), { once: true });
+    });
     ended.recorder.stop();
   }
 
@@ -973,6 +1018,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     durationMs = elapsedMs(current.startedAt),
   ): Promise<void> {
     let commandAudio: Uint8Array | undefined;
+    const fromHold = talk.push();
     const mimeType = current.recorder.mimeType;
     const analytics = desktopAnalytics.scope();
     const turnProperties = {
@@ -1014,13 +1060,17 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       }
       heardId ??= await heard;
     } catch (error) {
-      if (own !== generation || disposed) return;
+      if (stale(own)) return;
       analytics.track("voice_turn", {
         ...turnProperties,
         result: "failed",
         duration_ms: elapsedMs(transcribingAt),
         failure_code: "transcription_failed",
       });
+      if (disposed) {
+        if (!deps.screenCommand && current.chunks.length > 0) deps.showFailure(voiceTranscriptionError(error));
+        return;
+      }
       if (held) await resumeReply();
       else if (!quick) resumeListening();
       setState((draft) => {
@@ -1031,7 +1081,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     } finally {
       commandAudio?.fill(0);
     }
-    if (own !== generation || disposed) {
+    if (stale(own)) {
       discardRecording(heardId);
       return;
     }
@@ -1045,12 +1095,15 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
         duration_ms: transcribedMs,
         failure_code: "no_speech",
       });
+      if (disposed) return;
       const silent = await isDigitallySilent(recording);
       if (own !== generation || disposed) return;
       if (silent) showSilentMicrophone(current.recorder.stream);
       else if (quick && talk.push() && !talk.holding()) setUnheard(true);
+      const nextHoldWaits = releaseWhenListening;
       if (held) await resumeReply();
       else if (!quick) resumeListening();
+      if (!quick && fromHold && !silent && !nextHoldWaits) showNoSpeechAfterHold();
       return;
     }
     if (deps.screenCommand) {
@@ -1075,7 +1128,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
         duration_ms: transcribedMs,
         recording_kept: false,
       });
-      await leave(text, ending, deps.end);
+      if (!disposed) await leave(text, ending, deps.end);
       return;
     }
     setStep("waiting");
@@ -1099,15 +1152,16 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     let delivered: boolean;
     try {
       recordingId ??= await keepRecording(recording);
-      if (own !== generation || disposed) {
+      if (stale(own)) {
         discardRecording(recordingId);
         return;
       }
-      noteDictatedMessage(target, text, {
-        always: true,
-        progressUpdate: deps.progressUpdate,
-        channel: deps.inChannel,
-      });
+      if (!disposed)
+        noteDictatedMessage(target, text, {
+          always: true,
+          progressUpdate: deps.progressUpdate,
+          channel: deps.inChannel,
+        });
       delivered = await deps.submit({ ...EMPTY_DRAFT, text }, target, EMPTY_DRAFT, {
         recordingDraftId: recordingId,
         onFailed: notSent,
@@ -1124,11 +1178,49 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     });
     if (delivered) {
       sentTurns += 1;
+      if (!transcriptionFailed) offerLanguageChoice();
       if (step === "waiting") await listenWhileWaiting(own);
       return;
     }
     discardRecording(recordingId);
-    notSent();
+    if (!disposed) {
+      notSent();
+      return;
+    }
+    keptAfterEnd = true;
+    if (WORD.test(text)) deps.keepWords(text);
+    else deps.showFailure(currentText().t("conversation.voice.notSent"));
+  }
+
+  async function keepOpenTurn(current: Recording): Promise<void> {
+    if (deps.screenCommand) return;
+    try {
+      await current.heldCheck;
+      if (current.chunks.length === 0) return;
+      const text = await transcribe(new Blob(current.chunks, { type: current.recorder.mimeType }));
+      if (WORD.test(text) && !voiceCallEnding(text, deps.agentName())) deps.keepWords(text);
+    } catch (error) {
+      deps.showFailure(voiceTranscriptionError(error));
+    }
+  }
+
+  function finishOpenTurn(): void {
+    if (deps.screenCommand) return;
+    const current = turn;
+    const released = releaseWhenListening;
+    if (current?.recorder.state !== "recording" || !speaking(current)) return;
+    releaseWhenListening = false;
+    const open = currentRecording(current);
+    const own = current.own;
+    const before = finishing;
+    const finish = () => (released && !keptAfterEnd ? finishTurn(open, own) : keepOpenTurn(open));
+    open.recorder.addEventListener(
+      "stop",
+      () => {
+        finishing = before.then(finish, finish);
+      },
+      { once: true },
+    );
   }
 
   async function leave(text: string, ending: VoiceCallEnding, end: () => void): Promise<void> {
@@ -1151,6 +1243,18 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     ]);
     clearTimeout(limit);
     if (!disposed) end();
+  }
+
+  function offerLanguageChoice(): void {
+    if (deps.screenCommand || !usesDefaultParakeet) return;
+    const { offerLanguageChoice: offer } = deps;
+    usesDefaultParakeet = false;
+    void deps.voice
+      .getSettings()
+      .then((settings) => {
+        if (!disposed && !settings.saved) offer?.(target);
+      })
+      .catch(() => undefined);
   }
 
   async function heardRecording(recording: Blob): Promise<string | undefined> {
@@ -1204,6 +1308,8 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     current.tap?.dispose();
     void current.context?.close();
     current.context = undefined;
+    current.interruption?.close();
+    current.interruption = undefined;
     for (const track of current.stream.getTracks()) track.stop();
   }
 
@@ -1219,6 +1325,9 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     turn = undefined;
     cancelUtterance(current);
     clearSilentMicrophone();
+    setState((draft) => {
+      draft.levels = quietLevels();
+    });
     stopCapture(current);
     if (current.recorder.state !== "inactive") current.recorder.stop();
   }
@@ -1331,12 +1440,15 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       duration_ms: elapsedMs(startedAt),
       turn_count: sentTurns,
     });
+    endedGeneration = generation;
     generation += 1;
     stopReplyStart();
     stopReplyEnd();
     removeDownloadListeners();
+    finishOpenTurn();
     releaseTurn();
     dropReply();
+    forgetVoiceTurns(target);
   }
   onCleanup(dispose);
 

@@ -268,7 +268,6 @@ const desktop = new ScreenAssistantDesktop({
   target: { agentId: "ada", serverId: "joined" },
   display,
   agentName: "Ada",
-  serverName: "Fixture",
   permitted: () => sharing,
   openPage: (url: string) => links.open(url),
   toDesktop: (rect) => rect,

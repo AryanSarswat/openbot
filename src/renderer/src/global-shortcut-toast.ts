@@ -4,6 +4,7 @@ import { useText } from "@openbot/ui/text";
 import { createEffect, onCleanup } from "solid-js";
 import { modeShortcut, screenShortcut, selectionShortcut } from "./global-shortcut-preference";
 import { shortcutEnvironment } from "./keyboard-shortcut-preference";
+import { readStored, writeStored } from "./stored-value";
 
 const TOASTS = {
   askScreen: { id: "screen-shortcut-taken", shownKey: "openbot:screen-ask-taken-shown" },
@@ -13,21 +14,6 @@ const TOASTS = {
 
 function chordId(key: ShortcutChord): string {
   return [key.ctrl, key.alt, key.shift, key.meta, key.code].join(":");
-}
-
-function readShown(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeShown(key: string, id: string | null): void {
-  try {
-    if (id === null) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, id);
-  } catch {}
 }
 
 export function createGlobalShortcutToasts(openSettings: (tab: "keyboard" | "read-aloud" | "glide") => void): void {
@@ -58,12 +44,12 @@ function createShortcutToast(preference: typeof screenShortcut, openSettings: ()
     },
     (notice) => {
       if (!notice || notice === "resolved") {
-        if (notice === "resolved") writeShown(shownKey, null);
+        if (notice === "resolved") writeStored(shownKey, null);
         close();
         return;
       }
-      if (readShown(shownKey) === notice.id) return;
-      writeShown(shownKey, notice.id);
+      if (readStored(shownKey) === notice.id) return;
+      writeStored(shownKey, notice.id);
       open = true;
       toast(notice.title, {
         id: toastId,

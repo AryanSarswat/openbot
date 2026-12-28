@@ -148,7 +148,6 @@ const createClient = () => {
   const client = new ClaudeAgentClient(
     { executable, version: "2.1.354" },
     undefined,
-    undefined,
     5_000,
     undefined,
     undefined,

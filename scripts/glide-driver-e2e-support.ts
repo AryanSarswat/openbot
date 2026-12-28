@@ -1,10 +1,12 @@
 import { join, resolve } from "node:path";
 import type { RemoteComputerUse } from "../src/main/client-computer-use";
+import { shippedCuaDriverPath } from "../src/main/cua-driver-artifact";
 import { CuaDriverRuntime } from "../src/main/cua-driver-runtime";
 
-export const PINNED_DRIVER = resolve(
-  import.meta.dirname,
-  `../build/cua-driver/${process.platform}/${process.arch}/cua-driver`,
+export const PINNED_DRIVER = shippedCuaDriverPath(
+  resolve(import.meta.dirname, "../build/cua-driver"),
+  process.platform,
+  process.arch,
 );
 
 export function testDriverRuntime(options: { executable: string; directory: string; hostBundleId: string }) {

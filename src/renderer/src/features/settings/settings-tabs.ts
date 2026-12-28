@@ -1,4 +1,4 @@
-import type { AppInfo } from "@openbot/contracts/ipc";
+import type { AppInfo, ServerSummary } from "@openbot/contracts/ipc";
 import type { AppTextKey } from "@openbot/i18n";
 import {
   AudioLines,
@@ -49,6 +49,7 @@ type SettingsRow = {
   searchKeys?: readonly AppTextKey[];
   macOS?: boolean;
   windows?: boolean;
+  linux?: false;
 };
 
 export function settingsRowShown(
@@ -59,6 +60,7 @@ export function settingsRowShown(
   if (row.titleKey === "chat.meet.modelSection" && !meetEnabled) return false;
   if (row.titleKey === SHORTCUT_TITLES.askScreen && !screenShortcut.available()) return false;
   if (row.titleKey === SHORTCUT_TITLES.screenMode && !modeShortcut.available()) return false;
+  if (row.linux === false && platform === "linux") return false;
   if (row.windows !== undefined && row.windows !== (platform === "win32")) return false;
   return row.macOS === undefined || row.macOS === (platform === "darwin");
 }
@@ -69,7 +71,6 @@ type SettingsNavItem = {
   descriptionKey: AppTextKey;
   icon: typeof Settings;
   group?: AppTextKey;
-  searchKeys?: readonly AppTextKey[];
   rows: ReadonlyArray<SettingsRow>;
 };
 
@@ -89,6 +90,7 @@ export const navItems: ReadonlyArray<SettingsNavItem> = [
         descriptionKey: "settings.compactMessageActions.description",
       },
       { titleKey: "settings.externalLinks.title", descriptionKey: "settings.externalLinks.description" },
+      { titleKey: "settings.linkSource.title", descriptionKey: "settings.linkSource.description" },
       { titleKey: "settings.analytics.title", descriptionKey: "settings.analytics.description" },
     ],
   },
@@ -276,8 +278,12 @@ export const navItems: ReadonlyArray<SettingsNavItem> = [
       { titleKey: "settings.keepRunning.title", descriptionKey: "settings.keepRunning.description", macOS: false },
       { titleKey: "settings.menuBar.title", descriptionKey: "settings.menuBar.description", macOS: true },
       { titleKey: "settings.showInDock.title", descriptionKey: "settings.showInDock.description", macOS: true },
-      { titleKey: "settings.keepAwake.title", descriptionKey: "settings.keepAwake.description" },
-      { titleKey: "settings.keepAwakeOnBattery.title", descriptionKey: "settings.keepAwakeOnBattery.description" },
+      { titleKey: "settings.keepAwake.title", descriptionKey: "settings.keepAwake.description", linux: false },
+      {
+        titleKey: "settings.keepAwakeOnBattery.title",
+        descriptionKey: "settings.keepAwakeOnBattery.description",
+        linux: false,
+      },
       { titleKey: "settings.useGpu.title", descriptionKey: "settings.useGpu.description", windows: true },
     ],
   },
@@ -294,7 +300,8 @@ export const navItems: ReadonlyArray<SettingsNavItem> = [
         descriptionKey: "settings.notch.show.description",
         macOS: false,
       },
-      { titleKey: "settings.notch.idle.title", descriptionKey: "settings.notch.idle.description" },
+      { titleKey: "settings.notch.idle.title", descriptionKey: "settings.notch.idle.descriptionNotch", macOS: true },
+      { titleKey: "settings.notch.idle.title", descriptionKey: "settings.notch.idle.description", macOS: false },
       { titleKey: "settings.notch.displays.title", descriptionKey: "settings.notch.displays.description" },
       { titleKey: "settings.notch.haptics.title", descriptionKey: "settings.notch.haptics.description", macOS: true },
       { titleKey: "settings.notch.servers.title", descriptionKey: "settings.notch.servers.description" },
@@ -410,6 +417,14 @@ export function settingsTabShown(
   if (tab === "glide") return !window.chatWindow && modeShortcut.available();
   if (tab === "read-aloud") return selectionShortcut.available();
   return true;
+}
+
+export function mobileConnectServer(servers: readonly ServerSummary[] | undefined): ServerSummary | undefined {
+  return servers?.find((server) => server.mobileConnectAvailable) ?? servers?.find((server) => server.kind === "local");
+}
+
+export function networkRouteSettingShown(servers: readonly ServerSummary[] | undefined): boolean {
+  return !servers || mobileConnectServer(servers)?.kind === "local";
 }
 
 export function dynamicIslandSettingsShown(platform: AppInfo["platform"] | undefined, chatWindow: boolean): boolean {

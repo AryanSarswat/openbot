@@ -314,7 +314,6 @@ try {
         permitted: () => child.exitCode === null && !child.killed,
         display: sample.bounds,
         target: { agentId: "screen-test", serverId: "local" },
-        serverName: "Test",
         agentName: "Test",
         coveringWindows: () => new Set(),
         toDesktop: (rect) => rect,

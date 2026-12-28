@@ -12,18 +12,20 @@ function PlacementCursor(props: { placement: ComputerUseHighlightPlacement }) {
   const hidden = () => !props.placement.cursor;
   return (
     <Show when={shown()}>
-      <ComputerUseAgentCursor
-        x={shown()?.x ?? 0}
-        y={shown()?.y ?? 0}
-        anchor={shown()?.anchor}
-        pressedAt={shown()?.pressedAt}
-        rapid={shown()?.rapid}
-        dragFrom={shown()?.dragFrom}
-        covered={props.placement.covered}
-        hidden={hidden()}
-        name={props.placement.agent?.name}
-        color={props.placement.agent?.color}
-      />
+      {(cursor) => (
+        <ComputerUseAgentCursor
+          x={cursor().x}
+          y={cursor().y}
+          anchor={cursor().anchor}
+          pressedAt={cursor().pressedAt}
+          rapid={cursor().rapid}
+          dragFrom={cursor().dragFrom}
+          covered={props.placement.covered}
+          hidden={hidden()}
+          name={props.placement.agent?.name}
+          color={props.placement.agent?.color}
+        />
+      )}
     </Show>
   );
 }

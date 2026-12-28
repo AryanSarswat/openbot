@@ -12,6 +12,7 @@ import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { isScreenAssistantProvider } from "@openbot/contracts/team-protocol/screen-assistant-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
+import { type CauseCode, isCauseCode } from "@openbot/telemetry";
 import { Effect, Fiber, Result, Schema } from "effect";
 import type { AgentClient } from "../agent-client";
 import { causeHelpers } from "../effect-boundary";
@@ -25,7 +26,7 @@ import {
   isRecord,
 } from "../protocol";
 import { extractJsonObject, StructuredOutputError } from "../structured-output";
-import { isBalanceDiagnostic, isPlanLimitDiagnostic } from "./provider-diagnostics";
+import { isBalanceDiagnostic, isPlanLimitDiagnostic, reportedRetryAfter } from "./provider-diagnostics";
 import { USAGE_LIMIT_METHOD } from "./usage-limit-gate";
 
 const logger = createOpenBotLogger("profile-generation");
@@ -45,6 +46,16 @@ export class GenerationUsageLimitError extends Schema.TaggedError<GenerationUsag
 export class ProfileGenerationFailed extends Schema.TaggedError<ProfileGenerationFailed>()("ProfileGenerationFailed", {
   cause: Schema.Defect(),
 }) {}
+
+const UNUSABLE_ANSWERS = [sourceText("error.agent.profileToolUse"), sourceText("error.agent.profileTooLarge")];
+
+export function isUnusableAnswer(error: unknown): boolean {
+  return (
+    error instanceof ProfileGenerationFailed &&
+    error.cause instanceof Error &&
+    UNUSABLE_ANSWERS.includes(error.cause.message)
+  );
+}
 
 const { io: profileIo, rewrap: toProfileGenerationFailed } = causeHelpers(ProfileGenerationFailed);
 
@@ -90,6 +101,7 @@ export const generateTextWithoutTools = Effect.fn("Agent.generateTextWithoutTool
   mode: ToollessMode = "text",
   images: readonly string[] = [],
   outputSchema: DynamicRecord | null = null,
+  claudeSettingsFolder: string | null = null,
 ) {
   let cleanupFailure: ProfileGenerationFailed | null = null;
   const result = yield* Effect.acquireUseRelease(
@@ -112,6 +124,7 @@ export const generateTextWithoutTools = Effect.fn("Agent.generateTextWithoutTool
         undefined,
         undefined,
         cancelled,
+        claudeSettingsFolder,
       ).pipe(Effect.result),
     (cwd) =>
       Effect.gen(function* () {
@@ -311,6 +324,7 @@ const threadSettings = Effect.fnUntraced(function* (
   model: AgentModelOption,
   mode: ToollessMode,
   outputSchema: DynamicRecord | null,
+  claudeSettingsFolder: string | null = null,
 ) {
   const config = yield* toollessConfig(client, mode);
   const instructions = turnInstructions(client.provider, mode, outputSchema !== null);
@@ -331,6 +345,7 @@ const threadSettings = Effect.fnUntraced(function* (
     developerInstructions: instructions.developer,
     config: mode === "text" ? { ...config, ...TEXT_PROMPT_CONFIG } : config,
     ...(outputSchema ? { outputSchema } : {}),
+    ...(claudeSettingsFolder ? { claudeSettingsFolder } : {}),
     ...(mode === "screen" && client.provider === "claude" && !outputSchema ? { streamAnswer: true } : {}),
     ...(mode === "screen" && client.provider === "codex" ? { serviceTier: model.fastServiceTier ?? null } : {}),
   };
@@ -362,9 +377,11 @@ export const toollessTurn = Effect.fnUntraced(function* (
   existingThread?: string,
   warm?: WarmThreadState,
   cancelled?: () => boolean,
+  claudeSettingsFolder: string | null = null,
 ) {
   const provider: ProviderErrorText = {
     last: null,
+    causeCode: null,
     activeThread: warm && isScreenAssistantProvider(client.provider) ? "" : null,
   };
   const structured = structuredSchema(client, outputSchema);
@@ -374,7 +391,9 @@ export const toollessTurn = Effect.fnUntraced(function* (
       startImmediately: true,
     });
     yield* prepare;
-    const settings = existingThread ? null : yield* threadSettings(client, cwd, model, mode, structured);
+    const settings = existingThread
+      ? null
+      : yield* threadSettings(client, cwd, model, mode, structured, claudeSettingsFolder);
     const prepareNext =
       settings !== null &&
       warm !== undefined &&
@@ -403,7 +422,10 @@ export const toollessTurn = Effect.fnUntraced(function* (
         "turn/start",
         {
           threadId,
-          input: [{ type: "text", text: prompt }, ...images.map((path) => ({ type: "localImage", path }))],
+          input: [
+            { type: "text", text: prompt.replaceAll("\0", "") },
+            ...images.map((path) => ({ type: "localImage", path })),
+          ],
           model: model.id,
           effort: model.defaultReasoningEffort,
           ...(settings?.serviceTier ? { serviceTierForTurn: settings.serviceTier } : {}),
@@ -444,17 +466,20 @@ export const toollessTurn = Effect.fnUntraced(function* (
 });
 
 export class ProviderReportedError extends Error {
+  readonly causeCode: CauseCode | null;
   readonly reported: unknown;
 
-  constructor(message: string, reported: unknown) {
+  constructor(message: string, causeCode: CauseCode | null, reported: unknown = causeCode) {
     super(message);
     this.name = "ProviderReportedError";
+    this.causeCode = causeCode;
     this.reported = reported;
   }
 }
 
 interface ProviderErrorText {
   last: string | null;
+  causeCode: CauseCode | null;
   reported?: unknown;
   activeThread: string | null;
 }
@@ -462,7 +487,11 @@ interface ProviderErrorText {
 function providerFailure(message: string, provider: ProviderErrorText): Error {
   return new Error(
     message,
-    provider.last ? { cause: new ProviderReportedError(provider.last, provider.reported) } : undefined,
+    provider.last
+      ? {
+          cause: new ProviderReportedError(provider.last, provider.causeCode, provider.causeCode ?? provider.reported),
+        }
+      : undefined,
   );
 }
 
@@ -512,17 +541,22 @@ const profileCompletion = Effect.fnUntraced(function* (
         const message = getString(params, "message") ?? getString(error, "message");
         if (message) {
           provider.last = message;
-          provider.reported = getString(params, "causeCode") ?? error?.codexErrorInfo;
+          provider.causeCode = isRecord(params) && isCauseCode(params.causeCode) ? params.causeCode : null;
+          provider.reported = error?.codexErrorInfo;
         }
       }
       if (notification.method === "error" && !(isRecord(params) && params.willRetry === true)) {
         const error = getRecord(params, "error");
         const message = getString(params, "message") ?? getString(error, "message") ?? "";
+        const { retryAfterMs } = reportedRetryAfter(params);
         if (
           isPlanLimitDiagnostic(message) ||
           (error?.codexErrorInfo === "usageLimitExceeded" && !isBalanceDiagnostic(message))
         )
-          limit ??= { resetsAt: null, creditsRefused: false };
+          limit ??= {
+            resetsAt: retryAfterMs === undefined ? null : Math.ceil((Date.now() + retryAfterMs) / 1_000),
+            creditsRefused: false,
+          };
       }
       if (notification.method === "item/started") {
         const item = getRecord(params, "item");
@@ -547,8 +581,12 @@ const profileCompletion = Effect.fnUntraced(function* (
       if (notification.method === "turn/completed") {
         const turn = getRecord(notification.params, "turn");
         const error = getRecord(turn, "error");
-        provider.last = getString(error, "message") ?? provider.last;
-        provider.reported ??= error?.codexErrorInfo;
+        const turnError = getString(error, "message");
+        if (turnError && turnError !== provider.last) {
+          provider.last = turnError;
+          provider.causeCode = null;
+          provider.reported = error?.codexErrorInfo;
+        } else provider.reported ??= error?.codexErrorInfo;
         if (getString(turn, "status") === "completed") finish(Effect.succeed(answer()));
         else if (limit)
           finish(

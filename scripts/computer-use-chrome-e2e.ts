@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { type DynamicRecord, isDynamicRecord, isValueArray } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
+import { shippedCuaDriverPath } from "../src/main/cua-driver-artifact";
 import { CuaDriverDaemonClient } from "../src/main/cua-driver-daemon-client";
 import { CuaDriverRuntime } from "../src/main/cua-driver-runtime";
 
@@ -21,7 +22,7 @@ const SESSION = "profile-check";
 
 function runtime(directory: string) {
   return new CuaDriverRuntime({
-    executable: join(ROOT, "build/cua-driver", process.platform, process.arch, "cua-driver"),
+    executable: shippedCuaDriverPath(join(ROOT, "build/cua-driver"), process.platform, process.arch),
     endpoint: { kind: "unix-socket", directory: join(directory, "socket") },
     stateDirectory: join(directory, "driver"),
     platform: process.platform,
@@ -79,16 +80,11 @@ async function checkProfile(directory: string, pid: number) {
     assert(isDynamicRecord(bound) && isValueArray(bound.tabs));
     const tab = bound.tabs.filter(isDynamicRecord).find((row) => row.title === TITLE);
     assert(tab && typeof tab.tab_id === "string" && typeof bound.target_id === "string");
-    const readPage = {
-      target_id: bound.target_id,
-      tab_id: tab.tab_id,
-      method: "Runtime.evaluate",
-      params: { expression: "document.body.innerText", returnByValue: true },
-    };
-    const page = await call(client, "browser_cdp", readPage);
+    const target = { target_id: bound.target_id, tab_id: tab.tab_id, snapshot_format: "semantic_v2" };
+    const page = await call(client, "get_browser_state", target);
     assert(JSON.stringify(page).includes(MEMBER));
     assert.equal((await Effect.runPromise(driver.setBrowserProfileAccess(false))).browserProfileAccess, false);
-    const stale = await call(client, "browser_cdp", readPage);
+    const stale = await call(client, "get_browser_state", target);
     assert(isDynamicRecord(stale) && stale.status === "refused");
     await checkDenied(client, args);
     await Effect.runPromise(driver.stop());

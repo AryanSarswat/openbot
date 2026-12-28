@@ -51,7 +51,7 @@ export interface AssistantPanel {
 interface AssistantBridgeOptions extends AssistantPanel {
   observe: () => boolean;
   service: Pick<AgentService, "prepareScreenAssistant" | "screenAssistantStep">;
-  remote: Pick<RemoteServerManager, "supportsCapability" | "request" | "on" | "off">;
+  remote: Pick<RemoteServerManager, "supportsCapability" | "request" | "on" | "off"> | null;
   driver: RemoteComputerUse;
   windows: () => Effect.Effect<unknown, unknown>;
   toDesktop: (rect: Rectangle) => Rectangle;
@@ -104,7 +104,7 @@ export interface AssistantSession extends Pick<ScreenAssistant, "command" | "clo
 
 export function createScreenAssistant(options: AssistantBridgeOptions): AssistantSession {
   const { workspace, display, panel, driver, windows, toDesktop, sharing, remote } = options;
-  const { serverId, serverName, glide } = workspace;
+  const { serverId, glide } = workspace;
   const name = options.translate("agent.screenAsk.live.title");
   const modelChoice: ScreenAssistantPreparation = {
     ...(glide.model && { model: glide.model }),
@@ -122,7 +122,6 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
     display,
     coveringWindows,
     target: { serverId, agentId: GLIDE_USAGE_ID },
-    serverName,
     agentName: name,
     permitted: sharing,
     openPage: options.openPage,
@@ -222,7 +221,7 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
     },
     prepare: () => {
       if (serverId === LOCAL_SERVER_ID) return options.service.prepareScreenAssistant(modelChoice);
-      if (!remote.supportsCapability(serverId, GLIDE_CAPABILITY)) return Effect.void;
+      if (!remote?.supportsCapability(serverId, GLIDE_CAPABILITY)) return Effect.void;
       return remote
         .request(serverId, SCREEN_ASSISTANT_PREPARE_ROUTE, acceptEmpty, {
           method: "POST",
@@ -237,7 +236,7 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
         return options.service
           .screenAssistantStep(input, drawing ? observeInk(drawing) : undefined)
           .pipe(Effect.mapError(publicFailure));
-      if (!remote.supportsCapability(serverId, GLIDE_CAPABILITY))
+      if (!remote?.supportsCapability(serverId, GLIDE_CAPABILITY))
         return Effect.fail(new Error(sourceText("error.team.hostUpdateRequired")));
       const requestId = randomUUID();
       const stopOnHost = () =>

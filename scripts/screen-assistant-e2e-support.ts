@@ -72,7 +72,6 @@ export function fixtureDesktop({
     toDesktop: (rect) => rect,
     target: { agentId: "test", serverId: "joined" },
     agentName: "Test",
-    serverName: "Fixture",
   });
 }
 

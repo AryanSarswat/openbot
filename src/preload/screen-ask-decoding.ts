@@ -6,16 +6,13 @@ import {
   isScreenAskSnapshot,
   isScreenAskTarget,
   isScreenAssistantView,
-  type MicrophoneAccess,
-  type ScreenAskImage,
   type ScreenAskLaunch,
   type ScreenAskModeChange,
   type ScreenAskQuickLaunch,
-  type ScreenAskReplies,
   type ScreenAskTarget,
-  type ScreenAssistantView,
   type ScreenShortcutStatuses,
 } from "@openbot/contracts/ipc";
+import { guardedDecoder } from "@openbot/contracts/ipc-decoding";
 import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { decodeGlobalShortcutStatus } from "./shortcut-decoding";
 
@@ -27,25 +24,16 @@ export function decodeScreenShortcuts(value: unknown): ScreenShortcutStatuses {
   };
 }
 
-export function decodeMicrophoneAccess(value: unknown): MicrophoneAccess {
-  if (isMicrophoneAccess(value)) return value;
-  throw new Error("Invalid microphone access.");
-}
+export const decodeMicrophoneAccess = guardedDecoder(isMicrophoneAccess, "microphone access");
 
 export function decodeScreenSessionStarted(value: unknown): boolean {
   if (typeof value === "boolean") return value;
   throw new Error("Invalid screen session state.");
 }
 
-export function decodeScreenAssistantView(value: unknown): ScreenAssistantView {
-  if (isScreenAssistantView(value)) return value;
-  throw new Error("Invalid screen assistant view.");
-}
+export const decodeScreenAssistantView = guardedDecoder(isScreenAssistantView, "screen assistant view");
 
-export function decodeScreenAskImage(value: unknown): ScreenAskImage {
-  if (isScreenAskImage(value)) return value;
-  throw new Error("Invalid screen area image.");
-}
+export const decodeScreenAskImage = guardedDecoder(isScreenAskImage, "screen area image");
 
 function decodeQuickLaunch(value: unknown): ScreenAskQuickLaunch {
   if (isDynamicRecord(value) && value.mode === "quick" && isGlideWorkspace(value.workspace) && !("image" in value)) {
@@ -80,12 +68,5 @@ export function decodeScreenAskTarget(value: unknown): ScreenAskTarget | null {
   return value === null ? null : decodeScreenChat(value);
 }
 
-export function decodeScreenChat(value: unknown): ScreenAskTarget {
-  if (isScreenAskTarget(value)) return value;
-  throw new Error("Invalid screen question target.");
-}
-
-export function decodeScreenAskReplies(value: unknown): ScreenAskReplies {
-  if (isScreenAskReplies(value)) return value;
-  throw new Error("Invalid screen question replies.");
-}
+export const decodeScreenChat = guardedDecoder(isScreenAskTarget, "screen question target");
+export const decodeScreenAskReplies = guardedDecoder(isScreenAskReplies, "screen question replies");
