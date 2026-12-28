@@ -699,6 +699,7 @@ html:active-view-transition-type(side-panel-close)::view-transition-old(root) {
 }
 
 html:active-view-transition-type(side-panel-close)::view-transition-group(.side-panel) {
+  overflow: clip;
   animation: none;
 }
 
