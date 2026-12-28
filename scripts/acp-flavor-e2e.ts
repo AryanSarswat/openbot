@@ -1107,7 +1107,7 @@ async function runRelayPlanContinuation(
     };
     const teammateResult = provider === "cursor" ? await readTeammateResult() : null;
     if (provider === "acp")
-      for (const kind of ["NOTES", "RESULT", "EMPTY", "FAIL", "STOP", "LATER"])
+      for (const kind of ["NOTES", "RESULT", "EMPTY", "FAIL", "STOP", "LATER", "PLANTHOUGHT", "COMMANDTHOUGHT"])
         nextSteps.push(await readNotesTurns(kind));
     if (provider === "cursor") for (const kind of ["OPENREAD", "DONEREAD"]) nextSteps.push(await readNotesTurns(kind));
     const readMainChatLinkAnswers = async () => {
@@ -1843,6 +1843,12 @@ try {
     assert.deepEqual(found?.phone, shown, `${kind} with a finish check: the messages of the phone chat.`);
   }
   const announcements = [2, 3, 4, 5].map(announced);
+  for (const kind of ["PLANTHOUGHT", "COMMANDTHOUGHT"]) {
+    const found = nextSteps.get(kind);
+    assert.deepEqual(found?.desktop, [reply], `${kind}: the desktop chat shows the reply before an empty thought.`);
+    assert.deepEqual(found?.phone, [reply], `${kind}: the phone chat shows the reply before an empty thought.`);
+    assert.deepEqual(found?.notes, [], `${kind}: the reply and the empty thought are not steps.`);
+  }
   const kept = nextSteps.get("NOTES");
   assert.deepEqual(
     kept?.notes.filter((note) => note.startsWith("The user")),
