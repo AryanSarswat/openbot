@@ -3844,7 +3844,7 @@ of the account and stops the start with `error.provider.codexAccountHomeIgnored`
 folders. It compares the file IDs, so a link to the same folder is accepted. A reply with no `codexHome`, or with a
 folder that OpenBot cannot read, is accepted too. A `codex login` or `codex logout` for an added account has no such
 reply, so `#requireOwnHome` in `src/backend/agent/provider-accounts.ts` starts an app server first, but not for
-OpenBot's own copy. Without this check, the sign-out of an added account ends the login of the launcher's folder.
+OpenBot's own copy. When that app server does not answer, the command does not run. Without this check, the sign-out of an added account ends the login of the launcher's folder.
 The own sign-in has no account folder, so a launcher can still choose its folder.
 `scripts/provider-account-sign-in-again-e2e.ts` covers it.
 

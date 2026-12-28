@@ -16,10 +16,6 @@ export class ProviderSignInError extends Schema.TaggedError<ProviderSignInError>
   message: Schema.String,
 }) {}
 
-export class CodexAccountHomeError extends Schema.TaggedError<CodexAccountHomeError>()("CodexAccountHomeError", {
-  message: Schema.String,
-}) {}
-
 export class ProviderWithoutModelsError extends Schema.TaggedError<ProviderWithoutModelsError>()(
   "ProviderWithoutModelsError",
   {

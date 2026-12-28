@@ -48,7 +48,7 @@ import {
   type RpcMessage,
   type ThreadItem,
 } from "./protocol";
-import { CodexAccountHomeError, ProviderClientOperationError } from "./provider-client-effects";
+import { ProviderClientOperationError } from "./provider-client-effects";
 import {
   PROVIDER_HISTORY_PAGE_SIZE,
   type ProviderHistoryConsumer,
@@ -373,7 +373,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
       command: basename(this.#executable),
       version: this.cliVersion ?? null,
     });
-    throw new CodexAccountHomeError({ message: sourceText("error.provider.codexAccountHomeIgnored") });
+    throw new Error(sourceText("error.provider.codexAccountHomeIgnored"));
   }
 
   commandProxyVariables(codexConfig: DynamicRecord | null): Readonly<Record<string, string>> {

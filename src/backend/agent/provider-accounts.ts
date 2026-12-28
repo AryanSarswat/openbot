@@ -37,7 +37,7 @@ import { type AgentCliInfo, cliPathEnvironment, cliSpawnTarget } from "./../cli"
 import type { ProcessLaunch } from "../process-launch";
 import { type AccountReadResult, CLAUDE_CLI_API_KEY_ACCOUNT_TYPE } from "./../protocol";
 import { keyCheckFailureText } from "../provider-api-key-checks";
-import { CodexAccountHomeError, ProviderSignInError } from "../provider-client-effects";
+import { ProviderSignInError } from "../provider-client-effects";
 import {
   type BuiltInProviderDriver,
   isKeyAccountSupport,
@@ -412,8 +412,8 @@ export class ProviderAccounts {
     this.#setState(account.id, { state: "connecting", message: null, refusedLogin: null });
     const signIn = Effect.scoped(
       Effect.gen({ self: this }, function* () {
-        yield* this.#requireOwnHome(account, cli);
         if (code && codeSignIn) {
+          yield* this.#requireOwnHome(account, cli);
           const { argv, closeInput, pipedInput, failureText } = codeSignIn.command;
           const env = {
             ...cliPathEnvironment(cli),
@@ -487,6 +487,7 @@ export class ProviderAccounts {
             openExternal,
             command.timeoutMs,
           ).pipe(Effect.mapError((error) => signInCause(error) ?? new ProviderAccountFailed({ cause: error.cause })));
+        yield* this.#requireOwnHome(account, cli);
         const browser = signInPageByOpenBot(onHost, command) ? yield* captureBrowser(openExternal) : {};
         const child = yield* accountProcess(
           cli.executable,
@@ -539,7 +540,7 @@ export class ProviderAccounts {
                 this.#setSignedOut(account, message);
                 return;
               }
-              this.#setState(account.id, { state: "error", message });
+              this.#setState(account.id, { state: "error", message, checkedAt: 0 });
             }),
       ),
       Effect.as<string | null>(null),
@@ -1626,11 +1627,7 @@ export class ProviderAccounts {
         catch: (cause) => new ProviderAccountFailed({ cause }),
       }),
       (client) =>
-        initializeLoginClient(client).pipe(
-          Effect.catch(({ cause }) =>
-            cause instanceof CodexAccountHomeError ? Effect.fail(new ProviderAccountFailed({ cause })) : Effect.void,
-          ),
-        ),
+        initializeLoginClient(client).pipe(Effect.mapError(({ cause }) => new ProviderAccountFailed({ cause }))),
       (client) => this.#host.stopClient(client),
     );
   }

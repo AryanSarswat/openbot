@@ -551,18 +551,19 @@ try {
   assert.equal(row("default")?.state, "connected");
   pass("An agent on the added account does not work with the first login", mailbox.getDelivery(stoppedDelivery));
 
-  assert.equal(await signInOnHostPage(OTHER_LOGIN, expired.id), homeIgnored);
   assert.equal(await signInOnHostPage(OTHER_LOGIN), homeIgnored);
   await assert.rejects(runCauseEffect(agents.connectProviderAccountKey("codex", null, "sk-made-up")), {
     message: homeIgnored,
   });
+  await assert.rejects(startCode(OTHER_LOGIN), (error) => String(error).includes(homeIgnored));
   await runCauseEffect(agents.removeProviderAccount("codex", other.id));
   assert.equal(row(other.id), undefined);
+  assert.equal(await signInOnHostPage(OTHER_LOGIN, expired.id), homeIgnored);
   assert.deepEqual(JSON.parse(await readFile(ownLoginFile, "utf8")), { email: OWN_LOGIN });
   pass("Sign-in and removal of an added account keep the first login behind the launcher", rows());
 
   await rename(program, fakeCodex);
-  await checkAccountsLater();
+  await runCauseEffect(agents.restartProvider("codex"));
   await waitFor("the added account to connect", () => row(expired.id)?.state === "connected");
   assert.equal(row(expired.id)?.email, EXPIRED_LOGIN);
   assert.equal(row(expired.id)?.message, null);
