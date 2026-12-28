@@ -55,8 +55,12 @@ const whenReleased = (step, run) => {
     case "turn/steer": return reply(message, { turnId: params.expectedTurnId });
     case "turn/start": {
       const text = inputText(message);
-      const turnId = startTurn(message);
       const step = [...text.matchAll(/STEP:([a-z0-9-]+)/g)].at(-1)?.[1] ?? "none";
+      if (step.startsWith("slow-")) {
+        log({ step, pid: process.pid, model: params.model });
+        return whenReleased(step, () => finish(params.threadId, startTurn(message), "Result of " + step));
+      }
+      const turnId = startTurn(message);
       log({ step, pid: process.pid, model: params.model });
       const place = onRunner ? "runner" : "home";
       const error = fs.existsSync(${JSON.stringify(root)} + "/limit-" + place) ? ${JSON.stringify(LIMIT)} : fs.existsSync(${JSON.stringify(root)} + "/refused-" + place) ? ${JSON.stringify(SIGN_IN)} : fs.existsSync(${JSON.stringify(root)} + "/broken-" + place) ? ${JSON.stringify(BROKEN)} : null;
@@ -1176,7 +1180,34 @@ async function choiceDuringOutlook(): Promise<void> {
   await world.close();
 }
 
+async function quitDuringStart(): Promise<void> {
+  const world = await newWorld("agents-quit");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  const atWork = () => world.starts("slow-quit").length === 1;
+  await send(first.agents, agent.id, "STEP:slow-quit");
+  await waitFor("the message on the runner", atWork);
+  await first.close();
+  const second = await world.openHome();
+  await waitFor("the message to start again at home", () =>
+    second.agents.listQueue(agent.id).deliveries.some((delivery) => delivery.status === "starting"),
+  );
+  await second.close();
+  const third = await world.openHome();
+  world.release("slow-quit");
+  const answered = await chatSays(third.agents, agent.id, "Result of slow-quit").then(
+    () => true,
+    () => false,
+  );
+  check("a message that starts on a runner continues after two quits", answered, third.agents.listQueue(agent.id));
+  check("it reaches the CLI one time", atWork(), world.starts("slow-quit"));
+  await third.close();
+  await world.close();
+}
+
 const scenarios = {
+  quitDuringStart,
   choiceDuringOutlook,
   stopDuringStart,
   deletedThread,

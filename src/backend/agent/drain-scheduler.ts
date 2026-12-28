@@ -1383,7 +1383,7 @@ export class DrainScheduler {
     let startSaved = false;
     let providerStartFailed = false;
     let keepsStartRetry = false;
-    let startClient: Pick<AgentClient, "running" | "failedStartWasUnsent"> | null = null;
+    let startClient: Pick<AgentClient, "running" | "onRunner" | "failedStartWasUnsent"> | null = null;
     let requestedThreadId: string | null = null;
     let requestedModel: string | null = null;
     let requestedRun: RunAccount | undefined;
@@ -2083,10 +2083,15 @@ export class DrainScheduler {
             return;
           }
           const providerStopped = error instanceof ProviderStoppedError;
+          const unsent =
+            providerStopped ||
+            requestedThreadId === null ||
+            startClient?.failedStartWasUnsent?.(requestedThreadId) === true;
+          if (this.#hooks.isStopping() && (continued !== null || (startClient?.onRunner && !unsent))) return;
           if (
             this.#hooks.isStopping() &&
             (providerStopped || providerStartFailed || startClient?.running === false) &&
-            (providerStopped || requestedThreadId === null || startClient?.failedStartWasUnsent?.(requestedThreadId))
+            unsent
           ) {
             for (const item of batch) yield* this.#mailbox.restoreQueued(item.delivery.id).pipe(toDeliveryStartFailed);
             this.#mailboxSync.emitQueue(delivery.recipientAgentId);
