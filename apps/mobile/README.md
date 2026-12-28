@@ -42,10 +42,18 @@ stopped until the user closed it
 ([react/react-native#59613](https://github.com/react/react-native/issues/59613)). The prebuilt React
 Native ignores the patch, so `ios.buildReactNativeFromSource` of `expo-build-properties` in `app.json`
 builds React Native and the precompiled Expo modules from source, and an iOS build takes longer. The
-log of `pod install` must say `[ReactNativeCore] Building from source: true`. Remove the patch and the
-setting when React Native has a release with
+log of `pod install` must say `[ReactNativeCore] Building from source: true`. Remove this part of the
+patch and the setting when React Native has a release with
 [#60891](https://github.com/react/react-native/pull/60891) or
 [#59614](https://github.com/react/react-native/pull/59614).
+
+The same patch changes `src/private/renderer/events/ReactNativeResponder.js` to read the number of
+fingers on the screen from the touch history. React Native counted touch events, and two fingers that
+lift together send two start events but one end event. The count then stayed above zero, each typed
+letter gave the text field control of the next touch, and the first tap on Send did nothing
+([react/react-native#58445](https://github.com/react/react-native/issues/58445)). Remove this part when
+a React Native release sets `trackedTouchCount` from the active touches in that file. A change to only
+`ResponderEventPlugin` in the `ReactFabric-*.js` files is not sufficient: the app does not use it.
 
 @react-native-masked-view/masked-view 0.3.2 is patched in
 `patches/@react-native-masked-view%2Fmasked-view@0.3.2.patch` to change only its TypeScript types. They
