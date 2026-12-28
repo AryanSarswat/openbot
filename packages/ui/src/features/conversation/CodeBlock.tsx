@@ -26,6 +26,8 @@ export type CodeLine = CodeToken[];
 
 const HIGHLIGHT_LIMIT = 200_000;
 const HIGHLIGHT_LINE_LIMIT = 5_000;
+const LONG_TEXT = 10_000;
+const LONG_TEXT_PARTS = /.{1,2000}/gsu;
 
 interface HighlightedCode {
   code: string;
@@ -252,7 +254,7 @@ export function CodeBlock(props: {
             fallback={
               <span class="message-code-line">
                 <span class="message-code-line-source">
-                  {props.block.code}
+                  {longText(props.block.code)}
                   <Show when={props.block.code.endsWith("\n")}>
                     <br />
                   </Show>
@@ -263,7 +265,7 @@ export function CodeBlock(props: {
             {(line, lineIndex) => (
               <span class="message-code-line">
                 <span class="message-code-line-source">
-                  <For each={line}>{(token) => <span data-code-token={token.type}>{token.text}</span>}</For>
+                  <For each={line}>{(token) => <span data-code-token={token.type}>{longText(token.text)}</span>}</For>
                   <Show when={caretLineIndex() === lineIndex()}>
                     <span class="message-code-caret" aria-hidden="true" />
                   </Show>
@@ -376,6 +378,11 @@ export function codeLanguageLabel(language: string, t: AppTranslate): string {
   const original = language.trim();
   if (MERMAID_LANGUAGES.has(original.toLowerCase())) return "Mermaid";
   return original ? original.toUpperCase() : t(LANGUAGE_TEXT_KEYS.plain);
+}
+
+export function longText(text: string): JSX.Element {
+  if (text.length <= LONG_TEXT) return text;
+  return (text.match(LONG_TEXT_PARTS) ?? []).map((part) => <span class="code-text-part">{part}</span>);
 }
 
 function plainCodeLines(code: string): CodeLine[] {

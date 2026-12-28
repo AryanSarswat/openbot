@@ -1076,6 +1076,10 @@
   display: flex;
 }
 
+.code-text-part {
+  vertical-align: 0;
+}
+
 .message-code-line-source {
   min-width: 0;
   padding-inline: var(--message-block-text-inset);
