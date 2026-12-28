@@ -354,7 +354,7 @@ import {
   mcpToolCallResponse,
   searchSignIns,
 } from "./mcp-tools";
-import type { AgentPinRefusal, MessagePins } from "./message-pins";
+import { type AgentPinRefusal, beginsWithQuote, type MessagePins } from "./message-pins";
 import {
   agentAccountSetup,
   agentReasoningEffort,
@@ -5970,19 +5970,25 @@ export class OpenBotToolRouter {
       const routineRun = deliveries.find((candidate) => candidate.delivery.sender.kind === "routine");
       const reportThreadId = routineRun ? this.#routines.reportThreadId(routineRun.delivery.id) : null;
       const findIn = (searchedThreadId: string) => {
-        const messageId = this.#messagePins.findByQuote(searchedThreadId, quote, {
+        const message = this.#messagePins.findByQuote(searchedThreadId, quote, {
           turnMessages: new Set(turnMessages),
           pinned,
           inRoutineRun: routineRun !== undefined,
-        })?.id;
-        return messageId ? { threadId: searchedThreadId, messageId } : null;
+        });
+        return message ? { threadId: searchedThreadId, messageId: message.id, message } : null;
+      };
+      const findInRun = () => {
+        const inThread = findIn(threadId);
+        const inReportChat = reportThreadId ? findIn(reportThreadId) : null;
+        if (!pinned || !routineRun || !inThread || !inReportChat) return inReportChat ?? inThread;
+        const wroteItNow =
+          inThread.message.turnId === params.turnId &&
+          (beginsWithQuote(inThread.message.text, quote) ||
+            this.#routines.isOwnReport(routineRun.delivery.id, inReportChat.messageId));
+        return wroteItNow ? inThread : inReportChat;
       };
       const currentMessageId = turnMessages.at(-1);
-      const target = quote
-        ? ((reportThreadId ? findIn(reportThreadId) : null) ?? findIn(threadId))
-        : currentMessageId
-          ? { threadId, messageId: currentMessageId }
-          : null;
+      const target = quote ? findInRun() : currentMessageId ? { threadId, messageId: currentMessageId } : null;
       if (!target)
         return openBotToolFailure(
           quote
@@ -5990,7 +5996,7 @@ export class OpenBotToolRouter {
             : "This turn has no user message. Pass quote with a short exact part of the message to pin.",
         );
       const result = yield* this.#messagePins
-        .setByAgent({ agentId: senderAgentId, ...target, pinned })
+        .setByAgent({ agentId: senderAgentId, threadId: target.threadId, messageId: target.messageId, pinned })
         .pipe(toToolOperationFailed);
       if (result.refused) return openBotToolFailure(PIN_REFUSALS[result.refused]);
       const taskId = this.#tasks.taskForThread(target.threadId);

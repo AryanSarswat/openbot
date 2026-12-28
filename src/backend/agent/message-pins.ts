@@ -156,6 +156,14 @@ export class MessagePins {
   }
 }
 
+function withoutLeadingMarks(text: string): string {
+  return text.replace(/^[^\p{L}\p{N}]+/u, "").toLowerCase();
+}
+
+export function beginsWithQuote(text: string, quote: string): boolean {
+  return withoutLeadingMarks(text).startsWith(withoutLeadingMarks(quote));
+}
+
 function canPin(message: ConversationMessage): boolean {
   return message.author !== "system" && message.status !== "streaming";
 }

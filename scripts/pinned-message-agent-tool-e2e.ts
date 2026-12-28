@@ -41,10 +41,12 @@ const BRIEF_QUOTE = "brief for Monday";
 
 const TURN_STEPS = `
 const turnSteps = new Map();
+const answers = new Map();
+const DATABASE = ${JSON.stringify(join(userData, "openbot.db"))};
 const nextStep = (threadId, turnId) => {
   const steps = turnSteps.get(turnId) || [];
   const step = steps.shift();
-  if (!step) return finish(threadId, turnId);
+  if (!step) return finish(threadId, turnId, answers.get(turnId));
   const { __tool, ...args } = step;
   const id = "step-" + turnId + "-" + steps.length;
   waiting.set(id, { threadId, turnId });
@@ -56,6 +58,30 @@ const nextStep = (threadId, turnId) => {
 };
 `;
 const RUN_TURN_STEPS = `
+    const written = message.method === "turn/start" ? inputText(message).match(/<<WRITE(.*?)WRITE>>/) : null;
+    if (written) {
+      const { threadId } = message.params;
+      const turnId = startTurn(message);
+      const { text, quote } = JSON.parse(written[1]);
+      const own = text.replace("DAY", "day " + turnId.slice("turn-".length));
+      const item = { type: "agentMessage", id: "written-" + turnId, text: own, phase: "commentary" };
+      write({ method: "item/completed", params: { threadId, turnId, item } });
+      const saved = () => {
+        const { DatabaseSync } = require("node:sqlite");
+        const database = new DatabaseSync(DATABASE, { readOnly: true });
+        const row = database.prepare("SELECT 1 FROM projection_thread_messages WHERE json_extract(message_json, '$.text') = ? AND json_extract(message_json, '$.status') = 'completed'").get(own);
+        database.close();
+        return row;
+      };
+      const pinWhenSaved = () => {
+        if (!saved()) return setTimeout(pinWhenSaved, 25);
+        answers.set(turnId, own);
+        turnSteps.set(turnId, [{ __tool: "pin_message", quote }]);
+        nextStep(threadId, turnId);
+      };
+      pinWhenSaved();
+      continue;
+    }
     if (message.method === "turn/start" && inputText(message).includes(${JSON.stringify(BRIEF_MARK)})) {
       finish(message.params.threadId, startTurn(message), ${JSON.stringify(BRIEF)});
       continue;
@@ -347,6 +373,52 @@ try {
     `A routine pins its earlier report under ${NEWER_INSTRUCTIONS} newer instructions with the same words`,
     underInstructions.success && briefPins().length === 1 && briefPins()[0]?.text === BRIEF,
     `${underInstructions.text} ${JSON.stringify(briefPins())}`,
+  );
+
+  const writes = (text: string, quote: string) => `<<WRITE${JSON.stringify({ text, quote })}WRITE>>`;
+  const newestPin = () => pins(agent.id)[0]?.text ?? "";
+  await say(agent.id, "Write a Garden plan for me each morning.");
+  const dayOf = (text: string) => text.match(/day \d+/)?.[0];
+  for (const [name, quote] of [
+    ["begins with", "Garden plan"],
+    ["contains", "water the roses"],
+  ] as const) {
+    const planner = addRoutine(
+      agent.id,
+      `Garden plan that ${name}`,
+      writes("**Garden plan**, DAY: water the roses.", quote),
+    );
+    const days: string[] = [];
+    for (const run of ["first", "second"]) {
+      const planned = await pinFromRoutine(`own text that ${name} the quote, ${run} run`, agent.id, planner.id);
+      const day = dayOf(newestPin());
+      assert.ok(planned.success && day, planned.text);
+      days.push(day);
+    }
+    const messages = (await runCauseEffect(agents.readConversation(agent.id))).messages;
+    const lastReport = messages.filter((message) => message.author === "assistant").at(-1)?.text ?? "";
+    pass(
+      `A routine pins the text of its current run when that text ${name} the quote, not the report of its last run`,
+      days[0] !== days[1] && dayOf(lastReport) === days[1],
+      `${JSON.stringify(days)} ${lastReport}`,
+    );
+  }
+  const narrator = addRoutine(
+    agent.id,
+    "Announced pin",
+    writes(`I will pin the message with "We decided: ship on Friday", DAY.`, "We decided: ship on Friday"),
+  );
+  await Effect.runPromise(
+    agents.setMessagePinned(
+      { agentId: agent.id, messageId: decision.messageId, pinned: false },
+      { kind: "person", sender: null },
+    ),
+  );
+  const announced = await pinFromRoutine("pin that the agent announces", agent.id, narrator.id);
+  pass(
+    "A routine pins the message in the chat, not its own sentence about that message",
+    announced.success && newestPin() === DECISION,
+    `${announced.text} ${newestPin()}`,
   );
 
   const known = new Set(agents.listRoutines(agent.id).map(({ id }) => id));
