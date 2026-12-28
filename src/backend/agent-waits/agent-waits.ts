@@ -42,12 +42,7 @@ export interface AgentWaitsHooks {
   hasRoutine(agentId: string): boolean;
   requireKnownAgent(agentId: string): void;
   isSideThread(agentId: string, taskId: string): boolean;
-  wokenWaitClosed(
-    agentId: string,
-    turnId: string,
-    wakeDeliveryId: string,
-    requestDeliveryId: string,
-  ): "answer-due" | null;
+  wokenWaitClosed(agentId: string, turnId: string, wakeDeliveryId: string): "answer-due" | null;
 }
 
 export interface AgentWaitsOptions {
@@ -281,12 +276,13 @@ export class AgentWaits {
     const wait = this.#store.get(agentId, parsed.data.waitId);
     if (!this.#store.delete(agentId, parsed.data.waitId))
       return openBotToolFailure(sourceText("error.backend.agentWaitGone"));
+    if (wait && agentId === caller.agentId)
+      this.#mailbox.noteClosedWaitRequest(agentId, params.turnId, wait.requestMessageId);
     this.#changed(agentId);
     const answerDue =
       wait !== null &&
       wait.wakeDeliveryId !== null &&
-      this.#hooks.wokenWaitClosed(caller.agentId, params.turnId, wait.wakeDeliveryId, wait.requestMessageId) ===
-        "answer-due";
+      this.#hooks.wokenWaitClosed(caller.agentId, params.turnId, wait.wakeDeliveryId) === "answer-due";
     return openBotToolResult({
       closed: parsed.data.waitId,
       ...(answerDue ? { status: "shown", note: ANSWER_DUE_NOTE } : {}),

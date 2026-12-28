@@ -8384,6 +8384,102 @@ try {
         return { results: 1 };
       });
 
+  for (const wake of ["also answers a person", "asks another agent", "sends the result itself"] as const)
+    await check(`a teammate's event wait ends one time when the wake ${wake}`, async () => {
+      const tag = wake.split(" ").at(-1);
+      const lead = await createAgent(`Wakelead${tag}`);
+      const worker = await createAgent(`Wakeworker${tag}`);
+      const helper = await createAgent(`Wakehelper${tag}`);
+      const routine = waitRoutine(worker.id, "Build event");
+      const wait = { tool: "await_event", arguments: { note: "Wait for the build.", routineId: routine.id } };
+      const message = (to: string, text: string, expectsReply = true) => ({
+        tool: "send_message",
+        arguments: { recipientAgentIds: [to], text, expectsReply },
+      });
+      const accepted = {
+        tool: "send_message",
+        arguments: {
+          recipientAgentIds: ["$REQUESTER"],
+          text: "I accept it.",
+          replyToMessageId: "$REQUEST",
+          expectsReply: false,
+        },
+      };
+      const work = plan({ steps: [], answer: "I wait.", calls: [wait, accepted] });
+      const asked = await send(
+        lead.id,
+        `Get the event build. ${plan({ steps: [], answer: "I asked.", calls: [message(worker.id, work)] })}`,
+      );
+      assert.equal(await settled(asked), "completed");
+      if (wake === "also answers a person")
+        await settled(
+          await send(worker.id, `Tell me too. ${plan({ steps: [], answer: "I wait for you.", calls: [wait] })}`),
+        );
+      await waitFor("the waits", () => queuesEnded(lead.id, worker.id));
+      const request = current.service
+        .listQueue(worker.id)
+        .deliveries.find(({ sender }) => sender.kind === "agent" && sender.agentId === lead.id);
+      assert.ok(request, "The worker has the request.");
+      const closes = current.service
+        .listWaits(worker.id)
+        .waits.map(({ id }) => ({ tool: "close_wait", arguments: { waitId: id } }));
+      const reports: Record<typeof wake, FakeTurn> = {
+        "also answers a person": { steps: [], answer: "Private words and build 42.", calls: closes },
+        "asks another agent": {
+          steps: [],
+          answer: "I asked for a check.",
+          calls: [
+            message(
+              helper.id,
+              plan({
+                steps: [],
+                answer: `Checked. ${plan({ steps: [], answer: "Build 42 is good.", calls: closes })}`,
+              }),
+            ),
+          ],
+        },
+        "sends the result itself": {
+          steps: [],
+          answer: "I sent it.",
+          calls: [
+            {
+              tool: "send_message",
+              arguments: {
+                recipientAgentIds: [lead.id],
+                text: "Build 42 from me.",
+                replyToMessageId: request.messageId,
+                expectsReply: false,
+              },
+            },
+          ],
+        },
+      };
+      current.service.updateRoutine({
+        agentId: worker.id,
+        routineId: routine.id,
+        instruction: `Report the event. ${plan(reports[wake])}`,
+      });
+      const incoming = () =>
+        current.service
+          .listQueue(lead.id)
+          .deliveries.filter(({ sender }) => sender.kind === "agent" && sender.agentId === worker.id);
+      const before = incoming().length;
+      await runCauseEffect(current.service.testRoutine({ agentId: worker.id, routineId: routine.id }));
+      await waitFor("the result", () => incoming().length > before && !incoming()[before]?.text.includes("I accept"));
+      await waitFor("the end of the wait", () => !current.mailbox.awaitsTeammate(lead.id, null, null));
+      await waitFor("all turns to end", () => queuesEnded(lead.id, worker.id, helper.id));
+      const results = incoming()
+        .slice(before)
+        .map(({ text }) => text);
+      if (wake === "also answers a person") {
+        assert.equal(results.length, 1, "The lead gets one note.");
+        assert.match(results[0] ?? "", /^Status: partial\n/);
+        assert.ok(!results.join().includes("Private words"), "The lead does not get the text for the person.");
+      } else if (wake === "asks another agent") assert.deepEqual(results, ["Build 42 is good."]);
+      else assert.ok(results.every((text) => text === "Build 42 from me."));
+      return { results: results.length };
+    });
+
   await check("a teammate that sends the result itself ends the wait before its turn ends", async () => {
     const lead = await createAgent("Ownlead");
     const middle = await createAgent("Ownmiddle");

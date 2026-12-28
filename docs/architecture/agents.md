@@ -2483,9 +2483,10 @@ The same hold covers work that Middle starts itself for the request, also after 
 "I accept it" (#43722). A thread from `start_task` holds the request until Middle replies in a later turn or
 writes to Lead in the turn that reads the thread's report (`hasTaskResultFrom`). A `send_to_channel` task and
 an open `await_event` wait are part of the chain (`useOwnWork`): the channel result keeps the turn that asked
-(`channelRequestTurnId`), and the wake keeps the requests of the waits that Middle closed in it
-(`closedWaitRequestIds`). A wait that stays open after a wake holds the request. A wait that a person cancels,
-or whose routine is deleted, ends the hold with no note.
+(`channelRequestTurnId`), and the turn that closes a wait keeps its request (`closedWaitRequestIds`). A wait
+that stays open after a wake holds the request until Middle writes the result to Lead. When the turn that ends the
+wait also answers a person or another agent, Lead gets a note and not the text (`#waitTurnAnswersOthers`). A wait
+that a person cancels, or whose routine is deleted, ends the hold with no note.
 `turnStartedAt` and `lastActivityAt` come from the provider
 notifications that `TurnLifecycle` sees; they are in memory only, so after a restart
 `lastActivityAt` falls back to the newest message for the agent. OpenBot does not record which

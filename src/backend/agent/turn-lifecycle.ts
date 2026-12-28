@@ -5386,17 +5386,12 @@ export class TurnLifecycle {
     return this.#quietRoutineTurn(agentId, threadId, deliveries, true, () => true) ? "unanswered" : "shown";
   }
 
-  wokenWaitClosed(
-    agentId: string,
-    turnId: string,
-    wakeDeliveryId: string,
-    requestDeliveryId: string,
-  ): "answer-due" | null {
+  wokenWaitClosed(agentId: string, turnId: string, wakeDeliveryId: string): "answer-due" | null {
     const wokeTurn = this.#mailbox
       .findDeliveriesByTurn(agentId, turnId)
       .some(({ delivery }) => delivery.id === wakeDeliveryId);
     if (!wokeTurn) return null;
-    this.#mailbox.noteClosedWait(wakeDeliveryId, requestDeliveryId);
+    this.#mailbox.noteClosedWait(wakeDeliveryId);
     if (this.#quietStops.has(turnId) || !this.#noUpdateTurns.delete(turnId)) return null;
     this.#answeredBeforeNoUpdate.delete(turnId);
     this.#clearQuietEnd(turnId);
@@ -7981,14 +7976,16 @@ export class TurnLifecycle {
   ) {
     const messageIds = deliveries.map(({ delivery }) => delivery.messageId);
     const relayed: DeliveryContext[] = [];
-    for (const { requestId, requesterId, heldTurnIds } of this.#mailbox.handedOnResults(agentId, messageIds)) {
+    for (const result of this.#mailbox.handedOnResults(agentId, messageIds)) {
+      const { requestId, requesterId, heldTurnIds, answersOthers } = result;
       if (!this.#store.has(requesterId) || this.#mailbox.wroteTo(agentId, turnId, requesterId)) continue;
       const earlierTurnIds = heldTurnIds.filter((id) => id !== turnId);
       const answers = writtenAnswers(messages, earlierTurnIds);
-      if (text && !addsNoResult(text)) answers.push(text);
+      if (answersOthers) answers.push(TEXT_FOR_OTHERS_NOTE);
+      else if (text && !addsNoResult(text)) answers.push(text);
       const answered = this.#mailbox.hasReplyFrom(agentId, requestId);
-      const result = answers.join("\n\n") || (answered ? nothingToAddNote("other work for your request") : noResult);
-      yield* this.#sendResult(agentId, turnId, requestId, requesterId, result);
+      const answer = answers.join("\n\n") || (answered ? nothingToAddNote("other work for your request") : noResult);
+      yield* this.#sendResult(agentId, turnId, requestId, requesterId, answer);
       const request = this.#mailbox.deliveryForMessage(requestId, agentId);
       if (request) relayed.push(request);
     }
@@ -9016,6 +9013,13 @@ function nothingToAddNote(work = "a background job of this teammate"): string {
     "Unblock: If the earlier answer does not have the result that you need, ask the teammate for the result.",
   ].join("\n");
 }
+
+const TEXT_FOR_OTHERS_NOTE = [
+  "Status: partial",
+  "Result: OpenBot note, not written by this teammate: the event that this teammate waited for came. The teammate's answer is also for another person or agent, so OpenBot does not show it to you.",
+  "Evidence: none",
+  "Unblock: Ask the teammate for the result of your request. Do not send the whole request again.",
+].join("\n");
 
 const LATER_RESULT_NOT_SENT_NOTE = [
   "Status: nothing to add",
