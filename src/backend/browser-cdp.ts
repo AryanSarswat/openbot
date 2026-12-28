@@ -4360,7 +4360,7 @@ export class BrowserCdpEngine {
   #requestQuietFloorMs(since: number): number {
     if (this.#contents.isDestroyed()) return 0;
     const state = this.#pageRequests.state(this.#contents.id, since);
-    const changedAt = state.steadyTraffic ? state.awaitedEndedAt : state.changedAt;
+    const changedAt = state.steadyTraffic ? state.awaitedChangedAt : state.changedAt;
     return DOM_QUIET_MS - (Date.now() - changedAt);
   }
 
@@ -4368,7 +4368,8 @@ export class BrowserCdpEngine {
     const now = Date.now();
     if (now >= busyUntil || this.#dialog || this.#contents.isDestroyed()) return true;
     const state = this.#pageRequests.state(this.#contents.id, since);
-    if (state.steadyTraffic && now >= steadyUntil) return state.pendingAwaited === 0;
+    if (state.steadyTraffic && now >= steadyUntil)
+      return state.pendingAwaited === 0 && now - state.awaitedChangedAt >= REQUEST_QUIET_MS;
     return state.pending === 0 && now - state.changedAt >= REQUEST_QUIET_MS;
   }
 

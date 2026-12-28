@@ -5,6 +5,8 @@ const FINISHED_PRUNE_SIZE = 256;
 const STEADY_GAP_MS = 500;
 const STEADY_TRAFFIC_MS = 2_000;
 const STEADY_TRAFFIC_EVENTS = 20;
+const STEADY_TRAFFIC_KEEP_EVENTS = 10;
+const USUAL_OPEN_MARGIN_MS = 100;
 const TRAFFIC_KEEP_MS = 5_000;
 
 export interface PageRequestDetails {
@@ -20,14 +22,23 @@ export interface PageRequestState {
   readonly changedAt: number;
   readonly steadyTraffic: boolean;
   readonly pendingAwaited: number;
-  readonly awaitedEndedAt: number;
+  readonly awaitedChangedAt: number;
 }
 
 interface OpenRequest {
   readonly url: string;
+  readonly pattern: string;
   readonly startedAt: number;
   readonly awaited: boolean;
 }
+
+interface TrafficEvent {
+  readonly at: number;
+  readonly pattern: string;
+  readonly openMs: number;
+}
+
+type UsualOpenMs = ReadonlyMap<string, number>;
 
 interface ContentsRequests {
   readonly open: Map<number, OpenRequest>;
@@ -36,10 +47,9 @@ interface ContentsRequests {
   readonly sending: Set<number>;
   changedAt: number;
   sentAt: number;
-  readonly trafficTimes: number[];
+  readonly traffic: TrafficEvent[];
   trafficSince: number;
-  steadyTraffic: boolean;
-  awaitedEndedAt: number;
+  background: UsualOpenMs | undefined;
   actionSettledAt: number;
 }
 
@@ -54,15 +64,16 @@ export class BrowserPageRequests {
     const now = Date.now();
     if (isScript) {
       if (requests.scripts.size > FINISHED_PRUNE_SIZE) pruneOpen(requests.scripts, now);
-      requests.scripts.set(details.id, { url: details.url, startedAt: now, awaited: false });
+      requests.scripts.set(details.id, { url: details.url, pattern: "", startedAt: now, awaited: false });
       return;
     }
     if (requests.open.size > FINISHED_PRUNE_SIZE) pruneOpen(requests.open, now);
     const sends = SENDING_METHODS.has(details.method);
     const redirectsAwaited = requests.open.get(details.id)?.awaited === true;
     const awaited = sends || redirectsAwaited || details.resourceType === "mainFrame";
-    requests.open.set(details.id, { url: details.url, startedAt: now, awaited });
-    noteTraffic(requests, now);
+    const request = { url: details.url, pattern: addressPattern(details.url), startedAt: now, awaited };
+    requests.open.set(details.id, request);
+    noteTraffic(requests, request, now);
     if (!sends) return;
     requests.sending.add(details.id);
     requests.sentAt = now;
@@ -78,8 +89,7 @@ export class BrowserPageRequests {
     const now = Date.now();
     requests.open.delete(details.id);
     requests.finished.set(request.url, now);
-    if (request.awaited) requests.awaitedEndedAt = now;
-    noteTraffic(requests, now);
+    noteTraffic(requests, request, now);
     if (requests.finished.size > FINISHED_PRUNE_SIZE) pruneFinished(requests.finished, now);
   }
 
@@ -91,7 +101,7 @@ export class BrowserPageRequests {
     const requests = this.#contents.get(webContentsId);
     if (!requests) return;
     requests.trafficSince = Date.now();
-    requests.steadyTraffic = false;
+    requests.background = undefined;
   }
 
   actionSettled(webContentsId: number): void {
@@ -101,12 +111,14 @@ export class BrowserPageRequests {
 
   state(webContentsId: number, since: number): PageRequestState {
     const requests = this.#contents.get(webContentsId);
-    if (!requests) return { pending: 0, changedAt: 0, steadyTraffic: false, pendingAwaited: 0, awaitedEndedAt: 0 };
+    if (!requests) return { pending: 0, changedAt: 0, steadyTraffic: false, pendingAwaited: 0, awaitedChangedAt: 0 };
+    const now = Date.now();
+    const background = steadyBackground(requests, since, now);
     let pending = 0;
     let pendingAwaited = 0;
     for (const request of requests.open.values()) {
       if (request.startedAt < since) continue;
-      if (request.awaited) pendingAwaited += 1;
+      if (request.awaited || standsOut(background, request.pattern, now - request.startedAt)) pendingAwaited += 1;
       const finishedAt = requests.finished.get(request.url);
       if (finishedAt !== undefined && finishedAt >= since && finishedAt <= request.startedAt) continue;
       pending += 1;
@@ -114,9 +126,11 @@ export class BrowserPageRequests {
     return {
       pending,
       changedAt: requests.changedAt,
-      steadyTraffic: hasSteadyTraffic(requests, since),
+      steadyTraffic: background !== undefined,
       pendingAwaited,
-      awaitedEndedAt: requests.awaitedEndedAt,
+      awaitedChangedAt: requests.traffic
+        .filter((event) => event.at >= since && standsOut(background, event.pattern, event.openMs))
+        .reduce((latest, event) => Math.max(latest, event.at), 0),
     };
   }
 
@@ -141,10 +155,9 @@ export class BrowserPageRequests {
       sending: new Set(),
       changedAt: 0,
       sentAt: 0,
-      trafficTimes: [],
+      traffic: [],
       trafficSince: 0,
-      steadyTraffic: false,
-      awaitedEndedAt: 0,
+      background: undefined,
       actionSettledAt: 0,
     };
     this.#contents.set(webContentsId, created);
@@ -152,25 +165,46 @@ export class BrowserPageRequests {
   }
 }
 
-function noteTraffic(requests: ContentsRequests, now: number): void {
-  if (now - requests.changedAt >= STEADY_GAP_MS) {
-    requests.trafficSince = now;
-    requests.steadyTraffic = false;
-  }
-  requests.changedAt = now;
-  const times = requests.trafficTimes;
-  times.push(now);
-  while (now - (times[0] ?? now) > TRAFFIC_KEEP_MS) times.shift();
+function addressPattern(url: string): string {
+  const [address = ""] = url.split(/[?#]/u);
+  const [, , host, ...segments] = address.split("/");
+  return [host, ...segments.map((segment) => (/\d/u.test(segment) ? "*" : segment))].join("/");
 }
 
-function hasSteadyTraffic(requests: ContentsRequests, actionStartedAt: number): boolean {
-  if (Date.now() - requests.changedAt >= STEADY_GAP_MS) return false;
-  if (requests.steadyTraffic) return true;
+function noteTraffic(requests: ContentsRequests, request: OpenRequest, now: number): void {
+  if (now - requests.changedAt >= STEADY_GAP_MS) requests.trafficSince = now;
+  requests.changedAt = now;
+  const { traffic } = requests;
+  traffic.push({ at: now, pattern: request.pattern, openMs: now - request.startedAt });
+  while (now - (traffic[0]?.at ?? now) > TRAFFIC_KEEP_MS) traffic.shift();
+}
+
+function standsOut(background: UsualOpenMs | undefined, pattern: string, openMs: number): boolean {
+  if (!background) return false;
+  const usualMs = background.get(pattern);
+  return usualMs === undefined || openMs > usualMs + USUAL_OPEN_MARGIN_MS;
+}
+
+function steadyBackground(requests: ContentsRequests, actionStartedAt: number, now: number): UsualOpenMs | undefined {
+  const background = requests.background ?? backgroundBefore(requests, actionStartedAt);
+  const events = requests.traffic.filter(
+    (event) => event.at >= now - STEADY_TRAFFIC_MS && background?.has(event.pattern),
+  ).length;
+  requests.background = events >= STEADY_TRAFFIC_KEEP_EVENTS ? background : undefined;
+  return requests.background;
+}
+
+function backgroundBefore(requests: ContentsRequests, actionStartedAt: number): UsualOpenMs | undefined {
   const from = actionStartedAt - STEADY_TRAFFIC_MS;
-  if (from < Math.max(requests.trafficSince, requests.actionSettledAt)) return false;
-  const events = requests.trafficTimes.filter((time) => time >= from && time < actionStartedAt).length;
-  requests.steadyTraffic = events >= STEADY_TRAFFIC_EVENTS;
-  return requests.steadyTraffic;
+  if (from < Math.max(requests.trafficSince, requests.actionSettledAt)) return undefined;
+  const events = requests.traffic.filter((event) => event.at >= from && event.at < actionStartedAt);
+  if (events.length < STEADY_TRAFFIC_EVENTS) return undefined;
+  const usual = new Map<string, number>();
+  const note = (pattern: string, openMs: number) => usual.set(pattern, Math.max(usual.get(pattern) ?? 0, openMs));
+  for (const event of events) note(event.pattern, event.openMs);
+  for (const request of requests.open.values())
+    if (request.startedAt < actionStartedAt) note(request.pattern, actionStartedAt - request.startedAt);
+  return usual;
 }
 
 function pruneOpen(open: Map<number, OpenRequest>, now: number): void {
