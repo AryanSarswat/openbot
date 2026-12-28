@@ -29,6 +29,7 @@ import {
 import { agentProviderName } from "@openbot/contracts/agent-providers";
 import { attachmentMimeTypeForName } from "@openbot/contracts/attachment-files";
 import { compareReleases, isVersion, olderVersion } from "@openbot/contracts/cli-version";
+import { acpSteerReplyItemId } from "@openbot/contracts/conversation-narration";
 import {
   AGENT_REASONING_EFFORTS,
   type AgentSessionSettingsSnapshot,
@@ -369,6 +370,8 @@ const ACP_TOOL_IDENTIFIER = /^[\w-]+$/u;
 
 const ACP_STEER_ANSWER_MS = 3_000;
 
+const ACP_STEP_REQUEST_MS = 1_000;
+
 const HTML_COMMENT_START = "<!-- ";
 
 const STREAMED_REPLY_END_UPDATES: ReadonlySet<string> = new Set(["usage_update", "user_message_chunk"]);
@@ -567,6 +570,10 @@ interface AcpTurn {
   leadingThought: LeadingThoughtSplitter;
   steerUndecided: boolean;
   steeredReplyId: string | null;
+  readonly stepTools: Set<string>;
+  stepOpenedAt: number | null;
+  nextNoteAnswersSteer: boolean;
+  nextStepAnswersSteer: boolean;
   replyStreaming: boolean;
   steerCut: "none" | "pending" | "closed";
   readonly heldReplies: ThreadItem[];
@@ -2290,10 +2297,14 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         if (turnChanged() || (!steer && !turn.answered))
           return yield* providerFailure(new Error(sourceText("error.backend.steerTurnChanged")));
         turn.quietNoUpdate = false;
-        if (steer) yield* this.#steerSession(steer, thread, turn, getString(params, "clientUserMessageId"), blocks);
-        else
+        const fromUser = isRecord(params) && params.fromUser === true;
+        if (steer) {
+          const sentAt = Date.now();
+          yield* this.#steerSession(steer, thread, turn, getString(params, "clientUserMessageId"), blocks);
+          if (fromUser) expectSteerReply(turn, sentAt);
+        } else
           yield* turn.steerLock.withPermit(
-            this.#steerByPrompt(thread, turn, blocks, isRecord(params) && params.steerDuringCommand === true),
+            this.#steerByPrompt(thread, turn, blocks, isRecord(params) && params.steerDuringCommand === true, fromUser),
           );
         turn.lastActivityAt = Date.now();
         turn.modelRetries = 0;
@@ -4279,6 +4290,10 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       leadingThought: new LeadingThoughtSplitter(),
       steerUndecided: false,
       steeredReplyId: null,
+      stepTools: new Set(),
+      stepOpenedAt: Date.now(),
+      nextNoteAnswersSteer: false,
+      nextStepAnswersSteer: false,
       replyStreaming: false,
       steerCut: "none",
       heldReplies: [],
@@ -5040,6 +5055,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     turn: AcpTurn,
     prompt: ContentBlock[],
     userSteer: boolean,
+    expectsReply: boolean,
   ): Effect.fn.Return<void, ProviderClientOperationError> {
     if (
       thread.activeTurn !== turn ||
@@ -5064,6 +5080,22 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       this.#scope,
       { startImmediately: true },
     );
+    if (expectsReply) {
+      if (this.#flavor.steerByPromptSince === undefined) expectSteerReply(turn, Date.now());
+      else if (!open || Deferred.isDoneUnsafe(open)) turn.nextNoteAnswersSteer = true;
+      else
+        yield* Effect.forkIn(
+          Deferred.await(open).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                if (!Deferred.isDoneUnsafe(reply)) turn.nextNoteAnswersSteer = true;
+              }),
+            ),
+          ),
+          this.#scope,
+          { startImmediately: true },
+        );
+    }
     if (this.#flavor.steerByPromptSince === undefined || !open || Deferred.isDoneUnsafe(open)) return;
     turn.steerUndecided = true;
     const first = yield* Effect.raceFirst(
@@ -6258,6 +6290,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     if (STEER_READ_UPDATES.has(update.sessionUpdate))
       for (const [messageId, accepted] of turn.unreadSteers) if (accepted) turn.unreadSteers.delete(messageId);
     if (!SESSION_STATE_UPDATES.has(update.sessionUpdate)) markAnswered(turn);
+    trackStepTools(turn, update);
     const text =
       update.sessionUpdate === "agent_message_chunk" && update.content.type === "text" ? update.content.text : null;
     const attempt = text === null ? null : (this.#flavor.sdkHarness?.retryNotice?.(text) ?? null);
@@ -6410,8 +6443,10 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         messageId !== turn.textMessageId &&
         turn.text
       ) {
-        if (answersSteer(turn)) this.#holdReply(turn);
-        else if (!(turn.steeredReplyId === turn.textMessageId && this.#settleHeldAnswer(turn))) {
+        if (answersSteer(turn)) {
+          this.#holdReply(turn);
+          startStepAfterSteer(turn);
+        } else if (!(turn.steeredReplyId === turn.textMessageId && this.#settleHeldAnswer(turn))) {
           text = `${turn.text.endsWith("\n\n") ? "" : turn.text.endsWith("\n") ? "\n" : "\n\n"}${text}`;
           turn.textMessageStart = turn.text.length + text.length - chunk.length;
         }
@@ -6421,6 +6456,10 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         turn.lastChunkAt = turn.messageChunks > 2 || reasoningBlock ? turn.text.length : null;
       }
       if (messageId && (text || !turn.textMessageId)) turn.textMessageId = messageId;
+      if (text && !turn.text) {
+        if (turn.nextNoteAnswersSteer) turn.itemId = acpSteerReplyItemId(turn.id, turn.messages.length);
+        if (turn.nextStepAnswersSteer) turn.steeredReplyId ??= messageId;
+      }
       trackSdkFailure(
         turn,
         this.#flavor.sdkHarness,
@@ -6481,6 +6520,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         this.#completeThought(thread, turn);
         this.#completeAnswerBeforeWake(thread, turn);
         this.#completeMessage(thread, turn, "commentary");
+        startStepAfterSteer(turn);
       }
       if (!turn.stepsCountedAtCall.has(update.toolCallId))
         turn.stepsCountedAtCall.set(update.toolCallId, turn.countedSteps);
@@ -6874,6 +6914,8 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   }
 
   #endMessage(turn: AcpTurn): void {
+    if (turn.text.trim() && turn.itemId === acpSteerReplyItemId(turn.id, turn.messages.length - 1))
+      turn.nextNoteAnswersSteer = false;
     this.#clearMessage(turn);
     turn.answerPaused = false;
     turn.itemId = `${turn.id}:assistant:${turn.messages.length}`;
@@ -9112,6 +9154,32 @@ function withLeadingThought(item: ThreadItem): ThreadItem[] {
     text: split.thought,
   };
   return [...(split.thought ? [thought] : []), ...(split.answer ? [{ ...item, text: split.answer }] : [])];
+}
+
+function trackStepTools(turn: AcpTurn, update: SessionUpdate): void {
+  if (update.sessionUpdate === "agent_message_chunk" || update.sessionUpdate === "agent_thought_chunk") {
+    turn.stepTools.clear();
+    turn.stepOpenedAt = null;
+    return;
+  }
+  if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return;
+  if (update.status !== "completed" && update.status !== "failed") {
+    if (update.sessionUpdate === "tool_call") turn.stepTools.add(update.toolCallId);
+    return;
+  }
+  if (turn.stepTools.delete(update.toolCallId) && turn.stepTools.size === 0) turn.stepOpenedAt = Date.now();
+}
+
+function expectSteerReply(turn: AcpTurn, sentAt: number): void {
+  const mayReadNow = turn.stepOpenedAt !== null && sentAt - turn.stepOpenedAt < ACP_STEP_REQUEST_MS;
+  if (turn.stepTools.size > 0 || mayReadNow) turn.nextNoteAnswersSteer = true;
+  if (turn.stepTools.size === 0) turn.nextStepAnswersSteer = true;
+}
+
+function startStepAfterSteer(turn: AcpTurn): void {
+  if (!turn.nextStepAnswersSteer) return;
+  turn.nextStepAnswersSteer = false;
+  turn.nextNoteAnswersSteer = true;
 }
 
 function openReplyMessageId(turn: AcpTurn): string | null {

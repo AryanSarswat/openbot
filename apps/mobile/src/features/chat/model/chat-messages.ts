@@ -7,9 +7,7 @@ import {
   isNarrationItemId,
   liftsVisualBlock,
   narrationKey,
-  type SteerReplyCandidate,
   showsNarration,
-  steerReplyNoteIds,
 } from "@openbot/contracts/conversation-narration";
 import { sortConversationMessages } from "@openbot/contracts/conversation-order";
 import { itemTypeCountsAsUnread } from "@openbot/contracts/conversation-read";
@@ -390,41 +388,16 @@ export interface ProgressUpdates {
 
 const NO_ASIDE_NOTES: ReadonlySet<string> = new Set();
 
-const NO_STEER_REPLIES: ReadonlySet<string> = new Set();
-
-function steerReplyIds(
-  messages: readonly ConversationMessage[],
-  provider: AgentProviderRef | undefined,
-): ReadonlySet<string> {
-  const steerTimes = new Map<string, string[]>();
-  const notes = new Map<string, SteerReplyCandidate[]>();
-  for (const message of messages) {
-    if (!message.turnId) continue;
-    if (message.steered) steerTimes.set(message.turnId, [...(steerTimes.get(message.turnId) ?? []), message.createdAt]);
-    else if (message.author === "assistant" && message.itemType === "commentary")
-      notes.set(message.turnId, [
-        ...(notes.get(message.turnId) ?? []),
-        { id: message.id, createdAt: message.createdAt },
-      ]);
-  }
-  if (steerTimes.size === 0) return NO_STEER_REPLIES;
-  return new Set(
-    [...steerTimes].flatMap(([turnId, times]) => steerReplyNoteIds(times, notes.get(turnId) ?? [], provider)),
-  );
-}
-
 function shownProgressUpdate(
   message: ConversationMessage,
   progressUpdates: ProgressUpdates,
   provider: AgentProviderRef | undefined,
   shown: Set<string>,
   asidesWithLaterNote: ReadonlySet<string>,
-  steerReplies: ReadonlySet<string>,
 ): boolean {
   return (
     message.status !== "streaming" &&
     (isChatProgressItemId(message.id, provider, asidesWithLaterNote) ||
-      steerReplies.has(message.id) ||
       (progressUpdates.acpNotes === true && isAcpNoteItemId(message.id, provider))) &&
     showsNarration(message.text, shown)
   );
@@ -442,8 +415,7 @@ function shownUpdate(
   shown: Set<string>,
 ): boolean {
   return (
-    (progressUpdates !== undefined &&
-      shownProgressUpdate(message, progressUpdates, provider, shown, NO_ASIDE_NOTES, NO_STEER_REPLIES)) ||
+    (progressUpdates !== undefined && shownProgressUpdate(message, progressUpdates, provider, shown, NO_ASIDE_NOTES)) ||
     shownVisualUpdate(message, shown)
   );
 }
@@ -495,18 +467,10 @@ function shownAgentChatUpdate(
   progressUpdates: ProgressUpdates | undefined,
   shown: Set<string>,
   asidesWithLaterNote: ReadonlySet<string>,
-  steerReplies: ReadonlySet<string>,
 ): boolean {
   return (
     (progressUpdates !== undefined &&
-      shownProgressUpdate(
-        message,
-        progressUpdates,
-        progressUpdates.provider(undefined),
-        shown,
-        asidesWithLaterNote,
-        steerReplies,
-      )) ||
+      shownProgressUpdate(message, progressUpdates, progressUpdates.provider(undefined), shown, asidesWithLaterNote)) ||
     (beforeAnswer(message, answered) && shownVisualUpdate(message, shown))
   );
 }
@@ -961,7 +925,6 @@ export function projectChatMessages(
   const asidesWithLaterNote = progressUpdates
     ? claudeAsideNotesWithLaterNote(sorted.map((message) => message.id))
     : NO_ASIDE_NOTES;
-  const steerReplies = progressUpdates ? steerReplyIds(sorted, progressUpdates.provider(undefined)) : NO_STEER_REPLIES;
   const replacedIds = replacedConversationPlans(
     sorted.map((message) => ({
       id: message.id,
@@ -1135,14 +1098,7 @@ export function projectChatMessages(
         thinkingByTurn.set(key, thinking);
         result.push(thinking);
       }
-      const update = shownAgentChatUpdate(
-        message,
-        answered,
-        progressUpdates,
-        shownNotes(key),
-        asidesWithLaterNote,
-        steerReplies,
-      );
+      const update = shownAgentChatUpdate(message, answered, progressUpdates, shownNotes(key), asidesWithLaterNote);
       thinking.steps.push({
         id: message.id,
         text: cleanedStepText(message),
@@ -1442,11 +1398,9 @@ export function progressUpdateIds(
   const answered = answerTimes(ordered);
   const shownNotes = turnShownNotes(ordered);
   const asidesWithLaterNote = claudeAsideNotesWithLaterNote(ordered.map((message) => message.id));
-  const steerReplies = channelAuthor ? NO_STEER_REPLIES : steerReplyIds(ordered, progressUpdates.provider(undefined));
   const showsUpdate = (message: ConversationMessage) => {
     const shown = shownNotes(message.turnId ?? message.id);
-    if (!channelAuthor)
-      return shownAgentChatUpdate(message, answered, progressUpdates, shown, asidesWithLaterNote, steerReplies);
+    if (!channelAuthor) return shownAgentChatUpdate(message, answered, progressUpdates, shown, asidesWithLaterNote);
     return (
       beforeAnswer(message, answered) &&
       shownUpdate(message, progressUpdates, progressUpdates.provider(channelAuthor(message)), shown)

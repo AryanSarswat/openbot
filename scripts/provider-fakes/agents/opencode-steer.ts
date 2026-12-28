@@ -17,6 +17,7 @@ const replyIds = process.env.FAKE_REPLY_IDS === "1";
 const workAfterSteer = process.env.FAKE_WORK_AFTER_STEER === "1";
 const steersPerTurn = Number(process.env.FAKE_STEERS_PER_TURN ?? "1");
 const heldReply = process.env.FAKE_HELD_REPLY === "1";
+const steerAt = process.env.FAKE_STEER_AT;
 const open = new Map<string, AcpRequest>();
 const steered = new Map<string, number>();
 let count = 0;
@@ -28,7 +29,7 @@ function sayInMessage(peer: AcpPeer, sessionId: string, messageId: string, value
 function answerSteer(peer: AcpPeer, sessionId: string, steer: string): void {
   const index = (steered.get(sessionId) ?? 0) + 1;
   steered.set(sessionId, index);
-  if (index === 1) sayInMessage(peer, sessionId, "msg-ready", heldReply ? "</think>Ready." : "dy.");
+  if (index === 1 && !steerAt) sayInMessage(peer, sessionId, "msg-ready", heldReply ? "</think>Ready." : "dy.");
   setTimeout(() => {
     sayInMessage(peer, sessionId, `msg-answer-${index}`, `answer: ${steer}`);
     if (index < steersPerTurn) return;
@@ -47,6 +48,38 @@ function answerSteer(peer: AcpPeer, sessionId: string, steer: string): void {
     }
     if (prompt) peer.reply(prompt, { stopReason: "end_turn" });
   }, 200);
+}
+
+function runStep(peer: AcpPeer, sessionId: string, toolCallId: string, status: "in_progress" | "completed"): void {
+  peer.update(sessionId, {
+    sessionUpdate: "tool_call",
+    toolCallId,
+    title: "Read app",
+    kind: "execute",
+    status: "in_progress",
+  });
+  if (status === "completed")
+    peer.update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+}
+
+function openStepBeforeSteer(peer: AcpPeer, sessionId: string): void {
+  sayInMessage(peer, sessionId, "msg-ready", "Ready.");
+  runStep(peer, sessionId, "tool-before", steerAt === "tool" ? "in_progress" : "completed");
+  if (steerAt === "thinking")
+    peer.update(sessionId, {
+      sessionUpdate: "agent_thought_chunk",
+      messageId: "msg-step",
+      content: { type: "text", text: "The next app." },
+    });
+  peer.update(sessionId, { sessionUpdate: "usage_update", used: 100, size: 1000 });
+}
+
+function endStepBeforeAnswer(peer: AcpPeer, sessionId: string): void {
+  if (steerAt === "tool")
+    peer.update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "tool-before", status: "completed" });
+  if (steerAt !== "thinking") return;
+  sayInMessage(peer, sessionId, "msg-step", "Now I read app two.");
+  runStep(peer, sessionId, "tool-step", "completed");
 }
 
 function finish(peer: AcpPeer, sessionId: string, reply: string): void {
@@ -78,7 +111,8 @@ serveFakeAcpAgent(
       logEntry({ event: "prompt", sessionId, text: prompt });
       if (replyIds && /(^|>)ask$/u.test(prompt)) {
         open.set(sessionId, request);
-        if (heldReply) {
+        if (steerAt) openStepBeforeSteer(peer, sessionId);
+        else if (heldReply) {
           sayInMessage(peer, sessionId, "msg-before", "Before.");
           sayInMessage(peer, sessionId, "msg-ready", "<think>Plan");
           peer.update(sessionId, { sessionUpdate: "usage_update", used: 100, size: 1000 });
@@ -132,6 +166,7 @@ serveFakeAcpAgent(
         return;
       }
       peer.reply(request, { outcome: "injected" });
+      if (steerAt) endStepBeforeAnswer(peer, sessionId);
       if (replyIds) answerSteer(peer, sessionId, text);
       else finish(peer, sessionId, `steered: ${text}`);
     },
