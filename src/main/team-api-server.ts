@@ -352,7 +352,6 @@ import {
   EMAIL_LINKS_CAPABILITY,
   EMAIL_MULTI_ACCOUNT_CAPABILITY,
   EMAIL_ORDER_CAPABILITY,
-  EMAIL_SEND_REFUSALS_CAPABILITY,
   EMAIL_SENT_RECIPIENT_CAPABILITY,
   EMAIL_SIGNATURE_CARDS_CAPABILITY,
   EMAIL_SUGGEST_CAPABILITY,
@@ -610,7 +609,10 @@ import {
 import { VOICE_TRANSCRIPTION_CAPABILITY } from "@openbot/contracts/team-protocol/voice-transcription-v1";
 import { WATCH_RELAY_TEAM_CAPABILITY } from "@openbot/contracts/team-protocol/watch-relay-v1";
 import { WHATSAPP_AGENT_CONNECTOR_CAPABILITY } from "@openbot/contracts/team-protocol/whatsapp-agent-connector-v1";
-import { WHATSAPP_FAILURE_NOTICES_CAPABILITY } from "@openbot/contracts/team-protocol/whatsapp-failure-notices-v1";
+import {
+  WHATSAPP_FAILURE_NOTICES_CAPABILITY,
+  WHATSAPP_NOTICE_LANGUAGE_CAPABILITY,
+} from "@openbot/contracts/team-protocol/whatsapp-failure-notices-v1";
 import { WHATSAPP_READ_ONLY_CAPABILITY } from "@openbot/contracts/team-protocol/whatsapp-read-only-v1";
 import { WHATSAPP_UNLINK_CAPABILITY } from "@openbot/contracts/team-protocol/whatsapp-unlink-v1";
 import { WORK_RECOVERY_CAPABILITY } from "@openbot/contracts/team-protocol/work-recovery-v1";
@@ -4437,6 +4439,7 @@ export class TeamApiServer {
         if (capability === WHATSAPP_WORKING_MESSAGE_CAPABILITY) return this.#options.connectors !== undefined;
         if (capability === WHATSAPP_STATUS_REACTIONS_CAPABILITY) return this.#options.connectors !== undefined;
         if (capability === WHATSAPP_FAILURE_NOTICES_CAPABILITY) return this.#options.connectors !== undefined;
+        if (capability === WHATSAPP_NOTICE_LANGUAGE_CAPABILITY) return this.#options.connectors !== undefined;
         if (capability === WHATSAPP_READ_ONLY_CAPABILITY) return this.#options.connectors !== undefined;
         if (capability === WHATSAPP_AGENT_CONNECTOR_CAPABILITY) return this.#options.connectors !== undefined;
         if (capability === ONEPASSWORD_CONNECTOR_CAPABILITY) return this.#options.onePasswordConnector !== undefined;
@@ -4708,8 +4711,7 @@ export class TeamApiServer {
           capability === EMAIL_TEMPLATES_CAPABILITY ||
           capability === EMAIL_SIGNATURE_CARDS_CAPABILITY ||
           capability === EMAIL_DOMAIN_RULES_CAPABILITY ||
-          capability === EMAIL_LINKS_CAPABILITY ||
-          capability === EMAIL_SEND_REFUSALS_CAPABILITY
+          capability === EMAIL_LINKS_CAPABILITY
         )
           return this.#options.email !== undefined;
         if (capability === WORKFLOWS_GITHUB_CAPABILITY) return this.#options.workflows?.github !== undefined;

@@ -1020,6 +1020,7 @@ import {
   WHATSAPP_FAILURE_NOTICES_CAPABILITY,
   WHATSAPP_FAILURE_NOTICES_CODECS,
   WHATSAPP_FAILURE_NOTICES_ROUTES,
+  WHATSAPP_NOTICE_LANGUAGE_CAPABILITY,
 } from "@openbot/contracts/team-protocol/whatsapp-failure-notices-v1";
 import {
   WHATSAPP_READ_ONLY_CAPABILITY,
@@ -21704,6 +21705,8 @@ try {
       "WhatsApp failure notices require protocol 10, the capability and an administrator",
       JSON.stringify(compatibility.body).includes(WHATSAPP_FAILURE_NOTICES_CAPABILITY) &&
         !JSON.stringify(older.body).includes(WHATSAPP_FAILURE_NOTICES_CAPABILITY) &&
+        JSON.stringify(compatibility.body).includes(WHATSAPP_NOTICE_LANGUAGE_CAPABILITY) &&
+        !JSON.stringify(older.body).includes(WHATSAPP_NOTICE_LANGUAGE_CAPABILITY) &&
         errorIs(unsupported, 400, sourceText("error.team.connectorsUnsupported")) &&
         errorIs(memberList, 403, sourceText("error.team.adminRequired")) &&
         errorIs(memberUpdate, 403, sourceText("error.team.adminRequired")),
@@ -21717,8 +21720,15 @@ try {
     assert.deepEqual((await read()).numbers[0]?.failureNotices, DEFAULT_WHATSAPP_FAILURE_NOTICES);
     assert.ok(!calls.some((entry) => entry.method === "whatsapp.setFailureNotices"));
     const saved = await call("POST", update, { ...admin, json: updateCodec.request(input) });
+    const withScope = await call("POST", list, {
+      ...admin,
+      capabilities: [WHATSAPP_FAILURE_NOTICES_CAPABILITY, WHATSAPP_NOTICE_LANGUAGE_CAPABILITY],
+      json: {},
+    });
+    assert.deepEqual(decodeHostWhatsAppFailureNotices(withScope.body), await read());
     const { reply: overview, plain } = await releasedWhatsAppOverview();
     assert.ok(!JSON.stringify(overview.body).includes("failureNotices"));
+    assert.ok(!JSON.stringify(overview.body).includes("noticeLanguageForAll"));
     const settings = await read();
     const merged = withWhatsAppSettings(plain, null, null, null, null, settings);
     assert.deepEqual(merged.accounts[0]?.failureNotices, notices);
