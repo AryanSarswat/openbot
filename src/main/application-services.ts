@@ -3504,7 +3504,7 @@ export async function createApplicationServices({
       }),
     tables,
   });
-  providerRuntimes.setRunningExecutables(() => service.runningExecutables());
+  providerRuntimes.setRunningExecutables(() => [...service.runningExecutables(), ...runnerHost.runningExecutables()]);
   tellAgentOfStoppedProgram = ({ name, folder, ports }) => {
     const program = { name, ports, stoppedAt: new Date().toISOString() };
     Effect.runFork(

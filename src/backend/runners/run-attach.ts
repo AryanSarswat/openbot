@@ -1,5 +1,6 @@
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v1";
+import { getRecord, getString } from "../protocol";
 import { CLAUDE_LIFECYCLE, parseLine, TurnTracker, turnStart } from "./run-protocol";
 
 const UNCERTAIN_CALL =
@@ -36,16 +37,6 @@ function receives(...receive: string[]): AttachStep {
 
 function requestId(value: unknown): RequestId | null {
   return isString(value) || typeof value === "number" ? value : null;
-}
-
-function part(value: DynamicRecord | null | undefined, key: string): DynamicRecord | null {
-  const child = value?.[key];
-  return isDynamicRecord(child) ? child : null;
-}
-
-function text(value: DynamicRecord | null | undefined, key: string): string | null {
-  const child = value?.[key];
-  return isString(child) ? child : null;
 }
 
 export function runAttach(provider: RunnerProviderId, journal: readonly JournalLine[], attachId: string): RunAttach {
@@ -93,9 +84,13 @@ class ClaudeAttach implements RunAttach {
     for (const { input, line } of journal) {
       if (!line.includes("control_")) continue;
       const message = parseLine(line);
-      const id = text(part(message, "response"), "request_id");
-      if (input && message?.type === "control_request" && text(part(message, "request"), "subtype") === "initialize")
-        initializeId = text(message, "request_id");
+      const id = getString(getRecord(message, "response"), "request_id");
+      if (
+        input &&
+        message?.type === "control_request" &&
+        getString(getRecord(message, "request"), "subtype") === "initialize"
+      )
+        initializeId = getString(message, "request_id");
       else if (input && message?.type === "control_response" && id !== null) this.#closed.add(id);
       else if (!input && message?.type === "control_cancel_request" && isString(message.request_id))
         this.#closed.add(message.request_id);
@@ -108,7 +103,7 @@ class ClaudeAttach implements RunAttach {
     if (line.startsWith('{"type":"user"')) return this.#prompt(line);
     if (!line.includes('"initialize"')) return sends(line);
     const message = parseLine(line);
-    if (message?.type !== "control_request" || text(part(message, "request"), "subtype") !== "initialize")
+    if (message?.type !== "control_request" || getString(getRecord(message, "request"), "subtype") !== "initialize")
       return sends(line);
     const answer = this.#initialized;
     if (!answer || !isDynamicRecord(answer.response)) return sends(line);
@@ -119,7 +114,7 @@ class ClaudeAttach implements RunAttach {
     if (this.#joined) return this.#turn?.output(line) ?? [line];
     if (line.startsWith('{"type":"control_response"')) return [line];
     if (line.startsWith('{"type":"control_cancel_request"')) {
-      const cancelled = text(parseLine(line), "request_id");
+      const cancelled = getString(parseLine(line), "request_id");
       if (cancelled !== null) this.#closed.add(cancelled);
     }
     this.#journal.push({ input: false, line, seen: false });
@@ -159,12 +154,15 @@ function messageOf(line: string): string | null {
 }
 
 function isClaudeToolCall(message: DynamicRecord): boolean {
-  const request = part(message, "request");
-  return text(request, "subtype") === "mcp_message" && text(part(request, "message"), "method") === "tools/call";
+  const request = getRecord(message, "request");
+  return (
+    getString(request, "subtype") === "mcp_message" &&
+    getString(getRecord(request, "message"), "method") === "tools/call"
+  );
 }
 
 function uncertainClaudeCall(message: DynamicRecord): string {
-  const call = part(part(message, "request"), "message");
+  const call = getRecord(getRecord(message, "request"), "message");
   return JSON.stringify({
     type: "control_response",
     response: {
@@ -268,7 +266,7 @@ class CodexAttach implements RunAttach {
   }
 
   #shown(message: DynamicRecord): boolean {
-    const thread = text(part(message, "params"), "threadId");
+    const thread = getString(getRecord(message, "params"), "threadId");
     if (thread === null) return true;
     return this.#threads.has(thread) ? this.#joined.has(thread) : this.#joined.size > 0;
   }
@@ -286,7 +284,7 @@ class CodexAttach implements RunAttach {
     for (const [index, entry] of this.#journal.entries()) {
       if (index <= turn.index || entry.input) continue;
       const message = parseLine(entry.line);
-      const thread = text(part(message, "params"), "threadId");
+      const thread = getString(getRecord(message, "params"), "threadId");
       if (!message || message.method === undefined || thread === null) continue;
       if (thread !== turn.thread && (this.#threads.has(thread) || !(first || index >= this.#delivered))) continue;
       const request = requestId(message.id);

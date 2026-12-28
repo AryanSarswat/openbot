@@ -113,7 +113,7 @@ import type { ThreadLifecycle } from "./thread-lifecycle";
 import { type BlockedBackups, type DeliveryStart, turnStoppedNotice, usageLimitBackupsText } from "./turn-lifecycle";
 import { TurnSlots } from "./turn-slots";
 import { UNREAD_REPLIES_IN_TURN, unreadRepliesNote } from "./unread-replies";
-import { type RunAccount, runAccountOf, runnerLimitOf, type UsageLimitGate } from "./usage-limit-gate";
+import { isRunnerAccount, type RunAccount, runAccountOf, runnerLimitOf, type UsageLimitGate } from "./usage-limit-gate";
 import { checkAgentFolders, codexSandboxPolicy, providerWorkspace } from "./workspace-sandbox";
 
 export const REMOVED_ENDPOINT_MESSAGE = sourceText("error.agent.endpointRemoved");
@@ -2929,10 +2929,17 @@ export class DrainScheduler {
     return null;
   }
 
+  laneOnRunner(agentId: string, laneId: string | null): boolean {
+    return Boolean(this.#runAgent({ agentId, taskId: laneId })?.runnerId);
+  }
+
   runsTurnOn(agentId: string, provider: AgentProvider): boolean {
     return [...this.#turnModels].some(
       ([key, running]) =>
-        laneOf(key).agentId === agentId && running.run.provider === provider && this.#hooks.turnRunning(running.turnId),
+        laneOf(key).agentId === agentId &&
+        running.run.provider === provider &&
+        !isRunnerAccount(running.run.accountId) &&
+        this.#hooks.turnRunning(running.turnId),
     );
   }
 
@@ -3015,6 +3022,7 @@ export class DrainScheduler {
 
   #deliveryProviders(lane: Lane): AgentProvider[] {
     const agent = this.#runAgent(lane);
+    if (agent?.runnerId) return [];
     return agent ? [agent.provider] : [...AGENT_PROVIDERS];
   }
 

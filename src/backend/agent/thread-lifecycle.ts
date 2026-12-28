@@ -538,7 +538,8 @@ export class ThreadLifecycle {
       .find(([id]) => this.#failedMcpCalls.has(id) && this.#conversation.publicThreadId(agentId, id) === threadId);
     if (!chat) return false;
     const [externalThreadId, client] = chat;
-    const key = yield* this.#sessionMcpServerKey(agent, client, this.#agentMcpServers(agent, threadId), config);
+    const servers = cliMcpServers(client, this.#agentMcpServers(agent, threadId));
+    const key = yield* this.#sessionMcpServerKey(agent, client, servers, config);
     const call = key === null ? undefined : this.#failedMcpCalls.get(externalThreadId)?.get(key);
     return (
       call === "server-tested" || (call === "failed" && this.runtimeRefreshPendingSince(agentId, threadId) !== null)
@@ -729,7 +730,8 @@ export class ThreadLifecycle {
     config: McpServerConfig,
     tested: TestedMcpTools,
   ) {
-    if (!client.threadMcpTools || this.#conversation.loadedClientFor(externalThreadId) !== client) return false;
+    if (client.onRunner || !client.threadMcpTools || this.#conversation.loadedClientFor(externalThreadId) !== client)
+      return false;
     const threadId = this.#conversation.publicThreadId(agent.id, externalThreadId);
     const session = this.#store.database.activeProviderSession(threadId, client.provider);
     if (session?.externalSessionId !== externalThreadId) return false;

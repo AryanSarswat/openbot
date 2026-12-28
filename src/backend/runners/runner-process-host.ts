@@ -7,6 +7,7 @@ import { type DynamicRecord, isDynamicRecord, isOneOf } from "@openbot/contracts
 import {
   RUNNER_LIMITS,
   RUNNER_PLATFORMS,
+  RUNNER_PROVIDERS,
   type RunnerClaimAnswer,
   type RunnerClaimRequest,
   type RunnerExit,
@@ -50,6 +51,7 @@ const UNREAD_CHECK_MS = 30_000;
 interface RunnerProcess {
   readonly homeId: string;
   readonly provider: RunnerProviderId;
+  readonly executable: string;
   readonly key: string | null;
   readonly child: ChildProcess;
   readonly files: string;
@@ -95,6 +97,10 @@ export class RunnerHost {
     this.#unreadCheck.unref();
   }
 
+  runningExecutables(): string[] {
+    return [...this.#processes.values()].flatMap((entry) => (entry.exit === null ? [entry.executable] : []));
+  }
+
   get busy(): boolean {
     return [...this.#processes.values()].some((entry) => entry.exit === null && entry.journal.turnOpen);
   }
@@ -113,7 +119,7 @@ export class RunnerHost {
         await mkdir(join(root, "Shared"), { recursive: true, mode: 0o700 });
       });
       yield* clearOldRecovery(this.#recovery(homeId), Date.now());
-      for (const id of ["claude", "codex"] as const) {
+      for (const id of RUNNER_PROVIDERS) {
         const cli = yield* this.#options.cli(id);
         if (cli) providers.push({ id, version: cli.version });
       }
@@ -183,6 +189,7 @@ export class RunnerHost {
       child,
       files,
       provider: request.provider,
+      executable: cli.executable,
       key: request.key,
       homeRun: request.homeRun,
       journal,

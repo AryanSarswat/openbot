@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_PROVIDERS, isAgentRuntimeSnapshot } from "@openbot/contracts/ipc";
@@ -561,6 +562,85 @@ async function stopAllSignedOut(): Promise<void> {
   await world.close();
 }
 
+async function signedOutChannel(): Promise<void> {
+  const world = await newWorld("agents-channel");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  await waitFor("the agent to have no work", () =>
+    runCauseEffect(
+      first.agents.chooseRunner({ agentId: agent.id, taskId: null, target: "agent", runnerId: RUNNER_ID }),
+    ).then(
+      () => true,
+      () => false,
+    ),
+  );
+  const channelId = randomUUID();
+  const command = (input: Parameters<typeof first.agents.channels.command>[0]) =>
+    runCauseEffect(first.agents.channels.command(input, PERSON));
+  await command({
+    type: "save",
+    operationId: randomUUID(),
+    channelId,
+    draft: {
+      name: "work",
+      title: "",
+      instructions: "Answer each request.",
+      members: [{ agentId: agent.id }],
+      leadAgentId: agent.id,
+    },
+  });
+  await command({
+    type: "send",
+    operationId: randomUUID(),
+    channelId,
+    text: "STEP:held-channel",
+    recipientAgentId: agent.id,
+    replyToMessageId: null,
+    attachmentDraftIds: [],
+  });
+  await waitFor("the channel turn", () => world.starts("held-channel").length === 1);
+  processOn(world, "runner", "held-channel");
+  await first.close();
+  setLink(first.link, false);
+  world.set("signed-out");
+  const { agents, close } = await world.openHome();
+  world.release("held-channel");
+  const states = () => agents.channels.store.tasks(channelId).map((task) => task.state);
+  const settled = await until(() => states().every((state) => state !== "running" && state !== "queued"), 25_000);
+  check("a channel turn on a runner ends after a restart with no home sign-in", settled, states());
+  await close();
+  await world.close();
+}
+
+async function homeUpdate(): Promise<void> {
+  const world = await newWorld("agents-update");
+  const { agents, close } = await world.openHome();
+  const agent = await createAgent(agents, "Ada");
+  await choose(agents, agent.id, null, RUNNER_ID);
+  await send(agents, agent.id, "STEP:held-update");
+  await waitFor("the turn", () => world.starts("held-update").length === 1);
+  let installs = false;
+  const updating = runCauseEffect(
+    agents.updateProviderCli(
+      "codex",
+      () =>
+        Effect.sync(() => {
+          installs = true;
+          return world.cli;
+        }),
+      new AbortController().signal,
+      () => undefined,
+    ),
+  ).catch(() => undefined);
+  check("an update of the home CLI does not wait for a turn on a runner", await until(() => installs, 8_000));
+  world.release("held-update");
+  await chatSays(agents, agent.id, "Result of held-update");
+  check("the turn on the runner continues", world.starts("held-update").length === 1);
+  await updating;
+  await close();
+  await world.close();
+}
+
 async function steeredTeammate(): Promise<void> {
   const world = await newWorld("agents-steered");
   const first = await world.openHome();
@@ -637,6 +717,8 @@ const scenarios = {
   limits,
   steeredTeammate,
   homeThread,
+  signedOutChannel,
+  homeUpdate,
   stopAllSignedOut,
   failures,
   runnerChat,

@@ -564,8 +564,7 @@ export class RunnerService {
     readerRunnerId: string | null,
     path: string,
   ) {
-    if (owner.runnerId && owner.runnerId !== readerRunnerId)
-      yield* this.syncAgent(owner, owner.runnerId, NO_REPOSITORIES).pipe(Effect.ignore);
+    if (owner.runnerId) yield* this.syncAgent(owner, owner.runnerId, NO_REPOSITORIES).pipe(Effect.ignore);
     const workspace = this.#folderOf(owner.workspacePath);
     if (workspace === null) return yield* runnerFailed(sourceText("error.runner.fileMissing", { path }));
     const wanted = `${workspace}/${path}`;

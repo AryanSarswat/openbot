@@ -438,6 +438,17 @@ check(
     read(remoteRoot, "Shared/Transfers/generated/picture-1/one.txt") === "one",
 );
 
+check(
+  "the files of a running CLI are known",
+  host.runningExecutables().join() === world.cli,
+  host.runningExecutables(),
+);
+write(remoteWorkspace, "just-written.txt", "just written");
+const sameRunner = await run(
+  Effect.result(service.fetchAgentFiles({ ...ada, runnerId: RUNNER_ID }, RUNNER_ID, "just-written.txt")),
+);
+check("a new file of an agent on the same runner is found", sameRunner._tag === "Success", sameRunner);
+
 const readOutput = host.read;
 let unexpected = 0;
 Object.assign(host, {

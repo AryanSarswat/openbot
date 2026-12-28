@@ -6403,7 +6403,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   #mayRecoverOrphanedDeliveries(lane: DeliveryLane): boolean {
     if (this.#stopping || !this.#boot.hasUnfinishedRecovery(lane)) return false;
     const agent = this.#store.list().find((candidate) => candidate.id === lane.agentId);
-    return agent !== undefined && this.#providers.clientFor(agent.provider) !== null;
+    if (agent === undefined) return false;
+    return (
+      this.#providers.clientFor(agent.provider) !== null ||
+      (this.#providersSettled() && this.#drain.laneOnRunner(lane.agentId, lane.laneId))
+    );
+  }
+
+  #providersSettled(): boolean {
+    return this.#providers.isReady() || this.#providers.isBlocked();
   }
 
   readonly #settleLostDeliveries = Effect.fn("AgentService.settleLostDeliveries")(function* (
@@ -6421,7 +6429,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     provider: AgentProvider,
   ) {
     for (const agent of this.#store.list())
-      if (agent.provider === provider && !this.#providers.runsOnOwnProcess(this.#runners?.placed(agent, null) ?? agent))
+      if (agent.provider === provider && !this.#providers.runsOnOwnProcess(this.#placed(agent, null)))
         yield* this.channels.settleAgentDeliveries(agent.id);
   });
 
@@ -7117,7 +7125,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!this.#onRunner(agent, threadId)) return false;
       const lane = threadId === null ? null : this.#laneOfThread(threadId);
       const run = lane ? lane.models.runAgent(agent, lane.key, false) : agent;
-      const own = runnerLimitOf(this.#runners?.placed(run, threadId));
+      const own = runnerLimitOf(this.#placed(run, threadId));
       return own?.provider === limit.provider && own.accountId === limit.accountId && own.model === limit.model;
     });
   }
@@ -7286,7 +7294,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     for (const threadId of threadIds) {
       const lane = this.#laneOfThread(threadId);
       const own = lane ? lane.models.runAgent(agent, lane.key, !this.#onRunner(agent, threadId)) : agent;
-      const run = this.#runners?.placed(own, threadId) ?? own;
+      const run = this.#placed(own, threadId);
       const session = this.#store.database.activeProviderSession(threadId, run.provider);
       if (!session) continue;
       const client = this.#conversation.openClientFor(session.externalSessionId);
@@ -7344,11 +7352,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   #laneRunAgent(agent: AgentSummary, taskId: string | null, laneId: string | null = taskId): AgentSummary {
     const threadId = taskId !== null ? this.#tasks.threadId(taskId) : laneId === null ? agent.threadId : null;
     const run = this.#laneModelAgent(agent, taskId, !this.#onRunner(agent, threadId));
-    return this.#runners?.placed(run, threadId) ?? run;
+    return this.#placed(run, threadId);
+  }
+
+  #placed(agent: AgentSummary, threadId: string | null): AgentSummary {
+    return this.#runners?.placed(agent, threadId) ?? agent;
   }
 
   #onRunner(agent: AgentSummary, threadId: string | null): boolean {
-    return Boolean(this.#runners?.placed(agent, threadId).runnerId);
+    return Boolean(this.#placed(agent, threadId).runnerId);
   }
 
   #laneModelAgent(agent: AgentSummary, taskId: string | null, movesToBackup: boolean): AgentSummary {
@@ -7365,13 +7377,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   #threadAgent(agent: AgentSummary, threadId: string | null | undefined): AgentSummary {
-    if (!threadId) return this.#runners?.placed(agent, agent.threadId) ?? agent;
+    if (!threadId) return this.#placed(agent, agent.threadId);
     const publicThreadId = this.#conversation.publicThreadId(agent.id, threadId);
     const lane = this.#laneOfThread(threadId) ?? this.#laneOfThread(publicThreadId);
     const run = lane
       ? lane.models.lastRunAgent(agent, lane.key, threadId, !this.#onRunner(agent, publicThreadId))
       : agent;
-    return this.#runners?.placed(run, publicThreadId) ?? run;
+    return this.#placed(run, publicThreadId);
   }
 
   #placedAgent(agentId: string, threadId: string | null): AgentSummary | undefined {
@@ -7381,7 +7393,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   #channelAgent(agentId: string): AgentSummary | undefined {
     const agent = this.#store.get(agentId);
-    return agent && (this.#runners?.placed(agent, null) ?? agent);
+    return agent && this.#placed(agent, null);
   }
 
   #routineRunAccount(agent: AgentSummary, choice: AgentModelChoice): AgentModelChoice {
@@ -7402,7 +7414,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   #routineRun(agent: AgentSummary, routineId: string): AgentSummary {
     const threadId = this.#tasks.threadOfRoutine(agent.id, routineId)?.threadId ?? null;
     const run = this.#routineModels.runAgent(agent, routineId, !this.#onRunner(agent, threadId));
-    return this.#runners?.placed(run, threadId) ?? run;
+    return this.#placed(run, threadId);
   }
 
   #routineRunsOn(agentId: string, routineId: string): RoutineRunsOn | null {
@@ -7437,13 +7449,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   #runsTurnOn(agent: AgentSummary, provider: AgentProvider): boolean {
-    return (agent.provider === provider && this.#runsTurn(agent.id)) || this.#drain.runsTurnOn(agent.id, provider);
+    return (
+      (agent.provider === provider && this.#runsTurn(agent.id) && !this.#runsOnlyOnRunner(agent)) ||
+      this.#drain.runsTurnOn(agent.id, provider)
+    );
+  }
+
+  #runsOnlyOnRunner(agent: AgentSummary): boolean {
+    const turnIds = [...this.#conversation.activeSnapshots()].flatMap(([agentId, { activeTurnId }]) =>
+      agentId === agent.id && activeTurnId ? [activeTurnId] : [],
+    );
+    if (turnIds.length === 0) return this.#mainOnRunner(agent);
+    return turnIds.every((turnId) => isRunnerAccount(this.#drain.accountForTurn(agent.id, turnId)?.accountId ?? null));
   }
 
   #startsTurnOn(agent: AgentSummary, provider: AgentProvider): boolean {
     return (
       this.#drain.startingAgentIds(provider).includes(agent.id) ||
-      (agent.provider === provider && this.#mailbox.startingDeliveriesForAgent(agent.id).length > 0)
+      (agent.provider === provider &&
+        this.#mailbox
+          .startingDeliveriesForAgent(agent.id)
+          .some(({ delivery }) => !this.#deliveryRunAgent(agent, delivery.id).runnerId))
     );
   }
 
@@ -9021,7 +9047,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     agents: Map<string, AgentSummary>;
     candidates: Array<{ agentId: string; threadId: string; externalSessionId: string }>;
   } {
-    const agents = new Map(this.#store.list().map((agent) => [agent.id, this.#runners?.placed(agent, null) ?? agent]));
+    const agents = new Map(this.#store.list().map((agent) => [agent.id, this.#placed(agent, null)]));
     const candidates = contexts.flatMap(({ agentId, threadId }) => {
       const agent = agents.get(agentId);
       const session = agent ? this.#store.database.activeProviderSession(threadId, agent.provider) : null;
@@ -10004,7 +10030,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       yield* Effect.raceFirst(Effect.sleep(RUNNER_CHECK_MS), runners.anyRecovered());
       if (this.#stopping) return;
       if (this.#providers.isBlocked()) this.#drain.scheduleDrains(this.#store.list().map((agent) => agent.id));
-      for (const lane of this.#boot.lanesAwaitingRunner()) {
+      for (const lane of this.#providersSettled() ? this.#boot.lanesAwaitingRunner() : []) {
         yield* this.#boot
           .reconcileUnresolvedDeliveries({ lane })
           .pipe(
@@ -10012,7 +10038,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               Effect.sync(() => this.#emitError("delivery_reconcile_failed", failure.cause, lane.agentId)),
             ),
           );
-        if (!this.#boot.hasUnfinishedRecovery(lane)) this.#drain.scheduleDrain(lane.agentId);
+        if (this.#boot.hasUnfinishedRecovery(lane)) continue;
+        if (lane.laneId !== null)
+          yield* this.channels
+            .settleAgentDeliveries(lane.agentId)
+            .pipe(
+              Effect.catch((failure) =>
+                Effect.sync(() => this.#emitError("delivery_reconcile_failed", failure.cause, lane.agentId)),
+              ),
+            );
+        this.#drain.scheduleDrain(lane.agentId);
       }
       if (checks % RUNNER_CLEANUP_CHECKS === 0) this.endUnwantedRuns();
     }

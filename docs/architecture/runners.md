@@ -132,7 +132,8 @@ A runner uses its own AI sign-in. For Claude, the runner adds the sign-in part o
 (gateway address, token, key helper) to the settings of the process, in a file that only its owner can read. The home never
 gets it.
 
-Usage limits and sign-in failures of a runner belong to that runner. A limit at home does not hold or move an
+Turns on a runner do not hold an update or a restart of the CLI at home. Usage limits and sign-in failures of a runner
+belong to that runner. A limit at home does not hold or move an
 agent whose chat is on a runner, and backup models do not apply there.
 
 ## Limits

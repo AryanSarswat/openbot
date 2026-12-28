@@ -286,7 +286,15 @@ async function overSsh({ ssh, link, state, sshd, start, gate, openGate, newRoute
   check("the text arrives once", agent.lines.count("over ssh") === 0 && agent.lines.count("after the drop") === 1);
 
   const saved = readFileSync(join(homeData, "openbot-runner-ssh-v1.json"), "utf8");
-  check("the saved file holds no readable token", !/token/u.test(saved) && saved.includes("vps"));
+  const stored = [...saved.matchAll(/"door":\s*"([^"]+)"/gu)].map(([, door]) =>
+    Buffer.from(door ?? "", "base64").toString("latin1"),
+  );
+  check(
+    "the saved file holds no readable token",
+    stored.length > 0 &&
+      state.tokens.length > 0 &&
+      stored.every((door) => state.tokens.every((token) => !door.includes(token))),
+  );
   const opened = state.doorsOpened;
   setLink(link, true);
   const again = await newRoutes();
@@ -365,8 +373,10 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
   service.runnerChanged(RUNNER_ID);
   await run(service.states());
   check("an open connection reaches the other program", heard.length > 0, heard);
+  const greetings = () => heard.filter((line) => line.startsWith("GET ")).length;
+  const before = greetings();
   ssh.wake();
-  check("home sees that another program answers", await until(() => heard.length > 0));
+  check("home sees that another program answers", await until(() => greetings() > before));
   const renewed = await until(async () => {
     service.runnerChanged(RUNNER_ID);
     await run(service.states());
@@ -391,7 +401,7 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
   );
   check(
     "a request that another program heard opens nothing",
-    replayed.every((status) => status === 401),
+    captured.length > 0 && replayed.every((status) => status === 401),
     replayed,
   );
   other.close();

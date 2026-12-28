@@ -1,5 +1,6 @@
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v1";
+import { getString } from "../protocol";
 
 const CLAUDE_THREAD = "session";
 
@@ -17,27 +18,22 @@ export function parseLine(line: string): DynamicRecord | null {
   }
 }
 
-function fieldOf(value: unknown, key: string): string | null {
-  const field = isDynamicRecord(value) ? value[key] : null;
-  return isString(field) ? field : null;
-}
-
 export function turnStart(provider: RunnerProviderId, line: string): TurnStart | null {
   if (provider === "claude") {
     if (!line.startsWith('{"type":"user"')) return null;
-    return { thread: CLAUDE_THREAD, message: fieldOf(parseLine(line), "uuid") };
+    return { thread: CLAUDE_THREAD, message: getString(parseLine(line), "uuid") };
   }
   if (!line.includes('"turn/start"')) return null;
   const message = parseLine(line);
-  const thread = message?.method === "turn/start" ? fieldOf(message.params, "threadId") : null;
-  return thread === null ? null : { thread, message: fieldOf(message?.params, "clientUserMessageId") };
+  const thread = message?.method === "turn/start" ? getString(message.params, "threadId") : null;
+  return thread === null ? null : { thread, message: getString(message?.params, "clientUserMessageId") };
 }
 
 function turnEnd(provider: RunnerProviderId, line: string): string | null {
   if (provider === "claude") return line.startsWith('{"type":"result"') ? CLAUDE_THREAD : null;
   if (!line.includes('"turn/completed"')) return null;
   const message = parseLine(line);
-  return message?.method === "turn/completed" ? fieldOf(message.params, "threadId") : null;
+  return message?.method === "turn/completed" ? getString(message.params, "threadId") : null;
 }
 
 export function runKeyOf(provider: RunnerProviderId, agentId: string, args: readonly string[]): string | null {
@@ -61,8 +57,8 @@ const CLAUDE_REPLY = /^\{"type":"(?:assistant|stream_event)".*"parent_tool_use_i
 export function steeredMessage(provider: RunnerProviderId, line: string): TurnStart | null {
   if (provider !== "codex" || !line.includes('"turn/steer"')) return null;
   const message = parseLine(line);
-  const thread = message?.method === "turn/steer" ? fieldOf(message.params, "threadId") : null;
-  return thread === null ? null : { thread, message: fieldOf(message?.params, "clientUserMessageId") };
+  const thread = message?.method === "turn/steer" ? getString(message.params, "threadId") : null;
+  return thread === null ? null : { thread, message: getString(message?.params, "clientUserMessageId") };
 }
 
 export interface TurnChange {
@@ -139,7 +135,7 @@ export class TurnTracker {
     for (const [id] of taken) this.#take(id);
     if (!line.startsWith(CLAUDE_LIFECYCLE)) return;
     const command = parseLine(line);
-    const id = fieldOf(command, "command_uuid");
+    const id = getString(command, "command_uuid");
     if (id !== null && command?.state !== "queued") this.#take(id);
   }
 

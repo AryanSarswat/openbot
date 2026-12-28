@@ -462,7 +462,12 @@ export class BootRecovery {
 
   noteRunnerWork(): void {
     for (const { delivery } of this.#mailbox.unresolvedDeliveries()) {
-      if (!this.#orphanedDeliveryIds.has(delivery.id) || this.#isChannelWork(delivery)) continue;
+      if (!this.#orphanedDeliveryIds.has(delivery.id)) continue;
+      if (this.#runAgentOf(delivery)?.runnerId) {
+        this.#awaitedRuns.add(delivery.id);
+        continue;
+      }
+      if (this.#isChannelWork(delivery)) continue;
       const saved = this.#store.list().find((candidate) => candidate.id === delivery.recipientAgentId);
       const threadId = this.#hooks.deliveryThreadId(delivery.id) ?? saved?.threadId;
       if (!saved || !threadId) continue;
