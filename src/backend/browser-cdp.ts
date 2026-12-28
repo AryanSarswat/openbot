@@ -4270,6 +4270,7 @@ export class BrowserCdpEngine {
     since = Date.now(),
   ): Effect.fn.Return<void, BrowserOperationError> {
     const deadline = Date.now() + timeoutMs;
+    if (!this.#contents.isDestroyed()) this.#pageRequests.actionDispatched(this.#contents.id, since);
     yield* this.#leaseEffect((send) =>
       Effect.gen({ self: this }, function* () {
         while (true) {

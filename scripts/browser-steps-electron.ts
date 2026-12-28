@@ -72,6 +72,10 @@ const server = createServer((request, response) => {
     setTimeout(() => response.end(`Rows ${url.searchParams.get("rows")}`), 450);
     return;
   }
+  if (url.pathname.startsWith("/quotes/")) {
+    setTimeout(() => response.end("Quote"), 400);
+    return;
+  }
   if (url.pathname === "/slow-save") {
     setTimeout(() => response.end("Saved"), 500);
     return;
@@ -619,7 +623,20 @@ async function main(): Promise<void> {
         const opened = await evaluate("document.querySelector('#result').textContent");
         await click(role("button", { name: "Save and reload", exact: true }));
         const reloaded = await evaluate("document.querySelector('#result').textContent");
-        return { fastest: Math.min(...times), saved, noted, rows, found, opened, reloaded };`,
+        await navigate("${origin}/steady-quotes");
+        await sleep(2500);
+        const quotes = [];
+        const readQuotes = async () => {
+          await click(role("button", { name: "Next quotes", exact: true }));
+          quotes.push(await evaluate("document.querySelector('#result').textContent"));
+        };
+        await readQuotes();
+        await readQuotes();
+        await click(role("button", { name: "Stop traffic", exact: true }));
+        await readQuotes();
+        await readQuotes();
+        await readQuotes();
+        return { quotes, fastest: Math.min(...times), saved, noted, rows, found, opened, reloaded };`,
     });
 
     phase("challenge");
@@ -739,6 +756,7 @@ async function main(): Promise<void> {
     const { fastest, ...shown } = z
       .object({
         fastest: z.number(),
+        quotes: z.array(z.string()),
         saved: z.string(),
         noted: z.string(),
         rows: z.array(z.string()),
@@ -750,6 +768,7 @@ async function main(): Promise<void> {
     measurements.steadyTrafficEvaluateMs = fastest;
     assert(fastest < 700, `An evaluate waited for the requests that the page always sends: ${fastest} ms.`);
     assert.deepEqual(shown, {
+      quotes: ["Quotes 1", "Quotes 2", "Quotes 3", "Quotes 4", "Quotes 5"],
       saved: "Saved",
       noted: "Note saved",
       rows: ["Rows 1", "Rows 2", "Rows 3", "Rows 4"],
@@ -1221,6 +1240,20 @@ const PAGES: Record<string, string> = {
         fetch(address, { method })
           .then((response) => response.text())
           .then((text) => (document.querySelector("#result").textContent = text));
+    </script>`,
+  "/steady-quotes": `<!doctype html><meta charset="utf-8"><title>Quotes</title>
+    <button type="button" onclick="next()">Next quotes</button>
+    <button type="button" onclick="clearInterval(traffic)">Stop traffic</button><p id="result"></p>
+    <script>
+      let sent = 0;
+      let page = 0;
+      const traffic = setInterval(() => fetch("/quotes/" + ++sent).catch(() => {}), 100);
+      const next = () => {
+        const shown = ++page;
+        Promise.all([1, 2, 3].map((quote) => fetch("/quotes/" + (1000 * shown + quote)))).then(
+          () => (document.querySelector("#result").textContent = "Quotes " + shown),
+        );
+      };
     </script>`,
   "/quiet-orders": `<!doctype html><meta charset="utf-8"><title>Orders</title>
     <button type="button" onclick="reload()">Save and reload</button><p id="result"></p>

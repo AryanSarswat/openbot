@@ -9,6 +9,8 @@ const STEADY_SLICE_MS = 500;
 const STEADY_SLICES = 3;
 const STEADY_SLICE_STARTS = 2;
 const USUAL_OPEN_MARGIN_MS = 100;
+const FAST_ANSWER_MS = 150;
+const ACTION_REQUEST_DELAY_MS = 25;
 const TRAFFIC_KEEP_MS = 5_000;
 
 export interface PageRequestDetails {
@@ -32,11 +34,12 @@ interface OpenRequest {
   readonly pattern: string;
   readonly startedAt: number;
   readonly awaited: boolean;
+  fromAction: boolean;
 }
 
 interface TrafficEvent {
   readonly at: number;
-  readonly pattern: string;
+  readonly request: OpenRequest;
   readonly openMs: number;
   readonly starts: boolean;
 }
@@ -54,6 +57,7 @@ interface ContentsRequests {
   documentSince: number;
   background: UsualOpenMs | undefined;
   learnedFor: number;
+  actionRequestsUntil: number;
   actionSettledAt: number;
 }
 
@@ -68,14 +72,26 @@ export class BrowserPageRequests {
     const now = Date.now();
     if (isScript) {
       if (requests.scripts.size > FINISHED_PRUNE_SIZE) pruneOpen(requests.scripts, now);
-      requests.scripts.set(details.id, { url: details.url, pattern: "", startedAt: now, awaited: false });
+      requests.scripts.set(details.id, {
+        url: details.url,
+        pattern: "",
+        startedAt: now,
+        awaited: false,
+        fromAction: false,
+      });
       return;
     }
     if (requests.open.size > FINISHED_PRUNE_SIZE) pruneOpen(requests.open, now);
     const sends = SENDING_METHODS.has(details.method);
     const redirectsAwaited = requests.open.get(details.id)?.awaited === true;
     const awaited = sends || redirectsAwaited || details.resourceType === "mainFrame";
-    const request = { url: details.url, pattern: trafficPattern(details.url, awaited), startedAt: now, awaited };
+    const request = {
+      url: details.url,
+      pattern: trafficPattern(details.url, awaited),
+      startedAt: now,
+      awaited,
+      fromAction: now <= requests.actionRequestsUntil,
+    };
     requests.open.set(details.id, request);
     noteTraffic(requests, request, now, true);
     if (!sends) return;
@@ -93,6 +109,8 @@ export class BrowserPageRequests {
     const now = Date.now();
     requests.open.delete(details.id);
     requests.finished.set(request.url, now);
+    if (request.fromAction && requests.actionSettledAt < requests.actionRequestsUntil)
+      requests.actionRequestsUntil = now + ACTION_REQUEST_DELAY_MS;
     noteTraffic(requests, request, now, false);
     if (requests.finished.size > FINISHED_PRUNE_SIZE) pruneFinished(requests.finished, now);
   }
@@ -106,6 +124,13 @@ export class BrowserPageRequests {
     if (!requests) return;
     requests.documentSince = Date.now();
     requests.background = undefined;
+  }
+
+  actionDispatched(webContentsId: number, since: number): void {
+    const requests = this.#contents.get(webContentsId);
+    if (!requests) return;
+    requests.actionRequestsUntil = Date.now() + ACTION_REQUEST_DELAY_MS;
+    for (const { request } of requests.traffic) if (request.startedAt >= since) request.fromAction = true;
   }
 
   actionSettled(webContentsId: number): void {
@@ -122,7 +147,7 @@ export class BrowserPageRequests {
     let pendingAwaited = 0;
     for (const request of requests.open.values()) {
       if (request.startedAt < since) continue;
-      if (request.awaited || standsOut(background, request.pattern, now - request.startedAt)) pendingAwaited += 1;
+      if (request.awaited || standsOut(background, request, now - request.startedAt)) pendingAwaited += 1;
       const finishedAt = requests.finished.get(request.url);
       if (finishedAt !== undefined && finishedAt >= since && finishedAt <= request.startedAt) continue;
       pending += 1;
@@ -133,7 +158,7 @@ export class BrowserPageRequests {
       steadyTraffic: background !== undefined,
       pendingAwaited,
       awaitedChangedAt: requests.traffic
-        .filter((event) => event.at >= since && standsOut(background, event.pattern, event.openMs))
+        .filter((event) => event.at >= since && standsOut(background, event.request, event.openMs))
         .reduce((latest, event) => Math.max(latest, event.at), 0),
     };
   }
@@ -163,6 +188,7 @@ export class BrowserPageRequests {
       documentSince: 0,
       background: undefined,
       learnedFor: 0,
+      actionRequestsUntil: 0,
       actionSettledAt: 0,
     };
     this.#contents.set(webContentsId, created);
@@ -181,14 +207,15 @@ function trafficPattern(url: string, awaited: boolean): string {
 function noteTraffic(requests: ContentsRequests, request: OpenRequest, now: number, starts: boolean): void {
   requests.changedAt = now;
   const { traffic } = requests;
-  traffic.push({ at: now, pattern: request.pattern, openMs: now - request.startedAt, starts });
+  traffic.push({ at: now, request, openMs: now - request.startedAt, starts });
   while (now - (traffic[0]?.at ?? now) > TRAFFIC_KEEP_MS) traffic.shift();
 }
 
-function standsOut(background: UsualOpenMs | undefined, pattern: string, openMs: number): boolean {
+function standsOut(background: UsualOpenMs | undefined, request: OpenRequest, openMs: number): boolean {
   if (!background) return false;
-  const usualMs = background.get(pattern);
-  return usualMs === undefined || openMs > usualMs + USUAL_OPEN_MARGIN_MS;
+  const usualMs = background.get(request.pattern);
+  if (usualMs === undefined || openMs > usualMs + USUAL_OPEN_MARGIN_MS) return true;
+  return request.fromAction && usualMs > FAST_ANSWER_MS;
 }
 
 function steadyBackground(requests: ContentsRequests, actionStartedAt: number, now: number): UsualOpenMs | undefined {
@@ -198,7 +225,8 @@ function steadyBackground(requests: ContentsRequests, actionStartedAt: number, n
   }
   const { background } = requests;
   const events = requests.traffic.filter(
-    (event) => event.at >= now - STEADY_TRAFFIC_MS && background?.has(event.pattern),
+    (event) =>
+      event.at >= now - STEADY_TRAFFIC_MS && !event.request.fromAction && background?.has(event.request.pattern),
   ).length;
   requests.background = events >= STEADY_TRAFFIC_KEEP_EVENTS ? background : undefined;
   return requests.background;
@@ -221,7 +249,7 @@ function backgroundBefore(requests: ContentsRequests, actionStartedAt: number): 
   if (starts.length < STEADY_TRAFFIC_STARTS || !isSpread(starts, from)) return undefined;
   const usual = new Map<string, number>();
   const note = (pattern: string, openMs: number) => usual.set(pattern, Math.max(usual.get(pattern) ?? 0, openMs));
-  for (const event of events) note(event.pattern, event.openMs);
+  for (const event of events) note(event.request.pattern, event.openMs);
   for (const request of requests.open.values())
     if (request.startedAt < actionStartedAt) note(request.pattern, actionStartedAt - request.startedAt);
   return usual;
