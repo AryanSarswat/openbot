@@ -402,6 +402,17 @@ try {
       days[0] !== days[1] && dayOf(lastReport) === days[1],
       `${JSON.stringify(days)} ${lastReport}`,
     );
+    agents.updateRoutine({
+      agentId: agent.id,
+      routineId: planner.id,
+      instruction: writes('I will pin my last "Garden plan", DAY.', "Garden plan"),
+    });
+    const lastPlan = await pinFromRoutine(`announced pin of the last report, ${name}`, agent.id, planner.id);
+    pass(
+      `A routine pins its last report, not its own sentence about that report (${name})`,
+      lastPlan.success && newestPin() === lastReport,
+      `${lastPlan.text} ${newestPin()}`,
+    );
   }
   const narrator = addRoutine(
     agent.id,

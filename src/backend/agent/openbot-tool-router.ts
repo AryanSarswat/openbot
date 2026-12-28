@@ -5984,7 +5984,8 @@ export class OpenBotToolRouter {
         const wroteItNow =
           inThread.message.turnId === params.turnId &&
           (beginsWithQuote(inThread.message.text, quote) ||
-            this.#routines.isOwnReport(routineRun.delivery.id, inReportChat.messageId));
+            (!beginsWithQuote(inReportChat.message.text, quote) &&
+              this.#routines.isOwnReport(routineRun.delivery.id, inReportChat.messageId)));
         return wroteItNow ? inThread : inReportChat;
       };
       const currentMessageId = turnMessages.at(-1);

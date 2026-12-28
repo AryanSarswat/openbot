@@ -1075,9 +1075,9 @@ background execution.
 In a routine run with `runIn: "chat"`, `pin_message` with a quote searches the source conversation first
 (`RoutineScheduler.reportThreadId`), then the routine thread. The routine thread keeps its own copy of each
 report, so the order matters. Exception: text that the agent wrote in this run gets the pin when it begins
-with the quote, or when the match in the source conversation is an earlier report of the same routine.
-Without this, a routine that writes and pins its own text gets the report of its last run. With `thread`,
-the tool searches only the routine thread. A routine run never pins a routine instruction (#43008).
+with the quote. It also gets the pin when neither match begins with the quote and the match in the source
+conversation is an earlier report of the same routine. Without this, a routine that writes and pins its own
+text gets the report of its last run. With `thread`, the tool searches only the routine thread. A routine run never pins a routine instruction (#43008).
 
 The desktop and web client show a single run in one row. Adjacent runs use the same list as
 subagents. A new day, an unread divider or a different message starts a new list. Each run
