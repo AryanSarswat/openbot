@@ -456,21 +456,27 @@ try {
     `${JSON.stringify(longer)} ${newestPin()}`,
   );
 
-  await Effect.runPromise(
-    agents.setMessagePinned(
-      { agentId: agent.id, messageId: decision.messageId, pinned: false },
-      { kind: "person", sender: null },
-    ),
-  );
-  const announced = await runPlanner(
-    "pin that the agent announces",
-    writes(`I will pin the message with "We decided: ship on Friday", DAY.`, "We decided: ship", "ship on Friday."),
-  );
-  pass(
-    "An agent that announces a pin pins the chat message with a longer quote, never its own sentence",
-    announced[0]?.success === false && announced[1]?.success === true && newestPin() === DECISION,
-    `${JSON.stringify(announced)} ${newestPin()}`,
-  );
+  for (const [name, sentence] of [
+    ["in a sentence", 'I will pin the message with "We decided: ship on Friday", DAY.'],
+    ["in a blockquote", "I will pin this message, DAY:\n\n> **We decided: ship on Friday**"],
+    ["in quotation marks", "I will pin this message, DAY:\n“We decided: ship on Friday”"],
+  ] as const) {
+    await Effect.runPromise(
+      agents.setMessagePinned(
+        { agentId: agent.id, messageId: decision.messageId, pinned: false },
+        { kind: "person", sender: null },
+      ),
+    );
+    const announced = await runPlanner(
+      `pin that the agent announces ${name}`,
+      writes(sentence, "We decided: ship", "ship on Friday."),
+    );
+    pass(
+      `An agent that repeats the message ${name} pins the chat message with a longer quote, never its own text`,
+      announced[0]?.success === false && announced[1]?.success === true && newestPin() === DECISION,
+      `${JSON.stringify(announced)} ${newestPin()}`,
+    );
+  }
 
   const known = new Set(agents.listRoutines(agent.id).map(({ id }) => id));
   const sidePlan = "Side plan: paint the fence.";

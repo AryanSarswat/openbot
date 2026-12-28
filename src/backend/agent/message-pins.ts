@@ -156,13 +156,20 @@ export class MessagePins {
   }
 }
 
+const LEADING_MARKS = /^[^\p{L}\p{N}]+/u;
+const QUOTATION_MARK = /[>"'`\p{Pi}\p{Pf}\p{Ps}]/u;
+
 function withoutLeadingMarks(text: string): string {
-  return text.replace(/^[^\p{L}\p{N}]+/u, "").toLowerCase();
+  return text.replace(LEADING_MARKS, "").toLowerCase();
+}
+
+function isQuotation(line: string): boolean {
+  return QUOTATION_MARK.test(line.match(LEADING_MARKS)?.[0] ?? "");
 }
 
 export function hasLineWithQuote(text: string, quote: string): boolean {
   const start = withoutLeadingMarks(quote);
-  return text.split("\n").some((line) => withoutLeadingMarks(line).startsWith(start));
+  return text.split("\n").some((line) => !isQuotation(line) && withoutLeadingMarks(line).startsWith(start));
 }
 
 function canPin(message: ConversationMessage): boolean {

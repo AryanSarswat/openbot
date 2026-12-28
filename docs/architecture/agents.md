@@ -1075,8 +1075,8 @@ background execution.
 In a routine run with `runIn: "chat"`, `pin_message` with a quote searches the source conversation first
 (`RoutineScheduler.reportThreadId`), then the routine thread. The routine thread keeps its own copy of each
 report, so the order matters. Text that the agent wrote in the current run can have the same words as a
-message in the source conversation. The text gets the pin when one of its lines begins with the quote. If
-not, the tool pins nothing, shows both messages and asks for a longer quote, because the text can be the
+message in the source conversation. The text gets the pin when one of its lines begins with the quote and
+is not a quotation. If not, the tool pins nothing, shows both messages and asks for a longer quote, because the text can be the
 report or only a sentence about the message. Unpin does not remove a person's pin: it goes on to the pin
 of the agent in the routine thread. With `thread`, the tool searches only the routine thread. A routine
 run never pins a routine instruction (#43008).
