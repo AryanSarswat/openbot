@@ -4,8 +4,6 @@ import type { RemoteChatContent } from "./remote-chat-content";
 
 const STORAGE_KEY = "openbot:backdrop-remote-content";
 
-type KnownSetting = RemoteChatContent["known"];
-
 function readSettings(): Record<string, boolean> {
   try {
     const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
@@ -18,9 +16,9 @@ function readSettings(): Record<string, boolean> {
   }
 }
 
-export function backdropRemoteContent(serverIds: readonly string[], known: KnownSetting): boolean {
+export function backdropRemoteContent(serverIds: readonly string[], content: RemoteChatContent): boolean {
   const saved = readSettings();
-  return serverIds.every((id) => (known(id) ?? saved[id]) === true);
+  return serverIds.every((id) => content.enabled(id) || (content.known(id) === undefined && saved[id] === true));
 }
 
 export function clearBackdropRemoteContent(): void {
@@ -29,9 +27,12 @@ export function clearBackdropRemoteContent(): void {
   } catch {}
 }
 
-export function trackBackdropRemoteContent(listedIds: () => readonly string[] | null, known: KnownSetting): void {
+export function trackBackdropRemoteContent(
+  listedIds: () => readonly string[] | null,
+  content: RemoteChatContent,
+): void {
   createEffect(
-    () => listedIds()?.map((id) => ({ id, enabled: known(id) })) ?? null,
+    () => listedIds()?.map((id) => ({ id, enabled: content.known(id) })) ?? null,
     (servers) => {
       if (!servers) return;
       const saved = readSettings();

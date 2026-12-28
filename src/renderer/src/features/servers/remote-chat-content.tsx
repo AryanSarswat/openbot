@@ -67,17 +67,17 @@ export function createRemoteChatContent(calls: RemoteChatContentCalls): RemoteCh
     failedAt.delete(serverId);
     remember(serverId, enabled);
   });
-  const known = (serverId: string) => {
-    retryTick();
-    const value = values().get(serverId);
-    const failed = failedAt.get(serverId);
-    const retry = failed === undefined || Date.now() - failed >= RETRY_AFTER_FAILURE_MS;
-    if (value === undefined && !pending.has(serverId) && retry) queueMicrotask(() => void load(serverId));
-    return value;
-  };
   return {
-    enabled: (serverId) => (serverId ? known(serverId) === true : false),
-    known,
+    enabled: (serverId) => {
+      if (!serverId) return false;
+      retryTick();
+      const known = values().get(serverId);
+      const failed = failedAt.get(serverId);
+      const retry = failed === undefined || Date.now() - failed >= RETRY_AFTER_FAILURE_MS;
+      if (known === undefined && !pending.has(serverId) && retry) queueMicrotask(() => void load(serverId));
+      return known === true;
+    },
+    known: (serverId) => values().get(serverId),
     load,
     set: async (enabled, serverId) => remember(serverId, (await calls.setRemoteChatContent(enabled, serverId)).enabled),
     dispose,

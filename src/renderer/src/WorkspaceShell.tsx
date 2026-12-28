@@ -439,7 +439,7 @@ export function WorkspaceShell(props: {
     );
     trackBackdropRemoteContent(
       () => (auth.centralAuth().status === "signed_in" && serversLoaded() && !serversLoadFailed() ? serverIds() : null),
-      remoteChatContent.known,
+      remoteChatContent,
     );
     createEffect(
       () => (serversLoaded() && !serversLoadFailed() ? servers().map((server) => server.id) : null),
@@ -545,7 +545,7 @@ export function WorkspaceShell(props: {
 
   return (
     <ConnectorsProvider>
-      <WindowBackdrop remoteContent={serversLoaded() && backdropRemoteContent(serverIds(), remoteChatContent.known)} />
+      <WindowBackdrop remoteContent={serversLoaded() && backdropRemoteContent(serverIds(), remoteChatContent)} />
       <div class="app-window">
         <WorkspacePageRail hidden={secondaryWindow || remoteDesktopWorkspaceVisible() || noServers()} />
         <WorkspaceFrame
