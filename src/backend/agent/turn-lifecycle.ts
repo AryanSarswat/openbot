@@ -642,6 +642,7 @@ export interface TurnHooks {
     failedTurnImages?: readonly string[],
     refusedFiles?: readonly string[],
   ): Effect.Effect<void, TurnOperationFailed>;
+  forgetKeptToolPromises(agentId: string, externalThreadId: string): void;
   keepRefusedSound(agentId: string, externalThreadId: string): void;
   forgetRefusedInput(agentId: string, externalThreadId: string): void;
   listAgents(): AgentSummary[];
@@ -4939,6 +4940,7 @@ export class TurnLifecycle {
         const userErrorKind = notification.method === "error" ? classifyUserError(message) : null;
         const answerCutOff = userErrorKind === "cut-off";
         const processCutAnswer = isRecord(params) && params.answerCut === true;
+        const lowMemoryStop = isRecord(params) && params.lowMemory === true;
         const streamDroppedAfterOutput =
           userErrorKind === "interrupted" &&
           source.provider === "codex" &&
@@ -4959,7 +4961,9 @@ export class TurnLifecycle {
           const held = this.#compactionFailures.get(errorTurnId);
           const reason =
             held?.message ??
-            (answerCutOff || streamDroppedAfterOutput ? message : sourceText("error.agent.answerCutOff"));
+            (answerCutOff || streamDroppedAfterOutput || lowMemoryStop
+              ? message
+              : sourceText("error.agent.answerCutOff"));
           if (!held) this.#compactionFailures.set(errorTurnId, { message: reason, context, exited: true });
           this.#turnErrors.set(errorTurnId, reason);
           return;
@@ -5871,6 +5875,7 @@ export class TurnLifecycle {
       const refusedSound = refusesUnreadableSound(running?.client.provider, refusedFailure);
       if (status === "completed") this.#hooks.forgetRefusedInput(agentId, threadId);
       else if (refusedSound) this.#hooks.keepRefusedSound(agentId, threadId);
+      this.#hooks.forgetKeptToolPromises(agentId, threadId);
       const block = this.#safetyBlockedTurns.get(turnId);
       this.#safetyBlockedTurns.delete(turnId);
       const safetyFailure = block

@@ -151,6 +151,7 @@ import {
   type ThreadMcpTools,
   type UnsentPrompt,
 } from "./agent-client";
+import { agentScopeLowMemoryStopText } from "./agent-process-scope";
 import { CLOSE_WAIT_TOOL } from "./agent-waits/agent-waits";
 import { type AgentCliInfo, cliPathEnvironment } from "./cli";
 import type { AcpSessionWork } from "./copilot-session-events";
@@ -253,6 +254,8 @@ export const SESSION_MODELS_RETRY_DELAYS_MS: readonly number[] = [0, 5_000, 15_0
 const RESTORE_REFUSAL_RETRY_MS = 2_000;
 
 const SESSION_LIST_PAGES = 50;
+
+const NO_SESSION_ID = "00000000-0000-0000-0000-000000000000";
 
 const UNCLAIMED_MCP_FAILURE_MS = 60_000;
 const SESSION_MCP_LIST_TIMEOUT_MS = 5_000;
@@ -4640,6 +4643,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       const transport = thread.transport;
       if (!turn.handedOver && this.#cutAnswer(thread, turn))
         yield* (transport ?? this.#transport).awaitExitAfterClose(error);
+      else if (!transport) yield* this.#transport.awaitScopedExitAfterClose(error);
       if (turn.handedOver && !turn.stopped) return;
       const lost = !turn.stopped && this.#flavor.serverLost?.(error) === true;
       const serverLost = lost && !transport;
@@ -7241,8 +7245,9 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     const probedAt = Date.now();
     const hung = yield* Effect.gen({ self: this }, function* () {
       const connection = yield* providerSync(() => transport.requireConnection());
-      yield* providerCall(() => connection.listSessions({ cwd: this.options.discoveryCwd?.() ?? process.cwd() })).pipe(
-        this.#backgroundTimeout("session/list"),
+      const cwd = this.options.discoveryCwd?.() ?? process.cwd();
+      yield* providerCall(() => connection.resumeSession({ sessionId: NO_SESSION_ID, cwd, mcpServers: [] })).pipe(
+        this.#backgroundTimeout("session/resume"),
       );
     }).pipe(
       Effect.as(false),
@@ -7257,11 +7262,11 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     if (transport.lastStdoutAt >= probedAt) {
       this.emit(
         "diagnostic",
-        `${this.#label} did not answer session/list in ${Date.now() - probedAt} ms but still sends ACP messages; keeping its process.`,
+        `${this.#label} did not answer a check in ${Date.now() - probedAt} ms but still sends ACP messages; keeping its process.`,
       );
       return false;
     }
-    this.emit("diagnostic", `${this.#label} did not answer session/list in ${Date.now() - probedAt} ms.`);
+    this.emit("diagnostic", `${this.#label} did not answer a check in ${Date.now() - probedAt} ms.`);
     if (thread && transport !== this.#transport) {
       const turn = thread.activeTurn;
       const message = sourceText("error.provider.acpUnresponsive", { provider: this.#label });
@@ -7565,6 +7570,8 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     thread: AcpThread,
   ) {
     const connection = yield* providerSync(() => this.#sessionConnection(thread));
+    const lastStep = yield* providerSync(() => this.#flavor.sessionLastStep?.(this.options.argv, thread.id));
+    if (lastStep !== undefined) return lastStep;
     const response = yield* providerCall(() => connection.listSessions({ cwd: thread.cwd })).pipe(
       this.#backgroundTimeout("session/list"),
     );
@@ -8000,13 +8007,15 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         !refusedRequest &&
         MISSING_MODEL.test(detail);
       const shownMessage = this.#flavor.shownFailure?.(error, message, (text) => this.#redact(text)) ?? null;
+      const lowMemory = agentScopeLowMemoryStopText(error, this.#label);
       this.emit("notification", {
         method: "error",
         params: {
           threadId: thread.id,
           turnId: turn.id,
           message:
-            message === detail && error instanceof AgentProcessExitError
+            lowMemory ??
+            (message === detail && error instanceof AgentProcessExitError
               ? processStoppedTurnText(
                   error,
                   this.#label,
@@ -8015,7 +8024,8 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
                 )
               : missingModel
                 ? this.#modelNotFoundText(thread, detail)
-                : message,
+                : message),
+          ...(lowMemory ? { lowMemory: true } : {}),
           ...(shownMessage === null ? {} : { shownMessage }),
           causeCode,
           ...this.#flavor.limitRetryAfter?.(error),

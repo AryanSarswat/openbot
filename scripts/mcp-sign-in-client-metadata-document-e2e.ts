@@ -374,6 +374,8 @@ async function runTestConnection(
         keysFromPerson: () => Effect.succeed(true),
         requestSignIn: (row) => Effect.sync(() => void agentCards.push(row.id)),
         inAgentTask: setup.inAgentTask ?? false,
+        personReads: true,
+        toolsChecked: () => undefined,
         added: () => Effect.void,
         removed: () => Effect.void,
       }),
