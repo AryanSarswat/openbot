@@ -85,7 +85,7 @@ export const messages = {
   "mobile.browser.help.rightClick.body": "Stuknij dwoma palcami albo naciśnij i przytrzymaj.",
   "mobile.browser.help.zoom.title": "Powiększanie",
   "mobile.browser.help.zoom.body":
-    "Zsuń lub rozsuń palce, aby powiększyć. Po powiększeniu dwa palce przesuwają widok zamiast przewijać.",
+    "Zsuń lub rozsuń palce, aby powiększyć. Po powiększeniu dwa palce najpierw przesuwają widok, a potem przewijają stronę.",
   "mobile.browser.help.pages": "Strony i karty",
   "mobile.browser.help.navigate.title": "Wstecz i dalej",
   "mobile.browser.help.navigate.body":

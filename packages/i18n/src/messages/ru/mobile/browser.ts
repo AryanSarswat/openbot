@@ -85,7 +85,7 @@ export const messages = {
   "mobile.browser.help.rightClick.body": "Коснитесь двумя пальцами или нажмите и удерживайте.",
   "mobile.browser.help.zoom.title": "Увеличение",
   "mobile.browser.help.zoom.body":
-    "Сведите или разведите пальцы, чтобы изменить масштаб. При увеличении два пальца двигают изображение вместо прокрутки.",
+    "Сведите или разведите пальцы, чтобы изменить масштаб. При увеличении два пальца сначала двигают изображение, а затем прокручивают страницу.",
   "mobile.browser.help.pages": "Страницы и вкладки",
   "mobile.browser.help.navigate.title": "Назад и вперёд",
   "mobile.browser.help.navigate.body":

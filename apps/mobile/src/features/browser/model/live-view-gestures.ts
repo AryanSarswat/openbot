@@ -9,6 +9,7 @@ import {
   type Size,
   shownRect,
   toFraction,
+  visibleFraction,
   type Zoom,
 } from "./live-view-geometry";
 
@@ -29,11 +30,12 @@ export interface LiveViewGestureHost {
   press(action: "move" | "down" | "up", at: Point, button: LiveViewButton, clickCount: number): void;
   wheel(at: Point, deltaX: number, deltaY: number): void;
   setZoom(zoom: Zoom): void;
-  pinch(start: LiveViewPinch | null): void;
+  follow(start: LiveViewFollow | null): void;
   feedback(kind: "secondary-click" | "drag-start"): void;
 }
 
-export interface LiveViewPinch {
+export interface LiveViewFollow {
+  kind: "pan" | "pinch";
   ids: [number, number];
   startZoom: Zoom;
   startMid: Point;
@@ -42,12 +44,15 @@ export interface LiveViewPinch {
   frame: Size;
 }
 
-export function pinchedZoom(pinch: LiveViewPinch, first: Point, second: Point): Zoom {
+export function followedZoom(follow: LiveViewFollow, first: Point, second: Point): Zoom {
   "worklet";
   const mid = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
   const spread = Math.hypot(first.x - second.x, first.y - second.y);
-  const scale = clamp((pinch.startZoom.scale * spread) / Math.max(1, pinch.startDistance), 1, MAX_ZOOM);
-  return clampZoom(pinch.stage, pinch.frame, pinchZoom(pinch.startZoom, pinch.startMid, mid, scale));
+  const scale =
+    follow.kind === "pan"
+      ? follow.startZoom.scale
+      : clamp((follow.startZoom.scale * spread) / Math.max(1, follow.startDistance), 1, MAX_ZOOM);
+  return clampZoom(follow.stage, follow.frame, pinchZoom(follow.startZoom, follow.startMid, mid, scale));
 }
 
 export interface LiveViewScheduler {
@@ -63,6 +68,8 @@ const DOUBLE_TAP_SLOP = 32;
 const TWO_FINGER_TAP_MS = 250;
 const PINCH_SLOP = 16;
 const SCROLL_SLOP = 8;
+const SCROLL_AXIS_RATIO = 0.5;
+const PAN_ROUNDING = 0.01;
 const POINTER_ACCELERATION_START = 0.3;
 const POINTER_ACCELERATION_RANGE = 1.2;
 const FLING_MIN_SPEED = 0.25;
@@ -87,11 +94,13 @@ interface TwoFingers {
   ids: [number, number];
   startMid: Point;
   startDistance: number;
+  spreadMid: Point;
   startTime: number;
   startZoom: Zoom;
   lastMid: Point;
-  phase: "pending" | "scroll" | "zoom";
-  pinching: boolean;
+  phase: "pending" | "scroll" | "pan" | "zoom";
+  following: boolean;
+  travel: Point;
   scrollAt: Point;
   samples: { time: number; x: number; y: number }[];
 }
@@ -267,14 +276,69 @@ export function createLiveViewGestures(host: LiveViewGestureHost, scheduler: Liv
       ids,
       startMid,
       startDistance: distance(first, second),
+      spreadMid: startMid,
       startTime: time,
       startZoom: layout.zoom,
       lastMid: startMid,
       phase: "pending",
-      pinching: false,
+      following: false,
+      travel: { x: 0, y: 0 },
       scrollAt: host.mode() === "trackpad" || !at ? host.pointer() : clampFraction(at),
       samples: [],
     };
+  };
+
+  const follow = (fingers: TwoFingers, kind: LiveViewFollow["kind"], stage: Size, frame: Size): LiveViewFollow => ({
+    kind,
+    ids: fingers.ids,
+    startZoom: fingers.startZoom,
+    startMid: fingers.startMid,
+    startDistance: fingers.startDistance,
+    stage,
+    frame,
+  });
+
+  const restartTwo = (fingers: TwoFingers, zoom: Zoom, mid: Point) => {
+    fingers.startZoom = zoom;
+    fingers.startMid = mid;
+  };
+
+  const scrollPage = (fingers: TwoFingers, x: number, y: number, time: number) => {
+    fingers.samples.push({ time, x, y });
+    while (fingers.samples.length > 0 && time - (fingers.samples[0]?.time ?? time) > FLING_SAMPLE_MS)
+      fingers.samples.shift();
+    host.wheel(fingers.scrollAt, x, y);
+  };
+
+  const panTwo = (fingers: TwoFingers, mid: Point, spread: number, time: number, started: boolean) => {
+    const layout = host.layout();
+    if (!layout) return;
+    const { stage, frame, zoom } = layout;
+    const moved = { x: mid.x - fingers.lastMid.x, y: mid.y - fingers.lastMid.y };
+    fingers.lastMid = mid;
+    fingers.travel = { x: fingers.travel.x + Math.abs(moved.x), y: fingers.travel.y + Math.abs(moved.y) };
+    const next = clampZoom(stage, frame, { scale: zoom.scale, x: zoom.x + moved.x, y: zoom.y + moved.y });
+    const unused = { x: zoom.x + moved.x - next.x, y: zoom.y + moved.y - next.y };
+    const stopped = Math.abs(unused.x) > PAN_ROUNDING || Math.abs(unused.y) > PAN_ROUNDING;
+    if (stopped) restartTwo(fingers, next, mid);
+    if (distance(mid, fingers.spreadMid) > PINCH_SLOP) {
+      fingers.spreadMid = mid;
+      fingers.startDistance = spread;
+    }
+    host.setZoom(next);
+    if (!fingers.following || stopped) host.follow(follow(fingers, "pan", stage, frame));
+    fingers.following = true;
+    const { travel } = fingers;
+    const scrollsX = Math.abs(unused.x) > PAN_ROUNDING && travel.x >= travel.y * SCROLL_AXIS_RATIO;
+    const scrollsY = Math.abs(unused.y) > PAN_ROUNDING && travel.y >= travel.x * SCROLL_AXIS_RATIO;
+    if (!scrollsX && !scrollsY) {
+      if (moved.x !== 0 || moved.y !== 0) fingers.samples = [];
+      return;
+    }
+    if (started) return;
+    const perPixel = pointsPerPixel(stage, frame, next);
+    fingers.scrollAt = visibleFraction(stage, frame, next, fingers.scrollAt);
+    scrollPage(fingers, scrollsX ? -unused.x / perPixel : 0, scrollsY ? -unused.y / perPixel : 0, time);
   };
 
   const moveTwo = (fingers: TwoFingers, time: number) => {
@@ -284,12 +348,16 @@ export function createLiveViewGestures(host: LiveViewGestureHost, scheduler: Liv
     if (!first || !second || !layout) return;
     const mid = middle(first, second);
     const spread = distance(first, second);
+    const spreads = Math.abs(spread - fingers.startDistance) > PINCH_SLOP;
     if (fingers.phase === "pending") {
-      if (Math.abs(spread - fingers.startDistance) > PINCH_SLOP) fingers.phase = "zoom";
-      else if (distance(mid, fingers.startMid) > SCROLL_SLOP)
-        fingers.phase = fingers.startZoom.scale > 1.01 ? "zoom" : "scroll";
-      else return;
-      if (fingers.phase === "scroll") {
+      if (spreads) fingers.phase = "zoom";
+      else if (distance(mid, fingers.startMid) <= SCROLL_SLOP) return;
+      else if (fingers.startZoom.scale > 1.01) {
+        fingers.phase = "pan";
+        panTwo(fingers, mid, spread, time, true);
+        return;
+      } else {
+        fingers.phase = "scroll";
         fingers.lastMid = mid;
         return;
       }
@@ -299,29 +367,29 @@ export function createLiveViewGestures(host: LiveViewGestureHost, scheduler: Liv
       const x = -(mid.x - fingers.lastMid.x) / perPixel;
       const y = -(mid.y - fingers.lastMid.y) / perPixel;
       fingers.lastMid = mid;
-      fingers.samples.push({ time, x, y });
-      while (fingers.samples.length > 0 && time - (fingers.samples[0]?.time ?? time) > FLING_SAMPLE_MS)
-        fingers.samples.shift();
-      host.wheel(fingers.scrollAt, x, y);
+      scrollPage(fingers, x, y, time);
       return;
     }
-    const pinch: LiveViewPinch = {
-      ids: fingers.ids,
-      startZoom: fingers.startZoom,
-      startMid: fingers.startMid,
-      startDistance: fingers.startDistance,
-      stage: layout.stage,
-      frame: layout.frame,
-    };
-    host.setZoom(pinchedZoom(pinch, first, second));
-    if (!fingers.pinching) {
-      fingers.pinching = true;
-      host.pinch(pinch);
+    if (fingers.phase === "pan") {
+      if (!spreads) {
+        panTwo(fingers, mid, spread, time, false);
+        return;
+      }
+      fingers.phase = "zoom";
+      fingers.following = false;
+      restartTwo(fingers, layout.zoom, mid);
+      fingers.startDistance = spread;
+    }
+    const pinch = follow(fingers, "pinch", layout.stage, layout.frame);
+    host.setZoom(followedZoom(pinch, first, second));
+    if (!fingers.following) {
+      fingers.following = true;
+      host.follow(pinch);
     }
   };
 
   const leaveTwo = () => {
-    if (state.kind === "two" && state.pinching) host.pinch(null);
+    if (state.kind === "two" && state.following) host.follow(null);
   };
 
   const fling = (at: Point, samples: TwoFingers["samples"], time: number) => {
@@ -353,7 +421,7 @@ export function createLiveViewGestures(host: LiveViewGestureHost, scheduler: Liv
   const endTwo = (fingers: TwoFingers, time: number) => {
     if (fingers.phase === "pending" && time - fingers.startTime <= TWO_FINGER_TAP_MS) {
       secondaryClick(host.mode() === "direct" ? fingers.startMid : null);
-    } else if (fingers.phase === "scroll") {
+    } else if (fingers.phase === "scroll" || fingers.phase === "pan") {
       fling(fingers.scrollAt, fingers.samples, time);
     }
     lastTap = null;

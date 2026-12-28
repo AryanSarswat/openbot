@@ -80,7 +80,7 @@ export const messages = {
   "mobile.browser.help.rightClick.body": "Toque com dois dedos, ou toque e segure.",
   "mobile.browser.help.zoom.title": "Ampliar",
   "mobile.browser.help.zoom.body":
-    "Use o gesto de pinça para ampliar. Com zoom, dois dedos movem a imagem em vez de rolar.",
+    "Use o gesto de pinça para ampliar. Com zoom, dois dedos primeiro movem a imagem e depois rolam a página.",
   "mobile.browser.help.pages": "Páginas e abas",
   "mobile.browser.help.navigate.title": "Voltar e avançar",
   "mobile.browser.help.navigate.body":

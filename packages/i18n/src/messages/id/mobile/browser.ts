@@ -80,7 +80,7 @@ export const messages = {
   "mobile.browser.help.rightClick.body": "Ketuk dengan dua jari atau tekan dan tahan.",
   "mobile.browser.help.zoom.title": "Perbesar",
   "mobile.browser.help.zoom.body":
-    "Cubit untuk mengubah perbesaran. Saat tampilan diperbesar, gunakan dua jari untuk menggeser tampilan, bukan menggulir.",
+    "Cubit untuk mengubah perbesaran. Saat tampilan diperbesar, dua jari menggeser tampilan dahulu, lalu menggulir halaman.",
   "mobile.browser.help.pages": "Halaman dan tab",
   "mobile.browser.help.navigate.title": "Mundur dan maju",
   "mobile.browser.help.navigate.body": "Ketuk panah di bilah bawah. Muat ulang halaman ada di menu ···.",

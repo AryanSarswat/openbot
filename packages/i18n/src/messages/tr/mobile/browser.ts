@@ -80,7 +80,7 @@ export const messages = {
   "mobile.browser.help.rightClick.body": "İki parmakla dokunun veya basılı tutun.",
   "mobile.browser.help.zoom.title": "Yakınlaştır",
   "mobile.browser.help.zoom.body":
-    "Yakınlaştırmak için iki parmağınızı açın. Yakınlaştırıldığında iki parmak sayfayı kaydırmak yerine görüntüyü taşır.",
+    "Yakınlaştırmak için iki parmağınızı açın. Yakınlaştırıldığında iki parmak önce görüntüyü taşır, sonra sayfayı kaydırır.",
   "mobile.browser.help.pages": "Sayfalar ve sekmeler",
   "mobile.browser.help.navigate.title": "Geri ve ileri",
   "mobile.browser.help.navigate.body":

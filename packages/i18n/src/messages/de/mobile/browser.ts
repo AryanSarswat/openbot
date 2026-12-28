@@ -80,7 +80,7 @@ export const messages = {
   "mobile.browser.help.rightClick.body": "Mit zwei Fingern tippen oder gedrückt halten.",
   "mobile.browser.help.zoom.title": "Vergrößern",
   "mobile.browser.help.zoom.body":
-    "Zum Zoomen die Finger spreizen. Vergrößert verschieben zwei Finger die Ansicht, statt zu scrollen.",
+    "Zum Zoomen die Finger spreizen. Vergrößert verschieben zwei Finger zuerst die Ansicht und scrollen dann die Seite.",
   "mobile.browser.help.pages": "Seiten und Tabs",
   "mobile.browser.help.navigate.title": "Zurück und vor",
   "mobile.browser.help.navigate.body":

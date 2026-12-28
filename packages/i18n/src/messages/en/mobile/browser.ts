@@ -77,7 +77,7 @@ export const messages = defineMessages("mobile.browser", {
   "mobile.browser.help.rightClick.title": "Right-click",
   "mobile.browser.help.rightClick.body": "Tap with two fingers, or press and hold.",
   "mobile.browser.help.zoom.title": "Zoom in",
-  "mobile.browser.help.zoom.body": "Pinch to zoom. Zoomed in, two fingers pan instead of scrolling.",
+  "mobile.browser.help.zoom.body": "Pinch to zoom. Zoomed in, two fingers move the view first, then scroll the page.",
   "mobile.browser.help.pages": "Pages and tabs",
   "mobile.browser.help.navigate.title": "Back and forward",
   "mobile.browser.help.navigate.body":

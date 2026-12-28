@@ -102,6 +102,11 @@ function visibleFractions(stage: Size, frame: Size, zoom: Zoom): { start: Point;
   return { start, end };
 }
 
+export function visibleFraction(stage: Size, frame: Size, zoom: Zoom, fraction: Point): Point {
+  const { start, end } = visibleFractions(stage, frame, zoom);
+  return { x: clamp(fraction.x, start.x, end.x), y: clamp(fraction.y, start.y, end.y) };
+}
+
 export function visibleCenter(stage: Size, frame: Size, zoom: Zoom): Point {
   const { start, end } = visibleFractions(stage, frame, zoom);
   return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };

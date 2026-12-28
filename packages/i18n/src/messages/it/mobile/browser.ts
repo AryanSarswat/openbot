@@ -83,7 +83,7 @@ export const messages = {
   "mobile.browser.help.rightClick.body": "Tocca con due dita oppure tieni premuto.",
   "mobile.browser.help.zoom.title": "Zoom avanti",
   "mobile.browser.help.zoom.body":
-    "Avvicina le dita per ingrandire. Con lo zoom attivo, due dita spostano la vista senza scorrere.",
+    "Avvicina le dita per ingrandire. Con lo zoom attivo, due dita spostano prima la vista, poi scorrono la pagina.",
   "mobile.browser.help.pages": "Pagine e tab",
   "mobile.browser.help.navigate.title": "Avanti e indietro",
   "mobile.browser.help.navigate.body":

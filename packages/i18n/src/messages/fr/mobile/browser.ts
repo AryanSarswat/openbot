@@ -80,7 +80,7 @@ export const messages = {
   "mobile.browser.help.rightClick.body": "Touchez avec deux doigts, ou maintenez le doigt appuyé.",
   "mobile.browser.help.zoom.title": "Zoomer",
   "mobile.browser.help.zoom.body":
-    "Pincez pour zoomer. Une fois zoomé, deux doigts déplacent la vue au lieu de faire défiler.",
+    "Pincez pour zoomer. Une fois zoomé, deux doigts déplacent d’abord la vue, puis font défiler la page.",
   "mobile.browser.help.pages": "Pages et onglets",
   "mobile.browser.help.navigate.title": "Précédent et suivant",
   "mobile.browser.help.navigate.body":

@@ -79,7 +79,8 @@ export const messages = {
   "mobile.browser.help.rightClick.title": "右クリック",
   "mobile.browser.help.rightClick.body": "2 本の指でタップするか、長押しします。",
   "mobile.browser.help.zoom.title": "ズーム",
-  "mobile.browser.help.zoom.body": "ピンチでズームします。ズーム中は、2 本の指でスクロールではなく表示を移動します。",
+  "mobile.browser.help.zoom.body":
+    "ピンチでズームします。ズーム中は、2 本の指でまず表示を移動し、端まで来るとページをスクロールします。",
   "mobile.browser.help.pages": "ページとタブ",
   "mobile.browser.help.navigate.title": "戻る・進む",
   "mobile.browser.help.navigate.body":

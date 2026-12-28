@@ -22,11 +22,11 @@ import {
 } from "../model/live-view-geometry";
 import {
   createLiveViewGestures,
+  followedZoom,
   type LiveViewButton,
+  type LiveViewFollow,
   type LiveViewGestureHost,
   type LiveViewMode,
-  type LiveViewPinch,
-  pinchedZoom,
 } from "../model/live-view-gestures";
 import { BrowserCursor } from "./browser-cursor";
 
@@ -82,13 +82,13 @@ export function BrowserLiveStage({
   const fitted = useSharedValue<Rect>(EMPTY_RECT);
   const zoom = useSharedValue<Zoom>(NO_ZOOM);
   const pointer = useSharedValue<Point>(CENTER);
-  const pinch = useSharedValue<LiveViewPinch | null>(null);
+  const follow = useSharedValue<LiveViewFollow | null>(null);
   const current = useRef({
     stage,
     frame,
     mode,
     zoom: NO_ZOOM,
-    pinching: false,
+    following: false,
     pointer: CENTER,
     drawnSequence,
     send,
@@ -102,17 +102,17 @@ export function BrowserLiveStage({
   const setZoom = useCallback(
     (next: Zoom) => {
       current.current.zoom = next;
-      if (!current.current.pinching) zoom.value = next;
+      if (!current.current.following) zoom.value = next;
     },
     [zoom],
   );
-  const setPinch = useCallback(
-    (start: LiveViewPinch | null) => {
-      current.current.pinching = start !== null;
-      pinch.value = start;
+  const setFollow = useCallback(
+    (start: LiveViewFollow | null) => {
+      current.current.following = start !== null;
+      follow.value = start;
       if (!start) zoom.value = current.current.zoom;
     },
-    [pinch, zoom],
+    [follow, zoom],
   );
   const setPointer = useCallback(
     (next: Point) => {
@@ -140,7 +140,7 @@ export function BrowserLiveStage({
       wheel: (at, deltaX, deltaY) =>
         current.current.send(pointerInput("wheel", at, "left", 1, current.current.drawnSequence(), deltaX, deltaY)),
       setZoom,
-      pinch: setPinch,
+      follow: setFollow,
       feedback: (kind) => {
         void (kind === "secondary-click" ? haptics.impact("medium") : haptics.selection());
       },
@@ -155,7 +155,7 @@ export function BrowserLiveStage({
         return () => cancelAnimationFrame(id);
       },
     });
-  }, [setPinch, setPointer, setZoom]);
+  }, [setFollow, setPointer, setZoom]);
 
   useLayoutEffect(() => {
     fitted.value = rect;
@@ -220,11 +220,11 @@ export function BrowserLiveStage({
       })
       .onTouchesMove((event) => {
         "worklet";
-        const started = pinch.value;
+        const started = follow.value;
         if (started) {
           const first = event.allTouches.find((held) => held.id === started.ids[0]);
           const second = event.allTouches.find((held) => held.id === started.ids[1]);
-          if (first && second) zoom.value = pinchedZoom(started, first, second);
+          if (first && second) zoom.value = followedZoom(started, first, second);
         }
         scheduleOnRN(move, event.allTouches.map(touch), Date.now());
       })
@@ -240,7 +240,7 @@ export function BrowserLiveStage({
         manager.end();
         scheduleOnRN(cancel);
       });
-  }, [gestures, pinch, zoom]);
+  }, [follow, gestures, zoom]);
 
   const transform = useDerivedValue(() => [
     { translateX: zoom.value.x },

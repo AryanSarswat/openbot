@@ -80,7 +80,7 @@ export const messages = {
   "mobile.browser.help.rightClick.body": "Toca con dos dedos o mantén pulsado.",
   "mobile.browser.help.zoom.title": "Ampliar",
   "mobile.browser.help.zoom.body":
-    "Pellizca para hacer zoom. Con zoom, dos dedos mueven la vista en lugar de desplazarla.",
+    "Pellizca para hacer zoom. Con zoom, dos dedos mueven primero la vista y después desplazan la página.",
   "mobile.browser.help.pages": "Páginas y pestañas",
   "mobile.browser.help.navigate.title": "Atrás y adelante",
   "mobile.browser.help.navigate.body":

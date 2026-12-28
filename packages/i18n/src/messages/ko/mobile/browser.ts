@@ -80,7 +80,7 @@ export const messages = {
   "mobile.browser.help.rightClick.body": "두 손가락으로 탭하거나 길게 누르세요.",
   "mobile.browser.help.zoom.title": "확대",
   "mobile.browser.help.zoom.body":
-    "핀치하여 확대하세요. 확대한 상태에서는 두 손가락으로 스크롤하는 대신 화면을 이동해요.",
+    "핀치하여 확대하세요. 확대한 상태에서는 두 손가락으로 먼저 화면을 이동하고, 그다음 페이지를 스크롤해요.",
   "mobile.browser.help.pages": "페이지와 탭",
   "mobile.browser.help.navigate.title": "뒤로 및 앞으로",
   "mobile.browser.help.navigate.body":

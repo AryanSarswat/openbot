@@ -80,7 +80,7 @@ export const messages = {
   "mobile.browser.help.rightClick.title": "右键点按",
   "mobile.browser.help.rightClick.body": "用两根手指轻点，或长按。",
   "mobile.browser.help.zoom.title": "放大页面",
-  "mobile.browser.help.zoom.body": "双指捏合可缩放。放大后，两根手指用于平移，而不是滚动。",
+  "mobile.browser.help.zoom.body": "双指捏合可缩放。放大后，两根手指先平移画面，再滚动页面。",
   "mobile.browser.help.pages": "页面和标签页",
   "mobile.browser.help.navigate.title": "后退和前进",
   "mobile.browser.help.navigate.body":

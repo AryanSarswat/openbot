@@ -85,7 +85,8 @@ export const messages = {
   "mobile.browser.help.rightClick.title": "النقر بزر الماوس الأيمن",
   "mobile.browser.help.rightClick.body": "اضغط بإصبعين، أو اضغط مطوّلًا.",
   "mobile.browser.help.zoom.title": "التكبير",
-  "mobile.browser.help.zoom.body": "باعد بين إصبعين أو قرّبهما للتكبير. عند التكبير، يحرّك إصبعان العرض بدلًا من التمرير.",
+  "mobile.browser.help.zoom.body":
+    "باعد بين إصبعين أو قرّبهما للتكبير. عند التكبير، يحرّك إصبعان العرض أولًا، ثم يمرّران الصفحة.",
   "mobile.browser.help.pages": "الصفحات وعلامات التبويب",
   "mobile.browser.help.navigate.title": "الرجوع والتقدّم",
   "mobile.browser.help.navigate.body":

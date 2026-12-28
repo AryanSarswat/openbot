@@ -80,7 +80,7 @@ export const messages = {
   "mobile.browser.help.rightClick.body": "Tik met twee vingers, of houd ingedrukt.",
   "mobile.browser.help.zoom.title": "Inzoomen",
   "mobile.browser.help.zoom.body":
-    "Knijp om te zoomen. Als je bent ingezoomd, verschuif je met twee vingers in plaats van te scrollen.",
+    "Knijp om te zoomen. Als je bent ingezoomd, verschuif je met twee vingers eerst de weergave en scrol je daarna de pagina.",
   "mobile.browser.help.pages": "Pagina’s en tabbladen",
   "mobile.browser.help.navigate.title": "Terug en vooruit",
   "mobile.browser.help.navigate.body":

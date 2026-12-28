@@ -78,7 +78,7 @@ export const messages = {
   "mobile.browser.help.rightClick.title": "คลิกขวา",
   "mobile.browser.help.rightClick.body": "แตะด้วยสองนิ้ว หรือกดค้างไว้",
   "mobile.browser.help.zoom.title": "ซูมเข้า",
-  "mobile.browser.help.zoom.body": "บีบนิ้วเพื่อซูม เมื่อซูมเข้าแล้ว สองนิ้วจะเลื่อนมุมมองแทนการเลื่อนหน้า",
+  "mobile.browser.help.zoom.body": "บีบนิ้วเพื่อซูม เมื่อซูมเข้าแล้ว สองนิ้วจะเลื่อนมุมมองก่อน แล้วจึงเลื่อนหน้า",
   "mobile.browser.help.pages": "หน้าและแท็บ",
   "mobile.browser.help.navigate.title": "ย้อนกลับและไปข้างหน้า",
   "mobile.browser.help.navigate.body":

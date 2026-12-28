@@ -78,7 +78,7 @@ export const messages = {
   "mobile.browser.help.rightClick.title": "לחיצה ימנית",
   "mobile.browser.help.rightClick.body": "הקשה בשתי אצבעות, או לחיצה ארוכה.",
   "mobile.browser.help.zoom.title": "הגדלה",
-  "mobile.browser.help.zoom.body": "צביטה מגדילה. כשהתצוגה מוגדלת, שתי אצבעות מזיזות את הדף במקום לגלול.",
+  "mobile.browser.help.zoom.body": "צביטה מגדילה. כשהתצוגה מוגדלת, שתי אצבעות מזיזות קודם את התצוגה ואז גוללות את הדף.",
   "mobile.browser.help.pages": "דפים ולשוניות",
   "mobile.browser.help.navigate.title": "אחורה וקדימה",
   "mobile.browser.help.navigate.body":
