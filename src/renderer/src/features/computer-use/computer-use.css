@@ -293,27 +293,16 @@
     left: -10px;
     width: 52px;
     height: 52px;
+    background-image: url("../../assets/cursors/glide.svg");
     transform-origin: 10px 10px;
   }
 
-  .computer-use-agent-cursor-pointer::after {
-    content: "";
-    position: absolute;
-    top: -30px;
-    left: -30px;
-    z-index: -1;
-    width: 60px;
-    height: 60px;
-    border-radius: var(--openbot-radius-pill);
-    background: radial-gradient(
-      closest-side,
-      color-mix(in srgb, var(--computer-use-cursor-color, var(--openbot-accent)) 60%, transparent),
-      transparent
-    );
-  }
-
   .computer-use-agent-cursor-name {
+    padding: var(--openbot-space-1) var(--openbot-space-2);
+    border-radius: var(--openbot-radius-md);
     background: var(--computer-use-cursor-color, var(--openbot-accent));
+    font-size: var(--openbot-text-lg);
+    line-height: var(--openbot-leading-md);
   }
 
   &:not([data-colored]) .computer-use-agent-cursor-name {

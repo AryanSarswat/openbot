@@ -224,6 +224,19 @@ export const RapidClicks: Story = {
   render: () => <CursorPlayground rapid />,
 };
 
+export const GlidePointer: Story = {
+  render: () => (
+    <main class="foundation-story foundation-story-row">
+      <MockWindow>
+        <ComputerUseAgentCursor x={64} y={150} name="Glide" large />
+      </MockWindow>
+      <MockWindow dark title="Terminal">
+        <ComputerUseAgentCursor x={64} y={150} name="Glide" large />
+      </MockWindow>
+    </main>
+  ),
+};
+
 export const AgentCursorOnDark: Story = {
   render: () => (
     <main class="foundation-story">

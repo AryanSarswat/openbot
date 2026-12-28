@@ -861,7 +861,7 @@ no agent session is known (a provider that uses the shared configuration), the o
 The active Glide session uses `cursorOnly: true`. It has no rim and does not change
 the colors of other agents' rims. When the drawing layer shows the Glide pointer,
 the highlight controller omits that session to prevent a second pointer.
-The Glide pointer is larger than an agent cursor (`large`), has a halo, and shows a ring at each new
+The Glide pointer is larger than an agent cursor (`large`), has a plain white outline, and shows a ring at each new
 target. While Glide works, it stays for 1.2 seconds after an action, so the user can see where Glide clicked.
 
 Each placement of an agent session also has `agent`: the agent name and its avatar head color
