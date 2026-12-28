@@ -80,7 +80,6 @@ import type {
   UpdateAgentInput,
 } from "@openbot/contracts/ipc";
 import {
-  type AccountUsage,
   type AgentBackupModelChoice,
   type AgentMemorySource,
   type AgentPermissionLevel,
@@ -113,13 +112,13 @@ import {
   settingLinkItemType,
   skillConversationEventItemType,
   USAGE_READING_ITEM_TYPE,
+  type UsageReading,
   usageReadingText,
   VAULT_CHANGE_ITEM_TYPE,
   withoutWorkflowBuilder,
   workspaceAccessEnforced,
 } from "@openbot/contracts/ipc";
 import { isOneOf, isString } from "@openbot/contracts/runtime-values";
-import { usageWithoutMoney } from "@openbot/contracts/team-protocol/usage-money-v1";
 import { isUiBlockId, normalizeUiBlockSpec } from "@openbot/contracts/ui-blocks";
 import { sourceText } from "@openbot/i18n/source";
 import {
@@ -238,6 +237,7 @@ import {
 import { AgentInterruptTool } from "./agent-interrupt-tool";
 import type { AgentMemories } from "./agent-memories";
 import { AgentSettingsRefused } from "./agent-settings-refused";
+import { type AgentAppLinks, agentChatUrlPattern } from "./app-links";
 import { type ApprovalAutomationPolicy, NO_APPROVAL_AUTOMATION } from "./approval-automation";
 import type { AttachmentGateway } from "./attachment-gateway";
 import type { AgentPersonWait, AttentionRegistry, CodexSubagentLookup, SurfacedUiBlock } from "./attention-registry";
@@ -306,7 +306,6 @@ import { READ_DOCUMENT_MAX_FILE_BYTES, readDocumentToolSchema, readPdfText } fro
 import type { DrainScheduler } from "./drain-scheduler";
 import {
   type AgentEmail,
-  type AgentEmailLinks,
   AgentEmailTools,
   EMAIL_AUTO_SEND_AFTER_MS,
   EMAIL_SEND_ACTION_ID,
@@ -446,6 +445,8 @@ import {
 import { DOWNLOAD_FILE_TOOL, type SoundFiles } from "./sound-files";
 import { handleStartNewChatTool, type NewChatStart } from "./start-new-chat-tool";
 import { PREVIOUS_GAME_FILE_TOOL } from "./studio-history";
+import type { StudioShareHost } from "./studio-share";
+import { STUDIO_VISITOR_DATA_TOOL, studioVisitorData } from "./studio-visitor-data";
 import { keepTeammateApprovals, teammateLimits } from "./teammate-limits";
 import { ANSWER_TEAMMATE_QUESTION_TOOL, type TeammateQuestionRelay } from "./teammate-question-relay";
 import { isDynamicToolCall } from "./thread-items";
@@ -475,7 +476,7 @@ import {
   READ_USAGE_TOOL,
   readUsageToolSchema,
   type UsageToolRequest,
-  usageOfAccounts,
+  usageCardReading,
   usageToolPayload,
 } from "./usage-tool";
 import { READ_VIDEO_DEFAULT_FRAMES, readVideoToolSchema, type VideoReaderHost } from "./video-reader";
@@ -868,6 +869,7 @@ export interface OpenBotToolRouterOptions {
   visualPreview?: ChatVisualPreviewHost | null | undefined;
   gamePlaytest?: GamePlaytestHost | undefined;
   gameBuild?: GameBuildHost | undefined;
+  studioShare?: StudioShareHost | null | undefined;
   setCommitCoAuthor?: SetCommitCoAuthor | undefined;
   screenCapture?: ScreenCaptureHost | null | undefined;
   videoReader?: VideoReaderHost | null | undefined;
@@ -893,7 +895,7 @@ export interface OpenBotToolRouterOptions {
   crm?: (() => CrmHandle | null) | undefined;
   crmAgentVisibleToMembers?: ((agentId: string) => boolean) | undefined;
   email?: (() => AgentEmail | null) | undefined;
-  emailLinks?: (() => AgentEmailLinks | null) | undefined;
+  appLinks?: (() => AgentAppLinks | null) | undefined;
   personCanAdminister?: ((personId: string) => boolean) | undefined;
   mcpServerOwners?: McpServerOwnerHooks | undefined;
   apiKeys?: AgentApiKeys | null | undefined;
@@ -1010,6 +1012,7 @@ export class OpenBotToolRouter {
   readonly #visualPreview: ChatVisualPreviewHost | null;
   readonly #gamePlaytest: GamePlaytestHost | undefined;
   readonly #gameBuild: GameBuildHost | undefined;
+  readonly #studioShare: StudioShareHost | null;
   readonly #setCommitCoAuthor: SetCommitCoAuthor | null;
   readonly #screenCapture: ScreenCaptureHost | null;
   readonly #videoReader: VideoReaderHost | null;
@@ -1044,6 +1047,7 @@ export class OpenBotToolRouter {
   readonly #agentFolders: () => AgentFolderGrants | null;
   readonly #crm: () => CrmHandle | null;
   readonly #crmAgentVisibleToMembers: (agentId: string) => boolean;
+  readonly #appLinks: () => AgentAppLinks | null;
   readonly #email: AgentEmailTools;
   readonly #personCanAdminister: (personId: string) => boolean;
   readonly #mcpServerOwners: McpServerOwnerHooks | null;
@@ -1123,6 +1127,7 @@ export class OpenBotToolRouter {
     this.#visualPreview = options.visualPreview ?? null;
     this.#gamePlaytest = options.gamePlaytest;
     this.#gameBuild = options.gameBuild;
+    this.#studioShare = options.studioShare ?? null;
     this.#setCommitCoAuthor = options.setCommitCoAuthor ?? null;
     this.#screenCapture = options.screenCapture ?? null;
     this.#videoReader = options.videoReader ?? null;
@@ -1147,7 +1152,8 @@ export class OpenBotToolRouter {
     this.#agentFolders = options.agentFolders ?? (() => null);
     this.#crm = options.crm ?? (() => null);
     this.#crmAgentVisibleToMembers = options.crmAgentVisibleToMembers ?? (() => true);
-    this.#email = new AgentEmailTools(options.email ?? (() => null), options.emailLinks);
+    this.#appLinks = options.appLinks ?? (() => null);
+    this.#email = new AgentEmailTools(options.email ?? (() => null), this.#appLinks);
     this.#personCanAdminister = options.personCanAdminister ?? (() => true);
     this.#mcpServerOwners = options.mcpServerOwners ?? null;
     this.#apiKeys = options.apiKeys ?? null;
@@ -3290,6 +3296,24 @@ export class OpenBotToolRouter {
       );
     }
 
+    if (params.tool === STUDIO_VISITOR_DATA_TOOL.name) {
+      const forPerson = this.#studioWorkForPerson(senderAgentId, params.turnId, executionThreadId);
+      if (
+        channelId ||
+        this.#messaging.store.linkForThread(executionThreadId) ||
+        !(forPerson || this.#routineRunDelivery(senderAgentId, executionThreadId, params.turnId))
+      )
+        return openBotToolFailure(
+          "Only a person's request in App Studio or a routine of this project can read what visitors did.",
+        );
+      return yield* studioVisitorData(
+        { data: this.#store.studioAppData, share: this.#studioShare },
+        this.#conversation.requireKnownAgent(senderAgentId),
+        params.arguments,
+        forPerson,
+      );
+    }
+
     if (params.tool === "html_preview") {
       return yield* this.#previewVisual(params);
     }
@@ -3554,7 +3578,8 @@ export class OpenBotToolRouter {
           ...(openWaits.has(agent.id) ? { openWaits: openWaits.get(agent.id) } : {}),
         };
       });
-      return openBotToolResult({ agents });
+      const chatLink = agentChatUrlPattern(this.#appLinks());
+      return openBotToolResult({ agents, ...(chatLink === null ? {} : { chatLink }) });
     }
 
     if (params.tool === "list_models") {
@@ -3602,9 +3627,11 @@ export class OpenBotToolRouter {
           senderAgentId,
           executionThreadId,
           params.turnId,
-          usageOfAccounts({
+          usageCardReading({
             ...read,
-            onlyAccountsOf: this.#crmAgentVisibleToMembers(senderAgentId) ? [reader] : onlyAccountsOf,
+            reader,
+            onlyAccountsOf,
+            membersCanOpenChat: this.#crmAgentVisibleToMembers(senderAgentId),
           }),
         ) === payload.accounts.length;
       const answer = {
@@ -5363,8 +5390,7 @@ export class OpenBotToolRouter {
     });
   }
 
-  #postUsageCard(agentId: string, threadId: string, turnId: string, usage: AccountUsage): number {
-    const shown = usageWithoutMoney(usage);
+  #postUsageCard(agentId: string, threadId: string, turnId: string, shown: UsageReading): number {
     const accounts = planLimitRows(shown).length;
     if (accounts === 0) return 0;
     this.#postSystemCard(agentId, threadId, turnId, {

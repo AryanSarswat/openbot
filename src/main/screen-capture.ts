@@ -1,7 +1,7 @@
 import { SCREEN_ASK_MAX_PIXELS, type ScreenAskImage } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
-import { Effect } from "effect";
+import { Effect, Semaphore } from "effect";
 import {
   ScreenCaptureFailed,
   type ScreenCaptureHost,
@@ -364,15 +364,19 @@ export class ScreenCapturer implements ScreenCaptureHost {
     return yield* failure(sourceText("error.agent.screenCapturePermissionMissing"));
   });
 
+  readonly #sourcesGate = Semaphore.makeUnsafe(1);
+
   #sources(types: Array<"screen" | "window">, thumbnailSize: { width: number; height: number }) {
-    return Effect.tryPromise({
-      try: () => this.#options.getSources({ types, thumbnailSize }),
-      catch: captureFailed("sources"),
-    }).pipe(
-      Effect.timeoutOrElse({
-        duration: SOURCES_LIMIT_MS,
-        orElse: () => Effect.fail(captureFailed("sources")("timeout")),
-      }),
+    return this.#sourcesGate.withPermits(1)(
+      Effect.tryPromise({
+        try: () => this.#options.getSources({ types, thumbnailSize }),
+        catch: captureFailed("sources"),
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: SOURCES_LIMIT_MS,
+          orElse: () => Effect.fail(captureFailed("sources")("timeout")),
+        }),
+      ),
     );
   }
 

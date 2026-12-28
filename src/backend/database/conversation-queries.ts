@@ -605,6 +605,16 @@ export class ConversationQueries {
     return rows.flatMap((row) => decodeConversationMessageJson(requiredStringColumn(row, "message_json"), row.status));
   }
 
+  readConversationHeader(agentId: string, threadId: string | null) {
+    const thread = threadId ? this.#thread(agentId, threadId) : null;
+    return {
+      agentId,
+      threadId,
+      activeTurnId: thread?.active_turn_id ?? null,
+      revision: thread?.last_event_sequence ?? 0,
+    };
+  }
+
   readConversationMetadata(agentId: string, threadId: string | null, options: ConversationMarkerExclusions) {
     const thread = threadId ? this.#thread(agentId, threadId) : null;
     const extent = thread && threadId ? this.#threadExtent(threadId, options) : null;
@@ -926,7 +936,7 @@ export class ConversationQueries {
           )
           .all(threadId, PAGE_MESSAGE_LIMIT + 1),
       );
-      return wholeGroups(rows, limit, PAGE_MESSAGE_LIMIT).reverse();
+      return newestRows(rows, limit).reverse();
     }
     if (anchor.type === "before") {
       const cursor = this.#pageCursor(threadId, anchor.cursor);
@@ -941,7 +951,7 @@ export class ConversationQueries {
           )
           .all(threadId, ...pageKeyValues(cursor), PAGE_MESSAGE_LIMIT + 1),
       );
-      return wholeGroups(rows, limit, PAGE_MESSAGE_LIMIT).reverse();
+      return newestRows(rows, limit).reverse();
     }
     const anchorRow = databaseRow(
       this.#core
@@ -1116,6 +1126,11 @@ export const ORDER_KEY_DESC =
 
 const PAGE_MESSAGE_LIMIT = 100;
 const LATEST_REPLY_TRIES = 20;
+
+function newestRows(rows: readonly DynamicRecord[], target: number): DynamicRecord[] {
+  const whole = wholeGroups(rows, target, PAGE_MESSAGE_LIMIT);
+  return whole.length < target ? rows.slice(0, PAGE_MESSAGE_LIMIT) : whole;
+}
 
 function wholeGroups(rows: readonly DynamicRecord[], target: number, cap: number): DynamicRecord[] {
   const taken: DynamicRecord[] = [];

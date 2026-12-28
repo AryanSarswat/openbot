@@ -144,7 +144,26 @@ const MENU_STOP = "input interrupted: target opened a menu";
 const SECOND_PRESS_STOP = `click failed: ${MENU_STOP}`;
 const PLACED_CLICK_STOP = `${MENU_STOP} [window_point=(240, 246) screen_point=(340, 306)]`;
 const MODAL_STOP = "input interrupted: target opened a modal window";
-const MENU_ADVICE = "choose the item in a separate call";
+const FRONT_TIME_STOP = "input interrupted: borrowed focus expired";
+const PLACED_FRONT_TIME_STOP = `${FRONT_TIME_STOP} [window_point=(140, 180) screen_point=(140, 180)]`;
+const FOCUS_MOVED_STOP = "input interrupted: focus moved away from the guarded window";
+
+interface StopAdvice {
+  start: string;
+  early: string;
+  text: string;
+}
+
+const MENU: StopAdvice = {
+  start: "The app opened a menu",
+  early: "do not run this step list again",
+  text: "choose the item in a separate call",
+};
+const FRONT_TIME: StopAdvice = {
+  start: "The calls before the failed one took effect",
+  early: "Call get_window_state for the same window and see if the failed call did something",
+  text: "call bring_to_front with the same pid and window_id, and send all actions that are missing in one call",
+};
 
 function interruptedInput(reason: string): DynamicRecord {
   const steps = [
@@ -824,22 +843,29 @@ async function checkUnsentClicks(client: LineClient): Promise<DynamicRecord[]> {
   return results;
 }
 
-async function checkMenuStops(client: LineClient): Promise<DynamicRecord[]> {
-  const cases: Array<[string, string, boolean]> = [
-    ["a step list that a menu stopped says how to continue", MENU_STOP, true],
-    ["a second press that a menu stopped says it too", SECOND_PRESS_STOP, true],
-    ["a click by position that a menu stopped says it too", PLACED_CLICK_STOP, true],
-    ["a step list that a dialog stopped keeps the driver answer", MODAL_STOP, false],
+async function checkStoppedInput(client: LineClient): Promise<DynamicRecord[]> {
+  const cases: Array<[string, string, StopAdvice | null]> = [
+    ["a step list that a menu stopped says how to continue", MENU_STOP, MENU],
+    ["a second press that a menu stopped says it too", SECOND_PRESS_STOP, MENU],
+    ["a click by position that a menu stopped says it too", PLACED_CLICK_STOP, MENU],
+    ["a step list that a dialog stopped keeps the driver answer", MODAL_STOP, null],
+    ["a step list that ran out of time in front says it", FRONT_TIME_STOP, FRONT_TIME],
+    ["a click by position out of time says it", PLACED_FRONT_TIME_STOP, FRONT_TIME],
+    ["a step list that the user stopped keeps the driver answer", FOCUS_MOVED_STOP, null],
   ];
   const results: DynamicRecord[] = [];
   for (const [name, reason, advised] of cases) {
     const answer = read(await client.call("run_steps", { interrupted: reason }));
     const [first = ""] = answer.texts;
     assert.equal(answer.isError, true, `${name}: result kind`);
-    assert.equal(first.startsWith("The app opened a menu"), advised, `${name}: first words`);
-    assert.equal(first.includes(MENU_ADVICE), advised, `${name}: advice`);
+    for (const advice of [MENU, FRONT_TIME]) {
+      const expected = advice === advised;
+      assert.equal(first.startsWith(advice.start), expected, `${name}: first words`);
+      assert.equal(first.slice(0, 240).includes(advice.early), expected, `${name}: early advice`);
+      assert.equal(first.includes(advice.text), expected, `${name}: advice`);
+      assert.equal(String(answer.structured.message).includes(advice.text), expected, `${name}: structured message`);
+    }
     assert.ok(first.includes(reason), `${name}: keeps the driver text`);
-    assert.equal(String(answer.structured.message).includes(MENU_ADVICE), advised, `${name}: structured message`);
     assert.ok(answer.texts.includes(TREE), `${name}: keeps the window text`);
     results.push({ name, text: first });
   }
@@ -1159,7 +1185,7 @@ async function main(): Promise<void> {
     clients.push(client, plainClient);
     results.push(...(await checkDisabledControls(plainClient)));
     results.push(...(await checkUnsentClicks(plainClient)));
-    results.push(...(await checkMenuStops(plainClient)));
+    results.push(...(await checkStoppedInput(plainClient)));
     results.push(...(await checkUnfinishedLaunches(windowsClient)));
     results.push(...(await checkRepeatedLaunches(windowsClient, launches)));
     results.push(...(await checkRefusedWaylandInput(plainClient)));

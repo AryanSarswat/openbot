@@ -15,12 +15,17 @@ const STRUCTURED_TEXT_LABEL = "structuredContent as JSON, copied by OpenBot for 
 const MAX_STRUCTURED_TEXT_CHARS = 65_536;
 
 const ELEMENT_ADDRESS_NOTE =
-  "To act on an element, send this pid, window_id and snapshot_id with the element_index that the tree in the result text shows.";
+  "To act on an element, send element_token as snapshot_id:row, with this snapshot_id and the row number that the tree in the result text shows.";
 
 const MENU_STOPPED_REPORT = "input interrupted: target opened a menu";
 
 const MENU_STOPPED_LEAD =
   "The app opened a menu, and then the driver refused the next input in this call. The calls before that took effect, so do not run this step list again. Call get_window_state for the same window now. If it does not show the menu, call get_desktop_state to see if the menu is still open. If it is open, choose the item in a separate call with the same pid and window_id, not in run_steps. If it is closed, or the click has no effect, call invoke_menu with the full path to the item. For each later menu, open it and choose its item in separate calls too.";
+
+const FRONT_TIME_REPORT = "input interrupted: borrowed focus expired";
+
+const FRONT_TIME_LEAD =
+  "The calls before the failed one took effect, so do not run this whole step list again. Call get_window_state for the same window and see if the failed call did something. Then call bring_to_front with the same pid and window_id, and send all actions that are missing in one call. Without bring_to_front, one call can keep a window in front only for 2 seconds in total, and for 250 ms without input. The driver stopped for this reason. Only if you may not bring the window to the front, or that is refused, send each missing action in its own call.";
 
 const LAUNCH_TOOL = "launch_app";
 const UNFINISHED_LAUNCH =
@@ -103,7 +108,8 @@ export function rewriteCallAnswer(
     withDisabledControlLead(parsed.result, tool) ??
     withUnsentClickLead(parsed.result, tool, atPoint) ??
     withUnconfirmedTyping(parsed.result) ??
-    withMenuStoppedLead(parsed.result, tool) ??
+    withStoppedInputLead(parsed.result, tool, MENU_STOPPED_REPORT, MENU_STOPPED_LEAD) ??
+    withStoppedInputLead(parsed.result, tool, FRONT_TIME_REPORT, FRONT_TIME_LEAD) ??
     withUnfinishedLaunchLead(parsed.result, tool) ??
     withCoveredWindowLead(parsed.result) ??
     (waylandShell === "gnome" ? withUnlistedAppLead(parsed.result, tool) : null) ??
@@ -194,22 +200,24 @@ export function parseAnswerLine(line: string): DynamicRecord | null {
   return !unsafeInteger && isDynamicRecord(parsed) ? parsed : null;
 }
 
-function withMenuStoppedLead(result: unknown, tool: string | undefined): DynamicRecord | null {
+function withStoppedInputLead(
+  result: unknown,
+  tool: string | undefined,
+  report: string,
+  lead: string,
+): DynamicRecord | null {
   if (!isDynamicRecord(result) || !Array.isArray(result.content)) return null;
   const structured = result.structuredContent;
-  if (!isDynamicRecord(structured) || !stoppedAtMenu(structured, tool)) return null;
-  if (result.isError === true) return withDriverText(result, (text) => afterLead(MENU_STOPPED_LEAD, text));
-  return withSuccessLead({ ...result, structuredContent: structured }, result.content, MENU_STOPPED_LEAD);
+  if (!isDynamicRecord(structured) || !stoppedWith(report, structured, tool)) return null;
+  if (result.isError === true) return withDriverText(result, (text) => afterLead(lead, text));
+  return withSuccessLead({ ...result, structuredContent: structured }, result.content, lead);
 }
 
-function stoppedAtMenu({ steps }: DynamicRecord, tool: string | undefined): boolean {
+function stoppedWith(report: string, { steps }: DynamicRecord, tool: string | undefined): boolean {
   if (tool !== RUN_STEPS_TOOL || !Array.isArray(steps)) return false;
   return steps.some(
     (step) =>
-      isDynamicRecord(step) &&
-      step.ok === false &&
-      typeof step.message === "string" &&
-      step.message.includes(MENU_STOPPED_REPORT),
+      isDynamicRecord(step) && step.ok === false && typeof step.message === "string" && step.message.includes(report),
   );
 }
 

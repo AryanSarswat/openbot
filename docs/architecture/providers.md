@@ -232,6 +232,13 @@ stay, as agent capabilities. `bun run bench:codex-prompt-settings` runs real tur
 through `update_plan`, the shell, `apply_patch`, a subagent, a skill, a deferred OpenBot tool, Codex's
 own web search, and a commit, and writes `.openbot-build/codex-agent-smoke/report.json`.
 
+Codex shows each file field of a ChatGPT app (`codex_apps`, `openai/fileParams`) to the model as a local
+path. It uploads the file at that path and gives the app a link. Codex adds this to the app's own text for
+the field, and does not remove app text such as "injected automatically, must not be constructed
+manually". The agent could then refuse the upload and ask the user to attach the file, also when it was
+attached (#43395). One sentence in the Codex part of `developerInstructionParts` tells the agent to pass
+the path. It names only `mcp__codex_apps__` tools, because Codex uploads nothing for other MCP servers.
+
 Codex `thread/resume` ignores `developerInstructions`, and `thread/inject_items` only adds items. So
 the context that can change during a session, such as memories and section teammates, goes with each
 turn (`turnContext` in `app-server-client.ts`). A resume also sends `CODEX_FEATURES_CONFIG`: without
@@ -739,12 +746,16 @@ OpenBot unloads a session that has no turn, keeps its identity, and resumes it a
   work. Only the Claude client has a stop for background work: with another provider the background
   work goes on, but a turn that starts by itself in the closed thread is interrupted. Codex keeps its background terminals, as above.
 - An automatic move in the account pool waits while the agent's Claude session runs background work
-  (`AgentService.#poolMoveWaits`, #12205). When the user leaves the agent's account out of the pool, the move does not
-  wait (#42179): after a running turn, OpenBot closes the sessions with background work and moves the agent. The
-  request behind that work goes back in the queue with a list of what stopped, so the agent continues on the new
-  account with no new message. In a channel and in a routine thread, the next turn gets the list
-  (`TurnLifecycle.moveBackgroundWork`). An agent that chose the account itself stays, and so does each agent while no
-  account of the pool is ready.
+  (`AgentService.#modelMoveWaits`, #12205). A provider or account change that the user makes waits in the same way, but
+  only for the main chat and the open tasks, where the app shows the work (#23287). Messages run on the current model
+  meanwhile. A move at a usage limit does not wait. When the user leaves the agent's account out of the pool, the
+  pool move (#42179) and a waiting change of the user do not wait.
+- Each move to another provider or account ends all old sessions of the agent, after a running turn. The request
+  behind stopped background work goes back in the queue with a list of what stopped, so the agent continues with no
+  new message. A teammate's request with a final answer does not run again; an automatic interim reply is not a final
+  answer. In that case, in a channel and in a routine thread, the next turn gets the list
+  (`TurnLifecycle.moveBackgroundWork`). After an account is left out, an agent that chose the account itself stays, and
+  so does each agent while no account of the pool is ready.
 - Codex keeps the commands of a turn after `turn/interrupt`. So the Stop of a chat turn (`AgentService.interrupt`:
   the Stop button, and a stop from a routine, channel or chat app) and "Stop all agents" also end the commands
   that the stopped turn started, and those of the subagent turns that this Stop interrupted
@@ -973,6 +984,13 @@ about 10 minutes, without a restart (#37968). Claude lists short names such as `
 version gives them its newest model. A session that started before the update still runs the old
 version, so `ClaudeAgentClient` keeps the names of the list that was current at the session's start
 (`modelSdkValues`) and sends the full ID of a model that this list does not have.
+
+The Claude driver also sets `accountListsFollowCli`, for the lists of added accounts (#43540). OpenBot
+does not check an added account again within 5 minutes, but a Claude start on another Claude Code
+version checks it at once. When that check fails or gets no list, the next start checks the account again.
+The 10-minute read also reads an added account that has a running agent on the current version.
+This read replaces the list of the account, keeps the last list when the answer fails or is empty, and
+moves no agent. An added account with no running agent gets a new list at its next check.
 
 ## Provider CLI updates
 
@@ -1642,8 +1660,9 @@ The refusal is not final while OpenCode still loads the plugins of the agent's f
 custom providers after its plugins. It waits up to 5 s for them on each request, then answers with the
 same -32602, although it lists the model a moment later (#35690, OpenCode 2.6.6). A loaded OpenCode
 refuses a missing model in less than 0.3 s. So the flavor sets `loadingRefusalMs`: when a refusal took
-at least 4 s, `applyConfig` asks for the model again, for up to 30 s (`MODEL_LOAD_WAIT_MS`). A quick
-refusal, or a refusal at the end of that time, fails the turn as before. When OpenCode answers only
+at least 4 s, `applyConfig` asks for the model again, for up to 45 s (`MODEL_LOAD_WAIT_MS`). A quick
+refusal, or a refusal at the end of that time, fails the turn as before. The 45 s cover the four tries
+of the account's provider list (see `openbot-account-models` below). When OpenCode answers only
 after it finished its load (anomalyco/opencode#68905), this wait can go.
 
 The CLI reports no Go quota over ACP. `readOpenCodeGoUsage` (`src/backend/opencode-usage.ts`)
@@ -1779,6 +1798,31 @@ models and with no `sourceConnection`, and without the `x-org-id` header of the 
 the workspace of the sign-in and not that of the saved key (#37284).
 `scripts/opencode-saved-go-key-e2e.ts` drives a real OpenCode (`OPENBOT_REAL_OPENCODE_PATH`), checked
 with 2.2.5, 2.4.5 and 2.6.7.
+
+With an account sign-in, OpenCode 2 reads the `opencode-go` provider from `/api/v2/config` of the account
+service. Each try has a limit of 5 s, and it stops after 4 tries, about 27 s. The result is only in the
+memory of that process, and a failure stays for 5 minutes. So on a slow connection, an agent with its
+own process (no GitHub access, Workspace only) lost the Go models that the shared process had (#43459,
+OpenCode 2.6.7). With no saved key, OpenBot adds the plugin `openbot-account-models`
+(`opencode-account-models-plugin.ts`):
+
+- After a load from the account, it saves the provider and its models in `saved-models.json`, next to
+  the plugin. The file has no key. A confined process cannot write it.
+- All agents share the file, but OpenCode mixes the `opencode.json` of the agent's folder into the
+  provider first. So the plugin does not save in a folder that has its own OpenCode settings, also in a
+  parent folder below the home folder. Without this rule, the Go address of one project got the
+  requests of all agents. In a folder whose settings have their own `opencode-go` provider entry, it
+  adds nothing. OpenCode applies `disabled_providers` and rules after the plugin, so they still hold.
+- When the account's provider is missing, it adds the saved one with its `sourceConnection`. It does so
+  only for the same sign-in, account server and workspace, and not when OpenCode reports that the
+  sign-in needs the user.
+- Only the account's own answer deletes the file. A loaded list replaces the saved one. When it adds
+  the saved provider, or when Go is missing or hidden after a load, the plugin asks the account
+  itself with a limit of 60 s. An answer with no Go, a rule that blocks Go (`provider.use`,
+  `integration.use`), or a refusal deletes the file and removes the provider.
+
+The first message in such a process still waits for the 4 tries. When OpenCode keeps this list between
+processes, the plugin can go. `scripts/opencode-saved-go-key-e2e.ts` covers it.
 
 When OpenBot cannot write the plugin, the client's `savedKeyShadowed` option reads the newest active
 row read-only (`readOpenCodeStoredKey` in `opencode-usage.ts`). When that key differs from the saved
@@ -2622,6 +2666,31 @@ confined process cannot write them. Their parent folders, `.github` and the work
 renamed or removed, so the rules stay on those paths. The CLI reads `.github/instructions` and
 `.github/copilot-instructions.md` as well; a confined process can write them, as it can write
 `AGENTS.md`.
+
+OpenBot asks Copilot for its session events on `initialize` (`COPILOT_CLIENT_META` in
+`copilot-session-events.ts`). A Copilot custom agent uses the same rules (`COPILOT_SESSION_EVENTS`).
+Checked with Copilot CLI 1.0.129:
+
+- A subagent writes on the session of its parent. Its updates have
+  `_meta["github.com/copilot"].agentId`. `#subagentUpdate` moves them to the subagent's card
+  (`SessionSubagents`), so they are not in the agent's reply. A finished subagent that gets more work
+  sends no second `subagent.started`, so `assistant.turn_start` with its `agentId` starts it again.
+- Copilot does not answer `session/prompt` while a background shell or agent runs. The root event
+  `assistant.idle` tells that the reply is complete, so `#endReplyWhenIdle` ends the turn and the
+  prompt outlives it. The chat then shows background work. A later reply of Copilot opens a turn of its
+  own (`#catchHeldReply`). A failed reply also keeps its background agents.
+- A new `session/prompt` after `assistant.idle` ends the held prompt with `cancelled` and keeps the
+  background work. During a reply, it stops the running command, so OpenBot does not steer with it.
+  Copilot announces `_meta.steering`, and `_session/steering` moves a running command to the background.
+  A CLI that does not announce it keeps the message in the queue.
+- "Stop background work" closes the session, because `session/cancel` does not end a background shell.
+  The next message loads the session again. An idle session with a held prompt stays open for 4 hours.
+- A declined action ends the Copilot turn with the text "Info: Operation cancelled by user". OpenBot
+  hides this text and sends `DECLINED_ACTION_NOTE` in the same turn, at most 5 times.
+- `tool.execution_start` gives the MCP server and tool of a call, and tells which steps are searches.
+- After "session event delivery failed: session not found" or "session lock unavailable", each later
+  prompt of that process fails. OpenBot ends the process, and the next message loads the session in a
+  new one. These two texts are from t3code #26651. OpenBot did not see them in a real run.
 
 No frozen Team API protocol knows `copilot`. The host hides Copilot agents, models, status, and
 sign-in state from peers below protocol 8, as for Devin.

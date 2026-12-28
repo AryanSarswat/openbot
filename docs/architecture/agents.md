@@ -976,7 +976,11 @@ data to set the time. The first suggestion can arrive as soon as the alert hours
   one ready suggestion and calculates the next time after delivery.
 
 Delivery reuses the saved result and the private chat or alert path. A stable message ID
-prevents another post after a restart. Reply context is limited to one current offer.
+prevents another post after a restart. The chat message has the short text and, below it, the full
+draft as a quote. Phone and desktop notifications get only the short text. A short answer or a direct
+reply answers one current offer. The agent also gets the draft as background data with the message
+right after the post, and with a later message that names a draft (at most the three newest offers).
+This does not count as an answer.
 The primary agent never needs an extra model call to deliver a message.
 
 A private alert contains no suggestion text. With the main window or browser tab in focus,
@@ -2087,7 +2091,7 @@ last change moved (not for a progress line), or a screen that
 shows them opens. The optional `agent-thread-files-v1` capability
 (`packages/contracts/src/team-protocol/agent-thread-files-v1.ts`, host route `routeAgentThreadFiles` in
 `src/main/team-api/route-agent-threads.ts`) adds `POST /v1/agent-threads/{start-with-files,send-with-files}`:
-a start or a message with up to 10 attachment drafts that the member uploaded with `POST /v1/attachments`,
+a start or a message with up to 50 attachment drafts that the member uploaded with `POST /v1/attachments`,
 and text that can be empty. The answers are the frozen `agent-tasks-v1` task and receipt. The team client
 uses these routes only for a message with files, so a message without files still works on an older host.
 A joined desktop refuses files for a server without the capability with `error.backend.threadRemoteUnsupported`,
@@ -2115,9 +2119,9 @@ newest 100 messages of the thread. The optional `agent-thread-pages-v1` capabili
 (`packages/contracts/src/team-protocol/agent-thread-pages-v1.ts`, host route `routeAgentThreadPages` in
 `src/main/team-api/route-agent-threads.ts`) adds `POST /v1/agent-threads/read-older` with
 `{agentId, taskId, beforeMessageId, limit}`. It answers `{conversation, hasOlder}`: the messages from before that message, oldest first, in the
-frozen `agent-tasks-v1` conversation shape. The page has whole turns: the host adds turns until it has
-`limit` (0 to 100) messages or the next turn does not fit, so it can have more or fewer than `limit`, and
-never more than 100. A turn of more than 100 messages is split over pages. A limit of 0
+frozen `agent-tasks-v1` conversation shape. The host adds whole turns until the page has
+`limit` (0 to 100) messages, so it can have more than `limit`, and never more than 100. When the next turn does not
+fit in 100 messages, the page takes the newest messages of that turn and the next page has the rest. A limit of 0
 asks only for `hasOlder`, and a message that the thread does not hold has none. The host makes a page smaller
 until it fits one WebRTC frame. A thread tab on desktop and the web asks once after its read, and shows "Load older
 messages" when the thread has more; a new conversation of the thread keeps the pages that it read
@@ -2403,7 +2407,10 @@ When the turn did no work and the agent only acknowledged the request ("Understo
 acknowledgement went back as the result. The agent that asked then waited for nothing and stopped with
 `continuationLimitReached`. Now the request stays open and its turn runs one more time, with a note for this case
 (`acknowledgedRequestContinuationPrompt`). `onlyAcknowledgesRequest` is strict: each part of the text must accept the
-request or announce work, in English, Portuguese or Spanish. A written answer and `send_message` count the same. The turn gets
+request or announce work, in English, Portuguese or Spanish. `promisesOnlyWork` (`work-promise.ts`) accepts a
+listed work verb after "I'll", "vou" or "voy a" ("Vou publicar a imagem"), but no wait, condition, later time, number
+or fact (#43447). A verb that is not listed is a miss, not an error: a decision ("I'll take option B") must stay a
+result. Only this rule uses it, so chats with the user do not change. A written answer and `send_message` count the same. The turn gets
 no second run after any other tool step, a message to another agent, a started task, background work, an open wait or
 question, or Stop. A request that only asks a question ("What are you working on?") gets none either. Unlike other
 continuations, it runs also when a newer message or a requested new chat waits, because the agent that asked still
@@ -2593,6 +2600,13 @@ work to a member, changed the channel or belongs to a routine run still complete
 after the last step also completes the task, also when only a memory, a plan update, a history read or
 a note to the agent's own chat follows it. A plan or a subagent card alone does not. The failed turn keeps
 the memories that the agent saved in it.
+Gemini (Antigravity) has this check only in channels (`CHANNEL_NO_ANSWER_CHECKED_PROVIDERS`, #40360). Its CLI
+tries again after an empty answer, but accepts an answer of only line breaks
+(google-antigravity/antigravity-cli#2010). `update_steps` counts as a plan update. When only such steps follow the
+last note of a Gemini channel turn, the note becomes the answer (`#answerChannelWithLastNote`), as in the agent's own
+chat. The ACP client sends `workContinues` with the end of a turn that leaves its own command open or that started a
+subagent or a schedule. Both rules skip such a turn, but not a later request.
+`scripts/acp-flavor-e2e.ts` checks these cases.
 A turn that a failed sign-in, a rate limit, a payment error (`billing`, such as a spending limit), a
 provider that does not answer, a dropped connection or a timeout ended after work started continues
 on the backup model, with the work steps of the turn, as after a usage limit, when the agent is set
@@ -2941,6 +2955,16 @@ does not carry the flag. The route leaves out a model that the server's model pi
 A host before it does not advertise the capability, so the client keeps "Send now" and the host queues the message. `scripts/custom-agent-steer-e2e.ts` checks the catalog,
 a steer, a `promptRequired` answer and an agent without the extension.
 
+The chat shows a turn as one block at the time of its first message. A steered message (`steered`)
+starts a new part of its turn: that message and the later messages of the turn show at its time, below
+the teammate updates that came before it. `sortConversationMessages` (memory and phone),
+`thread-message-order.ts` (the saved order keys, `turn:<id>#<part>`) and migration 92 use the same rule.
+A message that waited in the queue shows at the time when the agent took it for a turn (`takenAt` in the
+mailbox), so a later turn shows below the turn that ran before it and its reply is unread. A message
+that goes back to the queue before it runs shows its send time again. Migration 92 also moves the read
+markers of the chats that it reorders: no unread message becomes read, and a fully read chat stays read.
+`scripts/question-steer-order-e2e.ts` checks the order and the unread state.
+
 A steered message joins work that the model already does, and a model that gets it as plain user
 text can drop that work. `QueueControls.steer` therefore puts the `<openbot_steer>` block
 (`steerNote` in `src/backend/agent/developer-instructions.ts`) in front of a message from the person
@@ -3272,7 +3296,9 @@ others. A `query` searches all models by the words of their id or name and retur
 most. `create_agent` and `update_profile` still accept each catalog model, and an unknown model
 error names the same short list. A provider
 that can hold more than one account also lists its accounts, with the provider's own sign-in
-(`default`) first: the id, the name the user gave it (or null), and the state. It never lists the
+(`default`) first: the id, the name the user gave it (or null), and the state. The `models` of an added
+account are only the ones that the provider's own list does not have; `accountsNote` says this in the answer, and
+`modelsNotRead` marks an account whose list OpenBot has not read yet. It never lists the
 account email, credentials or account folders. The read-only `openbot.read_usage` returns the plan usage
 that the usage rail shows, from the same paced reads (`AgentService.getUsage`): for each account, the
 percent left and the reset time of each window. An account with no reading is `unavailable`, and a
@@ -3285,8 +3311,10 @@ When a person asked for the turn in their own chat with the agent, the reading a
 (`usage-reading` item, `usage-reading-events.ts`): one card for each turn, and a second read in the turn
 updates it. A routine, an agent message and a channel turn post no card. The card has no money amounts and
 no account labels: each client adds the names that it knows. When a member who is not an admin can open the
-chat, the card has only each provider's own sign-in and the accounts that this agent uses. OpenBot checks this
-when it saves the card, not again when a member gets access later.
+chat, the card has only each provider's own sign-in and the accounts that this agent uses. When this rule
+removes accounts, the saved card has `accountsLeftOut` and the card says that some accounts are not shown. It
+gives no count and no names. OpenBot checks this when it saves the card, not again when a member gets access
+later. A client that does not know the field shows the card without the note.
 `update_profile` takes the
 agent's `providerAccountId`, or `providerAccountEmail` when the user names the account by its email:
 OpenBot finds the account with that email on this computer, so the saved emails do not go to the
@@ -3782,11 +3810,19 @@ agent.
 - On a Dashboard card or page, both forms open the chat in the app, on the desktop and in the web client
   (`DashboardScreen`). A link to an agent of the shown server is a chip with the picture of that agent
   (`chatLinkAgent` of `MarkdownMessageText`). Another web link stays a text link.
+- Agents get the web form (`src/backend/agent/app-links.ts`). `start_task` returns the `chatLink` of its thread, and
+  `list_agents` returns one `chatLink` pattern with `AGENT_ID` and `TASK_ID` in the place of the IDs, so a script can
+  make the links of a card. The web form also opens from a chat reply and from an HTML Dashboard page, where the
+  `openbot://` form does not. A host with no server identity gives no link.
 - The client selects the server, waits until its agents are loaded, and then opens the chat
   (`chat-link-requests.ts`). A request ends when the user opens another chat or server, or after 10 minutes,
   so a hosted server has time to wake up. A link with no thread opens the main chat. A link to an archived thread
   shows it and does not restore it.
-- The phone app does not open chat links.
+- The phone app gets an `openbot://chat/...` link from the OS (`+native-intent.tsx`, `incoming-links.ts`).
+  `ChatLinkScreen` selects the server and opens the chat or the thread when the phone has a saved copy of
+  the agent or the server is online. When the phone is signed out, the link opens after sign-in. The phone
+  refuses the server ID `local`, because it cannot know which computer made the link. It does not open the
+  `https://openbot.run/app?chat=...` form in the app.
 
 ## Agent templates
 

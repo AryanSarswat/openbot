@@ -697,6 +697,7 @@ import {
 import { listSiblingOpenBotInstances } from "./update-sibling-instances";
 import { VaultService } from "./vault-service";
 import { VaultStore } from "./vault-store";
+import { VideoPosterMaker } from "./video-poster";
 import { VideoReader } from "./video-reader";
 import { VoiceApiKeyStore } from "./voice-api-key-store";
 import {
@@ -2000,7 +2001,7 @@ export async function createApplicationServices({
       return hostId ? centralAuth.hostSiteCredential(hostId) : null;
     },
     (siteId) =>
-      Effect.all([dashboardPages.clearPublicationForSite(siteId), sharedGames.forgetSite(siteId)], { discard: true }),
+      Effect.all([dashboardPages.clearPublicationForSite(siteId), gameSharing.siteDeleted(siteId)], { discard: true }),
     localServerChild
       ? null
       : {
@@ -2073,9 +2074,12 @@ export async function createApplicationServices({
   });
   const gameSharing = new StudioGameSharing({
     store: sharedGames,
+    agent: (agentId) => store.get(agentId),
     sites: hostedSites,
     folder: join(workspaceData, SHARED_GAME_FOLDER),
+    localSites: !app.isPackaged,
     signedIn: () => centralAuth.hasSession(),
+    saveAnswers: (agentId, answers) => store.studioAppData.addAnswers(agentId, answers),
   });
   centralAuth.on("changed", gameSharing.resumeDeletes);
   teardown.push(TEARDOWN_ORDER.gameSharing, "the shared games", () => {
@@ -3370,7 +3374,7 @@ export async function createApplicationServices({
     clientComputer,
     crm: () => crmHandle,
     email: () => emailHandle,
-    emailLinks: () => {
+    appLinks: () => {
       const serverId = teamStore.getIdentity()?.serverId;
       return serverId ? { serverId, webOrigin: agentTemplateShareOrigin(new URL(centralAuthApiUrl()).origin) } : null;
     },
@@ -3730,20 +3734,6 @@ export async function createApplicationServices({
     if (event.type === "agents-changed") Effect.runFork(automation.requestSync());
   });
   teardown.push(TEARDOWN_ORDER.automation, "the automation server", () => Effect.runPromise(automation.stop()));
-  const stopHandoff = (agentId: string, deliveryId: string) => {
-    const found = lookupDelivery(deliveryId);
-    if (
-      !found ||
-      found.status === "completed" ||
-      found.status === "failed" ||
-      found.status === "interrupted" ||
-      found.status === "cancelled"
-    )
-      return Effect.void;
-    return found.status !== "queued" && found.turnId
-      ? service.interruptHandoff(agentId, deliveryId, found.turnId)
-      : service.cancelQueuedMessage(agentId, deliveryId);
-  };
   const flowRoutineStore = new AgentRoutineStore(store.database);
   const routineFlowRuntime = await Effect.runPromise(
     createRoutineFlows({
@@ -3761,7 +3751,7 @@ export async function createApplicationServices({
       agentName: (agentId) => store.list().find((agent) => agent.id === agentId)?.name ?? agentId,
       sendHandoff: (input) => service.enqueueRoutineHandoff(input),
       stopRoutineRun: (input) => service.stopRoutineRun(input),
-      stopDelivery: stopHandoff,
+      stopDelivery: (agentId, deliveryId) => service.stopHandoff(agentId, deliveryId),
       changed: (agentIds) => {
         for (const agentId of agentIds) service.notifyRoutineFlowsChanged(agentId);
       },
@@ -3798,7 +3788,7 @@ export async function createApplicationServices({
       filePath: (attachmentId) =>
         mailbox.resolveAttachment(attachmentId).pipe(Effect.map((file) => file?.path ?? null)),
       attachmentFile: (attachmentId) => mailbox.resolveAttachment(attachmentId),
-      stopDelivery: stopHandoff,
+      stopDelivery: (agentId, deliveryId) => service.stopHandoff(agentId, deliveryId),
       agentStepEnded: (stepId) => service.closeWorkflowStepQuestions(stepId),
       generateText: (request) =>
         service.generateWorkflowText(request).pipe(Effect.mapError(workflowFailure("error.workflow.modelFailed"))),
@@ -4814,7 +4804,10 @@ export async function createApplicationServices({
     email,
   });
   const remoteDesktopRuntimeCredentials = { username: "openbot", password: randomBytes(32).toString("base64url") };
-  const attachmentPreviews = new AttachmentPreviews(join(app.getPath("userData"), "attachment-previews"));
+  const videoPosters = new VideoPosterMaker();
+  const attachmentPreviews = new AttachmentPreviews(join(app.getPath("userData"), "attachment-previews"), (video) =>
+    videoPosters.make(video),
+  );
   const resolveHostOwner = () => {
     const state = centralAuth.getState();
     if (state.status !== "signed_in") return null;
