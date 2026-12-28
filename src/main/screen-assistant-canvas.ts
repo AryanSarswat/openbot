@@ -1,15 +1,8 @@
 import type { ScreenAskImage } from "@openbot/contracts/ipc";
 import type { Point } from "electron";
 import { type ScreenTiles, screenTiles, visualCheck } from "./screen-assistant-frames";
-import {
-  type AssistantAction,
-  type AssistantImageSize,
-  type CanvasEdit,
-  type CanvasTools,
-  gridToRegionImage,
-  type InspectRegion,
-} from "./screen-assistant-plan";
-import { gridToImage } from "./screen-geometry";
+import type { AssistantAction, AssistantImageSize, CanvasEdit, CanvasTools } from "./screen-assistant-plan";
+import { gridToImage, gridToRegionImage, type InspectRegion } from "./screen-geometry";
 
 const SHORTEST_DRAWN_LINE_PX = 22;
 const DRAWN_LINE_MS = 60;

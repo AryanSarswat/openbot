@@ -36,6 +36,24 @@ export function desktopToGrid(display: Rectangle, { x, y }: Point): Point {
   return { x: (GRID * (x - display.x)) / display.width, y: (GRID * (y - display.y)) / display.height };
 }
 
+export interface InspectRegion {
+  x: number;
+  y: number;
+  x2: number;
+  y2: number;
+}
+
 export function gridToImage({ width, height }: Size, { x, y }: Point): Point {
   return { x: Math.round((x * width) / GRID), y: Math.round((y * height) / GRID) };
+}
+
+export function gridToRegionImage(point: Point, size: Size, region: InspectRegion): Point | undefined {
+  if (point.x < region.x || point.x > region.x2 || point.y < region.y || point.y > region.y2) return undefined;
+  const spanX = region.x2 - region.x;
+  const spanY = region.y2 - region.y;
+  if (spanX <= 0 || spanY <= 0) return undefined;
+  return {
+    x: Math.round(((point.x - region.x) / spanX) * size.width),
+    y: Math.round(((point.y - region.y) / spanY) * size.height),
+  };
 }

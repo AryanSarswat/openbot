@@ -128,6 +128,12 @@ export function screenAssistantEditsText(answer: string): string {
 
 export const SCREEN_ASSISTANT_ACTION_LIMIT = 12;
 const ACTION_MODES = new Set<unknown>(["done", "continue"]);
+const STREAMED_ACTION_KINDS = new Set<unknown>(["click", "scroll", "wait", "key", "type", "drag", "tab"]);
+
+function isStreamedAction(value: unknown): boolean {
+  if (isValueArray(value)) return value.length >= 1 && value.length <= 6 && STREAMED_ACTION_KINDS.has(value[0]);
+  return isDynamicRecord(value) && STREAMED_ACTION_KINDS.has(value.kind);
+}
 
 function isActionsRecord(value: DynamicRecord): boolean {
   const { mode, summary, actions } = value;
@@ -138,7 +144,8 @@ function isActionsRecord(value: DynamicRecord): boolean {
     summary.trim().length > 0 &&
     isValueArray(actions) &&
     actions.length > 0 &&
-    actions.length <= SCREEN_ASSISTANT_ACTION_LIMIT
+    actions.length <= SCREEN_ASSISTANT_ACTION_LIMIT &&
+    actions.every(isStreamedAction)
   );
 }
 

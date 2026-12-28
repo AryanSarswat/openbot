@@ -29,7 +29,9 @@ import {
   hasConsequence,
   namesConsequence,
 } from "./screen-assistant-consequence";
-import { holdsPoint } from "./screen-geometry";
+import { gridToRegionImage, holdsPoint, type InspectRegion } from "./screen-geometry";
+
+export { gridToRegionImage, type InspectRegion };
 
 const MAX_ACTIONS = 12;
 export const UNREADABLE_ANSWER =
@@ -307,13 +309,6 @@ function expandedAction(action: unknown) {
   }
 }
 
-export interface InspectRegion {
-  x: number;
-  y: number;
-  x2: number;
-  y2: number;
-}
-
 export function windowRegion(
   display: { x: number; y: number; width: number; height: number },
   bounds: { x: number; y: number; width: number; height: number },
@@ -332,21 +327,6 @@ export function intersectRegion(a: InspectRegion, b: InspectRegion): InspectRegi
   const x2 = Math.min(a.x2, b.x2);
   const y2 = Math.min(a.y2, b.y2);
   return x2 > x + 1 && y2 > y + 1 ? { x, y, x2, y2 } : undefined;
-}
-
-export function gridToRegionImage(
-  point: { x: number; y: number },
-  size: AssistantImageSize,
-  region: InspectRegion,
-): { x: number; y: number } | undefined {
-  if (point.x < region.x || point.x > region.x2 || point.y < region.y || point.y > region.y2) return undefined;
-  const spanX = region.x2 - region.x;
-  const spanY = region.y2 - region.y;
-  if (spanX <= 0 || spanY <= 0) return undefined;
-  return {
-    x: Math.round(((point.x - region.x) / spanX) * size.width),
-    y: Math.round(((point.y - region.y) / spanY) * size.height),
-  };
 }
 
 export function privateModeCommand(text: string): "lock" | "unlock" | null {
