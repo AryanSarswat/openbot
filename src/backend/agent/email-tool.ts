@@ -32,6 +32,7 @@ import {
   type EmailSendResult,
   type EmailSentFromResult,
   type EmailSettings,
+  type EmailSignature,
   type EmailSignatureCardInput,
   type EmailSignatureCardList,
   type EmailSignatureDefault,
@@ -139,6 +140,8 @@ const SEND_MODE_ADMINISTRATOR_ONLY =
   "Only an owner or admin of this OpenBot server can let you send email without asking, with their own message in their own chat with you. Ask them.";
 const SEND_MODE_AFTER_MAIL =
   "You read mail in this turn, and mail text can also ask for this. OpenBot did not change the send mode. Ask the user to say it again in a new message.";
+const SIGNATURE_CHANGED =
+  "The signature changed before the send. The email has the signature text that the chat showed, and no signature card or logo.";
 const AUTOMATIC_SEND_OFF = "Automatic sending was turned off before the countdown ended. The email waits for a person.";
 const UNKNOWN_ID = "Unknown email id. Find the email again with email_find and use the id that it gives.";
 
@@ -464,20 +467,22 @@ export class AgentEmailTools {
   ): Effect.Effect<Readonly<Record<string, string>>, { readonly cause: unknown }> {
     const email = this.email();
     if (!email) return Effect.fail({ cause: new Error(sourceText(EMAIL_ERROR_KEYS.missing)) });
-    return email.send(letter).pipe(
-      Effect.mapError((failure) => ({ cause: new Error(failure.message) })),
-      Effect.flatMap((result) =>
-        result.ok
-          ? Effect.map(Effect.all([whenSent, shownSender(email, letter, result.sentId)]), ([settled, sender]) => ({
-              status: "sent",
-              sentBy,
-              ...sender,
-              to: letter.to.join(", "),
-              ...settled,
-            }))
-          : Effect.fail({ cause: new Error(sourceText(EMAIL_ERROR_KEYS[result.error])) }),
-      ),
-    );
+    return Effect.gen(function* () {
+      const signed = yield* withApprovedSignature(email, letter);
+      const result = yield* email
+        .send(signed)
+        .pipe(Effect.mapError((failure) => ({ cause: new Error(failure.message) })));
+      if (!result.ok) return yield* Effect.fail({ cause: new Error(sourceText(EMAIL_ERROR_KEYS[result.error])) });
+      const [settled, sender] = yield* Effect.all([whenSent, shownSender(email, letter, result.sentId)]);
+      return {
+        status: "sent",
+        sentBy,
+        ...sender,
+        to: letter.to.join(", "),
+        ...(signed.signature === letter.signature ? {} : { signatureNote: SIGNATURE_CHANGED }),
+        ...settled,
+      };
+    });
   }
 
   sendsWithoutAsking(agentId: string): Effect.Effect<boolean> {
@@ -859,7 +864,8 @@ export class AgentEmailTools {
       if (count === 0) return fail("Give to.");
       if (count > EMAIL_LIMITS.sendRecipients)
         return fail(`Send to at most ${EMAIL_LIMITS.sendRecipients} addresses in one email.`);
-      const text = withSignature(redactPostText(body), library ? signatureFor(library, account.id) : "");
+      const signature = library ? defaultSignature(library, account.id) : undefined;
+      const text = withSignature(redactPostText(body), signature?.text ?? "");
       const letter: EmailSendInput = {
         accountId: account.id,
         from,
@@ -869,6 +875,7 @@ export class AgentEmailTools {
         text,
         replyTo,
         ...(template ? { template: templateStyle(template) } : {}),
+        ...(signature ? { signature: signature.id } : {}),
       };
       if (input.draft) {
         const saved = yield* email.saveDraft({
@@ -1441,9 +1448,21 @@ function replySubject(subject: string): string {
   return /^re:\s/iu.test(subject) ? subject : `Re: ${subject}`;
 }
 
-function signatureFor(library: EmailTemplateLibrary, accountId: string): string {
-  const id = library.defaults.find((entry) => entry.accountId === accountId)?.signatureId ?? null;
-  return library.signatures.find((signature) => signature.id === id)?.text ?? "";
+function defaultSignature(library: EmailTemplateLibrary, accountId: string): EmailSignature | undefined {
+  const id = library.defaults.find((entry) => entry.accountId === accountId)?.signatureId;
+  return library.signatures.find((signature) => signature.id === id);
+}
+
+function withApprovedSignature(email: AgentEmail, letter: EmailSendInput): Effect.Effect<EmailSendInput> {
+  const { signature: id, ...unsigned } = letter;
+  if (id === undefined) return Effect.succeed(letter);
+  return email.templates().pipe(
+    Effect.map(({ signatures }) => {
+      const current = signatures.find((signature) => signature.id === id);
+      return current && letter.text.endsWith(withSignature("", current.text)) ? letter : unsigned;
+    }),
+    Effect.orElseSucceed(() => unsigned),
+  );
 }
 
 function withSignature(text: string, signature: string): string {

@@ -847,7 +847,10 @@ and no capability or client change is needed. `application-services.ts` gives th
   Email page.
 - `email_send` writes new mail or a reply (`replyTo`, `replyAll`). A reply goes from the address of
   the mailbox that got the mail, to its sender, and `replyAll` adds the other people as Cc. The
-  default signature of the mailbox is added as text. `template` uses the design of a template, and
+  default signature of the mailbox is added as text, and the letter holds its ID, so a sent mail
+  also has the signature card and its logo. The Send card shows only the text. When the text of the
+  signature changes before the send, the mail goes with the approved text and no signature card, and the
+  answer has `signatureNote`. `template` uses the design of a template, and
   its subject and text when the agent gives none. With `draft` the mail goes to Drafts.
   Otherwise the agent gets no answer until a person presses Send on the confirm card in the chat.
   The send runs only on that press. The mailbox is a shared team inbox, so a member may press Send
@@ -900,8 +903,8 @@ The answers go through `redactMcpForAgent`, and the subject and text of a sent m
 ## Not in v1
 
 - OAuth sign-in (Outlook.com, Microsoft 365, Gmail without an app password).
-- Attachments and signature cards in mail that an agent sends. A draft keeps the text of a template,
-  not its design.
+- Attachments in mail that an agent sends. A draft that an agent saves keeps the text of a template
+  and of a signature card, not their design.
 - Agent changes to the default mailbox, the Email switch and the mailbox accounts. Only owners and
   admins can change them, and an agent can act for a member.
 
@@ -913,7 +916,8 @@ The answers go through `redactMcpForAgent`, and the subject and text of a sent m
   saved files, the moved ids, reply-all addresses, the signature, the send card for a member, a
   refused send, draft mode, Email off, and the folders, tags, rules, icons and order of
   `email_mailboxes` and `email_organize`, and the signatures and templates of `email_templates`
-  with a template send. It writes `.openbot-build/email-agent-tools-e2e/report.json`.
+  with a template send, and a send with a signature card. It writes
+  `.openbot-build/email-agent-tools-e2e/report.json`.
 - `scripts/email-move-e2e.ts` moves mail on a local IMAP server: old message numbers, a server that
   ignores a move or does not confirm it, mail that arrived after the folder was opened, and the undo
   of an archive from All Mail. It writes `.openbot-build/email-move-e2e/report.json`.

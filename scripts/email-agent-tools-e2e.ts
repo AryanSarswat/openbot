@@ -1292,6 +1292,36 @@ try {
     return message;
   });
 
+  await step("a send has the default signature card, but only while its text is the approved text", async () => {
+    const cardSignature = library.signatures.find((entry) => entry.id === "sig-card");
+    assert.ok(cardSignature);
+    const { text: savedText } = cardSignature;
+    const { defaults } = library;
+    library.defaults = [...defaults, { accountId: BILLING.id, signatureId: cardSignature.id }];
+    const write = async () => {
+      const result = await plan({ to: ["dana@client.test"], subject: "Offer", text: "Hi.", mailbox: BILLING.address });
+      if (result.kind !== "confirm") throw new Error("no card");
+      assert.equal(result.letter.text, `Hi.\n\n-- \n${savedText}`);
+      return result.letter;
+    };
+    try {
+      const unchanged = await Effect.runPromise(tools.send(await write()));
+      assert.equal(calls.sent.pop()?.signature, cardSignature.id);
+      assert.equal(unchanged.signatureNote, undefined);
+      const waiting = await write();
+      cardSignature.text = "Dana Smith\nAcme";
+      const changed = await Effect.runPromise(tools.send(waiting));
+      const sent = calls.sent.pop();
+      assert.equal(sent?.signature, undefined);
+      assert.equal(sent?.text, waiting.text);
+      assert.match(changed.signatureNote ?? "", /signature changed/u);
+      return changed.signatureNote;
+    } finally {
+      cardSignature.text = savedText;
+      library.defaults = defaults;
+    }
+  });
+
   await step("draft saves in Drafts and shows no card", async () => {
     const result = await plan({ replyTo: orderId, text: "Draft answer.", draft: true });
     assert.equal(result.kind, "result");
