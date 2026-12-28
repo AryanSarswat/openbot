@@ -394,6 +394,8 @@ process.stdin.on("data", (chunk) => {
           if (turn.script.exitOn === "approval") process.exit(1);
           write({ method: "item/completed", params: { threadId: turn.threadId, turnId: turn.turnId, item: { type: "commandExecution", id: "command-" + message.id, command: "touch notes.txt", cwd: "/tmp", status: decision === "accept" ? "completed" : "declined", aggregatedOutput: "", exitCode: null } } });
         } else log({ method: "toolResult", result: message.result });
+        const opened = /waitId[^0-9a-f]+([0-9a-f-]{36})/.exec(JSON.stringify(message.result || ""));
+        if (opened) turn.calls = JSON.parse(JSON.stringify(turn.calls).replaceAll("$WAIT", opened[1]));
         callNext(turn);
       }
     }
@@ -8679,6 +8681,8 @@ try {
     "asks another agent",
     "sends the result itself",
     "comes after the run closed it",
+    "wakes a corrected wait",
+    "leaves the wait to a failed turn",
   ] as const)
     await check(`a teammate's event wait ends one time when the wake ${wake}`, async () => {
       const tag = wake.split(" ").at(-1);
@@ -8700,7 +8704,12 @@ try {
           expectsReply: false,
         },
       };
-      const work = plan({ steps: [], answer: "I wait.", calls: [wait, accepted] });
+      const corrected = [wait, { tool: "close_wait", arguments: { waitId: "$WAIT" } }, wait, accepted];
+      const work = plan({
+        steps: [],
+        answer: "I wait.",
+        calls: wake === "wakes a corrected wait" ? corrected : [wait, accepted],
+      });
       const asked = await send(
         lead.id,
         `Get the event build. ${plan({ steps: [], answer: "I asked.", calls: [message(worker.id, work)] })}`,
@@ -8734,6 +8743,8 @@ try {
           ],
         },
         "comes after the run closed it": { steps: [], answer: "Build 42 is good.", calls: closes },
+        "wakes a corrected wait": { steps: [], answer: "Build 42 is good.", calls: closes },
+        "leaves the wait to a failed turn": { steps: [], answer: "It still runs." },
         "sends the result itself": {
           steps: [],
           answer: "I sent it.",
@@ -8773,6 +8784,15 @@ try {
         await waitFor("the run to close the wait", () => current.service.listWaits(worker.id).waits.length === 0);
         await writeFile(release, "");
       }
+      if (wake === "leaves the wait to a failed turn") {
+        await waitFor("the wake", () => chatMessages(worker.id).some(({ text }) => text === "It still runs."));
+        await waitFor("the wake turn to end", () => queuesEnded(worker.id));
+        assert.equal(incoming().length, before, "The open wait sends nothing.");
+        await send(
+          worker.id,
+          `Private task. ${plan({ steps: [], answer: "Private words.", calls: closes, cutOff: "The model is broken." })}`,
+        );
+      }
       await waitFor("the result", () => incoming().length > before && !incoming()[before]?.text.includes("I accept"));
       await waitFor("the end of the wait", () => !current.mailbox.awaitsTeammate(lead.id, null, null));
       await waitFor("all turns to end", () => queuesEnded(lead.id, worker.id, helper.id));
@@ -8791,7 +8811,7 @@ try {
       const results = incoming()
         .slice(before)
         .map(({ text }) => text);
-      if (wake === "also answers a person") {
+      if (wake === "also answers a person" || wake === "leaves the wait to a failed turn") {
         assert.equal(results.length, 1, "The lead gets one note.");
         assert.match(results[0] ?? "", /^Status: partial\n/);
         assert.ok(!results.join().includes("Private words"), "The lead does not get the text for the person.");

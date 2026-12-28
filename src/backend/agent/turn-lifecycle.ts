@@ -6899,7 +6899,7 @@ export class TurnLifecycle {
               const redact = (text: string) => redactText(this.#hooks.redactMcp(text));
               const noResult = noResultNote(snapshot.messages, turnId, trace, subagents?.subagents, redact, null);
               yield* this.#relayHandedOnResults(agentId, turnId, deliveries, snapshot.messages, undefined, noResult);
-              continue;
+              if (delivery.sender.kind !== "agent" || !this.#mailbox.expectsReply(delivery.messageId)) continue;
             }
             const note = this.#answerFailedRequest(agentId, id, temporary, evidence, stoppedByUser, blocked);
             yield* this.relayHeldAnswers(id, note);
