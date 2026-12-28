@@ -931,6 +931,8 @@ export function createMarketplaceController(
       signInNeeded: signIns()[row.id]?.needsSignIn === true,
       signedIn: signIns()[row.id]?.signedIn ?? true,
       renamable: accountRenamable(app, row),
+      addedByUser: row.name !== app.server.name,
+      enabled: row.enabled,
     }));
     return {
       held: accounts.length > 0,
