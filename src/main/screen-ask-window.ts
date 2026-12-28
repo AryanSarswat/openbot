@@ -425,7 +425,6 @@ export class ScreenAskWindowController {
 
   openMode(target?: GlideTarget): void {
     if (target && target.serverId !== this.#workspace?.serverId) return;
-    if (target?.agentId && !this.#workspace?.agents.some((agent) => agent.id === target.agentId)) return;
     this.#open(undefined, true);
   }
 

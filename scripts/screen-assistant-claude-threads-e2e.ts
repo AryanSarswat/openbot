@@ -191,7 +191,7 @@ const check = (name: string, passed: boolean) => {
 
 let passed = false;
 try {
-  await Effect.runPromise(warm.prepareScreen(model, null));
+  await Effect.runPromise(warm.prepareScreen(model));
   await seen("start 1");
   check("Preparation starts a Claude process and sends no input.", !events().includes("use 1"));
   assert.deepEqual(JSON.parse(await step("REQUEST-first")), { mode: "done", reply: "REQUEST-first" });

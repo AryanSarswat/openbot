@@ -76,13 +76,13 @@ export async function selectedImage(
   return encodeSelection(crop);
 }
 
-export function sessionImage(image: ScreenAskImage, area: ScreenAskRect | null, marks: readonly ScreenMark[]) {
+export function sessionImage(image: ScreenAskImage, area: ScreenAskRect, marks: readonly ScreenMark[]) {
   const crop = document.createElement("canvas");
   try {
-    if (area && (image.width !== area.width || image.height !== area.height))
+    if (image.width !== area.width || image.height !== area.height)
       throw new Error(sourceText("error.agent.screenCaptureFailed"));
     drawFrame(crop, image);
-    if (area) paintMarks(context(crop), area, marks);
+    paintMarks(context(crop), area, marks);
     return encodeSelection(crop);
   } finally {
     image.bgra.fill(0);

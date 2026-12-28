@@ -365,9 +365,8 @@ export const prepareScreenThread = Effect.fnUntraced(function* (
   client: AgentClient,
   cwd: string,
   model: AgentModelOption,
-  outputSchema: DynamicRecord | null,
 ) {
-  const settings = yield* threadSettings(client, cwd, model, "screen", structuredSchema(client, outputSchema));
+  const settings = yield* threadSettings(client, cwd, model, "screen", null);
   return { id: yield* startToollessThread(client, settings), settings };
 });
 

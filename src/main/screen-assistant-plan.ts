@@ -211,19 +211,20 @@ function expandedMark(mark: unknown) {
 
 const LARGEST_RING = 128;
 
-function largeRing(mark: unknown, { width, height }: AssistantImageSize) {
+function largeRing(mark: unknown, { width, height }: AssistantImageSize, display: AssistantImageSize) {
   if (!isDynamicRecord(mark) || mark.kind !== "ring") return mark;
   const { size, x, y, ...ring } = mark;
   if (typeof size !== "number" || typeof x !== "number" || typeof y !== "number" || size <= LARGEST_RING) return mark;
   if (!holdsPoint({ x: 0, y: 0, width, height }, { x, y })) return mark;
-  const radius = size / 2;
+  const radiusX = ((size / 2) * width) / display.width;
+  const radiusY = ((size / 2) * height) / display.height;
   return {
     ...ring,
     kind: "ellipse",
-    x: Math.max(0, x - radius),
-    y: Math.max(0, y - radius),
-    x2: Math.min(width, x + radius),
-    y2: Math.min(height, y + radius),
+    x: Math.max(0, x - radiusX),
+    y: Math.max(0, y - radiusY),
+    x2: Math.min(width, x + radiusX),
+    y2: Math.min(height, y + radiusY),
   };
 }
 
@@ -398,7 +399,7 @@ function mapRegionPoint(value: unknown, size: AssistantImageSize, region: Inspec
   };
 }
 
-function normalizedPlan(data: unknown, size: AssistantImageSize, region?: InspectRegion) {
+function normalizedPlan(data: unknown, size: AssistantImageSize, display: AssistantImageSize, region?: InspectRegion) {
   const { width, height } = size;
   if (!isDynamicRecord(data)) return null;
   const normalize = (item: unknown) =>
@@ -424,7 +425,7 @@ function normalizedPlan(data: unknown, size: AssistantImageSize, region?: Inspec
   return withoutBadPresentation({
     ...rest,
     ...(replyPosition !== undefined ? { replyPosition: normalize(replyPosition) } : {}),
-    ...(marks ? { marks: marks.map((mark) => normalize(largeRing(expandedMark(mark), size))) } : {}),
+    ...(marks ? { marks: marks.map((mark) => normalize(largeRing(expandedMark(mark), size, display))) } : {}),
     ...(actions?.length ? { actions: actions.map(normalizeAction) } : {}),
     ...(edits && isValueArray(edits.items)
       ? {
@@ -499,7 +500,7 @@ export function assistantPlan(
     }
     data = { mode, actions, summary };
   }
-  const plan: AssistantPlan | null = Option.getOrNull(decodePlan(normalizedPlan(data, size, region)));
+  const plan: AssistantPlan | null = Option.getOrNull(decodePlan(normalizedPlan(data, size, display, region)));
   if (!plan) return null;
   if (plan.actions?.some((action) => action.kind === "inspect")) {
     const inspect = plan.actions[0];

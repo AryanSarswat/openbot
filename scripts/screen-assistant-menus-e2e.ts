@@ -168,8 +168,9 @@ async function checkRules() {
   checks.push("A button with the same name goes to the model.");
 
   appName = "1Password";
-  assert.equal((await say("Print")).reads, 0);
-  assert.deepEqual(pressed.slice(-1), ["File > Print…"]);
+  const secretApp = await say("Print");
+  assert.equal(secretApp.reads, 0);
+  assert.deepEqual(secretApp.pressed, []);
   appName = "Canvas";
   windowId++;
   checks.push("Glide does not read the menus of a password app.");

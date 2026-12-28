@@ -2334,6 +2334,7 @@ export class ScreenAssistant {
         BROWSER_CONTEXT_REQUEST.test(update ?? this.#request)
           ? yield* desktop.browserContext(target)
           : null;
+      const displayCount = !this.#lockedApp ? (options.displayCount?.() ?? 1) : 1;
       const current: AssistantContext = {
         request: this.#request,
         source: this.#source,
@@ -2356,7 +2357,7 @@ export class ScreenAssistant {
         canvas,
         ...(inspectRegion ? { zoomed: true } : {}),
         ...(this.#lockedApp ? { lockedApp: redactSecrets(this.#lockedApp.appName).slice(0, 64) } : {}),
-        ...(!this.#lockedApp && (options.displayCount?.() ?? 1) > 1 ? { displays: options.displayCount?.() } : {}),
+        ...(displayCount > 1 ? { displays: displayCount } : {}),
         ...(step > 0 && this.#lastActionEndedAt !== null
           ? { elapsedMs: Math.max(0, Math.round(performance.now() - this.#lastActionEndedAt)) }
           : {}),

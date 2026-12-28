@@ -293,7 +293,6 @@ export class WarmGenerations {
   readonly prepareScreen = Effect.fn("WarmGenerations.prepareScreen")(function* (
     this: WarmGenerations,
     model: AgentModelOption,
-    outputSchema: DynamicRecord | null,
   ) {
     const { provider } = model;
     if (!isScreenAssistantProvider(provider) || !this.#options.profileClients.hasSpare()) return;
@@ -316,7 +315,7 @@ export class WarmGenerations {
         const outdated = entry.prepared;
         entry.prepared = null;
         if (outdated) yield* entry.release(outdated.id);
-        entry.prepared = yield* prepareScreenThread(entry.client, entry.cwd, model, outputSchema);
+        entry.prepared = yield* prepareScreenThread(entry.client, entry.cwd, model);
       }),
     ).pipe(
       Effect.ensuring(

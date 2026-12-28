@@ -79,17 +79,10 @@ export function isGlidePreferences(value: unknown): value is GlidePreferences {
 
 export interface GlideTarget {
   serverId: string;
-  agentId?: string;
 }
 
 export function isGlideTarget(value: unknown): value is GlideTarget {
-  return (
-    isDynamicRecord(value) &&
-    isIdentifier(value.serverId) &&
-    (Object.hasOwn(value, "agentId")
-      ? Object.keys(value).length === 2 && isIdentifier(value.agentId)
-      : Object.keys(value).length === 1)
-  );
+  return isDynamicRecord(value) && Object.keys(value).length === 1 && isIdentifier(value.serverId);
 }
 
 export interface GlideWorkspace {

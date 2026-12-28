@@ -43,7 +43,7 @@ describe("screen selection bridge", () => {
     const reply = { text: "Good morning.", size: 20, color: "#ffffff" };
     const view = { title: "Guide", busy: true, model: "test", reply, confirmation: null, error: null, marks: [arrow] };
     expect(decodeScreenAssistantView(view)).toEqual(view);
-    const themed = { ...view, panelBottom: 92, reply: { ...reply, color: null } };
+    const themed = { ...view, reply: { ...reply, color: null } };
     expect(decodeScreenAssistantView(themed)).toEqual(themed);
     const panel = { x: 780, y: 40, width: 376, height: 64 };
     const workArea = { x: 0, y: 32, width: 1920, height: 990 };
@@ -101,11 +101,7 @@ describe("screen selection bridge", () => {
       { queued: 1, message: "extra" },
       { progress: null },
       { commands: [] },
-      { panelBottom: -1 },
-      { panelBottom: 40.2 },
-      { panelBottom: 65536 },
-      { panelBottom: "100px" },
-      { panelBottom: 80, commands: [] },
+      { panelBottom: 80 },
       { reply: { ...reply, avoid: undefined } },
       { reply: { ...reply, avoid: Array(65).fill(panel) } },
       { reply: { ...reply, avoid: [{ ...panel, width: 0 }] } },

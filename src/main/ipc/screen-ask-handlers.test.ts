@@ -411,9 +411,7 @@ describe("screen selection access", () => {
     const source = { ...workspace, shortcut: null };
     try {
       call("configure", frame(MAIN), source);
-      call("openMode", frame(MAIN), { ...target, agentId: "other" });
-      expect(controller.rendererId).toBeUndefined();
-      call("openMode", frame(MAIN), target);
+      call("openMode", frame(MAIN), { serverId: target.serverId });
       expect(await call("takeSnapshot", sender)).toEqual({
         mode: "quick",
         workspace: { serverId: source.serverId, serverName: source.serverName, glide: source.glide },
@@ -477,7 +475,7 @@ describe("screen selection access", () => {
       expect(await call("setIncludeScreen", sender, true)).toBe(true);
       await expect(Effect.runPromise(panel.capture())).rejects.toThrow();
       controller.close();
-      call("openMode", frame(MAIN), target);
+      call("openMode", frame(MAIN), { serverId: target.serverId });
       await call("takeSnapshot", sender);
       picker.show();
       await expect(call("captureSession", sender)).rejects.toThrow();
@@ -494,11 +492,11 @@ describe("screen selection access", () => {
     try {
       supported.mockReturnValue(false);
       expect(call("configure", frame(MAIN), source)).toMatchObject({ screenMode: "unavailable" });
-      call("openMode", frame(MAIN), target);
+      call("openMode", frame(MAIN), { serverId: target.serverId });
       expect(controller.rendererId).toBeUndefined();
       supported.mockReturnValue(true);
       call("configure", frame(MAIN), source);
-      call("openMode", frame(MAIN), target);
+      call("openMode", frame(MAIN), { serverId: target.serverId });
       expect(() => call("assistantCommand", sender, request)).toThrow();
       await call("takeSnapshot", sender);
       picker.show();
@@ -559,18 +557,18 @@ describe("screen selection access", () => {
 
   it("only permits the main window and dock to start selection or open the quick panel", () => {
     const { call, controller } = register();
+    const glideTarget = { serverId: target.serverId };
     for (const sender of [frame(MAIN, true), frame(DOCK, true), frame(PICKER), frame(OTHER)]) {
       expect(() => call("open", sender, target)).toThrow();
-      expect(() => call("openMode", sender, target)).toThrow();
+      expect(() => call("openMode", sender, glideTarget)).toThrow();
     }
     expect(() => call("open", frame(MAIN), { serverId: "local" })).toThrow();
-    for (const invalid of [{}, { serverId: "" }, { ...target, agentId: null }, { ...target, extra: true }])
+    for (const invalid of [{}, { serverId: "" }, target, { serverId: "local", extra: true }])
       expect(() => call("openMode", frame(MAIN), invalid)).toThrow();
     expect(controller.openMode).not.toHaveBeenCalled();
-    call("openMode", frame(MAIN), target);
-    call("openMode", frame(DOCK), target);
-    call("openMode", frame(MAIN), { serverId: "local" });
-    expect(controller.openMode.mock.calls).toEqual([[target], [target], [{ serverId: "local" }]]);
+    call("openMode", frame(MAIN), glideTarget);
+    call("openMode", frame(DOCK), glideTarget);
+    expect(controller.openMode.mock.calls).toEqual([[glideTarget], [glideTarget]]);
     expect(controller.open).not.toHaveBeenCalled();
     call("open", frame(MAIN), target);
     call("open", frame(DOCK), target);
@@ -584,7 +582,7 @@ describe("screen selection access", () => {
       call("configure", frame(MAIN), { ...workspace, shortcut: null, glide: next });
     try {
       configure(glide);
-      call("openMode", frame(MAIN), target);
+      call("openMode", frame(MAIN), { serverId: target.serverId });
       await call("takeSnapshot", sender);
       picker.show();
       expect(await call("setIncludeScreen", sender, true)).toBe(true);

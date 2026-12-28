@@ -4,7 +4,7 @@ import { clamp } from "@openbot/ui/utils";
 type Size = Pick<ScreenAskRect, "width" | "height">;
 type Point = Pick<ScreenAskRect, "x" | "y">;
 
-export type ReplyScene = Pick<ScreenAssistantView, "marks" | "replyLayout" | "panelBottom"> & {
+export type ReplyScene = Pick<ScreenAssistantView, "marks" | "replyLayout"> & {
   reply: NonNullable<ScreenAssistantView["reply"]>;
 };
 
@@ -78,7 +78,7 @@ function overlap(box: ScreenAskRect, item: ScreenAskRect, padding = gap) {
 
 export function replySpace(scene: ReplyScene, screen: Size) {
   const work = scene.replyLayout?.workArea ?? { x: 0, y: 0, ...screen };
-  const panel = scene.replyLayout?.panel ?? { x: 0, y: 0, width: screen.width, height: scene.panelBottom ?? 94 };
+  const panel = scene.replyLayout?.panel ?? { x: 0, y: 0, width: screen.width, height: 94 };
   const area = {
     x: work.x + margin,
     y: work.y + margin,

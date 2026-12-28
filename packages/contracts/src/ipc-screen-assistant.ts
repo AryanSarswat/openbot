@@ -64,7 +64,6 @@ export interface ScreenAssistantView {
   title: string;
   model: string;
   error: string | null;
-  panelBottom?: number;
   replyLayout?: { panel: ScreenAskRect; workArea: ScreenAskRect };
   queued?: number;
   reply: {
@@ -80,11 +79,9 @@ export interface ScreenAssistantView {
 
 export function isScreenAssistantView(value: unknown): value is ScreenAssistantView {
   if (!isDynamicRecord(value)) return false;
-  const hasPanel = Object.hasOwn(value, "panelBottom");
   const hasLayout = Object.hasOwn(value, "replyLayout");
   const hasQueue = Object.hasOwn(value, "queued");
-  if (Object.keys(value).length !== 7 + Number(hasPanel) + Number(hasQueue) + Number(hasLayout)) return false;
-  if (hasPanel && !integerInRange(value.panelBottom, 0, 65535)) return false;
+  if (Object.keys(value).length !== 7 + Number(hasQueue) + Number(hasLayout)) return false;
   const layout = value.replyLayout;
   if (
     hasLayout &&

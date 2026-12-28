@@ -373,10 +373,10 @@ try {
   const firstId = paused[0]?.id;
   assert.ok(firstId && paused[1]?.id === firstId && paused[2]?.id === firstId);
   checks.push("A pause and resumed speech update the same ID before transcription.");
-  await frame.waitForFunction(() => document.documentElement.dataset.modelWakes === "0");
-  checks.push("The start of speech wakes the local dictation model before the transcription.");
   const second = await speak();
   const queued = await wait("transcribe", second);
+  await frame.waitForFunction(() => document.documentElement.dataset.modelWakes === "1");
+  checks.push("The start of speech wakes the local dictation model before the transcription.");
   assert.deepEqual(besidesRecorded(queued), ["start", "end", "transcribe"]);
   const secondId = queued[0]?.id;
   assert.ok(secondId && secondId > firstId && queued[1]?.id === secondId);

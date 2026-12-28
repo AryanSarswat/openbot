@@ -3096,7 +3096,6 @@ try {
   checked("The model can click one of two buttons with the same name. Glide presses the button at that position.");
   controls = [{ name: "Atlas" }];
   const pressed = received.length;
-  controls = [{ name: "Atlas" }];
   const releaseButton = await hold("Click Atlas.", atlas);
   assert.deepEqual(previews.at(-1), { x: 600, y: 531.25 });
   assert.equal(received.length, pressed);
@@ -4051,10 +4050,10 @@ try {
   const enlarged = ringed.marks.find(({ id }) => id === "wide");
   assert.deepEqual(enlarged && [enlarged.kind, enlarged.x, enlarged.y, enlarged.x2, enlarged.y2, enlarged.size], [
     "ellipse",
-    680,
-    437.5,
-    920,
-    812.5,
+    725,
+    507.813,
+    875,
+    742.188,
     undefined,
   ]);
   await turn("What is the time?", { mode: "done", reply: "Noon.", remove: ["wide"] });

@@ -166,7 +166,7 @@ async function heldSetup() {
   const waiting = Promise.withResolvers<CodexAppServerClient>();
   holdNextSetup = waiting;
   const pending = new AbortController();
-  const setup = Effect.runPromise(warm.prepareScreen(model, null), { signal: pending.signal });
+  const setup = Effect.runPromise(warm.prepareScreen(model), { signal: pending.signal });
   const client = await Promise.race([waiting.promise, setup.then(() => assert.fail("Expected preparation to wait."))]);
   return { client, setup, pending };
 }
@@ -243,9 +243,9 @@ try {
     "Automatic uses Sonnet 5.6 with low effort when Claude is available and lists it. If not, it uses GPT-6.1 Terra from Codex by the same rule.",
   );
   await Effect.runPromise(
-    Effect.all([warm.prepareScreen(fast, null), warm.prepareScreen(fast, null)], { concurrency: "unbounded" }),
+    Effect.all([warm.prepareScreen(fast), warm.prepareScreen(fast)], { concurrency: "unbounded" }),
   );
-  await Effect.runPromise(warm.prepareScreen(fast, null));
+  await Effect.runPromise(warm.prepareScreen(fast));
   assert.deepEqual(events, ["open 1"]);
   assert.deepEqual(speeds, []);
   assert.deepEqual(await step("first", "screen", fast), ["use 1", "spare 2", "close 1"]);
@@ -291,13 +291,13 @@ try {
     "Shutdown leaves no active test client.",
     clients.every((c) => !c.running),
   );
-  await Effect.runPromise(warm.prepareScreen(fast, null));
+  await Effect.runPromise(warm.prepareScreen(fast));
   assert.deepEqual(await step("standard", "screen", standard), ["close 1", "open 2", "use 2", "spare 3", "close 2"]);
   assert.equal(speeds.at(-1), "standard");
   assert.deepEqual(await step("fast again", "screen", fast), ["close 3", "open 4", "use 4", "spare 5", "close 4"]);
   assert.equal(speeds.at(-1), "priority");
   checks.push("After restart, Standard discards a prepared Fast thread. Fast discards a Standard thread.");
-  await Effect.runPromise(warm.prepareScreen(standard, null));
+  await Effect.runPromise(warm.prepareScreen(standard));
   assert.deepEqual(events.slice(-2), ["close 5", "open 6"]);
   assert.deepEqual(await step("prepared standard", "screen", standard), ["use 6", "spare 7", "close 6"]);
   assert.equal(speeds.at(-1), "standard");
@@ -307,7 +307,7 @@ try {
   assert.equal(speeds.at(-1), "standard");
   checks.push("A model without Fast uses Standard.");
   const count = clients.length;
-  await Effect.runPromise(warm.prepareScreen({ ...model, provider: "claude" }, null));
+  await Effect.runPromise(warm.prepareScreen({ ...model, provider: "claude" }));
   assert.equal(clients.length, count);
   checks.push("Claude does not start a Codex client.");
   await Effect.runPromise(warm.dispose());
@@ -322,11 +322,11 @@ try {
   check("Late events from a closed thread during setup cannot change a preview or answer.", previews.length === 0);
   await step("release failure");
   check("If a thread cannot close, the answer arrives and the client stops.", !joined.client.running);
-  await Effect.runPromise(warm.prepareScreen(fast, null));
+  await Effect.runPromise(warm.prepareScreen(fast));
   const lost = clients.at(-1);
   assert.ok(lost?.running);
   await Effect.runPromise(lost.stop());
-  await Effect.runPromise(warm.prepareScreen(fast, null));
+  await Effect.runPromise(warm.prepareScreen(fast));
   assert.deepEqual(await step("after idle exit"), ["use 1", "spare 2", "close 1"]);
   check("A new preparation replaces a client that exited while idle.", clients.at(-1) !== lost);
   await Effect.runPromise(warm.dispose());
@@ -396,7 +396,7 @@ try {
     "Stop interrupts preparation and closes the temporary client.",
     clients.every((c) => !c.running),
   );
-  await Effect.runPromise(warm.prepareScreen(fast, null));
+  await Effect.runPromise(warm.prepareScreen(fast));
   assert.deepEqual(await step("after setup cancellation"), ["use 1", "spare 2", "close 1"]);
   checks.push("A later request can use a new prepared thread after a cancelled start.");
   await Effect.runPromise(warm.dispose());
