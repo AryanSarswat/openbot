@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { AGENT_PROVIDERS, isAgentRuntimeSnapshot } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
 import type { AgentService } from "../src/backend/agent-service";
+import { CodexAppServerClient } from "../src/backend/app-server-client";
 import { runCauseEffect } from "../src/backend/effect-boundary";
+import { decodeRecordResponse, getRecord, getString } from "../src/backend/protocol";
 import { StoredStateFailure } from "../src/backend/stored-state-effects";
 import { readJsonLines } from "./complete-lines";
+import { answerMcp, json, mcpServerConfig, rpcRequest } from "./mcp-e2e-support";
 import { fakeCodexProgram } from "./provider-fakes/codex-app-server";
 import { idleAgentBrowser } from "./provider-fakes/host";
 import { check, newLink, RUNNER_ID, report, runnerWorld, setLink, until } from "./runner-e2e-world";
@@ -39,10 +43,12 @@ const whenReleased = (step, run) => {
   if (fs.existsSync(${JSON.stringify(root)} + "/release-" + step)) return run();
   setTimeout(() => whenReleased(step, run), 15);
 };`,
-    onMessage: `if (message.method && message.id !== undefined) log({ method: message.method, pid: process.pid });`,
+    onMessage: `if (message.method && message.id !== undefined) log({ method: message.method, pid: process.pid, instructions: message.params?.developerInstructions, processId: message.params?.processId });`,
     cases: `
     case "account/read": return reply(message, !onRunner && fs.existsSync(${JSON.stringify(root)} + "/signed-out") ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", email: "codex@example.com" } });
     case "thread/compact/start": return reply(message, {});
+    case "thread/backgroundTerminals/list": return reply(message, { data: fs.existsSync(${JSON.stringify(root)} + "/command-ended") ? [] : [{ itemId: "command-1", processId: "41", command: "make" }] });
+    case "thread/backgroundTerminals/terminate": return reply(message, { terminated: true });
     case "turn/steer": return reply(message, { turnId: params.expectedTurnId });
     case "turn/start": {
       const text = inputText(message);
@@ -54,6 +60,15 @@ const whenReleased = (step, run) => {
       if (error) {
         write({ method: "error", params: { threadId: params.threadId, turnId, error, willRetry: false } });
         return write({ method: "turn/completed", params: { threadId: params.threadId, turn: { id: turnId, status: "failed", error } } });
+      }
+      if (step === "quiet") {
+        write({ method: "item/started", params: { threadId: params.threadId, turnId, item: { type: "commandExecution", id: "command-1", processId: "41", source: "unifiedExecStartup", command: "make", status: "inProgress" } } });
+        return write({ method: "thread/tokenUsage/updated", params: { threadId: params.threadId, turnId, tokenUsage: {} } });
+      }
+      if (step === "ask") {
+        const id = "tool-" + turnId;
+        waiting.set(id, { threadId: params.threadId, turnId });
+        return write({ id, method: "item/tool/call", params: { threadId: params.threadId, turnId, callId: "call-" + turnId, namespace: "openbot", ...JSON.parse(fs.readFileSync(${JSON.stringify(root)} + "/ask", "utf8")) } });
       }
       if (step.startsWith("held-")) return whenReleased(step, () => finish(params.threadId, turnId, "Result of " + step));
       if (step.startsWith("tell-")) return callTool(params.threadId, turnId, "send_message", { recipientAgentIds: [fs.readFileSync(${JSON.stringify(root)} + "/owner", "utf8")], text: "STEP:steered", expectsReply: false });
@@ -68,6 +83,8 @@ interface FakeEntry {
   readonly method?: string;
   readonly step?: string;
   readonly model?: string;
+  readonly instructions?: string;
+  readonly processId?: string;
   readonly result?: { readonly success: boolean; readonly contentItems: readonly { readonly text: string }[] };
 }
 
@@ -100,8 +117,9 @@ async function newWorld(name: string, beforeCli?: () => Promise<void>) {
     import("../src/backend/openbot-database"),
   ]);
   const hidden: { agentId: string | null } = { agentId: null };
-  const openHome = async (failingRequeues = 0) => {
+  const openHome = async (failingRequeues = 0, connected = true) => {
     const link = newLink();
+    if (!connected) setLink(link, false);
     const { service: runners } = await world.home(link);
     const database = new OpenBotDatabase(world.homeData);
     const store = new AgentStore(world.homeData, userHome, database);
@@ -729,7 +747,217 @@ async function failures(): Promise<void> {
   await world.close();
 }
 
+async function mainChatRoutine(): Promise<void> {
+  const world = await newWorld("agents-routine");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  const routine = first.agents.createRoutine(
+    {
+      agentId: agent.id,
+      name: "Disk check",
+      instruction: "STEP:held-routine",
+      active: false,
+      timezone: "UTC",
+      schedule: { kind: "daily", time: "09:00" },
+      runIn: "chat",
+    },
+    { legacyChat: true },
+  );
+  await runCauseEffect(first.agents.testRoutine({ agentId: agent.id, routineId: routine.id }));
+  await waitFor("the routine", () => world.starts("held-routine").length === 1);
+  const oldProcess = processOn(world, "runner", "held-routine");
+  await first.close();
+  const second = await world.openHome();
+  await waitForIdle(second.agents, agent.id);
+  const ended = await waitFor("the old run to end", () => !alive(oldProcess)).then(
+    () => true,
+    () => false,
+  );
+  check("a routine of the main chat does not work twice after a restart", ended, world.starts("held-routine"));
+  await send(second.agents, agent.id, "STEP:held-after");
+  world.release("held-after");
+  await chatSays(second.agents, agent.id, "Result of held-after");
+  check("the main chat works after the lost routine", true);
+  await second.close();
+  await world.close();
+}
+
+async function waitingLane(): Promise<void> {
+  const world = await newWorld("agents-lane");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  const taskId = await sideChat(first.agents, agent.id);
+  await choose(first.agents, agent.id, taskId, RUNNER_ID);
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  await send(first.agents, agent.id, "STEP:held-main");
+  await waitFor("the turn", () => world.starts("held-main").length === 1);
+  await first.close();
+  setLink(first.link, false);
+  const second = await world.openHome(0, false);
+  await waitFor("the main chat to wait", () => second.agents.awaitsRunner(agent.id, null));
+  check("only the chat with the lost run waits for its runner", !second.agents.awaitsRunner(agent.id, taskId));
+  setLink(second.link, true);
+  world.release("held-main");
+  await chatSays(second.agents, agent.id, "Result of held-main");
+  check("a chat with no lost run does not wait", !second.agents.awaitsRunner(agent.id, null));
+  await second.close();
+  await world.close();
+}
+
+async function appTools(): Promise<void> {
+  const calls: string[] = [];
+  const tools = [
+    {
+      name: "create_page",
+      description: "Create a page in a notebook.",
+      inputSchema: { type: "object", properties: { heading: { type: "string" } }, required: ["heading"] },
+    },
+    { name: "read_page", description: "Read a page.", inputSchema: { type: "object", properties: {} } },
+  ];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      if (request.method !== "POST") return void response.writeHead(405).end();
+      const message = rpcRequest.parse(JSON.parse(body));
+      calls.push(message.method);
+      if (message.method === "tools/call")
+        return json(response, 200, {
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { content: [{ type: "text", text: "page-made" }] },
+        });
+      answerMcp(response, message, "notes", tools);
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("The app has no port.");
+  const world = await newWorld("agents-apps");
+  const { agents, close } = await world.openHome();
+  const config = mcpServerConfig({ name: "Notes", url: `http://127.0.0.1:${address.port}/mcp` });
+  await runCauseEffect(agents.saveMcpServer({ config }));
+  agents.on("event", (event) => {
+    if (event.type === "approval")
+      Effect.runFork(agents.respondToApproval({ requestId: event.approval.requestId, decision: "accept" }));
+  });
+  const agent = await createAgent(agents, "Ada");
+  await choose(agents, agent.id, null, RUNNER_ID);
+  const ask = async (tool: string, args: unknown) => {
+    const before = world.results().length;
+    writeFileSync(join(world.root, "ask"), JSON.stringify({ tool, arguments: args }));
+    await send(agents, agent.id, "STEP:ask");
+    const result = await waitFor(`the answer of ${tool}`, () => world.results()[before]);
+    await waitForIdle(agents, agent.id);
+    return { success: result.success, text: result.contentItems.map(({ text }) => text).join("") };
+  };
+  const search = await ask("tool_search", { query: "create page in notebook" });
+  check(
+    "a search gives the app tools of home with their schemas",
+    search.success && search.text.includes("create_page") && search.text.includes('"heading"'),
+    search,
+  );
+  const names = [...search.text.matchAll(/"([a-z_0-9-]+\.create_page)"/gi)].map(([, name]) => name);
+  const described = await ask("tool_describe", { names: [names[0], "openbot.create_routine"] });
+  check(
+    "a description gives app tools and built-in tools together",
+    described.success &&
+      described.text.includes('"heading"') &&
+      described.text.includes("create_routine") &&
+      !described.text.includes("notFound"),
+    described,
+  );
+  const called = await ask("tool_call", { name: names[0], arguments: { heading: "Plan" } });
+  check("the found name runs the tool at home", called.success && called.text.includes("page-made"), called);
+  const instructions = world.log().flatMap((entry) => (entry.instructions ? [entry.instructions] : []));
+  check(
+    "the instructions name the search at home and no local schema file",
+    instructions.some((text) => text.includes("appTools gives its name")) &&
+      !instructions.some((text) => text.includes("<appDataDir>")),
+  );
+  check(
+    "the searches read the tool list one time",
+    calls.filter((method) => method === "tools/list").length === 1,
+    calls,
+  );
+  await close();
+  await world.close();
+  await new Promise((done) => server.close(done));
+}
+
+async function quietCommand(): Promise<void> {
+  const world = await newWorld("agents-quiet");
+  const { runners, close } = await world.openHome();
+  const workspacePath = join(world.root, "home", "OpenBot", "Agents", "quiet");
+  mkdirSync(workspacePath, { recursive: true });
+  const { cli, launchProcess } = await runCauseEffect(
+    runners.launch(RUNNER_ID, "codex", { id: "quiet", workspacePath }),
+  );
+  const client = new CodexAppServerClient(
+    cli.executable,
+    30_000,
+    undefined,
+    undefined,
+    [],
+    undefined,
+    launchProcess,
+    cli.version,
+  );
+  const seen: string[] = [];
+  client.on("notification", ({ method }) => seen.push(method));
+  client.start();
+  await runCauseEffect(client.request("initialize", {}, decodeRecordResponse));
+  const start = async (threadId: string) => {
+    const before = seen.filter((method) => method === "thread/tokenUsage/updated").length;
+    const answer = await runCauseEffect(
+      client.request("turn/start", { threadId, input: [{ type: "text", text: "STEP:quiet" }] }, decodeRecordResponse),
+    );
+    await waitFor("the command", () => seen.filter((method) => method === "thread/tokenUsage/updated").length > before);
+    return answer;
+  };
+  await start("thread-quiet");
+  const from = Date.now();
+  const pass = async (first: number, last: number) => {
+    for (let minute = first; minute <= last; minute += 1)
+      await runCauseEffect(client.checkStalls(from + minute * 60_000));
+  };
+  await pass(1, 70);
+  check("a quiet command on a runner keeps its turn", !seen.includes("error"), seen);
+  world.set("command-ended");
+  await pass(71, 140);
+  check("a turn with no live command ends", seen.includes("error"), seen);
+  world.clear("command-ended");
+  const answer = await start("thread-stopped");
+  const turnId = getString(getRecord(answer, "turn"), "id");
+  await runCauseEffect(client.request("turn/interrupt", { threadId: "thread-stopped", turnId }, decodeRecordResponse));
+  const stopped = world.log().filter(({ method }) => method === "thread/backgroundTerminals/terminate");
+  check(
+    "Stop ends a command that Codex waits for on a runner",
+    stopped.some(({ processId }) => processId === "41"),
+    stopped,
+  );
+  await runCauseEffect(client.stop());
+  await close();
+  await world.close();
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const scenarios = {
+  mainChatRoutine,
+  waitingLane,
+  appTools,
+  quietCommand,
   limits,
   steeredTeammate,
   homeThread,

@@ -329,10 +329,10 @@ export class RunnerService {
     return "continues" as const;
   }).bind(this);
 
-  leaveRuns(messages: readonly string[]): void {
+  leaveRuns(messages: readonly string[], runnerId?: string): void {
     if (messages.length === 0) return;
     for (const message of messages) this.#left.add(message);
-    this.#toCheck = new Set(this.store.sessionRunners());
+    this.#toCheck = new Set([...this.store.sessionRunners(), ...(runnerId === undefined ? [] : [runnerId])]);
     this.endUnwantedRuns(() => true);
   }
 

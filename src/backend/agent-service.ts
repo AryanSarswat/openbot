@@ -2549,6 +2549,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               },
               runContinues: (deliveryIds: readonly string[], steeredIds: ReadonlySet<string>) =>
                 runners.continueRun(deliveryIds, steeredIds),
+              runLeft: (agent: AgentSummary, deliveryIds: readonly string[]) =>
+                runners.leaveRuns(deliveryIds, agent.runnerId),
               startedOnRunner: (agent: AgentSummary, threadId: string) => {
                 const session = store.database.activeProviderSession(threadId, agent.provider);
                 return session !== null && runners.store.sessionRunner(session.externalSessionId) !== null;
@@ -10045,8 +10047,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     });
   }
 
-  awaitsRunner(agentId: string): boolean {
-    return this.#boot.lanesAwaitingRunner().some((lane) => lane.agentId === agentId);
+  awaitsRunner(agentId: string, taskId: string | null): boolean {
+    return this.#boot.lanesAwaitingRunner().some((lane) => lane.agentId === agentId && lane.laneId === taskId);
   }
 
   readonly #watchRunnerRuns = Effect.fn("AgentService.watchRunnerRuns")(function* (this: AgentService) {

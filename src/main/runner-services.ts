@@ -137,7 +137,7 @@ export function createRunnerChoices({ runners, agents }: RunnerChoicesOptions): 
     const threadId = agents.runnerThreadId(agentId, taskId);
     const runnerId = runners.store.runnerFor(agentId, threadId);
     const sync = runnerId === null ? null : runners.syncOf(agentId, runnerId);
-    const waits = runnerId !== null && (runners.linkLost(runnerId) || agents.awaitsRunner(agentId));
+    const waits = runnerId !== null && (runners.linkLost(runnerId) || agents.awaitsRunner(agentId, taskId));
     const name = runnerId === null ? null : runners.name(runnerId);
     return {
       agentRunnerId: runners.store.agentRunner(agentId),

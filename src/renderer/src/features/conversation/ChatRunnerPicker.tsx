@@ -34,6 +34,7 @@ export function ChatRunnerPicker(props: {
   const serverId = createMemo(() => props.serverId);
   const agentId = createMemo(() => props.agent.id);
   const taskId = createMemo(() => props.taskId);
+  let refresh = (): void => undefined;
   const chat = () => ({ calls: calls(), serverId: serverId(), agentId: agentId(), taskId: taskId() });
 
   createEffect(chat, ({ calls, serverId, agentId, taskId }) => {
@@ -56,9 +57,12 @@ export function ChatRunnerPicker(props: {
         () => undefined,
       );
     };
+    refresh = () => {
+      read();
+      list();
+    };
     setState(null);
-    read();
-    list();
+    refresh();
     const stop = calls.onChanged(() => {
       read();
       listTimer ??= window.setTimeout(() => {
@@ -77,6 +81,7 @@ export function ChatRunnerPicker(props: {
           }, REMOTE_STATE_POLL_MS);
     return () => {
       current = false;
+      refresh = () => undefined;
       window.clearInterval(poll);
       window.clearTimeout(listTimer);
       stop();
@@ -107,22 +112,7 @@ export function ChatRunnerPicker(props: {
           agentName={props.agent.name}
           state={current()}
           runners={runners()}
-          onOpen={() => {
-            const asked = chat();
-            asked.calls.list(asked.serverId).then(
-              (next) => {
-                if (asked.serverId === serverId() && asked.calls === calls()) setRunners(next);
-              },
-              () => undefined,
-            );
-            asked.calls.readChat({ agentId: asked.agentId, taskId: asked.taskId }, asked.serverId).then(
-              (next) => {
-                if (asked.serverId === serverId() && asked.agentId === agentId() && asked.taskId === taskId())
-                  setState(next);
-              },
-              () => undefined,
-            );
-          }}
+          onOpen={() => refresh()}
           onChoose={(runnerId) => {
             const follows = runnerId === (current().agentRunnerId ?? HOME_COMPUTER);
             choose("chat", follows ? null : runnerId);

@@ -121,6 +121,7 @@ export interface BootRecoveryHooks {
     deliveryIds: readonly string[],
   ): Effect.Effect<RunOutlook, { readonly cause: unknown }>;
   runContinues?(deliveryIds: readonly string[], steeredIds: ReadonlySet<string>): void;
+  runLeft?(agent: AgentSummary, deliveryIds: readonly string[]): void;
   startedOnRunner?(agent: AgentSummary, threadId: string): boolean;
   questionsClosed(agentId: string, threadId: string, titles: readonly string[]): void;
 }
@@ -438,10 +439,15 @@ export class BootRecovery {
     const outlook = this.#hooks.runOutlook;
     if (!outlook || this.#lostToProviderExit.has(delivery.id) || this.#isChannelWork(delivery)) return "none" as const;
     const saved = this.#store.list().find((candidate) => candidate.id === delivery.recipientAgentId);
-    const threadId = this.#hooks.deliveryThreadId(delivery.id) ?? saved?.threadId;
+    const ownThreadId = this.#hooks.deliveryThreadId(delivery.id);
+    const threadId = ownThreadId ?? saved?.threadId;
     if (!saved || !threadId) return "none" as const;
     const agent = this.#hooks.threadAgent(saved, threadId);
     const ids = this.#runDeliveries(delivery, batchIds);
+    if (delivery.sender.kind === "routine" && ownThreadId === null) {
+      this.#hooks.runLeft?.(agent, ids);
+      return "none" as const;
+    }
     const others = ids.filter((id) => id !== delivery.id && this.#orphanedDeliveryIds.delete(id));
     for (const id of others) this.#recoveringDeliveryIds.add(id);
     return yield* this.#followWholeRun(delivery, agent, ids, outlook(agent, threadId, ids)).pipe(

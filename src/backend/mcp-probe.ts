@@ -150,6 +150,41 @@ export const callMcpServerTool = Effect.fnUntraced(function* (
   oauth?: Pick<McpOAuthAuthority, "accessToken">,
   kept?: McpToolSessionOwner,
 ): Effect.fn.Return<McpToolCallOutcome, McpShapeFailed> {
+  return yield* askMcpServer(config, (client) => callToolOnClient(client, name, args), tools, oauth, kept);
+});
+
+export interface ListedMcpTool {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: unknown;
+}
+
+export const listMcpServerTools = Effect.fnUntraced(function* (
+  config: McpServerConfig,
+  tools: McpToolRuntimes,
+  oauth?: Pick<McpOAuthAuthority, "accessToken">,
+  kept?: McpToolSessionOwner,
+): Effect.fn.Return<McpAnswer<readonly ListedMcpTool[]>, McpShapeFailed> {
+  const timeoutMs = probeTimeoutMs(config);
+  const list = (client: Client) =>
+    listToolsOnClient(client).pipe(
+      Effect.timeoutOrElse({
+        duration: timeoutMs,
+        orElse: () => Effect.fail(new McpProbeFailure({ cause: new McpTimeout(timeoutMs) })),
+      }),
+    );
+  return yield* askMcpServer(config, list, tools, oauth, kept);
+});
+
+type AskMcpClient<Answer> = (client: Client) => Effect.Effect<Answer, McpProbeFailure>;
+
+const askMcpServer = Effect.fnUntraced(function* <Answer>(
+  config: McpServerConfig,
+  ask: AskMcpClient<Answer>,
+  tools: McpToolRuntimes,
+  oauth?: Pick<McpOAuthAuthority, "accessToken">,
+  kept?: McpToolSessionOwner,
+): Effect.fn.Return<McpAnswer<Answer>, McpShapeFailed> {
   const server = yield* usableMcpServer(
     config,
     tools,
@@ -161,7 +196,7 @@ export const callMcpServerTool = Effect.fnUntraced(function* (
       : undefined,
   );
   if (server.error !== undefined) return { error: boundedError(server.error) };
-  if (kept && server.config.transport === "http") return yield* kept.sessions.call(kept.owner, server, name, args);
+  if (kept && server.config.transport === "http") return yield* kept.sessions.ask(kept.owner, server, ask);
   const timeoutMs = probeTimeoutMs(config);
   const seen: { challenge: McpChallenge | null } = { challenge: null };
   const called = yield* Effect.result(
@@ -175,8 +210,7 @@ export const callMcpServerTool = Effect.fnUntraced(function* (
         }),
         catch: (cause) => new McpProbeFailure({ cause }),
       }),
-      ({ client, transport }) =>
-        connectToolClient(client, transport, timeoutMs).pipe(Effect.andThen(callToolOnClient(client, name, args))),
+      ({ client, transport }) => connectToolClient(client, transport, timeoutMs).pipe(Effect.andThen(ask(client))),
       ({ client, transport }) => closeQuietlyEffect(client, transport),
     ),
   );
@@ -184,9 +218,16 @@ export const callMcpServerTool = Effect.fnUntraced(function* (
   return toolCallFailure(called.failure.cause, server, seen.challenge);
 });
 
-export type McpToolCallOutcome =
-  | { result: McpToolCallResult }
-  | { error: string; refusedScope?: string | null; status?: number; answered?: true; asksApproval?: true };
+interface McpCallFailure {
+  error: string;
+  refusedScope?: string | null;
+  status?: number;
+  answered?: true;
+  asksApproval?: true;
+}
+
+export type McpAnswer<Answer> = { result: Answer } | McpCallFailure;
+export type McpToolCallOutcome = McpAnswer<McpToolCallResult>;
 
 function connectToolClient(client: Client, transport: Transport, timeoutMs: number) {
   return probeIo((signal) => client.connect(transport, { signal })).pipe(
@@ -203,11 +244,25 @@ function callToolOnClient(client: Client, name: string, args: McpToolArguments) 
   );
 }
 
-function toolCallFailure(
-  cause: unknown,
-  server: ResolvedMcpServer,
-  challenge: McpChallenge | null,
-): Exclude<McpToolCallOutcome, { result: McpToolCallResult }> {
+const listToolsOnClient = Effect.fnUntraced(function* (client: Client) {
+  const tools: ListedMcpTool[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const params = cursor === undefined ? {} : { cursor };
+    const page = yield* probeIo((signal) =>
+      client.request({ method: "tools/list", params }, LISTED_TOOLS_PAGE, { signal }),
+    ).pipe(Effect.mapError(unreadableToolList));
+    for (const { name, description, inputSchema } of page.tools)
+      tools.push({ name, description: description ?? "", inputSchema: inputSchema ?? { type: "object" } });
+    cursor = page.nextCursor;
+    if (tools.length >= INPUT_LIMITS.mcpToolCount || cursor === undefined || seen.has(cursor))
+      return tools.slice(0, INPUT_LIMITS.mcpToolCount);
+    seen.add(cursor);
+  }
+});
+
+function toolCallFailure(cause: unknown, server: ResolvedMcpServer, challenge: McpChallenge | null): McpCallFailure {
   const described = describeMcpError(cause, server.config);
   const error = boundedError(redactMcpValues(described, probeSecrets(server, null)));
   const scope = challenge?.scope;
@@ -273,17 +328,16 @@ export class McpToolSessions {
   readonly #scope = Scope.makeUnsafe();
   #sweeping = false;
 
-  readonly call = Effect.fnUntraced(function* (
+  readonly ask = Effect.fnUntraced(function* <Answer>(
     this: McpToolSessions,
     owner: string,
     server: ResolvedMcpServer,
-    name: string,
-    args: McpToolArguments,
-  ): Effect.fn.Return<McpToolCallOutcome> {
+    ask: AskMcpClient<Answer>,
+  ): Effect.fn.Return<McpAnswer<Answer>> {
     const key = `${owner}\u0000${server.config.id}`;
-    const first = yield* this.#callOnce(key, server, name, args);
+    const first = yield* this.#askOnce(key, server, ask);
     if (!first.expired) return first.outcome;
-    return (yield* this.#callOnce(key, server, name, args)).outcome;
+    return (yield* this.#askOnce(key, server, ask)).outcome;
   });
 
   readonly release = Effect.fnUntraced(function* (this: McpToolSessions, owner: string) {
@@ -295,13 +349,12 @@ export class McpToolSessions {
     yield* Scope.close(this.#scope, Exit.void);
   });
 
-  readonly #callOnce = Effect.fnUntraced(function* (
+  readonly #askOnce = Effect.fnUntraced(function* <Answer>(
     this: McpToolSessions,
     key: string,
     server: ResolvedMcpServer,
-    name: string,
-    args: McpToolArguments,
-  ) {
+    ask: AskMcpClient<Answer>,
+  ): Effect.fn.Return<{ expired: boolean; outcome: McpAnswer<Answer> }> {
     const opened = yield* Effect.result(
       Effect.acquireUseRelease(
         this.#open(key, server),
@@ -314,7 +367,7 @@ export class McpToolSessions {
                   session.connected = true;
                 }),
               ),
-              Effect.andThen(callToolOnClient(session.client, name, args)),
+              Effect.andThen(ask(session.client)),
             ),
           ).pipe(Effect.map((called) => ({ session, reused, called })));
         },

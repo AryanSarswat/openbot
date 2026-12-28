@@ -3,6 +3,7 @@ import {
   decodeChooseRunner,
   decodeRunnerChat,
   decodeRunnerSharing,
+  RUNNER_CHOICES_CODECS,
   RUNNER_CHOICES_ROUTES,
   RUNNER_SHARING_ROUTES,
 } from "@openbot/contracts/team-protocol/runner-choices-v1";
@@ -27,17 +28,12 @@ interface RunnerChoiceRoutes {
   sharing: TeamApiRunnerSharing | undefined;
 }
 
-const PATHS: ReadonlySet<string> = new Set([
-  ...Object.values(RUNNER_CHOICES_ROUTES),
-  ...Object.values(RUNNER_SHARING_ROUTES),
-]);
-
 export async function routeRunnerChoices(
   context: TeamApiRequestContext,
   { choices, sharing }: RunnerChoiceRoutes,
 ): Promise<RouteOutcome> {
   const { method, url, request, json, member, agentLevel } = context;
-  if (method !== "POST" || !PATHS.has(url.pathname)) return "unmatched";
+  if (method !== "POST" || !RUNNER_CHOICES_CODECS.has(url.pathname)) return "unmatched";
   const invalid = sourceText("error.team.requestFailed");
   const body = await readJson(request);
   if (sharing && url.pathname === RUNNER_SHARING_ROUTES.read) {

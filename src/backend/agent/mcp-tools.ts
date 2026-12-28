@@ -21,7 +21,7 @@ import { Effect } from "effect";
 import { z } from "zod";
 import type { AgentClient } from "../agent-client";
 import type { McpSignInAddressOutcome, McpSignInOffer } from "../mcp-oauth-provider";
-import type { McpProbeOutcome, McpToolArguments, McpToolCallResult } from "../mcp-probe";
+import type { ListedMcpTool, McpProbeOutcome, McpToolArguments, McpToolCallResult } from "../mcp-probe";
 import { providerMcpServerName } from "../mcp-provider-shapes";
 import { redactMcpSecrets } from "../mcp-redaction";
 import type { DynamicToolResult } from "../protocol";
@@ -190,6 +190,10 @@ export interface AgentMcpServers {
     owner?: string,
     startedAt?: number,
   ): Effect.Effect<{ result: McpToolCallResult } | { error: string }, ToolOperationFailed>;
+  listTools(
+    config: McpServerConfig,
+    owner: string,
+  ): Effect.Effect<{ result: readonly ListedMcpTool[] } | { error: string }, ToolOperationFailed>;
 }
 
 export function mcpToolCallFallback(client: AgentClient, model: string | undefined): boolean {
@@ -308,6 +312,7 @@ export function mcpServersFromGateway(
       prepared(config).pipe(
         Effect.andThen(gateway.callTool(config, name, args, agentId, owner, startedAt).pipe(toToolFailure)),
       ),
+    listTools: (config, owner) => prepared(config).pipe(Effect.andThen(gateway.listTools(config, owner))),
   };
 }
 

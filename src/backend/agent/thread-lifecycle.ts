@@ -2148,8 +2148,11 @@ export class ThreadLifecycle {
       httpMcpServers: mcpServers.some((config) => config.transport === "http"),
       mcpApps: mcpServers.some((config) => config.id !== COMPUTER_USE_MCP_SERVER_ID),
       higgsfieldApp: mcpServers.some(isHiggsfieldServer),
-      deferredMcpServers:
-        client.provider === "codex"
+      deferredMcpServers: client.onRunner
+        ? mcpServers
+            .filter((config) => config.id !== COMPUTER_USE_MCP_SERVER_ID && mcpFallbackRunsServer(config, agent))
+            .map((config) => providerMcpServerName(config.name))
+        : client.provider === "codex"
           ? searchableMcpServers(mcpServers).map((config) => config.name)
           : client.provider === "opencode"
             ? openCodeMcpServers(mcpServers).map((config) => config.name)
@@ -2171,6 +2174,7 @@ export class ThreadLifecycle {
                     )
                 : [],
       mcpToolsByToolCall,
+      mcpToolsAtHome: client.onRunner === true,
       catalogAsMcpTools: client.catalogAsMcpTools?.(agent.model) === true,
       openCodeExecute: client.openCodeExecute?.(agent.model) === true,
       ...(mcpToolsByToolCall ? { toolCatalog: toolCatalogNames(client.provider) } : {}),

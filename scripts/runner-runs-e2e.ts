@@ -8,6 +8,7 @@ import type { RunnerService } from "../src/backend/runners/runner-service";
 import type { RunnerStore } from "../src/backend/runners/runner-store";
 import {
   check,
+  codexTurn,
   type Lines,
   type Link,
   newLink,
@@ -17,7 +18,6 @@ import {
   runnerWorld,
   setLink,
   startAgent,
-  codexTurn as turnStart,
   until,
   wait,
 } from "./runner-e2e-world";
@@ -49,8 +49,6 @@ class Home {
 }
 
 const send = ({ child }: Started, message: DynamicRecord) => child.stdin.write(`${JSON.stringify(message)}\n`);
-const codexTurn = (thread: string, message: string, steps: DynamicRecord[], id = 7) =>
-  turnStart(thread, message, steps, id);
 const claudeTurn = (session: string, message: string, steps: DynamicRecord[]) => ({
   type: "user",
   uuid: message,

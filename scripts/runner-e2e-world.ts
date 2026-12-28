@@ -78,7 +78,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 }).on("close", () => process.exit(0));
 `;
 
-export const codexTurn = (thread: string, message: string, steps: DynamicRecord[], id: number) => ({
+export const codexTurn = (thread: string, message: string, steps: DynamicRecord[], id = 7) => ({
   id,
   method: "turn/start",
   params: { threadId: thread, clientUserMessageId: message, steps },

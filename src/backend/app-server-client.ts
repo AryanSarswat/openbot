@@ -124,6 +124,7 @@ const decodeTerminateResponse = Schema.decodeUnknownSync(Schema.Struct({ termina
 const SUBAGENT_OWNER_TOOLS: ReadonlySet<unknown> = new Set(["spawnAgent", "resumeAgent", "sendInput"]);
 const CODEX_STOP_GRACE_MS = 10_000;
 const CODEX_STEER_GRACE_MS = 1_000;
+const RUNNER_TERMINALS_TIMEOUT_MS = 5_000;
 const CODEX_THREAD_CLOSE_WAIT_MS = 10_000;
 const CODEX_MCP_RELOAD_TIMEOUT_MS = 5_000;
 const CODEX_MCP_STATUS_TIMEOUT_MS = 5_000;
@@ -1095,7 +1096,42 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     }
   });
 
-  readonly #sessionTargets = Effect.fn("CodexAppServer.sessionTargets")(
+  readonly #sessionTargets = (
+    threadId: string,
+    turnId: string,
+    candidates: ReadonlyMap<string, string>,
+    reason: "stop" | "stall" | "steer",
+    listed?: readonly unknown[],
+  ) =>
+    this.onRunner
+      ? this.#runnerSessionTargets(threadId, candidates, listed)
+      : this.#homeSessionTargets(threadId, turnId, candidates, reason, listed);
+
+  readonly #runnerSessionTargets = Effect.fn("CodexAppServer.runnerSessionTargets")(
+    function* (
+      this: CodexAppServerClient,
+      threadId: string,
+      candidates: ReadonlyMap<string, string>,
+      listed?: readonly unknown[],
+    ) {
+      const terminals =
+        listed ??
+        (yield* this.#send(
+          "thread/backgroundTerminals/list",
+          { threadId, limit: 100 },
+          decodeBackgroundTerminals,
+          RUNNER_TERMINALS_TIMEOUT_MS,
+        )).data;
+      return terminals.flatMap((terminal) => {
+        const session = getString(terminal, "processId");
+        const itemId = getString(terminal, "itemId");
+        return session && itemId && candidates.get(itemId) === session ? [session] : [];
+      });
+    },
+    Effect.orElseSucceed(() => []),
+  );
+
+  readonly #homeSessionTargets = Effect.fn("CodexAppServer.homeSessionTargets")(
     function* (
       this: CodexAppServerClient,
       threadId: string,
