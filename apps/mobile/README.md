@@ -565,10 +565,9 @@ conversation settings and GPT live voice.
   file to `api.groq.com`, as the voice server path does (`src/features/voice/model/groq.ts`).
 - Whisper large-v3 turbo uses the files of the desktop (`WHISPER_TURBO_MODEL_FILES` in
   `@openbot/contracts/speech-models`) through sherpa-onnx (`loadWhisperRecognizer` in `modules/speech`).
-  The app leaves out a recognized part that repeats one phrase again and again (`isRepeatLoop` in
-  `@openbot/contracts/transcript-repeat`).
-  The language is automatic, and each decode allows 15 tokens per second, as on the desktop, so noise
-  does not make it repeat words. It needs 6 GB of memory or more.
+  The language is automatic. Noise can make Whisper repeat one phrase, so the app leaves out a
+  recognized part that is such a repeat (`isRepeatLoop` in `@openbot/contracts/transcript-repeat`).
+  It needs 6 GB of memory or more.
 - The grades and speeds in `voice-models.ts` are OpenBot's estimates from the published language
   lists of each model, not measurements. Change them there.
 - Preferred languages (`voice-languages-screen.tsx`) are saved in the voice settings
