@@ -1717,7 +1717,7 @@ export class AgentTasks implements TaskLanes {
         requesterIds: this.#mailbox.taskRequesterIds(task.taskId),
         senderTaskId: task.taskId,
         heldRequestIds: this.#mailbox.openRequestsHeldByTask(task.agentId, task.taskId),
-        answersPerson: event.origin === "user" || this.#mailbox.turnAnswersPerson(task.agentId, event.turnId),
+        answersPerson: this.#mailbox.turnAnswersPerson(task.agentId, event.turnId, task.taskId),
         recipientAgentIds: [task.agentId],
         text,
         replyToMessageId: null,

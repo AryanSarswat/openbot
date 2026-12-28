@@ -8880,15 +8880,28 @@ try {
     return { turns: 2 };
   });
 
-  for (const message of ["waits, accepted", "waits, not accepted", "joins the turn"] as const)
+  for (const message of [
+    "waits, accepted",
+    "waits, not accepted",
+    "joins the turn",
+    "asks a helper",
+    "joins the turn of the report",
+  ] as const)
     await check(`a person's message in a working thread stays private and ${message}`, async () => {
       const tag = message.replace(/[^a-z]/g, "");
       const accepted = message !== "waits, not accepted";
       const joins = message === "joins the turn";
       const lead = await createAgent(`Threadlead${tag}`);
       const worker = await createAgent(`Threadworker${tag}`);
+      const helper = await createAgent(`Threadhelper${tag}`);
       const release = join(root, `accepted-thread-person-${tag}`);
-      const report = plan({ steps: [], answer: "Build 42 is good." });
+      const joinsReport = message === "joins the turn of the report";
+      const reported = `${release}-reported`;
+      const report = plan({
+        steps: [],
+        answer: joinsReport ? "Private words in the report." : "Build 42 is good.",
+        ...(joinsReport ? { takesSteer: true, holdUntil: reported } : {}),
+      });
       const brief = plan({
         steps: [],
         answer: `Built. ${report}`,
@@ -8909,10 +8922,22 @@ try {
       await waitFor("the acceptance", () => queuesEnded(lead.id, worker.id));
       const taskId = current.service.listTasks(worker.id).tasks[0]?.id;
       assert.ok(taskId, "The thread is open.");
+      const privately = `Private words. ${plan({ steps: [], answer: "Private report." })}`;
+      const helped = plan({ steps: [], answer: `From the helper. ${plan({ steps: [], answer: privately })}` });
+      if (joinsReport) {
+        await writeFile(release, "");
+        await waitFor("the turn of the report", () =>
+          current.service.listQueue(worker.id).deliveries.some(({ status }) => status === "running"),
+        );
+      }
       const person = await send(
         worker.id,
-        `Only for me. ${plan({ steps: [], answer: `Private words. ${plan({ steps: [], answer: "Private report." })}` })}`,
-        taskId,
+        `Only for me. ${plan(
+          message === "asks a helper"
+            ? { steps: [], answer: "I ask.", calls: [asksAgent(helper.id, helped)] }
+            : { steps: [], answer: privately },
+        )}`,
+        joinsReport ? undefined : taskId,
       );
       const texts = () =>
         current.service
@@ -8921,14 +8946,17 @@ try {
           .map(({ text }) => text);
       await waitFor("the message to join or to wait", () => {
         const delivery = current.mailbox.getDelivery(person)?.delivery;
-        return joins ? delivery?.status === "running" : delivery?.steerFallback !== undefined;
+        return joins || joinsReport ? delivery?.status === "running" : delivery?.steerFallback !== undefined;
       });
-      await writeFile(release, "");
+      await writeFile(joinsReport ? reported : release, "");
       assert.equal(await settled(person), "completed");
       await waitFor("the result", () => texts().length === (accepted ? 2 : 1) && queuesEnded(lead.id, worker.id));
       assert.equal(texts().at(-1)?.includes("Built."), !joins, "The lead gets the answer of the thread.");
       assert.ok(texts().at(-1)?.includes("Ask the teammate for the result"), "The lead knows how to go on.");
-      assert.ok(!texts().join().includes("Private"), "The lead does not get the text for the person.");
+      const shown = texts()
+        .join()
+        .replace(/<<PLAN[\s\S]*?PLAN>>/g, "");
+      assert.ok(!shown.includes("Private"), "The lead does not get the text for the person.");
       return { results: texts().length };
     });
 

@@ -2480,11 +2480,10 @@ When that turn of Middle fails, Lead gets the blocked note (`answerFailedRequest
 person ends the wait with no note, so that no agent starts that work again. Lead always gets Middle's texts
 for earlier answers (`relayHeldAnswers`).
 The hold also covers work that Middle starts itself, also after a reply such as "I accept it" (#43722). A
-`start_task` thread holds the request until Middle replies in a later turn (`hasTaskResultFrom`). A channel task and
-an open `await_event` wait count only for their own request and in the finish check (`countsOwnWork`), because a
-wait can stay open for days. The turn that closes a wait sends the result when it ends, also a routine run in its
-own thread (`closedWaitRequestIds`). When the last turn also answers a person, Lead gets a note and not the text.
-A cancelled wait or a deleted routine ends the hold with no note.
+`start_task` thread holds the request until Middle replies in a later turn. A channel task and an open
+`await_event` wait count only for their own request and in the finish check (`countsOwnWork`). The turn that
+closes a wait sends the result, also a routine run in its own thread. When that turn also answers a person
+(`turnAnswersPerson`), Lead gets a note and not the text. A cancelled wait ends the hold with no note.
 `turnStartedAt` and `lastActivityAt` come from the provider
 notifications that `TurnLifecycle` sees; they are in memory only, so after a restart
 `lastActivityAt` falls back to the newest message for the agent. OpenBot does not record which

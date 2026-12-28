@@ -7956,8 +7956,7 @@ export class TurnLifecycle {
         this.#mailbox.heldByTask(agentId, requestId, finishedTaskIds)
       )
         continue;
-      const forOthers = deliveries.some(({ delivery }) => this.#mailbox.isReportForPerson(delivery.messageId));
-      const result = forOthers
+      const result = this.#mailbox.turnAnswersPerson(agentId, turnId)
         ? [this.#mailbox.lastReportForRequest(agentId, requestId), TEXT_FOR_OTHERS_NOTE].filter(Boolean).join("\n\n")
         : text;
       yield* this.#sendResult(agentId, turnId, requestId, requesterId, result);
