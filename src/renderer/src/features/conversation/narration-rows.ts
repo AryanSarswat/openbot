@@ -10,8 +10,17 @@ import {
   steerReplyNoteIds,
 } from "@openbot/contracts/conversation-narration";
 import type { AgentMessage } from "@openbot/ui/data";
+import { placeFilesBelowAnswers } from "@openbot/ui/features/conversation/file-rows";
 import { formatMessageTime } from "../../app-message-projection";
-import { liftedVisualIds, sameList, type TurnAnswer, type TurnAnswerLookup, turnAnswers } from "./turn-steps";
+import { withoutWaitWakes } from "./routine-run-timeline";
+import {
+  liftedVisualIds,
+  mayLiftVisual,
+  sameList,
+  type TurnAnswer,
+  type TurnAnswerLookup,
+  turnAnswers,
+} from "./turn-steps";
 
 export type NarrationItemFilter = (
   item: NarrationItem,
@@ -72,6 +81,7 @@ interface NarrationInputs {
   readonly steerReplies: readonly boolean[];
 }
 
+const EMPTY_NARRATION_ROWS: AgentMessage[] = [];
 const knownNarration = new WeakMap<AgentMessage, { inputs: NarrationInputs; rows: AgentMessage[] }>();
 
 function narrationInputs(
@@ -124,6 +134,8 @@ export function narrationRows(
   answers?: TurnAnswerLookup,
   steerReplies: ReadonlySet<string> = NO_STEER_REPLIES,
 ): AgentMessage[] {
+  if (!thinking.items?.length) return EMPTY_NARRATION_ROWS;
+  if (shownItem === visualUpdate && !mayLiftVisual(thinking)) return EMPTY_NARRATION_ROWS;
   if (answers === undefined) return freshNarrationRows(thinking, provider, shownItem, answers, steerReplies);
   const answer = thinking.turnId === undefined ? undefined : answers.get(thinking.turnId);
   const inputs = narrationInputs(thinking, provider, shownItem, answer, steerReplies);
@@ -135,7 +147,7 @@ export function narrationRows(
   return rows;
 }
 
-function sameRow(left: AgentMessage, right: AgentMessage | undefined): boolean {
+export function sameRow(left: AgentMessage, right: AgentMessage | undefined): boolean {
   return (
     right !== undefined &&
     left.id === right.id &&
@@ -189,17 +201,21 @@ function freshNarrationRows(
   return rows;
 }
 
+const questionContextNote: NarrationItemFilter = (item, provider, _lifted, asidesWithLaterNote) =>
+  isNarrationItemId(item.id, provider) || asidesWithLaterNote.has(item.id);
+
 export function questionContextRows(thinking: AgentMessage, provider: AgentProviderRef | undefined): AgentMessage[] {
-  return narrationRows(thinking, provider, (item, itemProvider) => isNarrationItemId(item.id, itemProvider));
+  return narrationRows(thinking, provider, questionContextNote);
 }
 
 function threadRows(
   messages: readonly AgentMessage[],
   provider: AgentProviderRef | undefined,
   shownItem: NarrationItemFilter,
+  answersLookup?: TurnAnswerLookup,
 ): AgentMessage[] {
   const turns: AgentMessage[][] = [];
-  const answers = turnAnswers(messages);
+  const answers = answersLookup ?? turnAnswers(messages);
   const steerReplies = steerReplyIds(messages, provider);
   const listed = messages.flatMap((message) => {
     if (message.kind !== "thinking") return [message];
@@ -236,15 +252,23 @@ export function naturalThreadRows(
   provider: AgentProviderRef | undefined,
   held: (message: AgentMessage) => boolean,
   showAcpNotes: boolean,
+  channel = false,
+  answers?: TurnAnswerLookup,
 ): AgentMessage[] {
-  return threadRows(messages, provider, agentChatUpdate(showAcpNotes)).filter((message) => !held(message));
+  const rows = threadRows(withoutWaitWakes(messages), provider, agentChatUpdate(showAcpNotes), answers).filter(
+    (message) => !held(message),
+  );
+  return channel ? rows : placeFilesBelowAnswers(rows);
 }
 
 export function classicThreadRows(
   messages: readonly AgentMessage[],
   provider: AgentProviderRef | undefined,
+  channel = false,
+  answers?: TurnAnswerLookup,
 ): AgentMessage[] {
-  return threadRows(messages, provider, visualUpdate);
+  const rows = threadRows(withoutWaitWakes(messages), provider, visualUpdate, answers);
+  return channel ? rows : placeFilesBelowAnswers(rows);
 }
 
 export function placeTurnRowsByTime(rows: readonly AgentMessage[], turns: readonly AgentMessage[][]): AgentMessage[] {
@@ -287,7 +311,7 @@ export function placeUpdatesAfterSteers(rows: AgentMessage[], turns: readonly Ag
   if (moved.size === 0) return rows;
   const movedRows = new Set([...moved.values()].flat().map(({ row }) => row));
   const kept = rows.filter((row) => !movedRows.has(row));
-  const lastOfTurn = new Map(kept.flatMap((row, index) => (row.turnId ? [[row.turnId, index] as const] : [])));
+  const nextTimes = nextTurnRowTimes(kept);
   const placed: AgentMessage[] = [];
   for (const [index, row] of kept.entries()) {
     const waiting = row.turnId ? moved.get(row.turnId) : undefined;
@@ -297,19 +321,32 @@ export function placeUpdatesAfterSteers(rows: AgentMessage[], turns: readonly Ag
       placed.push(...waiting.splice(0, newer < 0 ? waiting.length : newer).map((update) => update.row));
     }
     placed.push(row);
-    if (waiting && lastOfTurn.get(row.turnId ?? "") === index) placed.push(...waiting.splice(0).map(({ row }) => row));
+    if (!waiting || kept[index + 1]?.turnId === row.turnId) continue;
+    const nextAt = nextTimes[index];
+    const newer = nextAt === undefined ? -1 : waiting.findIndex(({ at }) => at >= nextAt);
+    placed.push(...waiting.splice(0, newer < 0 ? waiting.length : newer).map((update) => update.row));
   }
   return placed;
 }
 
+function nextTurnRowTimes(rows: readonly AgentMessage[]): (string | undefined)[] {
+  const nextOfTurn = new Map<string, string>();
+  return rows
+    .map((_, index) => rows[rows.length - 1 - index])
+    .map((row) => {
+      if (!row?.turnId) return undefined;
+      const next = nextOfTurn.get(row.turnId);
+      if (row.createdAt) nextOfTurn.set(row.turnId, row.createdAt);
+      return next;
+    })
+    .reverse();
+}
+
 function turnSteerTimes(rows: readonly AgentMessage[]): Map<string, string> {
-  const firstTimes = new Map<string, string>();
   const inputs = new Map<string, AgentMessage[]>();
   const questions = new Map<string, string>();
   for (const row of rows) {
     if (!row.turnId || !row.createdAt) continue;
-    const first = firstTimes.get(row.turnId);
-    if (first === undefined || row.createdAt < first) firstTimes.set(row.turnId, row.createdAt);
     const asked = questions.get(row.turnId);
     if (row.questionPrompt && (asked === undefined || row.createdAt < asked)) questions.set(row.turnId, row.createdAt);
     if (row.author !== "you" && row.exchange?.direction !== "incoming") continue;
@@ -318,10 +355,7 @@ function turnSteerTimes(rows: readonly AgentMessage[]): Map<string, string> {
   const steerTimes = new Map(questions);
   for (const [turnId, turnInputs] of inputs) {
     const second = turnInputs.map((row) => row.createdAt ?? "").sort()[1];
-    const first = firstTimes.get(turnId) ?? "";
-    const steers = turnInputs.flatMap((row) =>
-      row.steered && row.createdAt && row.createdAt > first ? [row.createdAt] : [],
-    );
+    const steers = turnInputs.flatMap((row) => (row.steered && row.createdAt ? [row.createdAt] : []));
     const asked = questions.get(turnId);
     const steerAt = [
       ...(second === undefined ? [] : [second]),
