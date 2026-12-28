@@ -43,6 +43,7 @@ The architecture notes are in one file for each topic:
   - [Website analytics](architecture/analytics.md#website-analytics)
   - [Agent usage analytics](architecture/analytics.md#agent-usage-analytics)
 - [Runners](architecture/runners.md)
+- [Several accounts on one desktop](architecture/saved-accounts.md)
 - [Servers, storage, and billing](architecture/servers.md)
   - [Storage and files](architecture/servers.md#storage-and-files)
   - [Desktop server notifications](architecture/servers.md#desktop-server-notifications)

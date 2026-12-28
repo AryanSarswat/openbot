@@ -622,6 +622,7 @@ const {
   forwardInstanceTransferDownloadProgress,
   forwardOwnerTransfersChanged,
   forwardExtensionSignInRequestsChanged,
+  forwardSavedAccounts,
 } = createRendererForwarders({
   getMainWindow: () => windowHolder.current,
   getSecondaryWindows: () => windows.getSecondaryWindows(),
@@ -941,6 +942,7 @@ async function registerIpcHandlers({
   remoteDesktop,
   remoteServers,
   centralAuth,
+  savedAccounts,
   skills,
   pluginCatalog,
   hostedSites,
@@ -1212,6 +1214,7 @@ async function registerIpcHandlers({
     }),
     ...accountIpcHandlers({
       centralAuth,
+      savedAccounts,
       humanCheck,
       host,
       selectedMobileHost: () =>
@@ -1643,6 +1646,8 @@ function forwardCentralAuth(state: CentralAuthState): void {
     activeAnalyticsPrincipalId = null;
   }
   services?.host.unbindChangedAccount(state.status === "signed_in" ? state.user : null);
+  sendCentralAuth(state);
+  services?.remoteServers?.openSignedInAccount();
   const generation = ++centralAuthGeneration;
   void runCauseEffect(
     remoteAccountGate.withPermit(
@@ -1705,6 +1710,9 @@ function forwardCentralAuth(state: CentralAuthState): void {
   ).catch((error) => {
     logger.error("Unable to synchronize the signed-in account:", toLogValue(error));
   });
+}
+
+function sendCentralAuth(state: CentralAuthState): void {
   for (const secondary of windows.getSecondaryWindows()) sendToRenderer(secondary, IPC_ENDPOINTS.auth.event, state);
   const window = windowHolder.current;
   if (!window || window.isDestroyed()) return;
@@ -2233,6 +2241,9 @@ if (!hasSingleInstanceLock) {
         built.passwordManagers.onChanged(forwardPasswordManagerStatus);
         built.vault.onChanged(forwardVaultState);
         if (remoteServers) {
+          remoteServers.on("changed", () =>
+            windows.closeWindowsOfMissingServers(new Set(remoteServers.list().map((server) => server.id))),
+          );
           remoteServers.on("changed", forwardServers);
           remoteServers.on("changed", forwardRemoteChatContentOfOlderServers);
           forwardOwnerTransferReloads(remoteServers, built.centralAuth, forwardOwnerTransfersChanged);
@@ -2259,6 +2270,7 @@ if (!hasSingleInstanceLock) {
           );
         }
         built.centralAuth.on("extensionSignInRequestsChanged", forwardExtensionSignInRequestsChanged);
+        built.savedAccounts.on("changed", forwardSavedAccounts);
         updater.on("status", forwardUpdateStatus);
         built.cuaDriver.onStateChanged(forwardComputerUseState);
         built.requestedUpdate.on("preference", forwardUpdatePreference);

@@ -224,6 +224,7 @@ import {
 } from "./agent-dock-decoding";
 import { decodeAgentSyncChangedEvent, decodeScopedAgentEvent } from "./agent-event-decoding";
 import {
+  decodeAccountConfirmed,
   decodeAccountDeletionStatus,
   decodeAccountSessions,
   decodeAgentDefaults,
@@ -305,6 +306,7 @@ import {
   decodeRemoteDesktopTestFromMain,
   decodeRemoteNetworkRouteState,
   decodeRemoteSessionReusePreference,
+  decodeSavedAccountsState,
   decodeSentMessageStats,
   decodeServerClaim,
   decodeSetupAgents,
@@ -1346,6 +1348,11 @@ const openbotApi: OpenBotDesktopApi = {
     cancelAccountDeletion: decodeAccountDeletionStatus,
     revokeMobileConnectedDevice: decodeVoid,
     logout: decodeCentralAuthState,
+    getAccounts: decodeSavedAccountsState,
+    confirmAccount: decodeAccountConfirmed,
+    switchAccount: decodeVoid,
+    startAddingAccount: decodeVoid,
+    cancelAddingAccount: decodeVoid,
     openCompanySignIn: decodeCentralAuthState,
     openHumanCheck: decodeHumanCheckPassed,
     getCompanySignIn: decodeCompanySignInSettings,
@@ -1363,6 +1370,7 @@ const openbotApi: OpenBotDesktopApi = {
     denyExtensionSignInRequest: decodeExtensionSignInDenial,
     unsnoozeExtensionSignIn: decodeVoid,
     event: decodeCentralAuthState,
+    accountsChanged: decodeSavedAccountsState,
     ownerTransfersChanged: decodeVoid,
     extensionSignInRequestsChanged: decodeVoid,
   }),
