@@ -22,6 +22,9 @@ export const messages = {
   "error.billing.licenseUsersInUse":
     "Non puoi avere meno licenze delle persone che ne hanno una. Rimuovi prima una persona.",
   "error.billing.licenseSeatsFull": "Tutte le licenze sono in uso. Aggiungi una licenza o rimuovi una persona.",
+  "error.billing.licenseRemovalIncomplete": "Non è stato possibile rimuovere la persona da tutti i server. Riprova.",
+  "error.billing.organizationManagersOnly": "Solo un admin di questa organizzazione può farlo.",
+  "error.billing.organizationOwnerOnly": "Solo il proprietario di questa organizzazione può farlo.",
   "error.billing.licensePaymentFailed":
     "Il pagamento per gli utenti aggiunti non è riuscito. Aggiorna il metodo di pagamento e riprova.",
   "error.billing.licenseUnavailable": "Le licenze non sono disponibili ora.",

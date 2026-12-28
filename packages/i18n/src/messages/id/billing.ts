@@ -209,6 +209,16 @@ export const messages = {
   "billing.license.remove.done": "{email} tidak lagi memiliki lisensi ini.",
   "billing.license.users.assign": "Berikan",
   "billing.license.users.email": "Alamat email",
+  "billing.organization.line": "Organisasi: {name}",
+  "billing.organization.name": "Nama organisasi",
+  "billing.organization.rename": "Ganti nama organisasi",
+  "billing.organization.renameDescription": "Orang dengan lisensi Anda dan orang di server Anda melihat nama ini.",
+  "billing.organization.licenseFrom": "Lisensi dari {name}",
+  "billing.organization.memberDescription": "Anda anggota organisasi ini. Lisensinya mencakup penggunaan kerja Anda.",
+  "billing.organization.adminDescription": "Anda admin organisasi ini. Anda dapat memberikan dan menghapus lisensinya.",
+  "billing.organization.personActions": "Tindakan untuk {email}",
+  "billing.organization.removeDescription":
+    "Orang ini langsung kehilangan lisensi dan akses ke semua server {name}. Ia menyimpan kredit yang sudah dimiliki sampai kedaluwarsa. Jika ia memakai OpenBot, kami memberi tahu lewat email.",
   "billing.license.cancel.title": "Batalkan lisensi?",
   "billing.license.cancel.description":
     "Tindakan ini membatalkan semua lisensi yang Anda beli. Lisensi tetap aktif hingga {date}. Setelah itu, orang yang diberi lisensi akan kehilangan lisensinya. Server Anda dan datanya tetap ada.",
@@ -290,15 +300,14 @@ export const messages = {
   "billing.order.cta.license": "Beli lisensi",
   "billing.order.cta.download": "Unduh",
   "billing.order.cta.keepComputer": "Tetap gunakan komputer ini",
-  "billing.license.invite.title": "Berikan lisensi kepada orang ini?",
-  "billing.license.invite.only": "Undang saja",
-  "billing.license.invite.assign": "Berikan dan undang",
-  "billing.license.invite.seatFree":
-    "Anda memiliki lisensi yang belum diberikan kepada siapa pun dan tersedia untuk {email}.",
   "billing.license.invite.fullTitle": "Tambah lisensi untuk mengundang lebih banyak orang?",
   "billing.license.invite.raise": {
     other:
       "Server Anda penuh. Untuk mengundang satu orang lagi, tambahkan {count} lisensi dengan biaya tambahan {price} per bulan.",
+  },
+  "billing.license.invite.raiseLicense": {
+    other:
+      "Semua lisensi Anda sedang dipakai. Untuk mengundang satu orang lagi, tambahkan {count} lisensi dengan biaya tambahan {price} per bulan.",
   },
   "billing.license.invite.gets": "{email} mendapatkan salah satu lisensi Anda.",
   "billing.license.invite.confirm": "Tambah dan undang",

@@ -74,6 +74,11 @@ export function joinedServerPayersColumnsSql(hostAlias: string, hostedAlias: str
 
 const SERVER_PAYERS_SQL = `SELECT ${serverPayersColumnsSql("?1")}`;
 
+export function organizationNameSql(owner: string): string {
+  return `(SELECT COALESCE(org.name, org_owner.name, org_owner.email) FROM users org_owner
+    LEFT JOIN organizations org ON org.owner_user_id = org_owner.id WHERE org_owner.id = ${owner})`;
+}
+
 export interface ServerPaymentRow {
   kind: "license" | "subscription";
   key_id: string;
@@ -84,15 +89,16 @@ export interface ServerPaymentRow {
   current_period_end: number | null;
   cancel_at_period_end: number;
   updated_at: number;
+  organization?: string | null;
 }
 
-export const SERVER_PAYMENTS_SQL = `SELECT 'license' AS kind, l.user_id AS key_id, l.user_id, NULL AS plan, l.users, l.status,
-         l.current_period_end, l.cancel_at_period_end, l.updated_at
+export const SERVER_PAYMENTS_SQL = `SELECT 'license' AS kind, l.user_id AS key_id, l.user_id, COALESCE(l.tier, 'team') AS plan, l.users, l.status,
+         l.current_period_end, l.cancel_at_period_end, l.updated_at, ${organizationNameSql("l.user_id")} AS organization
     FROM licenses l
    WHERE l.user_id IN (SELECT value FROM json_each(?1)) AND l.status IN ${OPEN_STATUSES_SQL}
   UNION ALL
   SELECT 'subscription' AS kind, s.server_id AS key_id, s.user_id, s.plan, NULL AS users, s.status,
-         s.current_period_end, s.cancel_at_period_end, s.updated_at
+         s.current_period_end, s.cancel_at_period_end, s.updated_at, NULL AS organization
     FROM billing_subscriptions s
    WHERE s.server_id IN (SELECT value FROM json_each(?2)) AND s.status IN ${ENTITLED_STATUSES_SQL}`;
 
@@ -140,6 +146,8 @@ export function ownerLicenseRows(ownerId: string, payments: readonly ServerPayme
           {
             owner_id: payment.user_id,
             users: payment.users,
+            tier: payment.plan,
+            organization: payment.organization ?? null,
             status: payment.status,
             current_period_end: payment.current_period_end,
             updated_at: payment.updated_at,
@@ -230,18 +238,23 @@ export interface OwnerLicense {
   ownerId: string;
   users: number;
   entitled: boolean;
+  organization: string | null;
 }
 
 export interface OwnerLicenseRow {
   owner_id: string;
   users: number;
+  tier?: string | null;
+  organization?: string | null;
   status: string;
   current_period_end: number | null;
 }
 
 const HOST_OWNER_SQL = "SELECT owner_user_id FROM remote_hosts WHERE host_id = ?";
 
-const OWNER_LICENSES_SQL = `SELECT user_id AS owner_id, users, status, current_period_end FROM licenses
+const OWNER_LICENSES_SQL = `SELECT user_id AS owner_id, users, COALESCE(tier, 'team') AS tier, status, current_period_end,
+         ${organizationNameSql("licenses.user_id")} AS organization
+    FROM licenses
   WHERE user_id = ? AND status IN ${OPEN_STATUSES_SQL} ORDER BY updated_at DESC`;
 
 export interface OwnerLicenseJsonRow extends OwnerLicenseRow {
@@ -251,7 +264,13 @@ export interface OwnerLicenseJsonRow extends OwnerLicenseRow {
 export function ownerLicenseFromRows(rows: readonly OwnerLicenseRow[], now: number): OwnerLicense | null {
   const row = rows.find((license) => licenseEntitled(license, now)) ?? rows[0];
   if (!row) return null;
-  return { ownerId: row.owner_id, users: row.users, entitled: licenseEntitled(row, now) };
+  const entitled = licenseEntitled(row, now);
+  return {
+    ownerId: row.owner_id,
+    users: row.users,
+    entitled,
+    organization: entitled && row.tier === "team" ? (row.organization ?? null) : null,
+  };
 }
 
 export const ownerLicenseForHost = Effect.fn("Billing.ownerLicenseForHost")(function* (
@@ -269,30 +288,75 @@ export const ownerLicenseForHost = Effect.fn("Billing.ownerLicenseForHost")(func
   return ownerLicenseFromRows(rows.results, now);
 });
 
-const LICENSED_USERS_SQL = `SELECT u.id AS user_id, l.status, l.current_period_end
+const LICENSED_USERS_SQL = `SELECT u.id AS user_id, s.owner_user_id, s.role, l.status, l.current_period_end
   FROM json_each(?1) requested
   JOIN users u ON u.id = requested.value
   JOIN license_seats s ON s.email = u.email
   JOIN licenses l ON l.user_id = s.owner_user_id AND s.seat <= l.users
  WHERE u.deleted_at IS NULL AND l.status IN ${ENTITLED_STATUSES_SQL}`;
 
+const LICENSED_EMAIL_SQL = `SELECT s.email AS user_id, s.owner_user_id, s.role, l.status, l.current_period_end
+  FROM license_seats s
+  JOIN licenses l ON l.user_id = s.owner_user_id AND s.seat <= l.users
+ WHERE s.email = ?1 AND l.status IN ${ENTITLED_STATUSES_SQL}`;
+
 interface LicensedUserRow {
   user_id: string;
+  owner_user_id: string;
+  role: string;
   status: string;
   current_period_end: number | null;
 }
 
-export const licensedUserIds = Effect.fn("Billing.licensedUserIds")(function* (
+export class LicenseHolders {
+  readonly #owners = new Map<string, Map<string, string>>();
+
+  constructor(rows: readonly LicensedUserRow[], now: number) {
+    for (const row of rows) {
+      if (!licenseEntitled(row, now)) continue;
+      const owners = this.#owners.get(row.user_id) ?? new Map<string, string>();
+      owners.set(row.owner_user_id, row.role);
+      this.#owners.set(row.user_id, owners);
+    }
+  }
+
+  licensed(person: string): boolean {
+    return this.#owners.has(person);
+  }
+
+  memberOf(person: string, ownerId: string): boolean {
+    return this.#owners.get(person)?.has(ownerId) ?? false;
+  }
+
+  adminOf(person: string, ownerId: string): boolean {
+    return this.#owners.get(person)?.get(ownerId) === "admin";
+  }
+
+  guestOf(person: string, ownerId: string): boolean {
+    return person !== ownerId && this.licensed(person) && !this.memberOf(person, ownerId);
+  }
+}
+
+export const licenseHolders = Effect.fn("Billing.licenseHolders")(function* (
   database: D1Database,
   userIds: readonly string[],
   now = Date.now(),
-): Effect.fn.Return<Set<string>, BillingEntitlementError> {
+): Effect.fn.Return<LicenseHolders, BillingEntitlementError> {
   const requested = [...new Set(userIds)];
-  if (requested.length === 0) return new Set();
+  if (requested.length === 0) return new LicenseHolders([], now);
   const rows = yield* entitlementRead(() =>
     database.prepare(LICENSED_USERS_SQL).bind(JSON.stringify(requested)).all<LicensedUserRow>(),
   );
-  return new Set(rows.results.filter((row) => licenseEntitled(row, now)).map((row) => row.user_id));
+  return new LicenseHolders(rows.results, now);
+});
+
+export const licenseHoldersOfEmail = Effect.fn("Billing.licenseHoldersOfEmail")(function* (
+  database: D1Database,
+  email: string,
+  now = Date.now(),
+): Effect.fn.Return<LicenseHolders, BillingEntitlementError> {
+  const rows = yield* entitlementRead(() => database.prepare(LICENSED_EMAIL_SQL).bind(email).all<LicensedUserRow>());
+  return new LicenseHolders(rows.results, now);
 });
 
 const LICENSED_PEOPLE_SQL = `SELECT 1 AS people, l.status, l.current_period_end

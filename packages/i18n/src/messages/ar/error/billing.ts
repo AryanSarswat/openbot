@@ -19,6 +19,9 @@ export const messages = {
   "error.billing.licenseUsersInUse":
     "لا يمكن أن يكون عدد التراخيص أقل من عدد الأشخاص الذين لديهم تراخيص. أزل شخصًا أولًا.",
   "error.billing.licenseSeatsFull": "كل التراخيص مستخدمة. أضف ترخيصًا أو أزل شخصًا.",
+  "error.billing.licenseRemovalIncomplete": "تعذرت إزالة الشخص من جميع الخوادم. حاول مرة أخرى.",
+  "error.billing.organizationManagersOnly": "لا يمكن أن يفعل ذلك إلا مسؤول في هذه المؤسسة.",
+  "error.billing.organizationOwnerOnly": "لا يمكن أن يفعل ذلك إلا مالك هذه المؤسسة.",
   "error.billing.licensePaymentFailed": "أخفق الدفع مقابل المستخدمين المضافين. حدّث طريقة الدفع وأعد المحاولة.",
   "error.billing.licenseUnavailable": "التراخيص غير متاحة الآن.",
   "error.billing.googleAppsHostRequired": "يمكن لخادم OpenBot فقط شراء استدعاءات تطبيقات Google.",

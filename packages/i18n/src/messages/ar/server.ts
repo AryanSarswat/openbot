@@ -802,6 +802,20 @@ export const messages = {
   "server.invite.description":
     "تنتهي صلاحية الدعوات أحادية الاستخدام بعد 24 ساعة. الرابط الدائم لا تنتهي صلاحيته ويعمل لأي شخص يملكه.",
   "server.invite.method": "طريقة الدعوة",
+  "server.organization.owner": "هذا الخادم تابع لـ {name}",
+  "server.organization.access": "لا يمكن الانضمام إلا للأشخاص الذين لديهم ترخيص.",
+  "server.organization.inviteDescription":
+    "تنتهي صلاحية الدعوات ذات الاستخدام الواحد بعد 24 ساعة. الرابط الدائم لا تنتهي صلاحيته أبدًا.",
+  "server.organization.emailHint": "يحصل الشخص الذي ليس لديه ترخيص على ترخيص غير مستخدم من المؤسسة.",
+  "server.organization.linkHint":
+    "لا ينضم عبر الرابط إلا من لديه ترخيص بالفعل. لمنح شخص ترخيصًا، ادعه عبر البريد الإلكتروني.",
+  "server.organization.guest": "ضيف",
+  "server.organization.guestLicense": "ترخيص من مؤسسة أخرى",
+  "server.organization.noLicense": "بلا ترخيص",
+  "server.organization.unlicensed":
+    "يحتفظ الأشخاص الذين ليس لديهم ترخيص بوصولهم. امنحهم ترخيصًا من قسم الفوترة في الإعدادات.",
+  "server.organization.unlicensedAdmin":
+    "يحتفظ الأشخاص الذين ليس لديهم ترخيص بوصولهم. يمكن لمسؤول في المؤسسة منحهم ترخيصًا.",
   "server.invite.email": "البريد الإلكتروني",
   "server.invite.link": "رابط الدعوة",
   "server.invite.permaLink": "رابط دائم",

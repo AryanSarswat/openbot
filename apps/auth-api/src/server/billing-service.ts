@@ -358,6 +358,7 @@ export interface BillingServiceOptions {
   sales?: BillingSales;
   onFirstPlanStarted?: (start: FirstPlanStart) => void;
   onSeatChanged?: LicenseServiceOptions["onSeatChanged"];
+  onPersonRemoved?: LicenseServiceOptions["onPersonRemoved"];
   admitSeatEmail?: LicenseServiceOptions["admitSeatEmail"];
   onLicenseEmail?: LicenseServiceOptions["onLicenseEmail"];
   onPurchase?: (purchase: BillingPurchase) => void;
@@ -545,6 +546,7 @@ export class BillingService {
       issueCredits: (subscriptionId) => this.#issueLicenseCredits(subscriptionId).pipe(Effect.provide(this.#layer)),
       seatGrants: (subscriptionId) => this.#seatGrants(subscriptionId).pipe(Effect.provide(this.#layer)),
       ...(options.onSeatChanged ? { onSeatChanged: options.onSeatChanged } : {}),
+      ...(options.onPersonRemoved ? { onPersonRemoved: options.onPersonRemoved } : {}),
       ...(options.admitSeatEmail ? { admitSeatEmail: options.admitSeatEmail } : {}),
       ...(options.onLicenseEmail ? { onLicenseEmail: options.onLicenseEmail } : {}),
       ...(options.onPurchase ? { onPurchase: options.onPurchase } : {}),

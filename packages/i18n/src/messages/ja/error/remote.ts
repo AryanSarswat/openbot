@@ -226,6 +226,12 @@ export const messages = {
   "error.remote.inviteNotFound": "この招待は存在しないか、期限が切れています。新しい招待を依頼してください。",
   "error.remote.memberLimitReached":
     "このホストはメンバーの上限に達しました。オーナーに空きを作るよう依頼してください。",
+  "error.remote.organizationLicenseNeeded":
+    "このサーバーは組織のものです。この人の招待を組織の管理者に依頼してください。",
+  "error.remote.organizationLicensesFull":
+    "組織のライセンスはすべて使用中です。ライセンスの追加をオーナーに依頼してください。",
+  "error.remote.organizationMembersOnly":
+    "このサーバーは組織のものです。参加するには、オーナーまたは管理者にライセンスを依頼してください。",
   "error.remote.hostNotRegistered": "このホストは OpenBot サービスに登録されなくなりました。",
   "error.remote.membershipEnded":
     "あなたはこのホストのメンバーではなくなりました。オーナーに新しい招待を依頼してください。",

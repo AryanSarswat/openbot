@@ -661,6 +661,19 @@ export const messages = {
   "server.invite.description":
     "일회용 초대는 24시간 후에 만료돼요. 영구 링크는 만료되지 않으며 링크가 있는 누구나 사용할 수 있어요.",
   "server.invite.method": "초대 방법",
+  "server.organization.owner": "이 서버는 {name}에 속해 있습니다",
+  "server.organization.access": "라이선스가 있는 사람만 참여할 수 있습니다.",
+  "server.organization.inviteDescription": "일회용 초대는 24시간 후 만료됩니다. 영구 링크는 만료되지 않습니다.",
+  "server.organization.emailHint": "라이선스가 없는 사람은 조직의 사용하지 않는 라이선스를 받습니다.",
+  "server.organization.linkHint":
+    "이미 라이선스가 있는 사람만 링크로 참여할 수 있습니다. 라이선스를 주려면 이메일로 초대하세요.",
+  "server.organization.guest": "게스트",
+  "server.organization.guestLicense": "다른 조직의 라이선스",
+  "server.organization.noLicense": "라이선스 없음",
+  "server.organization.unlicensed":
+    "라이선스가 없는 사람도 계속 접근할 수 있습니다. 설정의 결제에서 라이선스를 할당하세요.",
+  "server.organization.unlicensedAdmin":
+    "라이선스가 없는 사람도 계속 접근할 수 있습니다. 조직 관리자가 라이선스를 할당할 수 있습니다.",
   "server.invite.email": "이메일",
   "server.invite.link": "초대 링크",
   "server.invite.permaLink": "영구 링크",

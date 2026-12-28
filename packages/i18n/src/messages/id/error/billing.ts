@@ -19,6 +19,9 @@ export const messages = {
   "error.billing.licenseUsersInUse":
     "Jumlah lisensi tidak boleh kurang dari jumlah orang yang memiliki lisensi. Hapus satu orang terlebih dahulu.",
   "error.billing.licenseSeatsFull": "Semua lisensi sudah terpakai. Tambahkan lisensi atau hapus satu orang.",
+  "error.billing.licenseRemovalIncomplete": "Orang ini tidak dapat dihapus dari semua server. Coba lagi.",
+  "error.billing.organizationManagersOnly": "Hanya admin organisasi ini yang dapat melakukannya.",
+  "error.billing.organizationOwnerOnly": "Hanya pemilik organisasi ini yang dapat melakukannya.",
   "error.billing.licensePaymentFailed":
     "Pembayaran untuk pengguna tambahan gagal. Perbarui metode pembayaran dan coba lagi.",
   "error.billing.licenseUnavailable": "Lisensi sedang tidak tersedia.",

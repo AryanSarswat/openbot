@@ -41,6 +41,7 @@ interface SettingsProfileTabProps {
   store: SettingsProfileStore;
   account: CentralAuthUser;
   licensed?: boolean | undefined;
+  licenseOrganizations?: readonly string[] | undefined;
   canListSessions: boolean;
   canRevokeSession: boolean;
   onSignOut?: (() => Promise<void>) | undefined;
@@ -68,6 +69,10 @@ export function SettingsProfileTab(props: SettingsProfileTabProps) {
   const [disconnectTarget, setDisconnectTarget] = createSignal<string | null>(null);
   const [editing, setEditing] = createSignal(false);
   const [sharing, setSharing] = createSignal(false);
+  const licenseSource = () => {
+    const names = props.licenseOrganizations ?? [];
+    return names.length > 0 ? t("billing.organization.licenseFrom", { name: format.list([...names]) }) : undefined;
+  };
   const accountName = () => props.account.name?.trim() || props.account.email.split("@")[0] || props.account.email;
   const stats = createMemo(() => {
     const activity = props.activity;
@@ -108,7 +113,7 @@ export function SettingsProfileTab(props: SettingsProfileTabProps) {
         <div class="profile-hero-text">
           <h3>{accountName()}</h3>
           <Show when={props.licensed}>
-            <LicensedMark own onOpenBilling={props.onOpenBilling} />
+            <LicensedMark own source={licenseSource()} onOpenBilling={props.onOpenBilling} />
           </Show>
         </div>
         <div class="profile-hero-actions">

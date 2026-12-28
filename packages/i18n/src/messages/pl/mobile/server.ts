@@ -528,6 +528,12 @@ export const messages = {
     other: "{count} z {limit} członków",
   },
   "mobile.server.members.licensed": "Licencja OpenBot",
+  "mobile.server.organization.access": "Ten serwer należy do {name}. Dołączyć mogą tylko osoby z licencją.",
+  "mobile.server.organization.emailHint": "Osoba bez licencji otrzyma wolną licencję organizacji.",
+  "mobile.server.organization.linkHint":
+    "Przez link mogą dołączyć tylko osoby, które mają już licencję. Aby dać komuś licencję, zaproś tę osobę e-mailem.",
+  "mobile.server.organization.guest": "Gość",
+  "mobile.server.organization.noLicense": "Brak licencji",
   "mobile.server.members.licensedCredits": {
     one: "{amount} kredyt miesięcznie",
     few: "{amount} kredyty miesięcznie",

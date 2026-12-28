@@ -692,6 +692,20 @@ export const messages = {
   "server.invite.description":
     "Eenmalige uitnodigingen verlopen na 24 uur. Een permanente link verloopt nooit en werkt voor iedereen die hem heeft.",
   "server.invite.method": "Uitnodigingsmethode",
+  "server.organization.owner": "Deze server hoort bij {name}",
+  "server.organization.access": "Alleen personen met een licentie kunnen deelnemen.",
+  "server.organization.inviteDescription":
+    "Eenmalige uitnodigingen verlopen na 24 uur. Een permanente link verloopt nooit.",
+  "server.organization.emailHint": "Een persoon zonder licentie krijgt een vrije licentie van de organisatie.",
+  "server.organization.linkHint":
+    "Met een link kunnen alleen personen deelnemen die al een licentie hebben. Nodig iemand per e-mail uit om die persoon een licentie te geven.",
+  "server.organization.guest": "Gast",
+  "server.organization.guestLicense": "Licentie van een andere organisatie",
+  "server.organization.noLicense": "Geen licentie",
+  "server.organization.unlicensed":
+    "Personen zonder licentie houden hun toegang. Geef ze een licentie bij de facturering in de instellingen.",
+  "server.organization.unlicensedAdmin":
+    "Personen zonder licentie houden hun toegang. Een beheerder van de organisatie kan ze een licentie geven.",
   "server.invite.email": "E-mail",
   "server.invite.link": "Uitnodigingslink",
   "server.invite.permaLink": "Vaste link",

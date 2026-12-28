@@ -378,6 +378,13 @@ the Worker sends `account-servers-changed` to each active member of the owner's 
 gets or loses a seat, the Worker sends it to that person. A renewal sends nothing. A `past_due` license
 that passes its period end sends it when the lapse sweep reads the license. A server made before
 these limits keeps the old limits of `LEGACY_MEMBER_LIMITS`: Starter 3, Standard 10 and Pro 25.
+
+A Team license buyer has an organization. The buyer's self-hosted servers show the organization name. A person
+can join those servers as an organization member when the buyer's organization has that person's license. A person
+with a license from another organization can join as a guest. A guest does not use a place on a self-hosted
+organization server. Hosted plan limits count guests. Removing an organization license removes that person from
+the organization's servers. Existing people stay when this rule ships. Free servers without an organization keep
+the existing three-person limit and invite flow.
 Migration `0041` sets `hosted_servers.legacy_member_limits` to 1 for each existing row, and the
 Worker writes 0 for a new server. A self-hosted host with a plan has no hosted row, so it also keeps
 the old limits. `getServerEntitlement` returns the

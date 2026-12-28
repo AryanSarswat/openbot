@@ -20,6 +20,9 @@ export const messages = {
   "error.billing.licenseUsersInUse":
     "Lisans sayısı, lisansı olan kişilerin sayısından az olamaz. Önce bir kişiyi kaldırın.",
   "error.billing.licenseSeatsFull": "Tüm lisanslar kullanımda. Lisans ekleyin veya bir kişiyi kaldırın.",
+  "error.billing.licenseRemovalIncomplete": "Kişi tüm sunuculardan kaldırılamadı. Yeniden deneyin.",
+  "error.billing.organizationManagersOnly": "Bunu yalnızca bu kuruluşun bir admini yapabilir.",
+  "error.billing.organizationOwnerOnly": "Bunu yalnızca bu kuruluşun sahibi yapabilir.",
   "error.billing.licensePaymentFailed":
     "Eklenen kullanıcıların ödemesi başarısız oldu. Ödeme yöntemini güncelleyip tekrar deneyin.",
   "error.billing.licenseUnavailable": "Lisanslar şu anda kullanılamıyor.",

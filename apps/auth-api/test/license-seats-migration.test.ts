@@ -69,6 +69,13 @@ describe("license seats migration", () => {
     expect(database.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
   });
 
+  it("starts each seat as a member and refuses an unknown role", () => {
+    database.exec(sql);
+    expect(database.prepare("SELECT DISTINCT role FROM license_seats").all()).toEqual([{ role: "member" }]);
+    expect(database.prepare("SELECT * FROM organizations").all()).toEqual([]);
+    expect(() => database.exec("UPDATE license_seats SET role = 'owner'")).toThrow(/CHECK/u);
+  });
+
   it("lets the old Worker add and change a license and leaves it for the seat sweep", () => {
     database.exec(sql);
     const write = database.prepare(
@@ -90,17 +97,20 @@ describe("license seats migration", () => {
     ).toEqual({ users: 4, seats_assigned_at: null, legacy_benefits_until: null, ended_at: null });
   });
 
-  it("removes the seats of a closed account and no others", () => {
+  it("removes the seats and the organization of a closed account and no others", () => {
     database.exec(sql);
     database.exec(`
       INSERT INTO license_seats(owner_user_id, seat, email, created_at) VALUES
         ('buyer', 2, 'yearly@example.test', 1), ('buyer', 3, 'waiting@example.test', 1);
+      INSERT INTO organizations(owner_user_id, name, updated_at) VALUES
+        ('buyer', 'Acme', 1), ('yearly', 'Other', 1);
       UPDATE users SET deleted_at = 5, email = 'deleted-yearly@deleted.openbot.invalid' WHERE id = 'yearly';
     `);
     expect(seats()).toEqual([
       { owner_user_id: "buyer", seat: 1, email: "buyer@example.test" },
       { owner_user_id: "buyer", seat: 3, email: "waiting@example.test" },
     ]);
+    expect(database.prepare("SELECT owner_user_id FROM organizations").all()).toEqual([{ owner_user_id: "buyer" }]);
   });
 
   it("can roll back and retry a failed migration without losing the licenses", () => {

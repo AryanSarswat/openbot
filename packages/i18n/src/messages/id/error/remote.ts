@@ -220,6 +220,12 @@ export const messages = {
   "error.remote.inviteAlreadyUsed": "Undangan ini sudah digunakan. Minta undangan baru.",
   "error.remote.inviteNotFound": "Undangan ini tidak ada atau sudah kedaluwarsa. Minta undangan baru.",
   "error.remote.memberLimitReached": "Host ini telah mencapai batas anggota. Minta pemilik menyediakan tempat.",
+  "error.remote.organizationLicenseNeeded":
+    "Server ini milik sebuah organisasi. Minta admin organisasi untuk mengundang orang ini.",
+  "error.remote.organizationLicensesFull":
+    "Semua lisensi organisasi sedang dipakai. Minta pemilik untuk menambahkan lisensi.",
+  "error.remote.organizationMembersOnly":
+    "Server ini milik sebuah organisasi. Untuk bergabung, minta lisensi kepada pemilik atau admin.",
   "error.remote.hostNotRegistered": "Host ini sudah tidak terdaftar di layanan OpenBot.",
   "error.remote.membershipEnded": "Anda bukan lagi anggota host ini. Minta undangan baru kepada pemilik.",
   "error.remote.membershipChanged":

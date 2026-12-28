@@ -657,6 +657,20 @@ export const messages = {
   "server.invite.description":
     "Las invitaciones de un solo uso caducan después de 24 horas. Un enlace permanente nunca caduca y funciona para cualquiera que lo tenga.",
   "server.invite.method": "Método de invitación",
+  "server.organization.owner": "Este servidor pertenece a {name}",
+  "server.organization.access": "Solo pueden unirse personas con licencia.",
+  "server.organization.inviteDescription":
+    "Las invitaciones de un solo uso caducan a las 24 horas. Un enlace permanente no caduca nunca.",
+  "server.organization.emailHint": "Una persona sin licencia recibe una licencia libre de la organización.",
+  "server.organization.linkHint":
+    "Con un enlace solo pueden unirse personas que ya tienen licencia. Para dar una licencia a una persona, invítala por correo.",
+  "server.organization.guest": "Invitado",
+  "server.organization.guestLicense": "Licencia de otra organización",
+  "server.organization.noLicense": "Sin licencia",
+  "server.organization.unlicensed":
+    "Las personas sin licencia conservan su acceso. Dales una licencia en la facturación de los ajustes.",
+  "server.organization.unlicensedAdmin":
+    "Las personas sin licencia conservan su acceso. Un administrador de la organización puede darles una licencia.",
   "server.invite.email": "Correo",
   "server.invite.link": "Enlace",
   "server.invite.permaLink": "Enlace fijo",

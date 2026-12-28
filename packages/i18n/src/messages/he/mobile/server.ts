@@ -481,6 +481,12 @@ export const messages = {
     other: "{count} מתוך {limit} חברים",
   },
   "mobile.server.members.licensed": "רישיון OpenBot",
+  "mobile.server.organization.access": "השרת הזה שייך ל־{name}. רק אנשים עם רישיון יכולים להצטרף.",
+  "mobile.server.organization.emailHint": "אדם ללא רישיון מקבל רישיון פנוי של הארגון.",
+  "mobile.server.organization.linkHint":
+    "רק אנשים שכבר יש להם רישיון יכולים להצטרף באמצעות קישור. כדי לתת לאדם רישיון, יש להזמין אותו באימייל.",
+  "mobile.server.organization.guest": "אורח",
+  "mobile.server.organization.noLicense": "ללא רישיון",
   "mobile.server.members.licensedCredits": {
     one: "קרדיט אחד בחודש",
     two: "{amount} קרדיטים בחודש",

@@ -781,6 +781,20 @@ export const messages = {
   "server.invite.description":
     "Undangan sekali pakai kedaluwarsa setelah 24 jam. Tautan permanen tidak pernah kedaluwarsa dan dapat digunakan siapa pun yang memilikinya.",
   "server.invite.method": "Metode undangan",
+  "server.organization.owner": "Server ini milik {name}",
+  "server.organization.access": "Hanya orang dengan lisensi yang dapat bergabung.",
+  "server.organization.inviteDescription":
+    "Undangan sekali pakai kedaluwarsa setelah 24 jam. Tautan permanen tidak pernah kedaluwarsa.",
+  "server.organization.emailHint": "Orang tanpa lisensi mendapat lisensi organisasi yang belum dipakai.",
+  "server.organization.linkHint":
+    "Hanya orang yang sudah punya lisensi yang dapat bergabung dengan tautan. Untuk memberi seseorang lisensi, undang lewat email.",
+  "server.organization.guest": "Tamu",
+  "server.organization.guestLicense": "Lisensi dari organisasi lain",
+  "server.organization.noLicense": "Tanpa lisensi",
+  "server.organization.unlicensed":
+    "Orang tanpa lisensi tetap memiliki akses. Beri mereka lisensi di bagian penagihan pada pengaturan.",
+  "server.organization.unlicensedAdmin":
+    "Orang tanpa lisensi tetap memiliki akses. Admin organisasi dapat memberi mereka lisensi.",
   "server.invite.email": "Email",
   "server.invite.link": "Tautan undangan",
   "server.invite.permaLink": "Tautan permanen",

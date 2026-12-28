@@ -197,6 +197,16 @@ export const messages = {
   "billing.license.remove.done": "{email} 不再擁有此許可證。",
   "billing.license.users.assign": "分配",
   "billing.license.users.email": "電子郵件地址",
+  "billing.organization.line": "組織：{name}",
+  "billing.organization.name": "組織名稱",
+  "billing.organization.rename": "重新命名組織",
+  "billing.organization.renameDescription": "使用你的許可證的人和你伺服器上的人都會看到這個名稱。",
+  "billing.organization.licenseFrom": "來自 {name} 的許可證",
+  "billing.organization.memberDescription": "你是該組織的成員。其許可證涵蓋你的工作用途。",
+  "billing.organization.adminDescription": "你是該組織的管理者。你可以分配和移除其許可證。",
+  "billing.organization.personActions": "{email} 的操作",
+  "billing.organization.removeDescription":
+    "對方會立即失去許可證，以及對 {name} 所有伺服器的存取權限。已有的點數在到期前仍可使用。如果對方使用 OpenBot，我們會透過郵件告知。",
   "billing.license.cancel.title": "要取消許可證嗎？",
   "billing.license.cancel.description":
     "這會取消你購買的所有許可證。許可證在 {date}前保持有效。之後，已分配許可證的人將失去許可證。你的伺服器及其資料會保留。",
@@ -277,13 +287,12 @@ export const messages = {
   "billing.order.cta.license": "購買許可證",
   "billing.order.cta.download": "下載",
   "billing.order.cta.keepComputer": "繼續用這台電腦",
-  "billing.license.invite.title": "為該人員提供許可證？",
-  "billing.license.invite.only": "僅邀請",
-  "billing.license.invite.assign": "分配並邀請",
-  "billing.license.invite.seatFree": "你有一份尚未分配的許可證，可分配給 {email}。",
   "billing.license.invite.fullTitle": "增加許可證以邀請更多人？",
   "billing.license.invite.raise": {
     other: "你的伺服器已滿。要再邀請一人，請增加 {count} 份許可證：每月多支付 {price}。",
+  },
+  "billing.license.invite.raiseLicense": {
+    other: "你的所有許可證都在使用中。要再邀請一人，請增加 {count} 份許可證：每月多支付 {price}。",
   },
   "billing.license.invite.gets": "{email} 將獲得你的一份許可證。",
   "billing.license.invite.confirm": "增加並邀請",

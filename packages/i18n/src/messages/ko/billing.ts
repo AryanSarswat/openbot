@@ -204,6 +204,16 @@ export const messages = {
   "billing.license.remove.done": "{email}의 라이선스를 해제했습니다.",
   "billing.license.users.assign": "할당",
   "billing.license.users.email": "이메일 주소",
+  "billing.organization.line": "조직: {name}",
+  "billing.organization.name": "조직 이름",
+  "billing.organization.rename": "조직 이름 변경",
+  "billing.organization.renameDescription": "내 라이선스를 쓰는 사람과 내 서버에 있는 사람에게 이 이름이 보입니다.",
+  "billing.organization.licenseFrom": "{name}의 라이선스",
+  "billing.organization.memberDescription": "이 조직의 멤버입니다. 조직의 라이선스로 업무에 사용할 수 있습니다.",
+  "billing.organization.adminDescription": "이 조직의 관리자입니다. 조직의 라이선스를 할당하고 해제할 수 있습니다.",
+  "billing.organization.personActions": "{email} 작업",
+  "billing.organization.removeDescription":
+    "이 사람은 라이선스와 {name}의 모든 서버에 대한 접근 권한을 바로 잃습니다. 이미 받은 크레딧은 만료될 때까지 유지됩니다. OpenBot을 사용 중이면 이메일로 알려 드립니다.",
   "billing.license.cancel.title": "라이선스를 취소할까요?",
   "billing.license.cancel.description":
     "구매한 모든 라이선스가 취소돼요. 라이선스는 {date}까지 유지돼요. 그 후 할당된 사람은 라이선스를 잃게 돼요. 서버와 데이터는 그대로 남아요.",
@@ -284,13 +294,13 @@ export const messages = {
   "billing.order.cta.license": "라이선스 구매",
   "billing.order.cta.download": "다운로드",
   "billing.order.cta.keepComputer": "이 컴퓨터에서 계속",
-  "billing.license.invite.title": "이 사람에게 라이선스를 제공할까요?",
-  "billing.license.invite.only": "초대만 하기",
-  "billing.license.invite.assign": "할당 후 초대",
-  "billing.license.invite.seatFree": "{email}에 할당할 수 있는 미할당 라이선스가 있어요.",
   "billing.license.invite.fullTitle": "라이선스를 추가해 더 많은 사람을 초대할까요?",
   "billing.license.invite.raise": {
     other: "서버가 가득 찼어요. 한 명을 더 초대하려면 라이선스 {count}개를 추가하세요. 월 {price}가 더 들어요.",
+  },
+  "billing.license.invite.raiseLicense": {
+    other:
+      "모든 라이선스가 사용 중이에요. 한 명을 더 초대하려면 라이선스 {count}개를 추가하세요. 월 {price}가 더 들어요.",
   },
   "billing.license.invite.gets": "{email}에 라이선스 1개가 할당돼요.",
   "billing.license.invite.confirm": "추가 후 초대",

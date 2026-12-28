@@ -790,6 +790,9 @@ The service stores:
   buyer ends, or when the account of the buyer or of the person is deleted. The buyer sees the email address, but not if an account uses it. The person
   sees the name and email address of the buyer. The service also keeps the ID, type and receive time of each
   Stripe webhook event for 7 days, to ignore a repeated event. These records hold no card data.
+  For a Team license, it also keeps the organization name and the role of each assigned license. It keeps the
+  organization membership of each joined server, including whether a member is a guest. Removing the license
+  removes the person's membership in the buyer's organization servers.
 - OpenBot credits: for each credit purchase, the Stripe Checkout Session ID, the account, the server
   that gets the credits (when one is selected), the number of credits, the currency, the amount, the
   Stripe payment ID, the status and the times. For each purchase, move, reversal, use, free monthly

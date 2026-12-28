@@ -122,6 +122,7 @@ export function serverFromHost(
     role: host.role,
     ...(host.memberLimit === undefined ? {} : { memberLimit: host.memberLimit }),
     ...(host.planRaisesMemberLimit === undefined ? {} : { planRaisesMemberLimit: host.planRaisesMemberLimit }),
+    ...(host.organization === undefined ? {} : { organization: host.organization }),
     ...(host.hosted === undefined ? {} : { hosted: host.hosted }),
     ...(host.hidden ? { hidden: host.hidden } : {}),
     ...(host.storageGb === undefined ? {} : { storageGb: host.storageGb }),

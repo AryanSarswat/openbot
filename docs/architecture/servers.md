@@ -2981,6 +2981,12 @@ the tiers used the same lookup key. The license terms allow 3 devices for each u
   monthly.
 - Seats are for accounts, not for servers or computers. A server join never takes a seat. AI agents and
   chat-app participants do not count.
+- A Team license buyer has one organization. License assignments belong to email addresses, and one person can
+  belong to many organizations. The buyer's self-hosted servers show the organization name. A member must have a
+  license from that organization. A licensed person from another organization can join as a guest. Guests do not
+  count against self-hosted organization limits. Hosted server limits count every active member. Removing the
+  license revokes the person's memberships in the buyer's organization servers. Free servers keep the existing
+  three-person flow.
 - `apps/auth-api/src/server/license-service.ts` owns the `licenses` D1 table (migration `0038`).
   The billing webhook gives a subscription with the license lookup key to `LicenseService.sync` and
   writes nothing to `billing_subscriptions`. A Worker before the license sees an unknown plan and

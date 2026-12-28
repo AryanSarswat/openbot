@@ -654,6 +654,20 @@ export const messages = {
   "server.invite.description":
     "Os convites de uso único expiram após 24 horas. Um link permanente nunca expira e funciona para quem o tiver.",
   "server.invite.method": "Forma de convite",
+  "server.organization.owner": "Este servidor pertence a {name}",
+  "server.organization.access": "Só pessoas com licença podem entrar.",
+  "server.organization.inviteDescription":
+    "Os convites de uso único expiram após 24 horas. Um link permanente nunca expira.",
+  "server.organization.emailHint": "Uma pessoa sem licença recebe uma licença livre da organização.",
+  "server.organization.linkHint":
+    "Com um link, só podem entrar pessoas que já têm licença. Para dar uma licença a uma pessoa, convide-a por e-mail.",
+  "server.organization.guest": "Convidado",
+  "server.organization.guestLicense": "Licença de outra organização",
+  "server.organization.noLicense": "Sem licença",
+  "server.organization.unlicensed":
+    "As pessoas sem licença mantêm o acesso. Dê uma licença a elas na cobrança das configurações.",
+  "server.organization.unlicensedAdmin":
+    "As pessoas sem licença mantêm o acesso. Um admin da organização pode dar uma licença a elas.",
   "server.invite.email": "E-mail",
   "server.invite.link": "Link do convite",
   "server.invite.permaLink": "Link fixo",

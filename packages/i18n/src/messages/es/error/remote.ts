@@ -226,6 +226,12 @@ export const messages = {
   "error.remote.inviteAlreadyUsed": "Esta invitación ya se usó. Pide una nueva invitación.",
   "error.remote.inviteNotFound": "Esta invitación no existe o caducó. Pide una nueva invitación.",
   "error.remote.memberLimitReached": "Este host alcanzó su límite de miembros. Pide al propietario que libere espacio.",
+  "error.remote.organizationLicenseNeeded":
+    "Este servidor pertenece a una organización. Pide a un administrador de la organización que invite a esta persona.",
+  "error.remote.organizationLicensesFull":
+    "Todas las licencias de la organización están en uso. Pide al propietario que añada una licencia.",
+  "error.remote.organizationMembersOnly":
+    "Este servidor pertenece a una organización. Pide una licencia al propietario o a un administrador para unirte.",
   "error.remote.hostNotRegistered": "Este host ya no está registrado en el servicio de OpenBot.",
   "error.remote.membershipEnded": "Ya no eres miembro de este host. Pide al propietario una nueva invitación.",
   "error.remote.membershipChanged":

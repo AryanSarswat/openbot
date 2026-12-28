@@ -275,6 +275,7 @@ function server(summary: DynamicRecord): ServerSummary {
     hostedIssue,
     hostedStart,
     memberLimit,
+    organization,
     licenseRaisesMemberLimit,
     planRaisesMemberLimit,
     hosted,
@@ -297,6 +298,7 @@ function server(summary: DynamicRecord): ServerSummary {
   if (memberLimit !== undefined && !(isNumber(memberLimit) && Number.isSafeInteger(memberLimit) && memberLimit >= 1)) {
     throw new Error("Invalid memberLimit.");
   }
+  if (organization !== undefined && !isString(organization)) throw new Error("Invalid organization.");
   if (licenseRaisesMemberLimit !== undefined && !isBoolean(licenseRaisesMemberLimit)) {
     throw new Error("Invalid licenseRaisesMemberLimit.");
   }
@@ -355,6 +357,7 @@ function server(summary: DynamicRecord): ServerSummary {
     ...(hostedIssue === undefined ? {} : { hostedIssue: decodeHostedIssue(hostedIssue) }),
     ...(hostedStart === undefined ? {} : { hostedStart: decodeHostedStart(hostedStart) }),
     ...(memberLimit === undefined ? {} : { memberLimit }),
+    ...(organization === undefined ? {} : { organization }),
     ...(licenseRaisesMemberLimit === undefined ? {} : { licenseRaisesMemberLimit }),
     ...(planRaisesMemberLimit === undefined ? {} : { planRaisesMemberLimit }),
     ...(hosted === undefined ? {} : { hosted }),
@@ -447,6 +450,7 @@ function teamMember(member: DynamicRecord): TeamMemberSummary {
     createdAt: requiredString(member, "createdAt"),
     disabled: requiredBoolean(member, "disabled"),
     ...(member.licensed === true ? { licensed: true } : {}),
+    ...(member.guest === true ? { guest: true } : {}),
     ...(chatColor === undefined ? {} : { chatColor }),
   };
 }

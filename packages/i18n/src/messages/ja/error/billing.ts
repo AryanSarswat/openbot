@@ -24,6 +24,9 @@ export const messages = {
     "ライセンス数を、割り当て済みの人数より少なくすることはできません。先に割り当てた人を外してください。",
   "error.billing.licenseSeatsFull":
     "すべてのライセンスが使用中です。ライセンスを追加するか、割り当てた人を外してください。",
+  "error.billing.licenseRemovalIncomplete": "この人を一部のサーバーから削除できませんでした。もう一度お試しください。",
+  "error.billing.organizationManagersOnly": "この操作ができるのは、この組織の管理者だけです。",
+  "error.billing.organizationOwnerOnly": "この操作ができるのは、この組織のオーナーだけです。",
   "error.billing.licensePaymentFailed":
     "追加ユーザーの支払いに失敗しました。支払い方法を更新して、もう一度お試しください。",
   "error.billing.licenseUnavailable": "現在ライセンスは利用できません。",

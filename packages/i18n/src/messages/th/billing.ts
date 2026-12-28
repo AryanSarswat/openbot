@@ -193,6 +193,16 @@ export const messages = {
   "billing.license.remove.done": "{email} ไม่มีไลเซนส์นี้แล้ว",
   "billing.license.users.assign": "กำหนด",
   "billing.license.users.email": "ที่อยู่อีเมล",
+  "billing.organization.line": "องค์กร: {name}",
+  "billing.organization.name": "ชื่อองค์กร",
+  "billing.organization.rename": "เปลี่ยนชื่อองค์กร",
+  "billing.organization.renameDescription": "คนที่ใช้ไลเซนส์ของคุณและคนในเซิร์ฟเวอร์ของคุณจะเห็นชื่อนี้",
+  "billing.organization.licenseFrom": "ไลเซนส์จาก {name}",
+  "billing.organization.memberDescription": "คุณเป็นสมาชิกขององค์กรนี้ ไลเซนส์ขององค์กรครอบคลุมการใช้งานในที่ทำงานของคุณ",
+  "billing.organization.adminDescription": "คุณเป็นผู้ดูแลขององค์กรนี้ คุณกำหนดและลบไลเซนส์ขององค์กรได้",
+  "billing.organization.personActions": "การดำเนินการสำหรับ {email}",
+  "billing.organization.removeDescription":
+    "บุคคลนี้จะเสียไลเซนส์และสิทธิ์เข้าถึงเซิร์ฟเวอร์ทั้งหมดของ {name} ทันที แต่ยังใช้เครดิตที่มีอยู่ได้จนกว่าจะหมดอายุ หากบุคคลนี้ใช้ OpenBot เราจะแจ้งทางอีเมล",
   "billing.license.cancel.title": "ยกเลิกไลเซนส์ไหม",
   "billing.license.cancel.description":
     "การดำเนินการนี้จะยกเลิกไลเซนส์ทั้งหมดที่คุณซื้อ ไลเซนส์ยังใช้งานได้จนถึง {date} จากนั้นคนที่ได้รับการกำหนดจะไม่มีไลเซนส์อีกต่อไป เซิร์ฟเวอร์และข้อมูลของคุณจะยังคงอยู่",
@@ -273,13 +283,12 @@ export const messages = {
   "billing.order.cta.license": "ซื้อไลเซนส์",
   "billing.order.cta.download": "ดาวน์โหลด",
   "billing.order.cta.keepComputer": "ใช้คอมพิวเตอร์เครื่องนี้ต่อไป",
-  "billing.license.invite.title": "ให้ไลเซนส์แก่คนนี้ไหม",
-  "billing.license.invite.only": "เชิญเท่านั้น",
-  "billing.license.invite.assign": "กำหนดที่นั่งและเชิญ",
-  "billing.license.invite.seatFree": "คุณมีไลเซนส์ที่ยังไม่ได้กำหนดให้ใคร ซึ่งกำหนดให้ {email} ได้",
   "billing.license.invite.fullTitle": "เพิ่มไลเซนส์เพื่อเชิญคนเพิ่มไหม",
   "billing.license.invite.raise": {
     other: "เซิร์ฟเวอร์ของคุณเต็มแล้ว หากต้องการเชิญอีกหนึ่งคน ให้เพิ่ม {count} ไลเซนส์: เพิ่มขึ้น {price} ต่อเดือน",
+  },
+  "billing.license.invite.raiseLicense": {
+    other: "ไลเซนส์ทั้งหมดของคุณถูกใช้อยู่ หากต้องการเชิญอีกหนึ่งคน ให้เพิ่ม {count} ไลเซนส์: เพิ่มขึ้น {price} ต่อเดือน",
   },
   "billing.license.invite.gets": "{email} จะได้รับไลเซนส์หนึ่งรายการของคุณ",
   "billing.license.invite.confirm": "เพิ่มและเชิญ",

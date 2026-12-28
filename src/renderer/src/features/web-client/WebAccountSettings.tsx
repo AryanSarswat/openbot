@@ -117,6 +117,7 @@ export interface WebAccountSettingsProps {
   page: SettingsPagePlacement | undefined;
   account: CentralAuthUser;
   licensed: boolean;
+  licenseOrganizations: readonly string[];
   calls: WebAccountCalls;
   liveVoiceAccount?: LiveVoiceAccountChoice | undefined;
   language: AppLanguage;
@@ -286,6 +287,7 @@ export default function WebAccountSettings(props: WebAccountSettingsProps) {
             store={profile}
             account={props.account}
             licensed={props.licensed}
+            licenseOrganizations={props.licenseOrganizations}
             activity={props.server ? profileActivity : undefined}
             canListSessions
             canRevokeSession

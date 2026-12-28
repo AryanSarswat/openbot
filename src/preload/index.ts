@@ -1516,6 +1516,7 @@ const openbotApi: OpenBotDesktopApi = {
     openCheckout: decodeVoid,
     setUsers: decodeLicenseState,
     changeSeat: decodeLicenseState,
+    renameOrganization: decodeLicenseState,
     changePlan: decodeLicenseState,
     setRenewal: decodeLicenseState,
   }),

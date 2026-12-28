@@ -5,6 +5,7 @@ import {
   type LicenseSeatRequest,
   type LicenseState,
   type LicenseUsersRequest,
+  type OrganizationRequest,
   parseLicenseCheckoutUrl,
   parseLicenseReminderClaim,
   parseLicenseState,
@@ -45,6 +46,10 @@ export class LicenseDesktopService {
     return postLicense("/v1/me/license/seats", request).pipe(Effect.provide(this.#platform));
   }
 
+  renameOrganization(request: OrganizationRequest): Effect.Effect<LicenseState, AccountServiceFailure> {
+    return postLicense("/v1/me/license/organization", request).pipe(Effect.provide(this.#platform));
+  }
+
   changePlan(request: LicensePlanRequest): Effect.Effect<LicenseState, AccountServiceFailure> {
     return postLicense("/v1/me/license/plan", request).pipe(Effect.provide(this.#platform));
   }
@@ -76,7 +81,7 @@ const openLicenseCheckout = Effect.fn("LicenseDesktop.openCheckout")(function* (
 
 const postLicense = Effect.fn("LicenseDesktop.post")(function* (
   path: string,
-  request: LicenseUsersRequest | LicenseSeatRequest | LicensePlanRequest | LicenseRenewalRequest,
+  request: LicenseUsersRequest | LicenseSeatRequest | LicensePlanRequest | LicenseRenewalRequest | OrganizationRequest,
 ) {
   const platform = yield* AccountServicePlatform;
   return yield* platform.request(path, jsonPost(request), decodeLicenseState);

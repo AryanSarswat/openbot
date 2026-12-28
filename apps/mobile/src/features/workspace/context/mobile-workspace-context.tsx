@@ -2456,7 +2456,11 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
         );
         if (presenceSignatures.current.get(serverId) !== signature) {
           presenceSignatures.current.set(serverId, signature);
-          const members = event.snapshot.members.filter((member) => !member.disabled).length;
+          const server = serversRef.current.find((item) => item.id === serverId);
+          const members = event.snapshot.members.filter(
+            (member) =>
+              !member.disabled && !(server?.organization !== undefined && server.hosted !== true && member.guest),
+          ).length;
           setMemberCountByServer((current) =>
             current[serverId] === members ? current : { ...current, [serverId]: members },
           );

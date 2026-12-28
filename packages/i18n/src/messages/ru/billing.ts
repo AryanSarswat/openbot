@@ -230,6 +230,17 @@ export const messages = {
   "billing.license.remove.done": "У {email} больше нет этой лицензии.",
   "billing.license.users.assign": "Назначить",
   "billing.license.users.email": "Адрес электронной почты",
+  "billing.organization.line": "Организация: {name}",
+  "billing.organization.name": "Название организации",
+  "billing.organization.rename": "Переименовать организацию",
+  "billing.organization.renameDescription": "Это название видят люди с вашими лицензиями и люди на ваших серверах.",
+  "billing.organization.licenseFrom": "Лицензия от {name}",
+  "billing.organization.memberDescription":
+    "Вы участник этой организации. Её лицензия покрывает использование в работе.",
+  "billing.organization.adminDescription": "Вы админ этой организации. Вы можете назначать и отзывать её лицензии.",
+  "billing.organization.personActions": "Действия для {email}",
+  "billing.organization.removeDescription":
+    "Этот человек сразу потеряет лицензию и доступ ко всем серверам {name}. Он сохранит текущие кредиты до окончания их срока. Если он пользуется OpenBot, мы сообщим ему по почте.",
   "billing.license.cancel.title": "Отменить лицензию?",
   "billing.license.cancel.description":
     "Будут отменены все купленные вами лицензии. Они действуют до {date}. Затем люди, которым они назначены, их потеряют. Ваши серверы и их данные останутся.",
@@ -326,10 +337,6 @@ export const messages = {
   "billing.order.cta.license": "Купить лицензию",
   "billing.order.cta.download": "Скачать",
   "billing.order.cta.keepComputer": "Остаться на этом компьютере",
-  "billing.license.invite.title": "Дать лицензию этому человеку?",
-  "billing.license.invite.only": "Только пригласить",
-  "billing.license.invite.assign": "Назначить и пригласить",
-  "billing.license.invite.seatFree": "У вас есть неназначенная лицензия для {email}.",
   "billing.license.invite.fullTitle": "Добавить лицензии, чтобы пригласить больше людей?",
   "billing.license.invite.raise": {
     one: "Ваш сервер заполнен. Чтобы пригласить ещё одного человека, добавьте {count} лицензию: на {price} больше в месяц.",
@@ -337,6 +344,13 @@ export const messages = {
     many: "Ваш сервер заполнен. Чтобы пригласить ещё одного человека, добавьте {count} лицензий: на {price} больше в месяц.",
     other:
       "Ваш сервер заполнен. Чтобы пригласить ещё одного человека, добавьте {count} лицензии: на {price} больше в месяц.",
+  },
+  "billing.license.invite.raiseLicense": {
+    one: "Все ваши лицензии заняты. Чтобы пригласить ещё одного человека, добавьте {count} лицензию: на {price} больше в месяц.",
+    few: "Все ваши лицензии заняты. Чтобы пригласить ещё одного человека, добавьте {count} лицензии: на {price} больше в месяц.",
+    many: "Все ваши лицензии заняты. Чтобы пригласить ещё одного человека, добавьте {count} лицензий: на {price} больше в месяц.",
+    other:
+      "Все ваши лицензии заняты. Чтобы пригласить ещё одного человека, добавьте {count} лицензии: на {price} больше в месяц.",
   },
   "billing.license.invite.gets": "{email} получит одну из ваших лицензий.",
   "billing.license.invite.confirm": "Добавить и пригласить",

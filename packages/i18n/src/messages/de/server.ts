@@ -660,6 +660,20 @@ export const messages = {
   "server.invite.description":
     "Einmalige Einladungen laufen nach 24 Stunden ab. Ein dauerhafter Link läuft nie ab und funktioniert für jeden, der ihn hat.",
   "server.invite.method": "Einladungsmethode",
+  "server.organization.owner": "Dieser Server gehört zu {name}",
+  "server.organization.access": "Nur Personen mit einer Lizenz können beitreten.",
+  "server.organization.inviteDescription":
+    "Einmal-Einladungen laufen nach 24 Stunden ab. Ein dauerhafter Link läuft nie ab.",
+  "server.organization.emailHint": "Eine Person ohne Lizenz erhält eine freie Lizenz der Organisation.",
+  "server.organization.linkHint":
+    "Über einen Link können nur Personen beitreten, die schon eine Lizenz haben. Um jemandem eine Lizenz zu geben, lade die Person per E-Mail ein.",
+  "server.organization.guest": "Gast",
+  "server.organization.guestLicense": "Lizenz von einer anderen Organisation",
+  "server.organization.noLicense": "Keine Lizenz",
+  "server.organization.unlicensed":
+    "Personen ohne Lizenz behalten ihren Zugriff. Gib ihnen eine Lizenz unter „Abrechnung“ in den Einstellungen.",
+  "server.organization.unlicensedAdmin":
+    "Personen ohne Lizenz behalten ihren Zugriff. Ein Administrator der Organisation kann ihnen eine Lizenz geben.",
   "server.invite.email": "E-Mail",
   "server.invite.link": "Einladungslink",
   "server.invite.permaLink": "Dauerlink",

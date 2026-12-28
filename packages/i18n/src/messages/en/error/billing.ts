@@ -18,6 +18,9 @@ export const messages = defineMessages("error.billing", {
   "error.billing.licenseUsersInUse":
     "You cannot have fewer licenses than the people who have one. Remove a person first.",
   "error.billing.licenseSeatsFull": "All licenses are in use. Add a license or remove a person.",
+  "error.billing.licenseRemovalIncomplete": "The person could not be removed from all servers. Try again.",
+  "error.billing.organizationManagersOnly": "Only an admin of this organization can do this.",
+  "error.billing.organizationOwnerOnly": "Only the owner of this organization can do this.",
   "error.billing.licensePaymentFailed":
     "The payment for the added users failed. Update the payment method and try again.",
   "error.billing.licenseUnavailable": "Licenses are not available now.",

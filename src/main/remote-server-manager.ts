@@ -427,7 +427,7 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
   readonly #getLocalHostId: () => string | null;
   readonly #removedLocalHostId: string | null;
   readonly #isOwnerSignedOutHere: (serverId: string) => boolean;
-  #localMemberLimit: Pick<ServerSummary, "memberLimit" | "licenseRaisesMemberLimit"> = {};
+  #localMemberLimit: Pick<ServerSummary, "memberLimit" | "organization" | "licenseRaisesMemberLimit"> = {};
   #keyChangedAt = new Map<string, number>();
   #accountHidden: ReadonlyMap<string, boolean> = new Map();
   #accountListed = false;
@@ -3470,6 +3470,7 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
     const localHost = hosts.find((host) => host.hostId === localHostId);
     this.#localMemberLimit = {
       ...(localHost?.memberLimit === undefined ? {} : { memberLimit: localHost.memberLimit }),
+      ...(localHost?.organization === undefined ? {} : { organization: localHost.organization }),
       ...(localHost?.licenseRaisesMemberLimit === undefined
         ? {}
         : { licenseRaisesMemberLimit: localHost.licenseRaisesMemberLimit }),

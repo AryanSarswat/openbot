@@ -208,6 +208,18 @@ export const messages = {
   "billing.license.remove.done": "{email} のライセンスを解除しました。",
   "billing.license.users.assign": "割り当て",
   "billing.license.users.email": "メールアドレス",
+  "billing.organization.line": "組織: {name}",
+  "billing.organization.name": "組織名",
+  "billing.organization.rename": "組織名を変更",
+  "billing.organization.renameDescription":
+    "この名前は、あなたのライセンスを使う人と、あなたのサーバーにいる人に表示されます。",
+  "billing.organization.licenseFrom": "{name} のライセンス",
+  "billing.organization.memberDescription": "あなたはこの組織のメンバーです。組織のライセンスで仕事に利用できます。",
+  "billing.organization.adminDescription":
+    "あなたはこの組織の管理者です。組織のライセンスを割り当てたり解除したりできます。",
+  "billing.organization.personActions": "{email} の操作",
+  "billing.organization.removeDescription":
+    "この人はすぐにライセンスと、{name} のすべてのサーバーへのアクセスを失います。今あるクレジットは期限まで使えます。OpenBot を使っている場合は、メールでお知らせします。",
   "billing.license.cancel.title": "ライセンスを解約しますか？",
   "billing.license.cancel.description":
     "購入したすべてのライセンスを解約します。ライセンスは{date}まで有効です。その後、割り当てた人はライセンスを利用できなくなります。サーバーとそのデータは残ります。",
@@ -288,14 +300,14 @@ export const messages = {
   "billing.order.cta.license": "ライセンスを購入",
   "billing.order.cta.download": "ダウンロード",
   "billing.order.cta.keepComputer": "このコンピューターで続ける",
-  "billing.license.invite.title": "この人にライセンスを付与しますか？",
-  "billing.license.invite.only": "招待のみ",
-  "billing.license.invite.assign": "割り当てて招待",
-  "billing.license.invite.seatFree": "{email} に割り当てられる未割り当てのライセンスがあります。",
   "billing.license.invite.fullTitle": "ライセンスを追加して、さらに招待しますか？",
   "billing.license.invite.raise": {
     other:
       "サーバーは満員です。あと 1 人招待するには、ライセンスを {count} 件追加してください。月額が {price} 増えます。",
+  },
+  "billing.license.invite.raiseLicense": {
+    other:
+      "ライセンスはすべて使用中です。あと 1 人招待するには、ライセンスを {count} 件追加してください。月額が {price} 増えます。",
   },
   "billing.license.invite.gets": "{email} にライセンスを 1 件割り当てます。",
   "billing.license.invite.confirm": "追加して招待",

@@ -19,6 +19,9 @@ export const messages = {
   "error.billing.licenseUsersInUse":
     "라이선스 수는 라이선스를 할당받은 사람 수보다 적을 수 없어요. 먼저 사람을 제거해 주세요.",
   "error.billing.licenseSeatsFull": "모든 라이선스가 사용 중이에요. 라이선스를 추가하거나 사람을 제거해 주세요.",
+  "error.billing.licenseRemovalIncomplete": "이 사람을 모든 서버에서 제거하지 못했습니다. 다시 시도하세요.",
+  "error.billing.organizationManagersOnly": "이 조직의 관리자만 할 수 있습니다.",
+  "error.billing.organizationOwnerOnly": "이 조직의 소유자만 할 수 있습니다.",
   "error.billing.licensePaymentFailed":
     "추가한 사용자의 결제에 실패했어요. 결제 수단을 업데이트한 후 다시 시도해 주세요.",
   "error.billing.licenseUnavailable": "지금은 라이선스를 사용할 수 없어요.",

@@ -210,6 +210,18 @@ export const messages = {
   "billing.license.remove.done": "{email} artık bu lisansa sahip değil.",
   "billing.license.users.assign": "Ata",
   "billing.license.users.email": "E-posta adresi",
+  "billing.organization.line": "Kuruluş: {name}",
+  "billing.organization.name": "Kuruluş adı",
+  "billing.organization.rename": "Kuruluşu yeniden adlandır",
+  "billing.organization.renameDescription":
+    "Lisanslarınızı kullanan kişiler ve sunucularınızdaki kişiler bu adı görür.",
+  "billing.organization.licenseFrom": "{name} lisansı",
+  "billing.organization.memberDescription":
+    "Bu kuruluşun üyesisiniz. Kuruluşun lisansı iş amaçlı kullanımınızı kapsar.",
+  "billing.organization.adminDescription": "Bu kuruluşun adminisiniz. Lisanslarını atayabilir ve kaldırabilirsiniz.",
+  "billing.organization.personActions": "{email} için işlemler",
+  "billing.organization.removeDescription":
+    "Bu kişi lisansı ve {name} sunucularının tümüne erişimini hemen kaybeder. Mevcut kredilerini süreleri dolana kadar korur. OpenBot kullanıyorsa ona e-posta ile haber veririz.",
   "billing.license.cancel.title": "Lisans iptal edilsin mi?",
   "billing.license.cancel.description":
     "Bu işlem satın aldığınız tüm lisansları iptal eder. Lisanslar {date} tarihine kadar etkin kalır. Ardından atanan kişiler lisanslarını kaybeder. Sunucularınız ve verileri kalır.",
@@ -294,14 +306,15 @@ export const messages = {
   "billing.order.cta.license": "Lisans satın al",
   "billing.order.cta.download": "İndir",
   "billing.order.cta.keepComputer": "Bu bilgisayarda devam et",
-  "billing.license.invite.title": "Bu kişiye lisans verilsin mi?",
-  "billing.license.invite.only": "Yalnızca davet et",
-  "billing.license.invite.assign": "Ata ve davet et",
-  "billing.license.invite.seatFree": "{email} için kullanabileceğiniz, henüz atanmamış bir lisansınız var.",
   "billing.license.invite.fullTitle": "Daha fazla kişi davet etmek için lisans eklensin mi?",
   "billing.license.invite.raise": {
     one: "Sunucunuz dolu. Bir kişi daha davet etmek için {count} lisans ekleyin: ayda {price} daha fazla.",
     other: "Sunucunuz dolu. Bir kişi daha davet etmek için {count} lisans ekleyin: ayda {price} daha fazla.",
+  },
+  "billing.license.invite.raiseLicense": {
+    one: "Tüm lisanslarınız kullanımda. Bir kişi daha davet etmek için {count} lisans ekleyin: ayda {price} daha fazla.",
+    other:
+      "Tüm lisanslarınız kullanımda. Bir kişi daha davet etmek için {count} lisans ekleyin: ayda {price} daha fazla.",
   },
   "billing.license.invite.gets": "{email} lisanslarınızdan birini alır.",
   "billing.license.invite.confirm": "Ekle ve davet et",

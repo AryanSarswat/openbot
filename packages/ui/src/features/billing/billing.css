@@ -214,6 +214,10 @@
   gap: 8px;
 }
 
+.billing-license-person-menu.ui-action-menu {
+  z-index: calc(var(--openbot-layer-dialog-host) + 3);
+}
+
 .billing-license-people {
   display: flex;
   width: min(500px, 100%);

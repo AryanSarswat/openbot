@@ -222,6 +222,19 @@ export const messages = {
   "billing.license.remove.done": "{email} não tem mais esta licença.",
   "billing.license.users.assign": "Atribuir",
   "billing.license.users.email": "Endereço de e-mail",
+  "billing.organization.line": "Organização: {name}",
+  "billing.organization.name": "Nome da organização",
+  "billing.organization.rename": "Renomear organização",
+  "billing.organization.renameDescription":
+    "As pessoas com as suas licenças e as pessoas nos seus servidores veem este nome.",
+  "billing.organization.licenseFrom": "Licença de {name}",
+  "billing.organization.memberDescription":
+    "Você é membro desta organização. A licença dela cobre o seu uso profissional.",
+  "billing.organization.adminDescription":
+    "Você é admin desta organização. Você pode atribuir e remover as licenças dela.",
+  "billing.organization.personActions": "Ações para {email}",
+  "billing.organization.removeDescription":
+    "Esta pessoa perde agora a licença e o acesso a todos os servidores de {name}. Ela mantém os créditos que já tem até expirarem. Se ela usa o OpenBot, avisamos por e-mail.",
   "billing.license.cancel.title": "Cancelar a licença?",
   "billing.license.cancel.description":
     "Isso cancela todas as licenças que você comprou. Elas continuam ativas até {date}. Depois, as pessoas com licença atribuída a perdem. Seus servidores e os dados deles são mantidos.",
@@ -310,15 +323,17 @@ export const messages = {
   "billing.order.cta.license": "Comprar licença",
   "billing.order.cta.download": "Baixar",
   "billing.order.cta.keepComputer": "Continuar neste computador",
-  "billing.license.invite.title": "Dar uma licença a esta pessoa?",
-  "billing.license.invite.only": "Só convidar",
-  "billing.license.invite.assign": "Atribuir e convidar",
-  "billing.license.invite.seatFree": "Você tem uma licença ainda não atribuída para {email}.",
   "billing.license.invite.fullTitle": "Adicionar licenças para convidar mais pessoas?",
   "billing.license.invite.raise": {
     one: "Seu servidor está cheio. Para convidar mais uma pessoa, adicione {count} licença: {price} a mais por mês.",
     many: "Seu servidor está cheio. Para convidar mais uma pessoa, adicione {count} de licenças: {price} a mais por mês.",
     other: "Seu servidor está cheio. Para convidar mais uma pessoa, adicione {count} licenças: {price} a mais por mês.",
+  },
+  "billing.license.invite.raiseLicense": {
+    one: "Todas as suas licenças estão em uso. Para convidar mais uma pessoa, adicione {count} licença: {price} a mais por mês.",
+    many: "Todas as suas licenças estão em uso. Para convidar mais uma pessoa, adicione {count} de licenças: {price} a mais por mês.",
+    other:
+      "Todas as suas licenças estão em uso. Para convidar mais uma pessoa, adicione {count} licenças: {price} a mais por mês.",
   },
   "billing.license.invite.gets": "{email} recebe uma das suas licenças.",
   "billing.license.invite.confirm": "Adicionar e convidar",

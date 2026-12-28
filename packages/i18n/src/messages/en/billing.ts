@@ -208,6 +208,17 @@ export const messages = defineMessages("billing", {
   "billing.license.remove.done": "{email} no longer has this license.",
   "billing.license.users.assign": "Assign",
   "billing.license.users.email": "Email address",
+  "billing.organization.line": "Organization: {name}",
+  "billing.organization.name": "Organization name",
+  "billing.organization.rename": "Rename organization",
+  "billing.organization.renameDescription": "People with your licenses and people on your servers see this name.",
+  "billing.organization.licenseFrom": "License from {name}",
+  "billing.organization.memberDescription": "You are a member of this organization. Its license covers your work use.",
+  "billing.organization.adminDescription":
+    "You are an admin of this organization. You can assign and remove its licenses.",
+  "billing.organization.personActions": "Actions for {email}",
+  "billing.organization.removeDescription":
+    "They lose the license and access to all servers of {name} now. They keep the credits they already have until those expire. If they use OpenBot, we tell them by email.",
   "billing.license.cancel.title": "Cancel the license?",
   "billing.license.cancel.description":
     "This cancels all licenses that you bought. They stay active until {date}. Then the assigned people lose them. Your servers and their data stay.",
@@ -292,14 +303,14 @@ export const messages = defineMessages("billing", {
   "billing.order.cta.license": "Buy a license",
   "billing.order.cta.download": "Download",
   "billing.order.cta.keepComputer": "Keep using this computer",
-  "billing.license.invite.title": "Give a license to this person?",
-  "billing.license.invite.only": "Invite only",
-  "billing.license.invite.assign": "Assign and invite",
-  "billing.license.invite.seatFree": "You have an unassigned license for {email}.",
   "billing.license.invite.fullTitle": "Add licenses to invite more people?",
   "billing.license.invite.raise": {
     one: "Your server is full. To invite one more person, add {count} license: {price} more a month.",
     other: "Your server is full. To invite one more person, add {count} licenses: {price} more a month.",
+  },
+  "billing.license.invite.raiseLicense": {
+    one: "All your licenses are in use. To invite one more person, add {count} license: {price} more a month.",
+    other: "All your licenses are in use. To invite one more person, add {count} licenses: {price} more a month.",
   },
   "billing.license.invite.gets": "{email} gets one of your licenses.",
   "billing.license.invite.confirm": "Add and invite",

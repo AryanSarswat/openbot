@@ -23,6 +23,7 @@ import {
   HostedServerService,
   type HostedServerServiceOptions,
 } from "./hosted-server-service";
+import type { LicenseServiceOptions } from "./license-service";
 import { parseLicenseTrialEnd } from "./license-service";
 import { mailGuardFor } from "./mail-guard";
 import { mailDomainTypo } from "./mail-typo";
@@ -70,6 +71,7 @@ export function createHostedBilling(
     planChanged: (hostId: string) => Effect.Effect<void, RemoteFailure>;
     licenseChanged: (userId: string) => Effect.Effect<void, RemoteFailure>;
     seatChanged: (userId: string) => Effect.Effect<void, RemoteFailure>;
+    personRemoved?: LicenseServiceOptions["onPersonRemoved"];
     schedule: (work: Effect.Effect<void>) => void;
     fetch?: (input: string, init: RequestInit) => Promise<Response>;
     now?: () => number;
@@ -158,6 +160,7 @@ export function createHostedBilling(
         onCustomServerChanged: options.planChanged,
         onLicenseChanged: options.licenseChanged,
         onSeatChanged: options.seatChanged,
+        ...(options.personRemoved ? { onPersonRemoved: options.personRemoved } : {}),
         admitSeatEmail: (email) => admitSeatEmail(bindings, email, options.now?.() ?? Date.now()),
       })
     : null;

@@ -685,6 +685,19 @@ export const messages = {
   "server.invite.description":
     "Одноразовые приглашения истекают через 24 часа. Постоянная ссылка не истекает и работает для любого, у кого она есть.",
   "server.invite.method": "Как пригласить",
+  "server.organization.owner": "Этот сервер принадлежит {name}",
+  "server.organization.access": "Присоединиться могут только люди с лицензией.",
+  "server.organization.inviteDescription":
+    "Одноразовые приглашения действуют 24 часа. Постоянная ссылка действует бессрочно.",
+  "server.organization.emailHint": "Человек без лицензии получит свободную лицензию организации.",
+  "server.organization.linkHint":
+    "По ссылке могут присоединиться только люди, у которых уже есть лицензия. Чтобы дать человеку лицензию, пригласите его по почте.",
+  "server.organization.guest": "Гость",
+  "server.organization.guestLicense": "Лицензия другой организации",
+  "server.organization.noLicense": "Нет лицензии",
+  "server.organization.unlicensed": "Люди без лицензии сохраняют доступ. Назначьте им лицензию в настройках оплаты.",
+  "server.organization.unlicensedAdmin":
+    "Люди без лицензии сохраняют доступ. Лицензию им может назначить админ организации.",
   "server.invite.email": "Эл. почта",
   "server.invite.link": "Ссылка",
   "server.invite.permaLink": "Бессрочная ссылка",

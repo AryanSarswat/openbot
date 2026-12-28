@@ -196,6 +196,16 @@ export const messages = {
   "billing.license.remove.done": "{email} 不再拥有此许可证。",
   "billing.license.users.assign": "分配",
   "billing.license.users.email": "电子邮件地址",
+  "billing.organization.line": "组织：{name}",
+  "billing.organization.name": "组织名称",
+  "billing.organization.rename": "重命名组织",
+  "billing.organization.renameDescription": "使用你的许可证的人和你服务器上的人都会看到这个名称。",
+  "billing.organization.licenseFrom": "来自 {name} 的许可证",
+  "billing.organization.memberDescription": "你是该组织的成员。其许可证涵盖你的工作用途。",
+  "billing.organization.adminDescription": "你是该组织的管理者。你可以分配和移除其许可证。",
+  "billing.organization.personActions": "{email} 的操作",
+  "billing.organization.removeDescription":
+    "对方会立即失去许可证，以及对 {name} 所有服务器的访问权限。已有的积分在到期前仍可使用。如果对方使用 OpenBot，我们会通过邮件告知。",
   "billing.license.cancel.title": "要取消许可证吗？",
   "billing.license.cancel.description":
     "这会取消你购买的所有许可证。许可证在 {date}前保持有效。之后，已分配许可证的人将失去许可证。你的服务器及其数据会保留。",
@@ -276,13 +286,12 @@ export const messages = {
   "billing.order.cta.license": "购买许可证",
   "billing.order.cta.download": "下载",
   "billing.order.cta.keepComputer": "继续用这台电脑",
-  "billing.license.invite.title": "为该人员提供许可证？",
-  "billing.license.invite.only": "仅邀请",
-  "billing.license.invite.assign": "分配并邀请",
-  "billing.license.invite.seatFree": "你有一份尚未分配的许可证，可分配给 {email}。",
   "billing.license.invite.fullTitle": "增加许可证以邀请更多人？",
   "billing.license.invite.raise": {
     other: "你的服务器已满。要再邀请一人，请增加 {count} 份许可证：每月多支付 {price}。",
+  },
+  "billing.license.invite.raiseLicense": {
+    other: "你的所有许可证都在使用中。要再邀请一人，请增加 {count} 份许可证：每月多支付 {price}。",
   },
   "billing.license.invite.gets": "{email} 将获得你的一份许可证。",
   "billing.license.invite.confirm": "增加并邀请",

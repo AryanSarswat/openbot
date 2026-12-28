@@ -10,6 +10,7 @@ import {
   ROUTINE_QUIET_ANSWER_ITEM_TYPE,
   type SidebarLayoutSnapshot,
 } from "@openbot/contracts/ipc";
+import { readOrganizationName } from "@openbot/contracts/license";
 import { type DynamicRecord, isBoolean, isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { optionalServerAppearanceField } from "@openbot/contracts/team-protocol/host-appearance-v1";
 import { AGENTS_SYNC_COLLECTION, CHANNELS_SYNC_COLLECTION } from "@openbot/contracts/team-protocol/sync-collections";
@@ -550,6 +551,7 @@ function decodeCachedHost(value: unknown): RemoteTeamHost {
   if (!isDynamicRecord(value)) throw new Error("The cached server list is invalid.");
   const { hostId, name, logoKey, devicePublicKey, membershipId, role, memberLimit, hosted, keyChangedAt } = value;
   const { restartAvailable, storageGb, appearance, hidden, planRaisesMemberLimit } = value;
+  const organization = readOrganizationName(value.organization);
   if (
     !isString(hostId) ||
     !isString(name) ||
@@ -572,6 +574,7 @@ function decodeCachedHost(value: unknown): RemoteTeamHost {
     role,
     ...(memberLimit === undefined ? {} : { memberLimit }),
     ...(isBoolean(planRaisesMemberLimit) ? { planRaisesMemberLimit } : {}),
+    ...(organization === null ? {} : { organization }),
     ...(hosted === undefined ? {} : { hosted }),
     ...(hidden === true ? { hidden } : {}),
     ...(isBoolean(restartAvailable) ? { restartAvailable } : {}),

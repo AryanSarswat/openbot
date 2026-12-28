@@ -50,6 +50,7 @@ import {
   licensePeriodAmount,
   licensePlanPrice,
   ORDER_METADATA,
+  type OrganizationRequest,
 } from "@openbot/contracts/license";
 import { referralShare } from "@openbot/contracts/referral";
 import { redactText } from "@openbot/logging";
@@ -88,6 +89,7 @@ const SCENARIOS = [
   "license-currency",
   "license-isolation",
   "license-limit",
+  "license-organization",
   "license-prices",
   "license-starter",
   "license-bundle-align",
@@ -257,7 +259,15 @@ const licenseStateSchema = z.object({
   users: z.array(
     z.object({ name: z.string().nullable(), email: z.string(), servers: z.array(z.string()), owner: z.boolean() }),
   ),
-  coveredBy: z.array(z.object({ ownerName: z.string().nullable(), ownerEmail: z.string() })),
+  coveredBy: z.array(
+    z.object({
+      ownerName: z.string().nullable(),
+      ownerEmail: z.string(),
+      organization: z.string().optional(),
+      role: z.string().optional(),
+    }),
+  ),
+  organization: z.string().optional(),
   licensed: z.boolean().optional(),
   bundle: z.boolean().optional(),
   trialEnd: z.number().optional(),
@@ -326,7 +336,9 @@ const licenseItemSchema = z.object({
   }),
 });
 const licenseRowSchema = z.object({ tier: z.string().nullable(), billing_interval: z.string().nullable() });
-const hostListSchema = z.object({ hosts: z.array(z.object({ hostId: z.string(), memberLimit: z.number() })) });
+const hostListSchema = z.object({
+  hosts: z.array(z.object({ hostId: z.string(), memberLimit: z.number(), organization: z.string().optional() })),
+});
 
 type BrowserApiBody =
   | { name: string; plan: BillingPlanId; interval: "month"; currency: "eur"; license?: LicenseOrder }
@@ -341,6 +353,8 @@ type BrowserApiBody =
   | BillingDetailsRequest
   | LicenseCheckoutRequest
   | LicenseUsersRequest
+  | OrganizationRequest
+  | { role: "member"; email: string }
   | LicensePlanRequest
   | LicenseRenewalRequest
   | LicenseSeatRequest
@@ -463,6 +477,7 @@ class Account {
         `DELETE FROM billing_subscriptions WHERE user_id = ${id}`,
         `DELETE FROM licenses WHERE user_id = ${id}`,
         `DELETE FROM license_seats WHERE owner_user_id = ${id}`,
+        `DELETE FROM organizations WHERE owner_user_id = ${id}`,
         `DELETE FROM remote_hosts WHERE host_id LIKE ${quote(`e2e-${this.scenario}-%`)}`,
         `DELETE FROM remote_hosts WHERE owner_user_id = ${id}`,
         `DELETE FROM users WHERE id LIKE ${quote(`${this.id}-member-%`)}`,
@@ -710,7 +725,7 @@ class Account {
     );
   }
 
-  addServers(servers: { name: string; members: { key: string; active?: boolean }[] }[]) {
+  addServers(servers: { name: string; members: { key: string; active?: boolean; role?: "admin" }[] }[]) {
     const now = Date.now();
     const statements: string[] = [];
     const people = new Set<string>();
@@ -734,7 +749,7 @@ class Account {
         }
         statements.push(
           `INSERT INTO remote_memberships(membership_id, host_id, user_id, role, status, created_at, updated_at)
-           VALUES (${quote(crypto.randomUUID())}, ${quote(hostId)}, ${quote(memberId)}, 'member',
+           VALUES (${quote(crypto.randomUUID())}, ${quote(hostId)}, ${quote(memberId)}, ${quote(member.role ?? "member")},
                    ${member.active === false ? "'revoked'" : "'active'"}, ${now}, ${now})`,
         );
       }
@@ -772,8 +787,56 @@ class Account {
     return `${this.memberId(key)}@example.com`;
   }
 
-  changeSeat(action: LicenseSeatRequest["action"], email: string) {
-    return this.request("POST", "v1/me/license/seats", { action, email });
+  changeSeat(action: LicenseSeatRequest["action"], email: string, memberKey?: string, ownerEmail?: string) {
+    return this.request(
+      "POST",
+      "v1/me/license/seats",
+      { action, email, ...(ownerEmail ? { ownerEmail } : {}) },
+      {},
+      memberKey === undefined ? this.token : this.memberSession(memberKey),
+    );
+  }
+
+  inviteEmail(key: string, hostId: string, session = this.token) {
+    return this.request(
+      "POST",
+      `v2/remote/hosts/${hostId}/invites`,
+      { role: "member", email: this.memberEmail(key) },
+      {},
+      session,
+    );
+  }
+
+  acceptInvite(key: string, invite: { body: unknown }) {
+    const token = z.object({ token: z.string() }).safeParse(invite.body).data?.token ?? "";
+    return this.request("POST", "v2/remote/invites/accept", { token }, {}, this.memberSession(key));
+  }
+
+  memberStatuses(hostId: string, keys: string[]) {
+    return d1(
+      `SELECT status FROM remote_memberships
+        WHERE host_id = ${quote(hostId)} AND user_id IN (${keys.map((key) => quote(this.memberId(key))).join(", ")})`,
+      z.object({ status: z.string() }),
+    ).map((row) => row.status);
+  }
+
+  licenseElsewhere(key: string) {
+    this.memberSession(key);
+    this.memberSession(`${key}-boss`);
+    const boss = quote(this.memberId(`${key}-boss`));
+    const now = Date.now();
+    d1(
+      `DELETE FROM license_seats WHERE owner_user_id = ${boss};
+       DELETE FROM licenses WHERE user_id = ${boss};
+       INSERT INTO licenses(stripe_subscription_id, user_id, stripe_customer_id, users, currency, status,
+                            current_period_end, cancel_at_period_end, tier, billing_interval, bundle, updated_at,
+                            seats_assigned_at)
+       VALUES (${quote(`sub_e2e_${this.scenario}_${key}`)}, ${boss}, ${quote(`cus_e2e_${this.scenario}_${key}`)}, 2, 'eur',
+               'active', ${now + 30 * DAY * 1_000}, 0, 'team', 'month', 0, ${now}, ${now});
+       INSERT INTO license_seats(owner_user_id, seat, email, created_at)
+       VALUES (${boss}, 1, ${quote(this.memberEmail(key))}, ${now})`,
+      z.unknown(),
+    );
   }
 
   removedSeatEmails() {
@@ -1371,6 +1434,11 @@ function licenseRow(subscriptionId: string) {
       licenseRowSchema,
     )[0] ?? null
   );
+}
+
+async function hostOrganization(account: Account, hostId: string) {
+  const listed = hostListSchema.safeParse((await account.request("GET", "v2/remote/hosts")).body).data;
+  return listed?.hosts.find((host) => host.hostId === hostId)?.organization ?? null;
 }
 
 async function hostMemberLimit(account: Account, hostId: string) {
@@ -2806,6 +2874,7 @@ const scenarios: Record<Scenario, (account: Account) => Promise<void>> = {
 
   async "license-limit"(account) {
     account.addServers([{ name: "Office", members: [{ key: "a" }, { key: "b" }, { key: "gone", active: false }] }]);
+    const hostId = `e2e-${account.scenario}-0`;
     const outcome = (join: { status: number; code: string | null }) => ({ status: join.status, code: join.code });
     const before = await account.memberJoins("new", 0);
     record(
@@ -2816,66 +2885,179 @@ const scenarios: Record<Scenario, (account: Account) => Promise<void>> = {
     );
     await account.buyLicense(2);
     await licenseWhere(account, "license active", (state) => state.license?.users === 2);
-    const small = await account.memberJoins("new", 0);
+    const stranger = await account.memberJoins("new", 0);
+    const kept = account.memberStatuses(hostId, ["a", "b"]);
     record(
       "license-limit",
-      "a license of 2 seats keeps the limit of 3: a new person gets 409 member_limit_reached",
-      small.status === 409 && small.code === "member_limit_reached",
-      outcome(small),
+      "a Team license: the members with no license stay, and a new person with no license gets organization_members_only",
+      stranger.code === "organization_members_only" && kept.every((status) => status === "active"),
+      { stranger: outcome(stranger), kept },
     );
-    const assigned = await account.changeSeat("assign", account.memberEmail("a"));
-    const seated = await account.memberJoins("new", 0);
-    record(
-      "license-limit",
-      "a member with a seat still counts: a new person gets 409 member_limit_reached",
-      assigned.status === 200 && seated.status === 409 && seated.code === "member_limit_reached",
-      { assigned: outcome(assigned), seated: outcome(seated) },
-    );
-    const full = await account.changeSeat("assign", account.memberEmail("b"));
-    record(
-      "license-limit",
-      "2 of 2 seats: a third email gets 409 license_seats_full",
-      full.code === "license_seats_full",
-      {
-        ...outcome(full),
-      },
-    );
-    const raised = await account.request("POST", "v1/me/license/users", { users: 4 });
+    const assigned = await account.changeSeat("assign", account.memberEmail("new"));
     const joined = await account.memberJoins("new", 0);
-    const refused = await account.memberJoins("late", 0);
     record(
       "license-limit",
-      "the owner has 4 seats: one more person joins without a seat, and the next gets 409 member_limit_reached",
-      raised.status === 200 &&
-        joined.status === 200 &&
-        refused.status === 409 &&
-        refused.code === "member_limit_reached",
-      { raised: outcome(raised), joined: outcome(joined), refused: outcome(refused) },
+      "a person with a license joins while 2 members have no license",
+      assigned.status === 200 && joined.status === 200,
+      { assigned: outcome(assigned), joined: outcome(joined) },
+    );
+    const full = await account.changeSeat("assign", account.memberEmail("late"));
+    record(
+      "license-limit",
+      "2 of 2 licenses: a third email gets 409 license_seats_full",
+      full.status === 409 && full.code === "license_seats_full",
+      outcome(full),
     );
     const [gone] = d1(
       `SELECT membership_id FROM remote_memberships
-        WHERE host_id = ${quote(`e2e-${account.scenario}-0`)} AND user_id = ${quote(account.memberId("gone"))}`,
+        WHERE host_id = ${quote(hostId)} AND user_id = ${quote(account.memberId("gone"))}`,
       z.object({ membership_id: z.string() }),
     );
     const reactivate = () =>
-      account.request("PATCH", `v2/remote/hosts/e2e-${account.scenario}-0/members/${gone?.membership_id}`, {
+      account.request("PATCH", `v2/remote/hosts/${hostId}/members/${gone?.membership_id}`, {
         role: "member",
         reactivate: true,
       });
     const reactivated = await reactivate();
     record(
       "license-limit",
-      "a full server: the owner cannot reactivate a removed member, 409 member_limit_reached",
-      reactivated.status === 409 && reactivated.code === "member_limit_reached",
+      "no free license: the owner cannot reactivate a removed member, 409 organization_licenses_full",
+      reactivated.status === 409 && reactivated.code === "organization_licenses_full",
       outcome(reactivated),
     );
-    const more = await account.request("POST", "v1/me/license/users", { users: 5 });
+    const more = await account.request("POST", "v1/me/license/users", { users: 3 });
     const again = await reactivate();
+    const state = await account.license();
     record(
       "license-limit",
-      "after the owner buys a fifth seat, the reactivation passes",
-      more.status === 200 && again.status === 204,
-      { more: outcome(more), again: outcome(again) },
+      "after the owner buys a third license, the reactivation gives it to the member",
+      more.status === 200 &&
+        again.status === 204 &&
+        state.users.some((user) => user.email === account.memberEmail("gone")),
+      { more: outcome(more), again: outcome(again), users: state.users.map((user) => user.email) },
+    );
+  },
+
+  async "license-organization"(account) {
+    account.addServers([
+      { name: "Office", members: [{ key: "old" }, { key: "manager", role: "admin" }] },
+      { name: "Lab", members: [{ key: "old" }] },
+    ]);
+    const office = `e2e-${account.scenario}-0`;
+    const lab = `e2e-${account.scenario}-1`;
+    const ownerEmail = `${account.id}@example.com`;
+    const outcome = (join: { status: number; code: string | null }) => ({ status: join.status, code: join.code });
+    const has = (state: LicenseView, key: string) =>
+      state.users.some((user) => user.email === account.memberEmail(key));
+    await account.buyLicense(3);
+    await licenseWhere(account, "license active", (state) => state.license?.users === 3);
+
+    const renamed = await account.request("POST", "v1/me/license/organization", { name: "Acme Studio" });
+    const listed = await hostOrganization(account, office);
+    record(
+      "license-organization",
+      "the owner names the organization, and the host list says that the server belongs to it",
+      renamed.status === 200 &&
+        licenseStateSchema.parse(renamed.body).organization === "Acme Studio" &&
+        listed === "Acme Studio",
+      { renamed: outcome(renamed), listed },
+    );
+
+    const byServerAdmin = await account.inviteEmail("ana", office, account.memberSession("manager"));
+    record(
+      "license-organization",
+      "a server admin who is not an organization admin cannot invite an email with no license: organization_license_needed",
+      byServerAdmin.code === "organization_license_needed" && !has(await account.license(), "ana"),
+      outcome(byServerAdmin),
+    );
+    const invited = await account.inviteEmail("ana", office);
+    const withAna = await account.license();
+    const anaJoins = [await account.acceptInvite("ana", invited), await account.memberJoins("ana", 1)];
+    record(
+      "license-organization",
+      "an email invite from the owner gives a free license, and the person joins each server of the organization",
+      invited.status === 201 && has(withAna, "ana") && anaJoins.every((join) => join.status === 200),
+      { invited: outcome(invited), joins: anaJoins.map(outcome) },
+    );
+    const anaView = await account.memberLicense("ana");
+    record(
+      "license-organization",
+      "the person sees the organization and the member role",
+      anaView.coveredBy.some((entry) => entry.organization === "Acme Studio" && entry.role === "member"),
+      { coveredBy: anaView.coveredBy },
+    );
+
+    const memberTries = await account.changeSeat("assign", account.memberEmail("ben"), "ana", ownerEmail);
+    const promoted = await account.changeSeat("make_admin", account.memberEmail("ana"));
+    const adminAssigns = await account.changeSeat("assign", account.memberEmail("ben"), "ana", ownerEmail);
+    const adminPromotes = await account.changeSeat("make_admin", account.memberEmail("ben"), "ana", ownerEmail);
+    const adminRemovesOwner = await account.changeSeat("remove", ownerEmail, "ana", ownerEmail);
+    const fullForAdmin = await account.changeSeat("assign", account.memberEmail("dora"), "ana", ownerEmail);
+    const fullInvite = await account.inviteEmail("dora", office);
+    record(
+      "license-organization",
+      "an organization admin gives licenses; a member cannot, and an admin cannot change roles or remove the owner",
+      memberTries.status >= 400 &&
+        promoted.status === 200 &&
+        adminAssigns.status === 200 &&
+        adminPromotes.code === "organization_owner_only" &&
+        adminRemovesOwner.status >= 400,
+      {
+        memberTries: outcome(memberTries),
+        promoted: outcome(promoted),
+        adminAssigns: outcome(adminAssigns),
+        adminPromotes: outcome(adminPromotes),
+        adminRemovesOwner: outcome(adminRemovesOwner),
+      },
+    );
+    record(
+      "license-organization",
+      "3 of 3 licenses: a license from an admin and an email invite from the owner get organization_licenses_full",
+      fullForAdmin.code === "organization_licenses_full" && fullInvite.code === "organization_licenses_full",
+      { admin: outcome(fullForAdmin), invite: outcome(fullInvite) },
+    );
+
+    account.licenseElsewhere("guest");
+    const guest = await account.memberJoins("guest", 0);
+    const guestInvite = await account.inviteEmail("guest", lab);
+    const afterGuest = await account.license();
+    record(
+      "license-organization",
+      "a guest with a license from another organization joins and uses no license of this one",
+      guest.status === 200 && guestInvite.status === 201 && afterGuest.used === 3 && !has(afterGuest, "guest"),
+      { join: outcome(guest), invite: outcome(guestInvite), used: afterGuest.used },
+    );
+    const guestView = await account.memberLicense("guest");
+    const both = await account.changeSeat("remove", account.memberEmail("ben"));
+    await account.changeSeat("assign", account.memberEmail("guest"));
+    const inBoth = await account.memberLicense("guest");
+    record(
+      "license-organization",
+      "one person can be in two organizations",
+      both.status === 200 && guestView.coveredBy.length === 1 && inBoth.coveredBy.length === 2,
+      { before: guestView.coveredBy.length, after: inBoth.coveredBy.length },
+    );
+
+    const waiting = await account.inviteEmail("ana", lab);
+    const removed = await account.changeSeat("remove", account.memberEmail("ana"));
+    const statuses = [...account.memberStatuses(office, ["ana"]), ...account.memberStatuses(lab, ["ana"])];
+    const comesBack = [await account.acceptInvite("ana", waiting), await account.memberJoins("ana", 0)];
+    record(
+      "license-organization",
+      "a removed license ends the access to all servers of the organization, and the unused email invite is revoked",
+      removed.status === 200 &&
+        statuses.length === 2 &&
+        statuses.every((status) => status === "revoked") &&
+        comesBack.every((join) => join.status >= 400),
+      { removed: outcome(removed), statuses, comesBack: comesBack.map(outcome) },
+    );
+    const again = await account.changeSeat("remove", account.memberEmail("ana"));
+    const stay = [...account.memberStatuses(office, ["old", "manager"]), ...account.memberStatuses(lab, ["old"])];
+    record(
+      "license-organization",
+      "a second removal passes, and the members with no license stay on the servers",
+      again.status === 200 && stay.length === 3 && stay.every((status) => status === "active"),
+      { again: outcome(again), stay },
     );
   },
 
@@ -4063,26 +4245,19 @@ const scenarios: Record<Scenario, (account: Account) => Promise<void>> = {
     const sub = await account.buyLicense(5);
     await licenseWhere(account, "license active", (state) => state.license?.status === "active");
     const licensedLimit = await hostMemberLimit(account, hostId);
+    const unlicensed = await account.memberJoins("c", 0);
     const licensed = [];
-    for (const key of ["c", "d", "e"]) licensed.push(await account.memberJoins(key, 0));
+    for (const key of ["c", "d", "e", "f"]) {
+      await account.changeSeat("assign", account.memberEmail(key));
+      licensed.push(await account.memberJoins(key, 0));
+    }
     record(
       "license-self-hosted-limit",
-      "a Team license of 5 seats: the host list shows 5, 2 more members join, and the next gets 409 member_limit_reached",
+      "a Team license of 5: the host list shows 5, a person with no license gets organization_members_only, and 4 people with a license join next to 2 members with no license",
       licensedLimit === 5 &&
-        licensed[0]?.status === 200 &&
-        licensed[1]?.status === 200 &&
-        licensed[2]?.status === 409 &&
-        licensed[2].code === "member_limit_reached",
-      { memberLimit: licensedLimit, joins: licensed.map(outcome) },
-    );
-
-    const seat = await account.changeSeat("assign", account.memberEmail("e"));
-    const seated = await account.memberJoins("e", 0);
-    record(
-      "license-self-hosted-limit",
-      "a person with a seat cannot join a full server: 409 member_limit_reached",
-      seat.status === 200 && seated.status === 409 && seated.code === "member_limit_reached",
-      { seat: outcome(seat), join: outcome(seated) },
+        unlicensed.code === "organization_members_only" &&
+        licensed.every((join) => join.status === 200),
+      { memberLimit: licensedLimit, unlicensed: outcome(unlicensed), joins: licensed.map(outcome) },
     );
 
     const now = Date.now();
@@ -4092,15 +4267,15 @@ const scenarios: Record<Scenario, (account: Account) => Promise<void>> = {
          VALUES (${quote(hostId)}, ${quote(userId(account.scenario))}, ${limit}, ${now}, ${now})`,
         z.unknown(),
       );
-    setLimit(7);
+    setLimit(9);
     const customLimit = await hostMemberLimit(account, hostId);
     const custom = [];
     for (const key of ["custom-1", "custom-2", "over"]) custom.push(await account.memberJoins(key, 0));
     d1(`DELETE FROM server_member_limits WHERE server_id = ${quote(hostId)}`, z.unknown());
     record(
       "license-self-hosted-limit",
-      "a custom limit of 7 replaces the limit of the license: the host list shows 7, 2 more members join, and the next gets 409 member_limit_reached",
-      customLimit === 7 &&
+      "a custom limit of 9 replaces the rule of the license: the host list shows 9, 2 more members with no license join, and the next gets 409 member_limit_reached",
+      customLimit === 9 &&
         custom[0]?.status === 200 &&
         custom[1]?.status === 200 &&
         custom[2]?.status === 409 &&
@@ -4127,9 +4302,9 @@ const scenarios: Record<Scenario, (account: Account) => Promise<void>> = {
     });
     record(
       "license-self-hosted-limit",
-      `the license ends: the host list shows ${DEFAULT_TEAM_MEMBER_LIMIT}, the 7 active members stay, and a join and a reactivation get 409 member_limit_reached`,
+      `the license ends: the host list shows ${DEFAULT_TEAM_MEMBER_LIMIT}, the 9 active members stay, and a join and a reactivation get 409 member_limit_reached`,
       endedLimit === DEFAULT_TEAM_MEMBER_LIMIT &&
-        counted?.active === 7 &&
+        counted?.active === 9 &&
         late.status === 409 &&
         late.code === "member_limit_reached" &&
         reactivated.status === 409 &&

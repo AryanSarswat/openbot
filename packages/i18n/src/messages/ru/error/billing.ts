@@ -19,6 +19,9 @@ export const messages = {
   "error.billing.licenseUsersInUse":
     "Лицензий не может быть меньше, чем людей, которым они назначены. Сначала удалите человека.",
   "error.billing.licenseSeatsFull": "Все лицензии заняты. Добавьте лицензию или удалите человека.",
+  "error.billing.licenseRemovalIncomplete": "Не удалось удалить человека со всех серверов. Повторите попытку.",
+  "error.billing.organizationManagersOnly": "Это может сделать только админ этой организации.",
+  "error.billing.organizationOwnerOnly": "Это может сделать только владелец этой организации.",
   "error.billing.licensePaymentFailed":
     "Оплата за добавленных пользователей не прошла. Обновите способ оплаты и попробуйте снова.",
   "error.billing.licenseUnavailable": "Лицензии сейчас недоступны.",

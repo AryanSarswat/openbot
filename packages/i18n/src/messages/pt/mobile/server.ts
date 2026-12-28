@@ -465,6 +465,12 @@ export const messages = {
     other: "{count} de {limit} membros",
   },
   "mobile.server.members.licensed": "Licença do OpenBot",
+  "mobile.server.organization.access": "Este servidor pertence a {name}. Só pessoas com licença podem entrar.",
+  "mobile.server.organization.emailHint": "Uma pessoa sem licença recebe uma licença livre da organização.",
+  "mobile.server.organization.linkHint":
+    "Com um link, só podem entrar pessoas que já têm licença. Para dar uma licença a uma pessoa, convide-a por e-mail.",
+  "mobile.server.organization.guest": "Convidado",
+  "mobile.server.organization.noLicense": "Sem licença",
   "mobile.server.members.licensedCredits": { one: "{amount} crédito por mês", other: "{amount} créditos por mês" },
   "mobile.server.members.loadFailedTitle": "Não foi possível carregar os membros",
   "mobile.server.members.empty": "Sem membros.",

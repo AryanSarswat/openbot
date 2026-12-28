@@ -1615,6 +1615,7 @@ export class HostService extends EventEmitter<HostEvents> {
           avatarUrl: member.avatarUrl,
           ...(isAvatarColor(member.chatColor) ? { chatColor: member.chatColor } : {}),
           ...(member.licensed === true ? { licensed: true } : {}),
+          ...(member.guest === true ? { guest: true } : {}),
           role: member.role,
           createdAt: new Date(member.createdAt).toISOString(),
           disabled: member.status !== "active",

@@ -20,7 +20,7 @@ import { useText } from "@/shared/lib/text";
 export function ServerMembersScreen() {
   const { t, errorMessage } = useText();
   const { serverId } = useLocalSearchParams<{ serverId: string }>();
-  const { server, canManage, members, invites, activeMembers, pendingInvites, memberLimit, refresh } =
+  const { server, canManage, members, invites, activeMembers, countedMembers, pendingInvites, memberLimit, refresh } =
     useServerMembers(serverId);
   const roles = useServerRoles(serverId);
   if (!server)
@@ -54,9 +54,16 @@ export function ServerMembersScreen() {
         />
       ) : null}
       <SettingsSection
+        footer={
+          server.organization === undefined
+            ? undefined
+            : t("mobile.server.organization.access", { name: server.organization })
+        }
         title={
           activeMembers
-            ? t("mobile.server.members.limitCount", { count: activeMembers.length, limit: memberLimit })
+            ? memberLimit === null
+              ? t("mobile.server.roles.memberCount", { count: countedMembers?.length ?? 0 })
+              : t("mobile.server.members.limitCount", { count: countedMembers?.length ?? 0, limit: memberLimit })
             : undefined
         }
       >
@@ -72,7 +79,15 @@ export function ServerMembersScreen() {
           const self = member.membershipId === server.membershipId;
           const customRoles = member.role === "member" ? memberRoleNames(roles.list, member.membershipId) : [];
           const roleNames = customRoles.length > 0 ? customRoles : [t(SERVER_ROLE_LABEL_KEYS[member.role])];
-          const role = roleNames.join(" · ");
+          const licenseNote =
+            server.organization === undefined
+              ? []
+              : member.guest
+                ? [t("mobile.server.organization.guest")]
+                : canManage && !member.licensed
+                  ? [t("mobile.server.organization.noLicense")]
+                  : [];
+          const role = [...roleNames, ...licenseNote].join(" · ");
           const spokenRole = member.licensed ? `${t("mobile.server.members.licensed")} · ${role}` : role;
           return (
             <SettingsRow

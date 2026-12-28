@@ -207,6 +207,15 @@ async function ownerLicenseReadsTruth() {
        VALUES ('sub_write_reads', ?, 'cus_write_reads', 10, 'eur', 'active', ?, ?)`,
     )
     .run(OWNER.id, NOW + 30 * 86_400_000, NOW);
+  const refused = await attempt(target.plane({ write: true }).acceptInvite(MEMBER, invite.token));
+  check(
+    "#memberLimit: a person with no license cannot join a server of an organization",
+    !refused.ok && refused.code === "organization_members_only" && role(target.host, MEMBER.id) === null,
+    { error: failed(refused), host: role(target.host, MEMBER.id) },
+  );
+  target.main
+    .prepare("INSERT INTO license_seats(owner_user_id, seat, email, created_at) VALUES (?, 2, ?, ?)")
+    .run(OWNER.id, MEMBER.email, NOW);
   const result = await attempt(target.plane({ write: true }).acceptInvite(MEMBER, invite.token));
   noteReplicaReads("ownerLicense", target);
   check(

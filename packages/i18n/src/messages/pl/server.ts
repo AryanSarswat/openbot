@@ -694,6 +694,20 @@ export const messages = {
   "server.invite.description":
     "Jednorazowe zaproszenia wygasają po 24 godzinach. Stały link nigdy nie wygasa i działa dla każdego, kto go ma.",
   "server.invite.method": "Metoda zaproszenia",
+  "server.organization.owner": "Ten serwer należy do {name}",
+  "server.organization.access": "Dołączyć mogą tylko osoby z licencją.",
+  "server.organization.inviteDescription":
+    "Jednorazowe zaproszenia wygasają po 24 godzinach. Stały link nie wygasa nigdy.",
+  "server.organization.emailHint": "Osoba bez licencji otrzyma wolną licencję organizacji.",
+  "server.organization.linkHint":
+    "Przez link mogą dołączyć tylko osoby, które mają już licencję. Aby dać komuś licencję, zaproś tę osobę e-mailem.",
+  "server.organization.guest": "Gość",
+  "server.organization.guestLicense": "Licencja od innej organizacji",
+  "server.organization.noLicense": "Brak licencji",
+  "server.organization.unlicensed":
+    "Osoby bez licencji zachowują dostęp. Przypisz im licencję w ustawieniach rozliczeń.",
+  "server.organization.unlicensedAdmin":
+    "Osoby bez licencji zachowują dostęp. Licencję może im przypisać administrator organizacji.",
   "server.invite.email": "E-mail",
   "server.invite.link": "Link",
   "server.invite.permaLink": "Stały link",

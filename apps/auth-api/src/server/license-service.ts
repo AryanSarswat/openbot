@@ -28,12 +28,13 @@ import {
   licensePeriodAmount,
   licensePlanFromPrice,
   ORDER_METADATA,
+  type OrganizationRequest,
 } from "@openbot/contracts/license";
 import { type DynamicRecord, isOneOf } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { Context, Effect, Layer } from "effect";
 import type { AccountAnalytics, BillingAction, PlanChangeDirection, PlanEndReason } from "./account-analytics";
-import { accountHasServerPlan, licenseEntitled } from "./billing-entitlement";
+import { accountHasServerPlan, licenseEntitled, organizationNameSql } from "./billing-entitlement";
 import {
   BillingError,
   BillingOperationError,
@@ -57,6 +58,7 @@ import type { LicenseEmailInput } from "./email-templates";
 import {
   assignSeat,
   claimSeatEmail,
+  type LicenseCoverageRow,
   licenseCoverage,
   licenseSeats,
   licenseUser,
@@ -65,7 +67,10 @@ import {
   REMOVE_SURPLUS_SEATS_SQL,
   removeSeat,
   SEAT_BUYER_SQL,
+  type SeatAssignment,
   type SeatGrant,
+  setOrganizationName,
+  setSeatRole,
 } from "./license-seats";
 import { d1Wrote, replicaD1 } from "./observed-d1";
 import type { RemoteFailure } from "./remote-control-plane";
@@ -174,6 +179,10 @@ export interface LicenseServiceOptions {
   sales: BillingSales | null;
   onLicenseChanged?: (userId: string) => Effect.Effect<void, RemoteFailure>;
   onSeatChanged?: (userId: string) => Effect.Effect<void, RemoteFailure>;
+  onPersonRemoved?: (
+    ownerId: string,
+    person: { id: string | null; email: string },
+  ) => Effect.Effect<void, RemoteFailure>;
   issueCredits: (subscriptionId: string) => Effect.Effect<void>;
   seatGrants: (subscriptionId: string) => Effect.Effect<SeatGrant[]>;
   admitSeatEmail?: (email: string) => Effect.Effect<boolean>;
@@ -200,6 +209,7 @@ export class LicenseService {
   readonly #now: () => number;
   readonly #onLicenseChanged: LicenseServiceOptions["onLicenseChanged"] | null;
   readonly #onSeatChanged: LicenseServiceOptions["onSeatChanged"] | null;
+  readonly #onPersonRemoved: LicenseServiceOptions["onPersonRemoved"] | null;
   readonly #issueCredits: LicenseServiceOptions["issueCredits"];
   readonly #seatGrants: LicenseServiceOptions["seatGrants"];
   readonly #admitSeatEmail: LicenseServiceOptions["admitSeatEmail"] | null;
@@ -220,6 +230,7 @@ export class LicenseService {
     this.#sales = options.sales;
     this.#onLicenseChanged = options.onLicenseChanged ?? null;
     this.#onSeatChanged = options.onSeatChanged ?? null;
+    this.#onPersonRemoved = options.onPersonRemoved ?? null;
     this.#issueCredits = options.issueCredits;
     this.#seatGrants = options.seatGrants;
     this.#admitSeatEmail = options.admitSeatEmail ?? null;
@@ -267,16 +278,23 @@ export class LicenseService {
       const current = license ? licenseFromRow(license) : null;
       const users = current && isOpenBillingStatus(current.status) ? seats.map(licenseUser) : [];
       const trialEnd = this.trialEnd();
+      const organization =
+        license && rowPlan(license).tier === "team" && licenseEntitled(license, now)
+          ? yield* this.#organizationName(userId)
+          : null;
+      const coveredBy = yield* Effect.forEach(
+        coverage.filter((row) => row.owner_user_id !== userId),
+        (row) => this.#coveredBy(row, now),
+      );
       return {
         available: true,
         currency,
         license: current,
         used: Math.max(1, users.length),
         users,
-        coveredBy: coverage
-          .filter((row) => row.owner_user_id !== userId)
-          .map((row): LicenseCoverage => ({ ownerName: row.owner_name, ownerEmail: row.owner_email })),
+        coveredBy,
         licensed: coverage.some((row) => licenseEntitled(row, now)),
+        ...(organization === null ? {} : { organization }),
         bundle,
         ...(trialEnd === null ? {} : { trialEnd }),
         defaultInterval: this.#defaultInterval(userId),
@@ -727,26 +745,149 @@ export class LicenseService {
       user: { id: string; email: string },
       request: LicenseSeatRequest,
     ): Effect.fn.Return<LicenseState, BillingError | BillingOperationError, LicenseDependencies> {
-      const { database, now } = yield* LicenseDependencies;
-      const license = yield* this.#openLicense(user.id);
+      const { database } = yield* LicenseDependencies;
+      const owner = yield* this.#licenseOwner(user, request.ownerEmail);
+      const license = yield* this.#openLicense(owner.id);
       if (!license) return yield* noLicense();
+      const manager = owner.id === user.id ? "owner" : "admin";
       if (request.action === "assign") {
-        const seat = yield* this.#seatFor(license, user.id, request.email);
-        const assignment = yield* assignSeat(database, user.id, request.email, now(), seat);
-        if (assignment === "full") return yield* licenseSeatsFull();
-        if (assignment === "assigned") {
-          yield* this.#issueCredits(license.stripe_subscription_id);
-          yield* this.#seatChanged(request.email);
-          if (request.email !== user.email) yield* this.#sendSeatEmail("assigned", license, user.email, request.email);
-        }
-      } else if (yield* removeSeat(database, user.id, request.email)) {
+        const assignment = yield* this.#assignTo(license, owner.id, request.email);
+        if (assignment === "full") return yield* manager === "owner" ? licenseSeatsFull() : organizationLicensesFull();
+        if (assignment === "assigned" && request.email !== owner.email)
+          yield* this.#sendSeatEmail("assigned", license, owner.email, request.email);
+      } else if (request.action === "remove") {
+        if (manager === "admin") yield* this.#requireRemovable(owner, request.email);
+        yield* this.#removeFrom(license, owner, request.email);
+      } else {
+        if (manager !== "owner" || request.email === owner.email) return yield* organizationOwnerOnly();
+        yield* setSeatRole(database, owner.id, request.email, request.action === "make_admin" ? "admin" : "member");
         yield* this.#seatChanged(request.email);
-        if (request.email !== user.email) yield* this.#sendSeatEmail("removed", license, user.email, request.email);
       }
       return yield* this.getState(user.id);
     },
     (operation) => operation.pipe(Effect.provide(this.#layer)),
   ).bind(this);
+
+  readonly renameOrganization = Effect.fn("LicenseService.renameOrganization")(
+    function* (
+      this: LicenseService,
+      userId: string,
+      request: OrganizationRequest,
+    ): Effect.fn.Return<LicenseState, BillingError | BillingOperationError, LicenseDependencies> {
+      const { database, now } = yield* LicenseDependencies;
+      const license = yield* this.#openLicense(userId);
+      if (!license || rowPlan(license).tier !== "team") return yield* noLicense();
+      yield* setOrganizationName(database, userId, request.name, now());
+      if (this.#onLicenseChanged)
+        yield* this.#onLicenseChanged(userId).pipe(
+          Effect.catch(() => Effect.sync(() => console.warn("billing: organization name notice failed"))),
+        );
+      return yield* this.getState(userId);
+    },
+    (operation) => operation.pipe(Effect.provide(this.#layer)),
+  ).bind(this);
+
+  readonly seatPerson = Effect.fn("LicenseService.seatPerson")(
+    function* (
+      this: LicenseService,
+      ownerId: string,
+      email: string,
+    ): Effect.fn.Return<SeatAssignment, BillingError | BillingOperationError, LicenseDependencies> {
+      const license = yield* this.#openLicense(ownerId);
+      return license ? yield* this.#assignTo(license, ownerId, email) : "full";
+    },
+    (operation) => operation.pipe(Effect.provide(this.#layer)),
+  ).bind(this);
+
+  readonly #assignTo = Effect.fn("LicenseService.assignTo")(function* (
+    this: LicenseService,
+    license: LicenseRow,
+    ownerId: string,
+    email: string,
+  ): Effect.fn.Return<SeatAssignment, BillingError | BillingOperationError, LicenseDependencies> {
+    const { database, now } = yield* LicenseDependencies;
+    const seat = yield* this.#seatFor(license, ownerId, email);
+    const assignment = yield* assignSeat(database, ownerId, email, now(), seat);
+    if (assignment === "assigned") {
+      yield* this.#issueCredits(license.stripe_subscription_id);
+      yield* this.#seatChanged(email);
+    }
+    return assignment;
+  });
+
+  readonly #removeFrom = Effect.fn("LicenseService.removeFrom")(function* (
+    this: LicenseService,
+    license: LicenseRow,
+    owner: LicenseOwner,
+    email: string,
+  ): Effect.fn.Return<void, BillingError | BillingOperationError, LicenseDependencies> {
+    const { database } = yield* LicenseDependencies;
+    const removed = yield* removeSeat(database, owner.id, email);
+    if (!removed) return;
+    if (rowPlan(license).tier === "team" && email !== owner.email && this.#onPersonRemoved) {
+      const account = yield* this.#accountOf(email);
+      yield* this.#onPersonRemoved(owner.id, { id: account, email }).pipe(
+        Effect.mapError(
+          () =>
+            new BillingError(503, "license_removal_incomplete", sourceText("error.billing.licenseRemovalIncomplete")),
+        ),
+      );
+    }
+    yield* this.#seatChanged(email);
+    if (email !== owner.email) yield* this.#sendSeatEmail("removed", license, owner.email, email);
+  });
+
+  readonly #licenseOwner = Effect.fn("LicenseService.licenseOwner")(function* (
+    this: LicenseService,
+    user: LicenseOwner,
+    ownerEmail: string | undefined,
+  ): Effect.fn.Return<LicenseOwner, BillingError | BillingOperationError, LicenseDependencies> {
+    if (ownerEmail === undefined || ownerEmail === user.email) return user;
+    const { database, now } = yield* LicenseDependencies;
+    const managed = (yield* licenseCoverage(database, user.id)).find(
+      (row) => row.owner_email === ownerEmail && managesOrganization(row, now()),
+    );
+    if (!managed) return yield* organizationManagersOnly();
+    return { id: managed.owner_user_id, email: managed.owner_email };
+  });
+
+  readonly #requireRemovable = Effect.fn("LicenseService.requireRemovable")(function* (
+    this: LicenseService,
+    owner: LicenseOwner,
+    email: string,
+  ): Effect.fn.Return<void, BillingError | BillingOperationError, LicenseDependencies> {
+    const { database } = yield* LicenseDependencies;
+    const seat = (yield* licenseSeats(database, owner.id)).find((row) => row.email === email);
+    if (email === owner.email || seat?.role === "admin") return yield* organizationOwnerOnly();
+  });
+
+  readonly #organizationName = Effect.fn("LicenseService.organizationName")(function* (
+    this: LicenseService,
+    ownerId: string,
+  ): Effect.fn.Return<string | null, BillingError | BillingOperationError, LicenseDependencies> {
+    const { database } = yield* LicenseDependencies;
+    const row = yield* billingCall(() =>
+      database
+        .prepare(`SELECT ${organizationNameSql("?")} AS name`)
+        .bind(ownerId)
+        .first<{ name: string | null }>(),
+    );
+    return row?.name ?? null;
+  });
+
+  readonly #coveredBy = Effect.fn("LicenseService.coveredBy")(function* (
+    this: LicenseService,
+    row: LicenseCoverageRow,
+    now: number,
+  ): Effect.fn.Return<LicenseCoverage, BillingError | BillingOperationError, LicenseDependencies> {
+    const owner = { ownerName: row.owner_name, ownerEmail: row.owner_email };
+    if (row.tier !== "team" || !licenseEntitled(row, now) || row.organization === null) return owner;
+    const organization = { ...owner, organization: row.organization };
+    if (!managesOrganization(row, now)) return { ...organization, role: "member" };
+    const { database } = yield* LicenseDependencies;
+    const users = (yield* licenseSeats(database, row.owner_user_id)).map(licenseUser);
+    return { ...organization, role: "admin", managed: { licenses: row.users, users } };
+  });
 
   readonly #accountOf = Effect.fn("LicenseService.accountOf")(function* (
     this: LicenseService,
@@ -1036,7 +1177,7 @@ export class LicenseService {
         this.#onLicenseChanged &&
         written?.meta.changes === 1 &&
         memberLimitView(previous, previous?.updated_at ?? readAt) !==
-          memberLimitView({ users, status, current_period_end: periodEnd }, readAt)
+          memberLimitView({ users, status, current_period_end: periodEnd, tier: plan.tier }, readAt)
       ) {
         yield* this.#onLicenseChanged(ownerId).pipe(
           Effect.catch(() =>
@@ -1426,16 +1567,37 @@ function sellsLicense(page: { metadata: Readonly<Record<string, string>> }): boo
 }
 
 function memberLimitView(
-  license: { users: number; status: string; current_period_end: number | null } | null,
+  license: { users: number; status: string; current_period_end: number | null; tier: string | null } | null,
   at: number,
 ): string {
   const status = license?.status;
   if (!license || !isOneOf(BILLING_SUBSCRIPTION_STATUSES, status) || !isOpenBillingStatus(status)) return "closed";
-  return `${license.users}:${licenseEntitled(license, at)}`;
+  return `${license.tier ?? "team"}:${license.users}:${licenseEntitled(license, at)}`;
 }
 
 function licenseExists(): BillingError {
   return new BillingError(409, "license_exists", sourceText("error.billing.licenseExists"));
+}
+
+interface LicenseOwner {
+  id: string;
+  email: string;
+}
+
+function managesOrganization(row: LicenseCoverageRow, now: number): boolean {
+  return row.role === "admin" && row.tier === "team" && licenseEntitled(row, now);
+}
+
+function organizationManagersOnly(): BillingError {
+  return new BillingError(403, "organization_managers_only", sourceText("error.billing.organizationManagersOnly"));
+}
+
+function organizationOwnerOnly(): BillingError {
+  return new BillingError(403, "organization_owner_only", sourceText("error.billing.organizationOwnerOnly"));
+}
+
+function organizationLicensesFull(): BillingError {
+  return new BillingError(409, "organization_licenses_full", sourceText("error.remote.organizationLicensesFull"));
 }
 
 function licenseSeatsFull(): BillingError {

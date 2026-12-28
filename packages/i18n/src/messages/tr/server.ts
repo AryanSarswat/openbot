@@ -650,6 +650,20 @@ export const messages = {
   "server.invite.description":
     "Tek kullanımlık davetler 24 saat sonra sona erer. Kalıcı bağlantı hiç sona ermez ve bağlantıya sahip herkes için çalışır.",
   "server.invite.method": "Davetin yolu",
+  "server.organization.owner": "Bu sunucu {name} kuruluşuna ait",
+  "server.organization.access": "Yalnızca lisansı olan kişiler katılabilir.",
+  "server.organization.inviteDescription":
+    "Tek kullanımlık davetlerin süresi 24 saat sonra dolar. Kalıcı bir bağlantının süresi dolmaz.",
+  "server.organization.emailHint": "Lisansı olmayan kişi, kuruluşun boş bir lisansını alır.",
+  "server.organization.linkHint":
+    "Bağlantıyla yalnızca zaten lisansı olan kişiler katılabilir. Birine lisans vermek için onu e-posta ile davet edin.",
+  "server.organization.guest": "Konuk",
+  "server.organization.guestLicense": "Başka bir kuruluşun lisansı",
+  "server.organization.noLicense": "Lisans yok",
+  "server.organization.unlicensed":
+    "Lisansı olmayan kişiler erişimini korur. Ayarların faturalandırma bölümünden onlara lisans verin.",
+  "server.organization.unlicensedAdmin":
+    "Lisansı olmayan kişiler erişimini korur. Kuruluşun bir admini onlara lisans verebilir.",
   "server.invite.email": "E-posta adresi",
   "server.invite.link": "Davet linki",
   "server.invite.permaLink": "Süresiz link",

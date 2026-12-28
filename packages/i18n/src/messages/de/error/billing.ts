@@ -22,6 +22,10 @@ export const messages = {
   "error.billing.licenseUsersInUse":
     "Du kannst nicht weniger Lizenzen haben als Personen, denen eine zugewiesen ist. Entferne zuerst eine Person.",
   "error.billing.licenseSeatsFull": "Alle Lizenzen sind vergeben. Füge eine Lizenz hinzu oder entferne eine Person.",
+  "error.billing.licenseRemovalIncomplete":
+    "Die Person konnte nicht von allen Servern entfernt werden. Versuche es erneut.",
+  "error.billing.organizationManagersOnly": "Das kann nur ein Administrator dieser Organisation tun.",
+  "error.billing.organizationOwnerOnly": "Das kann nur der Inhaber dieser Organisation tun.",
   "error.billing.licensePaymentFailed":
     "Die Zahlung für die zusätzlichen Nutzer ist fehlgeschlagen. Aktualisieren Sie die Zahlungsmethode und versuchen Sie es erneut.",
   "error.billing.licenseUnavailable": "Lizenzen sind derzeit nicht verfügbar.",

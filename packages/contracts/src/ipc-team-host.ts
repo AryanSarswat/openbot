@@ -93,6 +93,7 @@ export interface ServerSummary {
   username?: string;
   active: boolean;
   memberLimit?: number;
+  organization?: string;
   licenseRaisesMemberLimit?: boolean;
   planRaisesMemberLimit?: boolean;
   hosted?: boolean;
@@ -201,6 +202,7 @@ export interface TeamMemberSummary {
   createdAt: string;
   disabled: boolean;
   licensed?: boolean;
+  guest?: boolean;
 }
 
 export interface TeamPresenceMember extends TeamMemberSummary {

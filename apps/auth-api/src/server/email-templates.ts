@@ -494,7 +494,7 @@ function renderLicenseRemoved(input: LicenseRemovedEmailInput): RenderedEmail {
     title: "Your license was removed",
     paragraphs: [
       `${input.buyerEmail} removed the OpenBot license that they gave you.`,
-      "Your account, your chats and your files stay, and you stay on your servers. You keep the credits that you already have until they expire.",
+      "Your account stays, and you keep the credits that you already have until they expire. If the license was from an organization, you also lose access to the servers of that organization.",
       "To use OpenBot for work, you need a license. If you have no other license, ask this person or buy your own.",
     ],
     rows: [["Removed by", input.buyerEmail]],
@@ -506,9 +506,9 @@ function renderLicenseRemoved(input: LicenseRemovedEmailInput): RenderedEmail {
 
 function renderLicenseWelcome(input: LicenseWelcomeEmailInput): RenderedEmail {
   const tierName = LICENSE_TIER_NAMES[input.plan.tier];
-  const seats = `${input.users} seat${input.users === 1 ? "" : "s"}`;
+  const seats = `${input.users} license${input.users === 1 ? "" : "s"}`;
   const subject = `Your OpenBot ${tierName} license is active`;
-  const preheader = `Thank you for buying OpenBot. Your license covers ${seats}.`;
+  const preheader = `Thank you for buying OpenBot. You have ${seats}.`;
   const active = "Your license is active. You can use OpenBot for work now.";
   const team =
     input.plan.tier === "team"

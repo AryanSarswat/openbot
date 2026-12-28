@@ -462,6 +462,13 @@ export const messages = {
   "mobile.server.members.updateFailed": "Impossible de mettre à jour ce membre. Réessayez.",
   "mobile.server.members.limitCount": { one: "{count} membre sur {limit}", other: "{count} membres sur {limit}" },
   "mobile.server.members.licensed": "Licence OpenBot",
+  "mobile.server.organization.access":
+    "Ce serveur appartient à {name}. Seules les personnes qui ont une licence peuvent le rejoindre.",
+  "mobile.server.organization.emailHint": "Une personne sans licence reçoit une licence libre de l’organisation.",
+  "mobile.server.organization.linkHint":
+    "Avec un lien, seules les personnes qui ont déjà une licence peuvent rejoindre le serveur. Pour donner une licence à une personne, invitez-la par e-mail.",
+  "mobile.server.organization.guest": "Invité",
+  "mobile.server.organization.noLicense": "Sans licence",
   "mobile.server.members.licensedCredits": { one: "{amount} crédit par mois", other: "{amount} crédits par mois" },
   "mobile.server.members.loadFailedTitle": "Impossible de charger les membres",
   "mobile.server.members.empty": "Aucun membre.",

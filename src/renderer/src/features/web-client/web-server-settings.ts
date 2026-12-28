@@ -67,6 +67,7 @@ export function createWebServerSettings(options: {
             member.disabled,
             member.online,
             member.licensed === true,
+            member.guest === true,
           ]),
         ),
       );

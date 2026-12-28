@@ -54,6 +54,7 @@ export function ServerInviteScreen() {
     invites,
     pendingInvites,
     activeMembers,
+    countedMembers,
     memberLimit,
     membersFull,
     action,
@@ -150,7 +151,11 @@ export function ServerInviteScreen() {
     <SettingsContent>
       <SheetSaveAction
         dirty={method !== "email" || email.trim() !== ""}
-        canSave={(method !== "email" || Boolean(normalizedEmail)) && !permanentLimitReached && !membersFull}
+        canSave={
+          (method !== "email" || Boolean(normalizedEmail)) &&
+          !permanentLimitReached &&
+          (!membersFull || (server.organization !== undefined && server.hosted !== true))
+        }
         pending={action.isPending}
         label={method === "email" ? t("mobile.server.members.send") : t("mobile.server.members.create")}
         pendingLabel={t("mobile.server.members.inviting")}
@@ -167,11 +172,17 @@ export function ServerInviteScreen() {
               disclosure={false}
               leading={<Icon size={20} color={muted} />}
               supportingText={
-                choice === "email"
-                  ? t("mobile.server.members.emailHint")
-                  : choice === "permanent"
-                    ? t("mobile.server.members.permanentHint", { limit: INPUT_LIMITS.maxPermanentInvites })
-                    : t("mobile.server.members.linkHint")
+                server.organization !== undefined
+                  ? t(
+                      choice === "email"
+                        ? "mobile.server.organization.emailHint"
+                        : "mobile.server.organization.linkHint",
+                    )
+                  : choice === "email"
+                    ? t("mobile.server.members.emailHint")
+                    : choice === "permanent"
+                      ? t("mobile.server.members.permanentHint", { limit: INPUT_LIMITS.maxPermanentInvites })
+                      : t("mobile.server.members.linkHint")
               }
               trailing={choice === method ? <Check size={18} color={accent} /> : null}
               onPress={() => choose(choice)}
@@ -203,7 +214,7 @@ export function ServerInviteScreen() {
       ) : null}
       <SettingsSection
         footer={
-          membersFull
+          membersFull && memberLimit !== null
             ? server.planRaisesMemberLimit === true
               ? t(
                   server.role === "owner" ? "mobile.server.members.planFull" : "mobile.server.members.planFullAskOwner",
@@ -213,7 +224,9 @@ export function ServerInviteScreen() {
             : permanentLimitReached
               ? t("mobile.server.members.permanentLimit")
               : activeMembers
-                ? t("mobile.server.members.limitCount", { count: activeMembers.length, limit: memberLimit })
+                ? memberLimit === null
+                  ? t("mobile.server.roles.memberCount", { count: activeMembers.length })
+                  : t("mobile.server.members.limitCount", { count: countedMembers?.length ?? 0, limit: memberLimit })
                 : undefined
         }
       >

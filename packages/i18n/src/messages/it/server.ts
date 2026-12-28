@@ -653,6 +653,19 @@ export const messages = {
   "server.invite.description":
     "Gli inviti monouso scadono dopo 24 ore. Un link permanente non scade mai e vale per chiunque lo riceva.",
   "server.invite.method": "Modalità di invito",
+  "server.organization.owner": "Questo server appartiene a {name}",
+  "server.organization.access": "Solo le persone con una licenza possono entrare.",
+  "server.organization.inviteDescription": "Gli inviti monouso scadono dopo 24 ore. Un link permanente non scade mai.",
+  "server.organization.emailHint": "Una persona senza licenza riceve una licenza libera dell’organizzazione.",
+  "server.organization.linkHint":
+    "Con un link possono entrare solo le persone che hanno già una licenza. Per dare una licenza a una persona, invitala via email.",
+  "server.organization.guest": "Ospite",
+  "server.organization.guestLicense": "Licenza di un’altra organizzazione",
+  "server.organization.noLicense": "Nessuna licenza",
+  "server.organization.unlicensed":
+    "Le persone senza licenza mantengono l’accesso. Assegna loro una licenza nella fatturazione delle impostazioni.",
+  "server.organization.unlicensedAdmin":
+    "Le persone senza licenza mantengono l’accesso. Un admin dell’organizzazione può assegnare loro una licenza.",
   "server.invite.email": "Email",
   "server.invite.link": "Link dell’invito",
   "server.invite.permaLink": "Link fisso",

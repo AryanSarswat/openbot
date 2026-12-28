@@ -20,6 +20,7 @@ import type {
   ServerSummary,
   UpdateStatus,
 } from "@openbot/contracts/ipc";
+import { licenseOrganizations } from "@openbot/contracts/license";
 import {
   Alert,
   AlertActions,
@@ -464,6 +465,7 @@ export function SettingsModal(props: SettingsModalProps) {
             store={profile}
             account={props.account}
             licensed={license.state.license?.licensed === true}
+            licenseOrganizations={licenseOrganizations(license.state.license)}
             activity={profileActivity}
             canListSessions={Boolean(props.onListAccountSessions)}
             canRevokeSession={Boolean(props.onRevokeAccountSession)}

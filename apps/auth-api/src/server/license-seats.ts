@@ -1,5 +1,6 @@
-import type { LicenseUser } from "@openbot/contracts/license";
+import type { LicenseSeatRole, LicenseUser } from "@openbot/contracts/license";
 import { Effect } from "effect";
+import { organizationNameSql } from "./billing-entitlement";
 import { type BillingError, type BillingOperationError, billingCall, OPEN_STATUSES_SQL } from "./billing-errors";
 
 export const REMOVE_SURPLUS_SEATS_SQL = `DELETE FROM license_seats
@@ -31,13 +32,13 @@ const MOVE_SEAT_SQL = `UPDATE license_seats SET seat = ${FREE_SEAT_SQL}
   WHERE owner_user_id = ?1 AND seat = (SELECT MAX(seat) FROM license_seats WHERE owner_user_id = ?1)
     AND seat > ?2 AND ${FREE_SEAT_SQL} <= ?2`;
 
-const LICENSE_SEATS_SQL = `SELECT s.email, s.seat, CASE WHEN o.email = s.email THEN o.name END AS name,
+const LICENSE_SEATS_SQL = `SELECT s.email, s.seat, s.role, CASE WHEN o.email = s.email THEN o.name END AS name,
          o.email = s.email AS owner
     FROM license_seats s JOIN users o ON o.id = s.owner_user_id
    WHERE s.owner_user_id = ? ORDER BY owner DESC, s.seat`;
 
 const LICENSE_COVERAGE_SQL = `SELECT l.user_id AS owner_user_id, o.name AS owner_name, o.email AS owner_email, l.status,
-         l.current_period_end
+         l.current_period_end, COALESCE(l.tier, 'team') AS tier, l.users, s.role, ${organizationNameSql("l.user_id")} AS organization
     FROM users u
     JOIN license_seats s ON s.email = u.email
     JOIN licenses l ON l.user_id = s.owner_user_id AND s.seat <= l.users AND l.status IN ${OPEN_STATUSES_SQL}
@@ -48,16 +49,21 @@ const LICENSE_COVERAGE_SQL = `SELECT l.user_id AS owner_user_id, o.name AS owner
 interface LicenseSeatRow {
   email: string;
   seat: number;
+  role: string;
   name: string | null;
   owner: number;
 }
 
-interface LicenseCoverageRow {
+export interface LicenseCoverageRow {
   owner_user_id: string;
   owner_name: string | null;
   owner_email: string;
   status: string;
   current_period_end: number | null;
+  tier: string;
+  users: number;
+  role: string;
+  organization: string | null;
 }
 
 export function licenseSeats(
@@ -79,7 +85,14 @@ export function licenseCoverage(
 }
 
 export function licenseUser(row: LicenseSeatRow): LicenseUser {
-  return { name: row.name, email: row.email, servers: [], owner: row.owner === 1 };
+  const owner = row.owner === 1;
+  return {
+    name: row.name,
+    email: row.email,
+    servers: [],
+    owner,
+    ...(!owner && row.role === "admin" ? { role: "admin" as const } : {}),
+  };
 }
 
 export const moveSeatsBelow = Effect.fn("LicenseSeats.moveSeatsBelow")(function* (
@@ -141,6 +154,37 @@ export function removeSeat(
   return billingCall(() =>
     database.prepare("DELETE FROM license_seats WHERE owner_user_id = ? AND email = ?").bind(ownerId, email).run(),
   ).pipe(Effect.map((written) => written.meta.changes > 0));
+}
+
+export function setSeatRole(
+  database: D1Database,
+  ownerId: string,
+  email: string,
+  role: LicenseSeatRole,
+): Effect.Effect<boolean, BillingError | BillingOperationError> {
+  return billingCall(() =>
+    database
+      .prepare("UPDATE license_seats SET role = ? WHERE owner_user_id = ? AND email = ?")
+      .bind(role, ownerId, email)
+      .run(),
+  ).pipe(Effect.map((written) => written.meta.changes > 0));
+}
+
+export function setOrganizationName(
+  database: D1Database,
+  ownerId: string,
+  name: string,
+  now: number,
+): Effect.Effect<void, BillingError | BillingOperationError> {
+  return billingCall(() =>
+    database
+      .prepare(
+        `INSERT INTO organizations(owner_user_id, name, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(owner_user_id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at`,
+      )
+      .bind(ownerId, name, now)
+      .run(),
+  ).pipe(Effect.asVoid);
 }
 
 const SEAT_EMAIL_CLAIMS = {

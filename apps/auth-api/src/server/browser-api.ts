@@ -22,6 +22,7 @@ import {
   parseLicenseRenewalRequest,
   parseLicenseSeatRequest,
   parseLicenseUsersRequest,
+  parseOrganizationRequest,
 } from "@openbot/contracts/license";
 import { parsePromotionCode } from "@openbot/contracts/promotion-code";
 import { isReferralCode } from "@openbot/contracts/referral";
@@ -630,6 +631,11 @@ const handleBilling = Effect.fn("BrowserApi.handleBilling")(function* (
     const input = parseLicenseSeatRequest(body);
     if (!input) return failure(400, "invalid_billing_request", "The billing request is invalid.");
     return json(yield* billing.license.changeSeat(user, input));
+  }
+  if (path === "v1/me/license/organization") {
+    const input = parseOrganizationRequest(body);
+    if (!input) return failure(400, "invalid_billing_request", "The billing request is invalid.");
+    return json(yield* billing.license.renameOrganization(user.id, input));
   }
   if (path === "v1/me/license/plan") {
     const input = parseLicensePlanRequest(body);

@@ -228,6 +228,12 @@ export const messages = {
   "error.remote.inviteNotFound": "Diese Einladung existiert nicht oder ist abgelaufen. Bitte um eine neue Einladung.",
   "error.remote.memberLimitReached":
     "Dieser Host hat sein Mitgliederlimit erreicht. Bitte den Eigentümer, Platz zu schaffen.",
+  "error.remote.organizationLicenseNeeded":
+    "Dieser Server gehört zu einer Organisation. Bitte einen Administrator der Organisation, diese Person einzuladen.",
+  "error.remote.organizationLicensesFull":
+    "Alle Lizenzen der Organisation sind vergeben. Bitte den Inhaber, eine Lizenz hinzuzufügen.",
+  "error.remote.organizationMembersOnly":
+    "Dieser Server gehört zu einer Organisation. Bitte den Inhaber oder einen Administrator um eine Lizenz, um beizutreten.",
   "error.remote.hostNotRegistered": "Dieser Host ist nicht mehr beim OpenBot-Dienst registriert.",
   "error.remote.membershipEnded":
     "Du bist kein Mitglied dieses Hosts mehr. Bitte den Eigentümer um eine neue Einladung.",

@@ -30,6 +30,7 @@ export function createMockLicense(initial: Partial<LicenseState> = {}): LicenseD
     used: users.length,
     users,
     coveredBy: [],
+    organization: "Ana Kowalska",
     ...initial,
   };
   return {
@@ -71,6 +72,11 @@ export function createMockLicense(initial: Partial<LicenseState> = {}): LicenseD
     changeSeat: async (request) => {
       const license = state.license;
       if (!license) throw new Error(sourceText("error.billing.noLicense"));
+      if (request.action === "make_admin" || request.action === "make_member") {
+        const role = request.action === "make_admin" ? "admin" : "member";
+        state.users = state.users.map((user) => (user.email === request.email ? { ...user, role } : user));
+        return structuredClone(state);
+      }
       const others = state.users.filter((user) => user.email !== request.email);
       if (request.action === "assign") {
         if (others.length >= license.users) throw new Error(sourceText("error.billing.licenseSeatsFull"));
@@ -78,6 +84,10 @@ export function createMockLicense(initial: Partial<LicenseState> = {}): LicenseD
       }
       state.users = others;
       state.used = Math.max(1, others.length);
+      return structuredClone(state);
+    },
+    renameOrganization: async (request) => {
+      state.organization = request.name;
       return structuredClone(state);
     },
     changePlan: async (request) => {

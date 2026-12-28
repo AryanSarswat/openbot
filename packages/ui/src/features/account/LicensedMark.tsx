@@ -5,7 +5,11 @@ import { createSignal, Show } from "solid-js";
 import { useText } from "../../text";
 import { CreditIcon } from "../credits/CreditIcon";
 
-export function LicensedMark(props: { own?: boolean; onOpenBilling?: (() => void) | undefined }): JSX.Element {
+export function LicensedMark(props: {
+  own?: boolean;
+  source?: string | undefined;
+  onOpenBilling?: (() => void) | undefined;
+}): JSX.Element {
   const { t, format } = useText();
   const [open, setOpen] = createSignal(false);
   return (
@@ -21,6 +25,7 @@ export function LicensedMark(props: { own?: boolean; onOpenBilling?: (() => void
           <Popover.Title class="licensed-card-title">
             {t(props.own ? "billing.license.covered.title" : "billing.licensed.badge")}
           </Popover.Title>
+          <Show when={props.source}>{(source) => <p class="licensed-card-source">{source()}</p>}</Show>
           <ul class="licensed-card-benefits">
             <li>
               <CreditIcon />
