@@ -520,8 +520,9 @@ full 800 ms and then 150 ms (#43525). When such steady traffic was there before 
 that look like it hold the wait for at most 300 ms, and they do not start the 150 ms again. Traffic
 is steady when the same document had 20 request starts or ends, with no gap of 500 ms, in 2 seconds
 in which no agent action ran. So a page load, the agent's own steps and a poll every 300 ms do not
-start it. `BrowserPageRequests` then keeps the address patterns of these requests (host and path,
-with `*` for a path part that has a digit) and the longest time that each one was open. A request
+start it. `BrowserPageRequests` then keeps the patterns of these requests (host and path, with `*`
+for a path part that has a digit, and saves apart from reads) and the longest time that each one was
+open. It learns them again after each 2 seconds with no agent action. A request
 that the action starts keeps the normal wait, up to 800 ms, when its pattern is new, or when it is
 open 100 ms longer than usual. An open `POST`, `PUT` or `PATCH` and a new document always keep it.
 The state ends at a new document, or when fewer than 10 events in 2 seconds match the patterns. On

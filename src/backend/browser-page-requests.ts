@@ -71,7 +71,7 @@ export class BrowserPageRequests {
     const sends = SENDING_METHODS.has(details.method);
     const redirectsAwaited = requests.open.get(details.id)?.awaited === true;
     const awaited = sends || redirectsAwaited || details.resourceType === "mainFrame";
-    const request = { url: details.url, pattern: addressPattern(details.url), startedAt: now, awaited };
+    const request = { url: details.url, pattern: trafficPattern(details.url, awaited), startedAt: now, awaited };
     requests.open.set(details.id, request);
     noteTraffic(requests, request, now);
     if (!sends) return;
@@ -165,10 +165,12 @@ export class BrowserPageRequests {
   }
 }
 
-function addressPattern(url: string): string {
+function trafficPattern(url: string, awaited: boolean): string {
   const [address = ""] = url.split(/[?#]/u);
   const [, , host, ...segments] = address.split("/");
-  return [host, ...segments.map((segment) => (/\d/u.test(segment) ? "*" : segment))].join("/");
+  return [awaited ? "awaited" : "read", host, ...segments.map((segment) => (/\d/u.test(segment) ? "*" : segment))].join(
+    "/",
+  );
 }
 
 function noteTraffic(requests: ContentsRequests, request: OpenRequest, now: number): void {
@@ -186,7 +188,7 @@ function standsOut(background: UsualOpenMs | undefined, pattern: string, openMs:
 }
 
 function steadyBackground(requests: ContentsRequests, actionStartedAt: number, now: number): UsualOpenMs | undefined {
-  const background = requests.background ?? backgroundBefore(requests, actionStartedAt);
+  const background = backgroundBefore(requests, actionStartedAt) ?? requests.background;
   const events = requests.traffic.filter(
     (event) => event.at >= now - STEADY_TRAFFIC_MS && background?.has(event.pattern),
   ).length;
