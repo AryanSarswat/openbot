@@ -1102,7 +1102,7 @@ function createController({
       if (phase === "sending" || (!changed && !settled)) return;
       const now = performance.now();
       if (changed) heardChangedAt = now;
-      if (text.trim()) heardAt ??= now;
+      heardAt = text.trim() ? (heardAt ?? now) : null;
       if (changed) waitForPause(text);
       checkTurnEnd(now);
     },

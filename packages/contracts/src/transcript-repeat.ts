@@ -1,6 +1,6 @@
 import { zlibSync } from "fflate";
 
-const REPEAT_COMPRESSION_RATIO = 2.4;
+export const REPEAT_COMPRESSION_RATIO = 2.4;
 const SHORTEST_REPEAT_BYTES = 100;
 const THREE_COPIES_IN_A_ROW = /(.{2,}?)\1{2,}/su;
 const REPEATED_LETTER_RUN = 10;
@@ -15,7 +15,7 @@ export function isRepeatLoop(text: string): boolean {
   );
 }
 
-function isMostlyOneRepeatedLetter(text: string): boolean {
+export function isMostlyOneRepeatedLetter(text: string): boolean {
   const letters = Array.from(text).filter((character) => /\p{L}/u.test(character));
   let longestRun = 0;
   let run = 0;
@@ -26,12 +26,16 @@ function isMostlyOneRepeatedLetter(text: string): boolean {
   return longestRun >= REPEATED_LETTER_RUN && longestRun >= letters.length * REPEATED_LETTER_SHARE;
 }
 
-function compressionRatio(text: string): number {
+export function characterCodes(text: string): Uint8Array {
   const codes = new Map<string, number>();
-  const characters = Uint8Array.from(Array.from(text), (character) => {
+  return Uint8Array.from(Array.from(text), (character) => {
     const code = codes.get(character) ?? codes.size % 256;
     codes.set(character, code);
     return code;
   });
+}
+
+function compressionRatio(text: string): number {
+  const characters = characterCodes(text);
   return characters.byteLength / zlibSync(characters).byteLength;
 }
