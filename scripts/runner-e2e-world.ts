@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect } from "effect";
+import { claudeMachineSignIn } from "../src/backend/claude-client";
 import type { LaunchedProcess } from "../src/backend/process-launch";
 import { RunnerClosed, RunnerFailure, RunnerProcessGone, RunnerRefused } from "../src/backend/runners/runner-failure";
 import { RunnerHost } from "../src/backend/runners/runner-process-host";
@@ -22,11 +23,13 @@ const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("nod
 const { createInterface } = require("node:readline");
 if (process.argv[2] === "--version") { console.log("9.9.9"); process.exit(0); }
 const claude = process.argv.includes("--session-id") || process.argv.includes("--resume");
-const settings = process.argv[process.argv.indexOf("--settings") + 1];
+const given = process.argv[process.argv.indexOf("--settings") + 1] ?? "";
+const inline = given.startsWith("{");
+const settings = () => (inline ? given : readFileSync(given, "utf8"));
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 if (process.argv.includes("--settings")) {
-  writeFileSync("received.json", JSON.stringify({ cwd: process.cwd(), settings: JSON.parse(readFileSync(settings, "utf8")) }));
-  send({ hello: true, cwd: process.cwd(), env: process.env, settings: readFileSync(settings, "utf8") });
+  writeFileSync("received.json", JSON.stringify({ cwd: process.cwd(), inline, settings: JSON.parse(settings()) }));
+  send({ hello: true, cwd: process.cwd(), env: process.env, settings: settings() });
 }
 const answers = new Map();
 let calls = 0;
@@ -168,7 +171,13 @@ export function setLink(link: Link, up: boolean): void {
 
 export async function runnerWorld(
   name: string,
-  options: { enabled(): boolean; role(): RunnerRole; beforeCli?(): Promise<void>; program?(root: string): string },
+  options: {
+    enabled(): boolean;
+    role(): RunnerRole;
+    beforeCli?(): Promise<void>;
+    claudeDirectory?: string;
+    program?(root: string): string;
+  },
 ) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), `openbot-${name}-`)));
   const homeRoot = join(root, "home", "OpenBot");
@@ -182,6 +191,9 @@ export async function runnerWorld(
     new RunnerHost({
       root: runnerRoot,
       enabled: options.enabled,
+      environment: (): Record<string, string> =>
+        options.claudeDirectory ? { CLAUDE_CONFIG_DIR: options.claudeDirectory } : {},
+      claudeSignIn: claudeMachineSignIn,
       cli: () =>
         Effect.promise(async () => {
           await options.beforeCli?.();

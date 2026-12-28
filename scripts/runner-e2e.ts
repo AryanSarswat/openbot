@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -10,6 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
@@ -37,7 +40,16 @@ import { waitFor } from "./wait-for";
 const SECRET = "sk-home-secret-value";
 let enabled = true;
 let role: RunnerRole = "owner";
-const world = await runnerWorld("files", { enabled: () => enabled, role: () => role });
+const claudeDirectory = mkdtempSync(join(tmpdir(), "openbot-runner-claude-"));
+const RUNNER_TOKEN = "runner-gateway-token";
+writeFileSync(
+  join(claudeDirectory, "settings.json"),
+  JSON.stringify({
+    env: { ANTHROPIC_BASE_URL: "https://gateway.example", ANTHROPIC_AUTH_TOKEN: RUNNER_TOKEN },
+    theme: "dark",
+  }),
+);
+const world = await runnerWorld("files", { enabled: () => enabled, role: () => role, claudeDirectory });
 const { homeRoot, homeData, runnerRoot, host } = world;
 const link = newLink();
 const excluded = join(homeRoot, "Agents", "agent-ada", "private");
@@ -362,6 +374,32 @@ check(
   received.cwd === remoteWorkspace && received.settings?.allow[0] === `${remoteWorkspace}/**`,
   received,
 );
+check("Codex does not get the Claude sign-in", !JSON.stringify(received).includes(RUNNER_TOKEN));
+const claudeLaunch = await run(service.launch(RUNNER_ID, "claude", ada));
+for (const [form, settings] of [
+  ["a file", settingsFile],
+  ["text", readFileSync(settingsFile, "utf8")],
+] as const) {
+  const claude = claudeLaunch.launchProcess({
+    command: claudeLaunch.cli.executable,
+    args: ["--session-id", randomUUID(), "--settings", settings],
+    cwd: workspace,
+    env: {},
+  });
+  await new Lines(claude).until('"hello"');
+  const got = JSON.parse(read(remoteWorkspace, "received.json") ?? "{}");
+  check(
+    `Claude uses the sign-in settings of the runner when home sends its settings as ${form}`,
+    got.inline === false &&
+      got.settings.env?.ANTHROPIC_AUTH_TOKEN === RUNNER_TOKEN &&
+      got.settings.env.ANTHROPIC_BASE_URL === "https://gateway.example" &&
+      got.settings.allow[0] === `${remoteWorkspace}/**` &&
+      !("theme" in got.settings),
+    got,
+  );
+  claude.kill("SIGKILL");
+}
+rmSync(join(remoteWorkspace, "received.json"));
 check("a process with no turn does not hold updates of the runner", !host.busy);
 check("no local PID is shown for a remote process", first.child.pid === undefined);
 
@@ -616,4 +654,5 @@ check(
 );
 
 await world.close();
+rmSync(claudeDirectory, { recursive: true });
 report("files");

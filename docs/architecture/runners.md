@@ -127,6 +127,10 @@ and only for the agents that the people who asked can use.
 host-only capability for the process, file, choice and switch routes. The protocol 10 list was full,
 so the host no longer sends `stopped-notice-turn-v1`; no client in the support window reads it.
 
+A runner uses its own AI sign-in. For Claude, the runner adds the sign-in part of its own `~/.claude/settings.json`
+(gateway address, token, key helper) to the settings of the process, in a file that only its owner can read. The home never
+gets it.
+
 Usage limits and sign-in failures of a runner belong to that runner. A limit at home does not hold or move an
 agent whose chat is on a runner, and backup models do not apply there.
 

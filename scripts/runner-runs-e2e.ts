@@ -585,6 +585,58 @@ async function claudeSteers({ open, gate, openGate, homeRoot, runnerRoot, curren
   check("and it ends", await until(() => !currentHost().busy));
 }
 
+async function steeredRestart({ open, gate, openGate, prompts }: World): Promise<void> {
+  const [session, first, steer] = [randomUUID(), randomUUID(), randomUUID()];
+  const before = await open();
+  const old = await before.start("claude", "agent-joined", session);
+  const reply = (id: string, text: string) => ({
+    type: "assistant",
+    user_message_uuids: [id],
+    parent_tool_use_id: null,
+    text,
+  });
+  const state = (id: string, name: string) => ({ type: "command_lifecycle", command_uuid: id, state: name });
+  send(old, claudeInitialize("init-1"));
+  await old.lines.until("init-1");
+  send(old, claudeTurn(session, first, [{ raw: reply(first, "part one") }, { gate: gate("join-1") }]));
+  await old.lines.until("part one");
+  const steps = [
+    { raw: state(steer, "queued") },
+    { gate: gate("join-2") },
+    { raw: state(first, "cancelled") },
+    { raw: state(steer, "started") },
+    { raw: reply(steer, "part two") },
+    { gate: gate("join-3") },
+    { raw: reply(steer, "part three") },
+  ];
+  send(old, claudeTurn(session, steer, steps));
+  await old.lines.until("queued");
+  openGate("join-1");
+  await old.lines.until('"type":"result"');
+  before.crash();
+  openGate("join-2");
+  await wait(300);
+  const home = await open();
+  await outlook(home, session, first);
+  home.service.continueRun([first, steer], new Set([steer]));
+  const next = await home.start("claude", "agent-joined", session);
+  send(next, claudeInitialize("init-2"));
+  await next.lines.until("init-2");
+  send(next, claudeTurn(session, first, []));
+  await next.lines.until("part one");
+  const two = await next.lines.until("part two");
+  check(
+    "a message that joined a turn stays in it after a restart",
+    two.includes(first) && !two.includes(steer) && next.lines.count('"type":"result"') === 0,
+    two,
+  );
+  check("home sees no cancelled message", next.lines.count("command_lifecycle") === 0);
+  openGate("join-3");
+  await next.lines.until("part three");
+  await next.lines.until('"type":"result"');
+  check("the turn ends one time", prompts("agent-joined") === 2 && next.lines.count('"type":"result"') === 0);
+}
+
 async function cancelledCall({ open, gate, openGate }: World): Promise<void> {
   const [session, message] = [randomUUID(), randomUUID()];
   const before = await open();
@@ -672,6 +724,7 @@ const scenarios = {
   claudeSteers,
   refusedTurn,
   cancelledCall,
+  steeredRestart,
   secondRestart,
   claimFails,
   diskFails,

@@ -2793,6 +2793,24 @@
     "tr",
     "zh"
   ],
+  "error.runner.signInExpired": [
+    "ar",
+    "de",
+    "es",
+    "fr",
+    "he",
+    "id",
+    "it",
+    "ja",
+    "ko",
+    "nl",
+    "pl",
+    "pt",
+    "ru",
+    "th",
+    "tr",
+    "zh"
+  ],
   "error.runner.sshAddress": [
     "ar",
     "de",

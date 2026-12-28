@@ -1,9 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Writable } from "node:stream";
-import { isOneOf } from "@openbot/contracts/runtime-values";
+import { type DynamicRecord, isDynamicRecord, isOneOf } from "@openbot/contracts/runtime-values";
 import {
   RUNNER_LIMITS,
   RUNNER_PLATFORMS,
@@ -38,6 +38,7 @@ import { SyncFolder } from "./sync-folder";
 const logger = createOpenBotLogger("runner-host");
 
 export const LAUNCH_FILE_ARGUMENT = "openbot-runner-file:";
+const SETTINGS_ARGUMENT = "--settings";
 const UNSEEN_OUTPUT_BYTES = 512 * 1024 * 1024;
 const UNREAD_IDLE_MS = 10 * 60_000;
 const UNREAD_RUN_MS = 24 * 60 * 60_000;
@@ -66,6 +67,7 @@ export interface RunnerHostOptions {
   readonly enabled: () => boolean;
   readonly cli: (provider: RunnerProviderId) => Effect.Effect<AgentCliInfo | null>;
   readonly environment?: (provider: RunnerProviderId) => Readonly<Record<string, string>>;
+  readonly claudeSignIn?: (environment: Readonly<Record<string, string>>) => Effect.Effect<DynamicRecord>;
 }
 
 export function runnerPlatform(): RunnerPlatform {
@@ -147,6 +149,7 @@ export class RunnerHost {
     const files = join(root, ".launch", request.processId);
     yield* runnerIO(() => mkdir(cwd, { recursive: true, mode: 0o700 }));
     yield* runnerIO(() => mkdir(files, { recursive: true, mode: 0o700 }));
+    const environment = this.#options.environment?.(request.provider) ?? {};
     for (const file of request.files)
       yield* runnerIO(() => writeFile(join(files, `${file.token}.json`), file.text, { mode: 0o600 }));
     const args = request.args.map((argument) =>
@@ -154,6 +157,7 @@ export class RunnerHost {
         ? join(files, `${argument.slice(LAUNCH_FILE_ARGUMENT.length)}.json`)
         : argument,
     );
+    if (request.provider === "claude") yield* this.#addClaudeSignIn(args, files, environment);
     yield* this.#requireEnabled().pipe(
       Effect.onError(() => runnerIO(() => rm(files, { recursive: true, force: true })).pipe(Effect.ignore)),
     );
@@ -163,7 +167,7 @@ export class RunnerHost {
     const child = yield* runnerSync(() =>
       startProcess(cli, args, cwd, {
         ...runnerVariables(request.env),
-        ...this.#options.environment?.(request.provider),
+        ...environment,
       }),
     );
     const entry: RunnerProcess = {
@@ -191,6 +195,23 @@ export class RunnerHost {
     logger.info("Started a provider process for a home computer.", { provider: request.provider, pid });
     return { pid };
   }, Effect.uninterruptible);
+
+  readonly #addClaudeSignIn = Effect.fn("RunnerHost.addClaudeSignIn")(function* (
+    this: RunnerHost,
+    args: string[],
+    files: string,
+    environment: Readonly<Record<string, string>>,
+  ) {
+    const signIn = this.#options.claudeSignIn ? yield* this.#options.claudeSignIn(environment) : {};
+    const argument = args.indexOf(SETTINGS_ARGUMENT) + 1;
+    const given = args[argument];
+    if (Object.keys(signIn).length === 0 || argument === 0 || given === undefined) return;
+    const text = given.startsWith("{") ? given : yield* runnerIO(() => readFile(given, "utf8"));
+    const path = join(files, "claude-settings.json");
+    const settings = yield* runnerSync(() => withSignIn(text, signIn));
+    yield* runnerIO(() => writeFile(path, settings, { mode: 0o600 }));
+    args[argument] = path;
+  });
 
   readonly claim = Effect.fn("RunnerHost.claim")(function* (this: RunnerHost, request: RunnerClaimRequest) {
     const entry = yield* this.#process(request);
@@ -375,6 +396,16 @@ export class RunnerHost {
       Effect.runFork(endProcessTree(entry.child).pipe(Effect.ignore));
     }
   }
+}
+
+function recordOf(value: unknown): DynamicRecord {
+  return isDynamicRecord(value) ? value : {};
+}
+
+function withSignIn(text: string, signIn: DynamicRecord): string {
+  const settings = recordOf(JSON.parse(text));
+  const env = { ...recordOf(signIn.env), ...recordOf(settings.env) };
+  return JSON.stringify({ ...signIn, ...settings, ...(Object.keys(env).length > 0 ? { env } : {}) });
 }
 
 function keptForHome(entry: RunnerProcess): boolean {

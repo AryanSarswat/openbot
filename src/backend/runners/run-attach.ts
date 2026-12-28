@@ -1,6 +1,6 @@
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v1";
-import { parseLine, turnStart } from "./run-protocol";
+import { CLAUDE_LIFECYCLE, parseLine, TurnTracker, turnStart } from "./run-protocol";
 
 const UNCERTAIN_CALL =
   "OpenBot restarted while this call ran, so its result is not known. It can have taken effect. Check that before you call it again.";
@@ -52,8 +52,37 @@ export function runAttach(provider: RunnerProviderId, journal: readonly JournalL
   return provider === "claude" ? new ClaudeAttach(journal) : new CodexAttach(journal, attachId);
 }
 
+class ClaudeTurnParts {
+  readonly #tracker = new TurnTracker("claude");
+  readonly #steers: string[] = [];
+  readonly #first: string;
+  #afterFirst = false;
+  #ended = false;
+
+  constructor(first: string) {
+    this.#first = first;
+  }
+
+  input(line: string): void {
+    const start = this.#tracker.input(line);
+    if (start?.message && start.message !== this.#first) this.#steers.push(start.message);
+  }
+
+  output(line: string): readonly string[] {
+    if (this.#ended || this.#steers.length === 0) return [line];
+    const change = this.#tracker.output(line);
+    if (change?.kind === "ended") this.#ended = true;
+    else if (line.startsWith('{"type":"result"')) {
+      this.#afterFirst = true;
+      return [];
+    } else if (line.startsWith(CLAUDE_LIFECYCLE) && (this.#afterFirst || !line.includes(this.#first))) return [];
+    return [this.#steers.reduce((shown, steer) => shown.replaceAll(steer, this.#first), line)];
+  }
+}
+
 class ClaudeAttach implements RunAttach {
   readonly #journal: JournalLine[];
+  #turn: ClaudeTurnParts | null = null;
   readonly #closed = new Set<string>();
   #initialized: DynamicRecord | null = null;
   #joined = false;
@@ -87,7 +116,8 @@ class ClaudeAttach implements RunAttach {
   }
 
   output(line: string): readonly string[] {
-    if (this.#joined || line.startsWith('{"type":"control_response"')) return [line];
+    if (this.#joined) return this.#turn?.output(line) ?? [line];
+    if (line.startsWith('{"type":"control_response"')) return [line];
     if (line.startsWith('{"type":"control_cancel_request"')) {
       const cancelled = text(parseLine(line), "request_id");
       if (cancelled !== null) this.#closed.add(cancelled);
@@ -105,6 +135,9 @@ class ClaudeAttach implements RunAttach {
       return sends(line);
     }
     this.#joined = true;
+    const turn = new ClaudeTurnParts(id ?? "");
+    this.#turn = turn;
+    for (const entry of this.#journal.slice(known)) if (entry.input) turn.input(entry.line);
     const send: string[] = [];
     const receive: string[] = [];
     for (const entry of this.#journal.slice(known + 1)) {
@@ -112,7 +145,7 @@ class ClaudeAttach implements RunAttach {
       if (entry.line.startsWith('{"type":"control_cancel_request"')) continue;
       const request = entry.line.startsWith('{"type":"control_request"') ? parseLine(entry.line) : null;
       const requestKey = request?.request_id;
-      if (!request || !isString(requestKey)) receive.push(entry.line);
+      if (!request || !isString(requestKey)) receive.push(...turn.output(entry.line));
       else if (this.#closed.has(requestKey)) continue;
       else if (entry.seen && isClaudeToolCall(request)) send.push(uncertainClaudeCall(request));
       else receive.push(entry.line);

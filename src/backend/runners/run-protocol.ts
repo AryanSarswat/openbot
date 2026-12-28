@@ -55,7 +55,7 @@ type RequestId = string | number;
 
 const TAKEN_MESSAGES = /"user_message_uuids?":(\[[^\]]*\]|"[^"]*")/gu;
 const MESSAGE_ID = /[\w-]{8,}/gu;
-const LIFECYCLE = '{"type":"command_lifecycle"';
+export const CLAUDE_LIFECYCLE = '{"type":"command_lifecycle"';
 const CLAUDE_REPLY = /^\{"type":"(?:assistant|stream_event)".*"parent_tool_use_id":null/su;
 
 export function steeredMessage(provider: RunnerProviderId, line: string): TurnStart | null {
@@ -137,7 +137,7 @@ export class TurnTracker {
   #takeSteers(line: string): void {
     const taken = [...line.matchAll(TAKEN_MESSAGES)].flatMap(([, ids]) => [...(ids ?? "").matchAll(MESSAGE_ID)]);
     for (const [id] of taken) this.#take(id);
-    if (!line.startsWith(LIFECYCLE)) return;
+    if (!line.startsWith(CLAUDE_LIFECYCLE)) return;
     const command = parseLine(line);
     const id = fieldOf(command, "command_uuid");
     if (id !== null && command?.state !== "queued") this.#take(id);

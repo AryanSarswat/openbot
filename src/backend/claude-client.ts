@@ -1266,6 +1266,14 @@ function claudeSignInSettings(parsed: DynamicRecord): Settings {
   return settings;
 }
 
+export const claudeMachineSignIn = Effect.fn("claudeMachineSignIn")(function* (
+  environment: Readonly<Record<string, string>>,
+) {
+  const directory = environment.CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
+  const file = yield* readClaudeSettingsFile(join(directory, "settings.json"));
+  return withoutReplacedGateway(claudeSignInSettings(file), environment);
+});
+
 const CLAUDE_LISTED_MODELS = new Set<string>();
 const CLAUDE_PRO_PLAN = "Claude Pro";
 
@@ -5528,7 +5536,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         runtime.customApiHost && (billing || CLAUDE_PAYMENT_REQUIRED.test(String(error)))
           ? customEndpointBillingText(runtime.customApiHost, runtime.accountSetsApiHost, String(error))
           : null;
-      const turnMessage =
+      const refusedMessage =
         endpointBilling?.full ??
         claudeTurnError(
           error,
@@ -5538,11 +5546,14 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
           turn.authenticationFailed && !turn.accessDenied,
           billing,
         );
+      const signInExpired = sourceText("error.provider.signInExpired", { provider: agentProviderName("claude") });
+      const turnMessage =
+        this.onRunner && refusedMessage === signInExpired
+          ? sourceText("error.runner.signInExpired", { provider: agentProviderName("claude") })
+          : refusedMessage;
       const configDirectory = this.#configDirectory();
       const folderProblem =
-        signInFailed &&
-        this.#agentEnvironment?.().CLAUDE_CONFIG_DIR === undefined &&
-        turnMessage === sourceText("error.provider.signInExpired", { provider: agentProviderName("claude") })
+        signInFailed && this.#agentEnvironment?.().CLAUDE_CONFIG_DIR === undefined && turnMessage === signInExpired
           ? yield* findClaudeConfigFolderProblem(configDirectory)
           : null;
       const folderMessage = folderProblem ? claudeFolderMessage(folderProblem, configDirectory) : null;

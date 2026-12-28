@@ -124,6 +124,7 @@ import { TRANSFERS_FOLDER } from "../backend/attachment-files";
 import { type BrowserAgentChat, BrowserHost } from "../backend/browser-host";
 import { BrowserProfileStore } from "../backend/browser-profiles/browser-profile-store";
 import { BrowserProxyStore } from "../backend/browser-profiles/browser-proxy-store";
+import { claudeMachineSignIn } from "../backend/claude-client";
 import { agentLaunchPath, type LoginPathCaller } from "../backend/cli";
 import { createConversationSearch } from "../backend/conversation-search";
 import { type CrmHandle, createCrm } from "../backend/crm/crm";
@@ -3164,6 +3165,7 @@ export async function createApplicationServices({
         ...providerEnvironmentSetting.resolve(provider),
       };
     },
+    claudeSignIn: claudeMachineSignIn,
   });
   teardown.push(TEARDOWN_ORDER.runnerHost, "the agent processes of home computers", () =>
     Effect.runPromise(runnerHost.dispose()),
