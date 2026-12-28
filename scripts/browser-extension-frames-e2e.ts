@@ -78,6 +78,9 @@ const top = Bun.serve({
 <canvas id="drawing" width="60" height="30"></canvas><div id="sink" contenteditable style="position:absolute;left:-5000px;width:20px;height:20px"></div>
 <script>drawing.onmousedown = (event) => { event.preventDefault(); sink.focus(); };</script><iframe src="${framedOrigin}/group" style="width:600px;height:400px"></iframe>
 <div style="height:100px;overflow:auto"><input id="paneNote"><div style="height:2000px"></div><canvas id="paneDrawing" width="60" height="30"></canvas></div>
+<scroll-pane><input id="slotNote"><div style="height:2000px"></div><canvas id="slotDrawing" width="60" height="30"></canvas></scroll-pane>
+<div style="height:100px;overflow:auto;display:flex;flex-direction:column-reverse"><canvas id="reverseDrawing" width="60" height="30" style="flex:none"></canvas><div style="height:2000px;flex:none"></div><input id="reverseNote" style="flex:none"></div>
+<script>document.querySelector("scroll-pane").attachShadow({ mode: "open" }).innerHTML = '<div style="height:100px;overflow:auto"><slot></slot></div>';</script>
 <div style="height:3000px"></div><canvas id="farDrawing" width="60" height="30"></canvas>`,
         )
       : htmlPage(`<title>Outer ${run}</title><h1>Outer page</h1>
@@ -328,6 +331,8 @@ try {
     ["secret", "#drawing"],
     ["note", "#farDrawing"],
     ["paneNote", "#paneDrawing"],
+    ["slotNote", "#slotDrawing"],
+    ["reverseNote", "#reverseDrawing"],
   ] as const) {
     await groupPage.locator(`#${id}`).focus();
     await assert.rejects(
@@ -336,8 +341,8 @@ try {
       "A canvas does not write into another field.",
     );
   }
-  assert.equal(await groupPage.locator("#secret").inputValue(), "");
-  assert.equal(await groupPage.locator("#paneNote").inputValue(), "");
+  for (const id of ["secret", "paneNote", "slotNote", "reverseNote"])
+    assert.equal(await groupPage.locator(`#${id}`).inputValue(), "");
   await command({ kind: "click", tabId: groupTab, target: { css: "#drawing" } });
   await typeAt("#drawing", "Drawn");
   assert.equal(await groupPage.locator("#sink").innerText(), "Drawn", "A drawn editor takes the text after a click.");

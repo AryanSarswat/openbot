@@ -2135,18 +2135,18 @@ function pageLocate(input: {
     let active = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     if (!active) return false;
-    const box = active.getBoundingClientRect();
-    let { right, bottom } = box;
-    const parentOf = (node: Element) => {
-      const root = node.getRootNode();
-      return node.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    const parkedByStyle = (node: Element) => {
+      const { position, left, top } = getComputedStyle(node);
+      return position !== "static" && (Number.parseFloat(left) <= -1000 || Number.parseFloat(top) <= -1000);
     };
-    for (let parent = parentOf(active); parent; parent = parentOf(parent)) {
-      right += parent.scrollLeft;
-      bottom += parent.scrollTop;
+    const box = active.getBoundingClientRect();
+    if (box.width < 4 || box.height < 4 || getComputedStyle(active).opacity === "0") return true;
+    for (let node: Element | null = active; node; ) {
+      if (parkedByStyle(node)) return true;
+      const root: Node = node.getRootNode();
+      node = node.assignedSlot ?? node.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
     }
-    const outOfReach = right <= 0 || bottom <= 0;
-    return outOfReach || box.width < 4 || box.height < 4 || getComputedStyle(active).opacity === "0";
+    return false;
   };
   const focused = input.focus && (field instanceof HTMLCanvasElement ? hiddenInputHasFocus() : holdsFocus(field));
   const typed = new WeakRef(field);
