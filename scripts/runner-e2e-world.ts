@@ -12,6 +12,7 @@ import { RunnerStore } from "../src/backend/runners/runner-store";
 import { RunnerDoor } from "../src/main/runner-door";
 import { HttpError } from "../src/main/team-api/http-error";
 import { type RunnerDoors, routeRunner } from "../src/main/team-api/route-runner";
+import { waitFor } from "./wait-for";
 
 const OUT = join(resolve(import.meta.dirname, ".."), ".openbot-build", "runner-e2e");
 export const RUNNER_ID = "server-office";
@@ -87,6 +88,12 @@ export function check(name: string, passed: boolean, evidence: unknown = null): 
 }
 
 export const run = Effect.runPromise;
+export const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+export const until = (test: () => boolean | Promise<boolean>, timeoutMs = 10_000): Promise<boolean> =>
+  waitFor("the state", test, timeoutMs).then(
+    () => true,
+    () => false,
+  );
 
 export class Lines {
   readonly #lines: string[] = [];

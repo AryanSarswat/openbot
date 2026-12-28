@@ -530,6 +530,7 @@ import {
   returnsAfterProviderError,
   runAccountKey,
   runAccountOf,
+  runnerLimitOf,
   toUsageReadFailed,
   UsageLimitGate,
   type UsageLimitKey,
@@ -2825,7 +2826,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.#conversation.workingTaskSnapshots(agentId).some((snapshot) => snapshot.activeTurnId))),
       usageLimited: (agentId) => this.#channelHeld(agentId),
       queueHold: (agentId, channelId) => publicHold(this.#drain.taskHold(agentId, channelLane(channelId))),
-      retry: (agentId) => this.#usageLimits.retry(agentId),
+      retry: (agentId) => this.#usageLimits.retry(agentId, runnerLimitOf(this.#channelAgent(agentId))),
       skipAtLimit: (task) => {
         const agentId =
           task.ownerAgentId ??
@@ -3044,8 +3045,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           isRunnerAccount(accountId)
             ? Effect.succeed(null)
             : this.#providers.usage({ provider, model, ...(accountId ? { accountId } : {}) }).pipe(toUsageReadFailed),
-        held: (agentIds) => {
-          const waiting = agentIds.filter((agentId) => this.#waitsAtLimit(agentId));
+        held: (agentIds, accountId) => {
+          const waiting = agentIds.filter((agentId) => this.#waitsForAccount(agentId, accountId));
           return Effect.sync(() => {
             for (const agentId of agentIds) this.#drain.scheduleDrain(agentId);
             this.#startPausedBackups(waiting);
@@ -3057,7 +3058,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           );
         },
         waits: (agentId, accountId) => this.#waitsForAccount(agentId, accountId),
-        usesRunner: (agent, accountId) => this.#usesRunner(agent, accountId),
+        usesRunner: (agent, limit) => this.#usesRunner(agent, limit),
         paused: (agentId, deliveryIds) => this.#tellRequestersOfLimitWait(agentId, deliveryIds),
         released: (limit) =>
           this.channels.wake().pipe(
@@ -7011,9 +7012,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     );
   }
 
-  #waitsOnAccount(agent: AgentSummary, { provider, accountId }: UsageLimitKey): boolean {
-    if (accountId !== null && isRunnerAccount(accountId))
-      return agent.provider === provider && this.#usesRunner(agent, accountId) && this.#hasWaitingWork(agent.id);
+  #waitsOnAccount(agent: AgentSummary, limit: UsageLimitKey): boolean {
+    const { provider, accountId } = limit;
+    if (isRunnerAccount(accountId)) return this.#usesRunner(agent, limit) && this.#hasWaitingWork(agent.id);
     const run = runAccountOf(agent);
     return run.provider === provider && run.accountId === accountId && this.#hasWaitingWork(agent.id);
   }
@@ -7022,12 +7023,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return Boolean(this.#threadAgent(agent, null).runnerId);
   }
 
-  #usesRunner(agent: AgentSummary, accountId: string): boolean {
-    const runners = this.#runners;
-    if (!runners) return false;
-    return [agent.threadId, null, ...this.#tasks.threadIdsForAgent(agent.id)].some(
-      (threadId) => runAccountOf(runners.placed(agent, threadId)).accountId === accountId,
-    );
+  #usesRunner(agent: AgentSummary, limit: UsageLimitKey): boolean {
+    return [agent.threadId, null, ...this.#tasks.threadIdsForAgent(agent.id)].some((threadId) => {
+      if (!this.#onRunner(agent, threadId)) return false;
+      const lane = threadId === null ? null : this.#laneOfThread(threadId);
+      const run = lane ? lane.models.runAgent(agent, lane.key, false) : agent;
+      const own = runnerLimitOf(this.#runners?.placed(run, threadId));
+      return own?.provider === limit.provider && own.accountId === limit.accountId && own.model === limit.model;
+    });
   }
 
   #poolMove(agent: AgentSummary): AgentModelChoice | null {
@@ -7210,6 +7213,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   #mayFailOver(agentId: string): boolean {
+    const agent = this.#store.get(agentId);
+    if (agent && this.#mainOnRunner(agent)) return false;
     return (
       this.#usageLimitBackup(agentId) !== undefined || this.#poolBackup(agentId) || this.#returnsToReserve(agentId)
     );
@@ -7455,7 +7460,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   #startPausedBackups(agentIds: readonly string[]): void {
     for (const agentId of agentIds) {
       const agent = this.#store.get(agentId);
-      if (!agent?.backupModels || (!agent.backupModels.automatic && !this.#queuedContinuation(agentId))) continue;
+      if (
+        !agent?.backupModels ||
+        this.#mainOnRunner(agent) ||
+        (!agent.backupModels.automatic && !this.#queuedContinuation(agentId))
+      )
+        continue;
       const current = agentModelChoice(agent);
       for (const choice of agent.backupModels.order) {
         const provider = choice.provider;
@@ -7503,7 +7513,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   #waitsForAccount(agentId: string, accountId: string | null): boolean {
     if (isRunnerAccount(accountId)) return true;
     const agent = this.#store.get(agentId);
-    return !(agent && this.#mainOnRunner(agent)) && this.#waitsAtLimit(agentId);
+    return agent && this.#mainOnRunner(agent)
+      ? this.#tasks.threadIdsForAgent(agentId).some((threadId) => !this.#onRunner(agent, threadId))
+      : this.#waitsAtLimit(agentId);
   }
 
   #poolBackup(agentId: string): boolean {
@@ -7701,7 +7713,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   #channelHeld(agentId: string): boolean {
     const agent = this.#channelAgent(agentId);
-    if (agent?.runnerId) return this.#usageLimits.atLimit({ ...runAccountOf(agent), model: agent.model });
+    const runnerLimit = runnerLimitOf(agent);
+    if (runnerLimit) return this.#usageLimits.atLimit(runnerLimit) && !this.#usageLimits.mayTry(agentId, runnerLimit);
     return !this.#usageLimits.mayDrain(agentId) && !this.#usageLimits.mayTry(agentId);
   }
 
@@ -11530,6 +11543,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       .pipe(Effect.catch((failure) => Effect.sync(() => this.#emitError("failed_request_answer_failed", failure))));
   }
 
+  #waitsAtOwnLimit(agentId: string, deliveryId: string): boolean {
+    const agent = this.#store.get(agentId);
+    const runnerLimit = runnerLimitOf(agent && this.#deliveryRunAgent(agent, deliveryId));
+    return runnerLimit ? this.#usageLimits.atLimit(runnerLimit) : !this.#usageLimits.mayDrain(agentId);
+  }
+
   readonly #settleHeldQueues = Effect.fn("AgentService.settleHeldQueues")(function* (
     this: AgentService,
     agentIds: readonly string[],
@@ -11538,6 +11557,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     for (const agentId of agentIds) {
       for (const deliveryId of this.#mailbox.queuedDeliveryIds(agentId)) {
         if (
+          !this.#waitsAtOwnLimit(agentId, deliveryId) ||
           !this.channels.store.assignmentForDelivery(deliveryId) ||
           this.#mailbox.getDelivery(deliveryId)?.resumeAfterUsageLimit ||
           !(yield* this.channels.requeueForLimit(deliveryId))
@@ -11555,7 +11575,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (skipped.size === 0 || this.#usageLimits.waitsForBackup(agentId)) continue;
       for (const delivery of [...this.listQueue(agentId).deliveries, ...this.#mailbox.taskRoutineDeliveries(agentId)]) {
         if (delivery.status !== "queued" || delivery.sender.kind !== "routine") continue;
-        if (skipped.has(delivery.sender.routineId)) yield* this.#queue.cancel(agentId, delivery.id);
+        if (skipped.has(delivery.sender.routineId) && this.#waitsAtOwnLimit(agentId, delivery.id))
+          yield* this.#queue.cancel(agentId, delivery.id);
       }
     }
   });
@@ -11892,7 +11913,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.#conversation.emitConversation(snapshot);
     }
     this.#mailboxSync.emitQueue(agent.id);
-    this.#usageLimits.retry(agent.id);
+    this.#usageLimits.retry(agent.id, runnerLimitOf(this.#laneRunAgent(agent, task?.taskId ?? null)));
     this.#drain.trySignInAgain(agent.id);
     this.#drain.scheduleDrain(agent.id);
     return receipt;
@@ -12699,7 +12720,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   readonly interruptAll = Effect.fn("AgentService.interruptAll")(function* (this: AgentService) {
-    if (!this.#providers.isReady()) return;
+    if (!this.#providers.isReady() && !this.#providers.isBlocked()) return;
     const requests: Effect.Effect<unknown>[] = [];
     for (const [agentId, snapshot] of this.#conversation.activeSnapshots()) {
       const turnId = snapshot.activeTurnId;

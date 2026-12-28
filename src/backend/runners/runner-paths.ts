@@ -30,11 +30,12 @@ function pathTranslator(from: MachineRoot, to: MachineRoot, aliases: readonly st
   return (text) => {
     let result = "";
     let end = 0;
-    for (const match of text.matchAll(search)) {
+    const matches = [...text.matchAll(search)];
+    for (const [index, match] of matches.entries()) {
       result += text.slice(end, match.index) + target;
       end = match.index + match[0].length;
       if (!windowsTail) continue;
-      const tail = PATH_TAIL.exec(text.slice(end))?.[0] ?? "";
+      const tail = PATH_TAIL.exec(text.slice(end, matches[index + 1]?.index))?.[0] ?? "";
       result += tail.replace(/\\{1,4}(?=[^\\])/gu, "/");
       end += tail.length;
     }

@@ -143,10 +143,11 @@ export class RunnerDoor implements RunnerDoors {
         json(200, { proofs: keys.map((key) => runnerDoorProof(key, nonce)) });
         return;
       }
-      const homeId = request.headers[RUNNER_HOME_HEADER];
-      const key = this.#keyOf(typeof homeId === "string" ? homeId : null);
+      const header = request.headers[RUNNER_HOME_HEADER];
+      const homeId = typeof header === "string" ? header : null;
+      const key = this.#keyOf(homeId);
       const token = request.headers.authorization?.replace(/^Bearer /u, "") ?? "";
-      if (key === null || !timingSafeEqual(Buffer.from(key), Buffer.from(runnerDoorKey(token))))
+      if (homeId === null || key === null || !timingSafeEqual(Buffer.from(key), Buffer.from(runnerDoorKey(token))))
         throw new HttpError(401, sourceText("error.runner.ownerOnly"));
       const outcome = await routeRunner(
         {
@@ -159,6 +160,7 @@ export class RunnerDoor implements RunnerDoors {
         },
         this.#options.host,
         this,
+        homeId,
       );
       if (outcome !== "handled") throw new HttpError(404, sourceText("error.team.requestFailed"));
     } catch (error) {

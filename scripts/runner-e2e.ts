@@ -209,6 +209,24 @@ check(
   read(remoteWorkspace, "tool.sh") === "two" && isExecutable(remoteWorkspace),
 );
 
+write(workspace, "id_ed25519", "key");
+chmodSync(join(workspace, "id_ed25519"), 0o600);
+write(workspace, "open.txt", "open");
+chmodSync(join(workspace, "open.txt"), 0o664);
+await sync();
+const modeOf = (base: string, path: string) => (statSync(join(base, path)).mode & 0o777).toString(8);
+check("a private file stays private on the runner", modeOf(remoteWorkspace, "id_ed25519") === "600");
+write(remoteWorkspace, "id_ed25519", "new key");
+write(remoteWorkspace, "open.txt", "changed");
+await sync();
+check(
+  "a change of the runner keeps the permissions at home",
+  read(workspace, "id_ed25519") === "new key" &&
+    modeOf(workspace, "id_ed25519") === "600" &&
+    modeOf(workspace, "open.txt") === "664",
+  [modeOf(workspace, "id_ed25519"), modeOf(workspace, "open.txt")],
+);
+
 const windowsRoot = join(world.root, "windows-home");
 const linuxRoot = join(world.root, "linux-runner");
 write(windowsRoot, "Agents/a/tool.sh", "one");
@@ -248,7 +266,7 @@ symlinkSync("/etc/hosts", join(remoteWorkspace, "packed/.git/objects/pack"));
 const packed = await run(service.syncAgent(ada, RUNNER_ID, ALL));
 check(
   "a repository with a file that cannot be copied stays as it is, and this is reported",
-  read(workspace, "packed/.git/objects/loose") === "object" && packed[0]?.unfinished === 1,
+  read(workspace, "packed/.git/objects/loose") === "object" && packed[0]?.incomplete === 1,
   packed,
 );
 rmSync(join(remoteWorkspace, "packed"), { recursive: true });
@@ -456,6 +474,52 @@ await fourth.lines.until("turn/completed");
 check("the problem ends when it arrives", service.syncOf(ada.id, RUNNER_ID).problem === null);
 fourth.child.kill("SIGKILL");
 
+write(workspace, "linked/.git/HEAD", "ref: main");
+symlinkSync("/etc/hosts", join(workspace, "linked/.git/pack"));
+const fifth = start();
+await fifth.lines.until('"hello"');
+fifth.child.stdin.write(turn({ tool: join(workspace, "notes.md") }));
+const call = JSON.parse(await fifth.lines.until("item/tool/call"));
+const whileWorking = service.syncOf(ada.id, RUNNER_ID).problem;
+check(
+  "a repository that cannot be copied is shown also after a copy without repositories",
+  whileWorking?.includes("Git") === true,
+  whileWorking,
+);
+rmSync(join(workspace, "linked"), { recursive: true });
+fifth.child.stdin.write(`${JSON.stringify({ id: call.id, result: {} })}\n`);
+await fifth.lines.until("turn/completed");
+check("the problem ends with the repository", service.syncOf(ada.id, RUNNER_ID).problem === null);
+
+const many = Array.from({ length: 30 }, (_, index) => `many/file-${String(index).padStart(2, "0")}.txt`);
+for (const path of many) write(workspace, path, "first");
+let written = 0;
+link.before = async (path) => {
+  if (!path.endsWith("/files/write")) return;
+  written += 1;
+  if (written > 12) await new Promise(() => undefined);
+};
+fifth.child.stdin.write(turn({ say: "never sent" }));
+await waitFor("the copy to stop", () => written >= 16);
+const copying = service.syncOf(ada.id, RUNNER_ID).progress;
+const stopped = new Promise<void>((done) => fifth.child.once("close", () => done()));
+fifth.child.kill("SIGKILL");
+await stopped;
+await waitFor("the progress to end", () => service.syncOf(ada.id, RUNNER_ID).progress === null, 5_000).then(
+  () => check("a copy that is stopped shows no progress", copying !== null, copying),
+  () => check("a copy that is stopped shows no progress", false, service.syncOf(ada.id, RUNNER_ID).progress),
+);
+link.before = null;
+const arrivedFile = many.find((path) => read(remoteWorkspace, path) === "first") ?? "";
+write(remoteWorkspace, arrivedFile, "newer");
+await sync();
+check(
+  "a file that arrived before the stop is known",
+  read(workspace, arrivedFile) === "newer" &&
+    !readdirSync(join(workspace, "many")).some((name) => name.includes("from")),
+  arrivedFile,
+);
+
 role = "admin";
 const refused = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, NO_REPOSITORIES)));
 check("only the owner can use a runner", refused._tag === "Failure");
@@ -530,6 +594,12 @@ check(
   JSON.parse(sent).cwd === "C:/Users/ada/OpenBot/Runner/h1/Agents/a" &&
     JSON.parse(sent).other === "/Users/ada/OpenBot2/x",
   sent,
+);
+const twice = windows.toHome("[C:\\Users\\ada\\OpenBot\\Runner\\h1\\x.md](C:\\Users\\ada\\OpenBot\\Runner\\h1\\x.md)");
+check(
+  "two Windows paths side by side change one time each",
+  twice === "[/Users/ada/OpenBot/x.md](/Users/ada/OpenBot/x.md)",
+  twice,
 );
 const back = windows.lineToHome(JSON.stringify({ path: "C:\\Users\\ada\\OpenBot\\Runner\\h1\\Agents\\a\\b.txt" }));
 check("paths change back from a Windows runner", JSON.parse(back).path === "/Users/ada/OpenBot/Agents/a/b.txt", back);

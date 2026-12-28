@@ -67,6 +67,7 @@ export interface SyncResult {
   readonly conflicts: readonly string[];
   readonly skipped: readonly string[];
   readonly unfinished: number;
+  readonly incomplete: number | null;
 }
 
 export interface SyncProgress {
@@ -149,7 +150,7 @@ export class FolderSync {
     for (const [path, hash] of plan.same) next.set(path, hash);
     for (const path of plan.forgotten) next.delete(path);
     const conflicts: string[] = [];
-    const counts = { sent: 0, received: 0, removed: 0, unfinished: plan.incomplete.length, done: 0 };
+    const counts = { sent: 0, received: 0, removed: 0, unfinished: 0, done: 0 };
     const taken = new Set([...home.files, ...remote.files].map((file) => file.path));
     const total = plan.steps.length + plan.repositories.reduce((sum, { steps }) => sum + steps.length, 0);
     const run = (step: SyncStep) =>
@@ -168,26 +169,26 @@ export class FolderSync {
           }),
         ),
       );
-    const copied = yield* Effect.exit(
-      Effect.gen({ self: this }, function* () {
-        const removes = plan.steps.filter((step) => step.kind === "remove");
-        const copies = plan.steps.filter((step) => step.kind !== "remove");
-        for (const steps of [removes, copies])
-          yield* Effect.forEach(steps, run, { concurrency: COPIES_AT_ONCE, discard: true });
-        for (const repository of plan.repositories) {
-          unfinished.set(repository.path, repository.direction);
-          yield* this.#save(loaded.writePath, next, unfinished);
-          const before = counts.unfinished;
-          for (const step of repository.steps) {
-            yield* run(repository.resumed ? yield* this.#keepLocalChange(step, runner, base) : step);
-          }
-          if (counts.unfinished === before) unfinished.delete(repository.path);
-        }
-      }),
+    const save = Effect.suspend(() =>
+      forgets || plan.repositories.length > 0 || !sameRecord(base, next)
+        ? this.#save(loaded.writePath, next, unfinished)
+        : Effect.void,
     );
-    if (forgets || plan.repositories.length > 0 || !sameRecord(base, next))
-      yield* this.#save(loaded.writePath, next, unfinished);
-    yield* copied;
+    yield* Effect.gen({ self: this }, function* () {
+      const removes = plan.steps.filter((step) => step.kind === "remove");
+      const copies = plan.steps.filter((step) => step.kind !== "remove");
+      for (const steps of [removes, copies])
+        yield* Effect.forEach(steps, run, { concurrency: COPIES_AT_ONCE, discard: true });
+      for (const repository of plan.repositories) {
+        unfinished.set(repository.path, repository.direction);
+        yield* this.#save(loaded.writePath, next, unfinished);
+        const before = counts.unfinished;
+        for (const step of repository.steps) {
+          yield* run(repository.resumed ? yield* this.#keepLocalChange(step, runner, base) : step);
+        }
+        if (counts.unfinished === before) unfinished.delete(repository.path);
+      }
+    }).pipe(Effect.onExit(() => save));
     if (total > 0)
       logger.info("Synchronized a folder with a runner.", {
         sent: counts.sent,
@@ -201,6 +202,7 @@ export class FolderSync {
       received: counts.received,
       removed: counts.removed,
       unfinished: counts.unfinished,
+      incomplete: request.repositories ? plan.incomplete.length : null,
       conflicts,
       skipped: [...new Set([...home.skipped, ...remote.skipped])],
     } satisfies SyncResult;

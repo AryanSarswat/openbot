@@ -15,15 +15,10 @@ import { RunnerDoor } from "../src/main/runner-door";
 import { runnerComputers, runnerSshServers } from "../src/main/runner-services";
 import { RunnerSsh } from "../src/main/runner-ssh/runner-ssh";
 import { parseSshAddress, type SshLaunch, sshAddress } from "../src/main/runner-ssh/ssh-command";
-import { check, Lines, newLink, RUNNER_ID, report, run, runnerWorld, setLink } from "./runner-e2e-world";
+import { check, Lines, newLink, RUNNER_ID, report, run, runnerWorld, setLink, until, wait } from "./runner-e2e-world";
 
 const SSHD = "/usr/sbin/sshd";
 const CLAIM = "claim-0123456789abcdef";
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-async function until(test: () => boolean, timeoutMs = 10_000): Promise<boolean> {
-  for (const ends = Date.now() + timeoutMs; Date.now() < ends; await wait(30)) if (test()) return true;
-  return test();
-}
 
 function freePort(): Promise<number> {
   return new Promise((done) => {
@@ -348,9 +343,6 @@ async function doors({ ssh, link, state, door, runnerStore, host }: World): Prom
   const ask = (headers: Record<string, string>) =>
     fetch(`http://127.0.0.1:${port}${RUNNER_ROUTES.open}`, { method: "POST", headers, body: "{}" });
   check("the door refuses a request with no token", (await ask({})).status === 401);
-  const wrong = await ask({ authorization: "Bearer x", "x-openbot-home": "nobody" });
-  check("the door refuses a wrong token", wrong.status === 401);
-  check("the door serves runner routes only", (await fetch(`http://127.0.0.1:${port}/v1/agents`)).status === 401);
 
   door.close();
   const heard: string[] = [];
@@ -380,6 +372,16 @@ async function doors({ ssh, link, state, door, runnerStore, host }: World): Prom
   const hello = () =>
     fetch(`http://127.0.0.1:${soldPort}/hello?home=home-1&nonce=${"a".repeat(32)}`).then(({ status }) => status);
   check("a home with a door is known", (await hello()) === 200 && token.length === 64);
+  const asks = (path: string, homeId: string, sent = token) =>
+    fetch(`http://127.0.0.1:${soldPort}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${sent}`, "x-openbot-home": "home-1" },
+      body: JSON.stringify({ homeId, folder: "Shared", after: null }),
+    }).then(({ status }) => status);
+  check("the token opens the files of its home", (await asks(RUNNER_ROUTES.listFiles, "home-1")) === 200);
+  check("the door refuses a wrong token", (await asks(RUNNER_ROUTES.listFiles, "home-1", "x".repeat(64))) === 401);
+  check("the token of a home does not open another home", (await asks(RUNNER_ROUTES.listFiles, "home-2")) === 403);
+  check("the door serves runner routes only", (await asks("/v1/agents", "home-1")) === 404);
   owner = "somebody else";
   check("a door ends when the server has another owner", (await hello()) === 401);
   owner = "owner";

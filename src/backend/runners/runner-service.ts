@@ -108,6 +108,7 @@ export class RunnerService {
   readonly #syncing = new Map<string, SyncProgress>();
   readonly #syncProblems = new Map<string, string>();
   readonly #unfinishedSyncs = new Set<string>();
+  readonly #incompleteRepositories = new Map<string, number>();
   readonly #listeners = new Set<() => void>();
   readonly #waitingRuns = new Map<string, WaitingRun>();
   readonly #continued = new Map<string, ReadonlySet<string>>();
@@ -131,9 +132,13 @@ export class RunnerService {
     this.#home = new SyncFolder({
       root: options.openbotRoot,
       recovery: this.#recovery,
-      leftOut: (path) => {
-        const target = join(options.openbotRoot, ...path.split("/"));
-        return options.excludedFolders().some((folder) => isPathInside(folder, target));
+      leftOut: () => {
+        const excluded = options.excludedFolders();
+        return (path) => {
+          if (excluded.length === 0) return false;
+          const target = join(options.openbotRoot, ...path.split("/"));
+          return excluded.some((folder) => isPathInside(folder, target));
+        };
       },
     });
     this.#sync = new FolderSync({ home: this.#home, recordsDirectory: join(options.userDataPath, "runner-sync") });
@@ -429,16 +434,25 @@ export class RunnerService {
     repositories: SyncedRepositories,
   ) {
     const synced = yield* Effect.result(
-      this.syncAgent(agent, runnerId, repositories, (progress) => this.#showSync(agent.id, runnerId, progress)),
+      this.syncAgent(agent, runnerId, repositories, (progress) => this.#showSync(agent.id, runnerId, progress)).pipe(
+        Effect.ensuring(Effect.sync(() => this.#showSync(agent.id, runnerId, null))),
+      ),
     );
-    this.#showSync(agent.id, runnerId, null);
     if (Result.isSuccess(synced)) {
       const unfinished = synced.success.reduce((count, result) => count + result.unfinished, 0);
       const key = `${agent.id}\n${runnerId}`;
       const again = this.#unfinishedSyncs.has(key);
       if (unfinished > 0) this.#unfinishedSyncs.add(key);
       else this.#unfinishedSyncs.delete(key);
-      if (unfinished > 0 && again)
+      for (const [place, { incomplete }] of synced.success.entries())
+        if (incomplete !== null) this.#incompleteRepositories.set(`${key}\n${place}`, incomplete);
+      const incomplete = synced.success.reduce(
+        (count, _result, place) => count + (this.#incompleteRepositories.get(`${key}\n${place}`) ?? 0),
+        0,
+      );
+      if (incomplete > 0)
+        this.#showProblem(key, sourceText("error.runner.repositoriesIncomplete", { count: String(incomplete) }));
+      else if (unfinished > 0 && again)
         this.#showProblem(key, sourceText("error.runner.filesUnfinished", { count: String(unfinished) }));
       else if (this.#syncProblems.delete(key)) this.#notify();
       return;

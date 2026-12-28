@@ -542,6 +542,7 @@ export interface ProviderHooks {
 
 export interface ProviderPort {
   isReady(): boolean;
+  isBlocked(): boolean;
   clientForAgent(agent: AgentSummary): AgentClient | null;
   lastCompactionMode(agent: AgentSummary): AgentClient["contextCompaction"] | undefined;
 }

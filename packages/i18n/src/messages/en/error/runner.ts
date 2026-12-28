@@ -11,6 +11,8 @@ export const messages = defineMessages("error.runner", {
   "error.runner.removed": "The runner of this chat was removed. Choose another computer for this chat.",
   "error.runner.providerUnsupported": "{provider} cannot run on another computer yet. Use Claude or ChatGPT.",
   "error.runner.providerSignIn": "{provider} is not ready on {name}. Install it and sign in there.",
+  "error.runner.repositoriesIncomplete":
+    "Git repositories that were not copied to the other computer: {count}. They have a link or a file over 100 MB.",
   "error.runner.throughLink": "{path} goes through a link. OpenBot does not copy it.",
   "error.runner.tooManyFiles": "{folder} has more than {limit} files, so OpenBot cannot copy it.",
   "error.runner.tooManyLinks": "The folder has too many links to copy.",

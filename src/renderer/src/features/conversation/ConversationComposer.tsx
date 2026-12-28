@@ -250,7 +250,7 @@ export function ConversationComposer() {
       calls: runners,
       serverId: props.server?.id ?? LOCAL_SERVER_ID,
       agent: { id: agent.id, name: agent.name },
-      taskId: threads?.open?.id ?? null,
+      taskId: null,
     };
   });
   const [skillPickerRequest, setSkillPickerRequest] = createSignal(0);

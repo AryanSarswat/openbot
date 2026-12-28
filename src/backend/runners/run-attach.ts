@@ -88,6 +88,10 @@ class ClaudeAttach implements RunAttach {
 
   output(line: string): readonly string[] {
     if (this.#joined || line.startsWith('{"type":"control_response"')) return [line];
+    if (line.startsWith('{"type":"control_cancel_request"')) {
+      const cancelled = text(parseLine(line), "request_id");
+      if (cancelled !== null) this.#closed.add(cancelled);
+    }
     this.#journal.push({ input: false, line, seen: false });
     return [];
   }

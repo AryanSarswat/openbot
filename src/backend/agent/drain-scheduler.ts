@@ -113,7 +113,7 @@ import type { ThreadLifecycle } from "./thread-lifecycle";
 import { type BlockedBackups, type DeliveryStart, turnStoppedNotice, usageLimitBackupsText } from "./turn-lifecycle";
 import { TurnSlots } from "./turn-slots";
 import { UNREAD_REPLIES_IN_TURN, unreadRepliesNote } from "./unread-replies";
-import { type RunAccount, runAccountOf, type UsageLimitGate } from "./usage-limit-gate";
+import { type RunAccount, runAccountOf, runnerLimitOf, type UsageLimitGate } from "./usage-limit-gate";
 import { checkAgentFolders, codexSandboxPolicy, providerWorkspace } from "./workspace-sandbox";
 
 export const REMOVED_ENDPOINT_MESSAGE = sourceText("error.agent.endpointRemoved");
@@ -602,7 +602,9 @@ export class DrainScheduler {
     if (this.#compactionHolds(lane)) return "compaction";
     if (!this.#routines.mayDrain(agentId)) return "routine";
     if (ownRun) {
-      if (this.#usageLimits.atLimit({ ...runAccountOf(ownRun), model: ownRun.model })) return "usage-limit";
+      const runnerLimit = runnerLimitOf(ownRun);
+      const tries = runnerLimit !== undefined && this.#usageLimits.mayTry(agentId, runnerLimit);
+      if (!tries && this.#usageLimits.atLimit({ ...runAccountOf(ownRun), model: ownRun.model })) return "usage-limit";
     } else if (!this.#usageLimits.mayDrain(agentId) && !this.#usageLimits.mayTry(agentId)) return "usage-limit";
     else if (this.#usageLimits.passesOver(agentId) && this.#hooks.mayFailOver(agentId))
       return this.#usageLimits.failedWithoutLimit(agentId) ? "provider-failover" : "usage-limit";
@@ -1212,7 +1214,7 @@ export class DrainScheduler {
           return;
         }
       }
-      this.#usageLimits.tryStarted(agentId);
+      this.#usageLimits.tryStarted(agentId, runnerLimitOf(this.#runAgent({ agentId, taskId })));
       yield* this.startDelivery(
         context,
         planNote ?? undefined,
@@ -2833,7 +2835,7 @@ export class DrainScheduler {
     const turnId = this.#activeTurnId(lane);
     return (
       this.#drainingLanes.has(laneKey(lane)) ||
-      !this.#providers.isReady() ||
+      !this.#mayStart(lane) ||
       Boolean(turnId && this.#hooks.turnRunning(turnId))
     );
   }

@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { AGENT_PROVIDERS } from "@openbot/contracts/ipc";
+import { AGENT_PROVIDERS, isAgentRuntimeSnapshot } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
 import type { AgentService } from "../src/backend/agent-service";
@@ -9,7 +9,7 @@ import { StoredStateFailure } from "../src/backend/stored-state-effects";
 import { readJsonLines } from "./complete-lines";
 import { fakeCodexProgram } from "./provider-fakes/codex-app-server";
 import { idleAgentBrowser } from "./provider-fakes/host";
-import { check, newLink, RUNNER_ID, report, runnerWorld, setLink } from "./runner-e2e-world";
+import { check, newLink, RUNNER_ID, report, runnerWorld, setLink, until } from "./runner-e2e-world";
 import { waitFor, waitForIdle } from "./wait-for";
 
 const PERSON = { id: "local", name: "Alex" };
@@ -17,6 +17,7 @@ const MEMBER = { id: "member-remote", name: "Sam" };
 
 const LIMIT = { message: "You've hit your usage limit. Try again later.", codexErrorInfo: "usageLimitExceeded" };
 const SIGN_IN = { message: "401 Unauthorized", codexErrorInfo: "unauthorized" };
+const BROKEN = { message: "The server had an error.", codexErrorInfo: "internalServerError" };
 const BACKUP = "gpt-6-terra";
 
 const program = (root: string) =>
@@ -47,7 +48,7 @@ const whenReleased = (step, run) => {
       const step = [...text.matchAll(/STEP:([a-z0-9-]+)/g)].at(-1)?.[1] ?? "none";
       log({ step, pid: process.pid, model: params.model });
       const place = onRunner ? "runner" : "home";
-      const error = fs.existsSync(${JSON.stringify(root)} + "/limit-" + place) ? ${JSON.stringify(LIMIT)} : fs.existsSync(${JSON.stringify(root)} + "/refused-" + place) ? ${JSON.stringify(SIGN_IN)} : null;
+      const error = fs.existsSync(${JSON.stringify(root)} + "/limit-" + place) ? ${JSON.stringify(LIMIT)} : fs.existsSync(${JSON.stringify(root)} + "/refused-" + place) ? ${JSON.stringify(SIGN_IN)} : fs.existsSync(${JSON.stringify(root)} + "/broken-" + place) ? ${JSON.stringify(BROKEN)} : null;
       if (error) {
         write({ method: "error", params: { threadId: params.threadId, turnId, error, willRetry: false } });
         return write({ method: "turn/completed", params: { threadId: params.threadId, turn: { id: turnId, status: "failed", error } } });
@@ -468,12 +469,65 @@ async function limits(): Promise<void> {
     world.starts("held-later").length === 1,
     world.starts("held-later"),
   );
+  check(
+    "a limit of a runner is not in the state that the clients read",
+    isAgentRuntimeSnapshot(agents.getRuntimeSnapshot()) &&
+      !JSON.stringify(agents.getRuntimeSnapshot()).includes("runner:"),
+  );
+  await send(agents, remote.id, "STEP:held-again");
+  check(
+    "a new message tries the runner again",
+    await until(() => world.starts("held-again").length === 1),
+    world.starts("held-again"),
+  );
+  await waitFor("the messages to wait", () =>
+    agents.listQueue(remote.id).deliveries.some((delivery) => delivery.status === "queued"),
+  );
   world.clear("limit-runner");
-  world.release("held-later");
+  world.release("held-again");
   for (const wake of [...long]) wake();
-  await chatSays(agents, remote.id, "Result of held-later");
-  check("it runs when the limit ends", world.starts("held-later").length === 2, world.starts("held-later"));
+  await chatSays(agents, remote.id, "Result of held-again");
+  check("it runs when the limit ends", world.starts("held-again").length === 2, world.starts("held-again"));
+  await waitForIdle(agents, remote.id);
+
   globalThis.setTimeout = realTimeout;
+  await close();
+  await world.close();
+}
+
+async function homeThread(): Promise<void> {
+  const world = await newWorld("agents-home-thread");
+  const { agents, close } = await world.openHome();
+  const agent = await createAgent(agents, "Ada");
+  const taskId = await sideChat(agents, agent.id);
+  await choose(agents, agent.id, null, RUNNER_ID);
+  await withBackup(agents, agent.id);
+  world.set("broken-home");
+  await send(agents, agent.id, "STEP:broken", taskId);
+  await waitFor("the failure at home", () => world.starts("broken").length > 0);
+  const chat = () => agents.listTasks(agent.id).tasks.find((task) => task.id === taskId);
+  const failed = await until(() => chat()?.error !== null && chat()?.queue?.length === 0, 15_000);
+  check("a side chat at home fails normally when the agent works on a runner", failed, chat());
+  await close();
+  await world.close();
+}
+
+async function stopAllSignedOut(): Promise<void> {
+  const world = await newWorld("agents-stop-all");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  await first.close();
+  world.set("signed-out");
+  const { agents, close } = await world.openHome();
+  await send(agents, agent.id, "STEP:held-stop");
+  await waitFor("the turn", () => world.starts("held-stop").length === 1);
+  await waitFor("the turn to be saved", () =>
+    agents.listQueue(agent.id).deliveries.some((delivery) => delivery.status === "running"),
+  );
+  await runCauseEffect(agents.interruptAll());
+  const stops = world.log().filter((entry) => entry.method === "turn/interrupt");
+  check("Stop all stops a turn on a runner when home is signed out", stops.length === 1, stops);
   await close();
   await world.close();
 }
@@ -553,6 +607,8 @@ async function failures(): Promise<void> {
 const scenarios = {
   limits,
   steeredTeammate,
+  homeThread,
+  stopAllSignedOut,
   failures,
   runnerChat,
   signedOutHome,

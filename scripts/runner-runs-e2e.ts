@@ -6,8 +6,19 @@ import type { LaunchedProcess } from "../src/backend/process-launch";
 import { RunnerRefused } from "../src/backend/runners/runner-failure";
 import type { RunnerService } from "../src/backend/runners/runner-service";
 import type { RunnerStore } from "../src/backend/runners/runner-store";
-import { check, Lines, type Link, newLink, RUNNER_ID, report, run, runnerWorld, setLink } from "./runner-e2e-world";
-import { waitFor } from "./wait-for";
+import {
+  check,
+  Lines,
+  type Link,
+  newLink,
+  RUNNER_ID,
+  report,
+  run,
+  runnerWorld,
+  setLink,
+  until,
+  wait,
+} from "./runner-e2e-world";
 
 type World = Awaited<ReturnType<typeof newWorld>>;
 type Provider = "claude" | "codex";
@@ -89,12 +100,14 @@ function idOf(line: string, key: "id" | "request_id"): string | number {
   return isString(id) || typeof id === "number" ? id : "";
 }
 
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-const until = (test: () => boolean | Promise<boolean>, timeoutMs = 10_000): Promise<boolean> =>
-  waitFor("the state", test, timeoutMs).then(
-    () => true,
-    () => false,
-  );
+const hasEnded = (open: World["open"], session: string, message: string) =>
+  until(async () => (await outlook(await open(), session, message)) === "ended");
+const remoteWorkspace = ({ runnerRoot }: Pick<World, "runnerRoot">, home: Home, agentId: string) =>
+  join(runnerRoot, home.store.homeId, "Agents", agentId);
+function writeRepository(workspace: string): void {
+  mkdirSync(join(workspace, "repo", ".git"), { recursive: true });
+  writeFileSync(join(workspace, "repo", ".git", "HEAD"), "ref: main");
+}
 const outlook = (home: Home, session: string, message: string, placedOn: string | null = RUNNER_ID) =>
   run(home.service.outlook(session, placedOn, [message]));
 const ended = ({ child }: Started) => new Promise<void>((done) => child.once("close", () => done()));
@@ -229,9 +242,8 @@ async function endedWhileAway({ open, gate, openGate, prompts }: World): Promise
   await old.lines.until("alive");
   before.crash();
   openGate("crash");
-  await wait(500);
+  check("a process that crashed is not continued", await hasEnded(open, "thread-crash", "m-crash"));
   const home = await open();
-  check("a process that crashed is not continued", (await outlook(home, "thread-crash", "m-crash")) === "ended");
   const next = await home.start("codex", "agent-crash", "thread-crash");
   send(next, codexTurn("thread-crash", "m-crash", [{ say: "again" }]));
   await next.lines.until("again");
@@ -261,8 +273,7 @@ async function quitAndLeave({ open, gate }: World): Promise<void> {
   );
   setLink(changed.link, true);
   changed.service.endUnwantedRuns(() => true);
-  const gone = await until(async () => (await outlook(await open(), "thread-quit", "m-quit")) === "ended");
-  check("the run that the chat left ends when the runner is back", gone);
+  check("the run that the chat left ends when the runner is back", await hasEnded(open, "thread-quit", "m-quit"));
 }
 
 async function unwanted({ open, gate }: World): Promise<void> {
@@ -274,9 +285,7 @@ async function unwanted({ open, gate }: World): Promise<void> {
   const home = await open();
   await outlook(home, "thread-gone", "m-gone");
   home.service.endUnwantedRuns((message) => message !== "m-gone");
-  await wait(1_000);
-  const probe = await open();
-  check("a run that no message needs ends", (await outlook(probe, "thread-gone", "m-gone")) === "ended");
+  check("a run that no message needs ends", await hasEnded(open, "thread-gone", "m-gone"));
 }
 
 async function stopWhileLost({ open, gate }: World): Promise<void> {
@@ -291,9 +300,7 @@ async function stopWhileLost({ open, gate }: World): Promise<void> {
   await closed;
   check("a stop with no link ends at home in seconds", Date.now() - at < 7_000, Date.now() - at);
   setLink(home.link, true);
-  await wait(1_500);
-  const probe = await open();
-  check("the runner gets the stop when the link returns", (await outlook(probe, "thread-stop", "m-stop")) === "ended");
+  check("the runner gets the stop when the link returns", await hasEnded(open, "thread-stop", "m-stop"));
 }
 
 async function severalChats({ open, gate, openGate, homeRoot, runnerRoot }: World): Promise<void> {
@@ -319,12 +326,7 @@ async function severalChats({ open, gate, openGate, homeRoot, runnerRoot }: Worl
   send(next, codexTurn("thread-b", "m-b1", [], 4));
   await next.lines.until("b one");
   const workspace = join(homeRoot, "Agents", "agent-two");
-  const remote = readdirSync(runnerRoot)
-    .map((homeId) => join(runnerRoot, homeId, "Agents", "agent-two"))
-    .find((path) => existsSync(path));
-  if (!remote) throw new Error("The runner has no workspace.");
-  mkdirSync(join(remote, "repo", ".git"), { recursive: true });
-  writeFileSync(join(remote, "repo", ".git", "HEAD"), "ref: main");
+  writeRepository(remoteWorkspace({ runnerRoot }, home, "agent-two"));
   send(next, codexTurn("thread-a", "m-a3", [{ say: "a three" }], 5));
   await next.lines.until("a three");
   await next.lines.until("turn/completed");
@@ -559,12 +561,11 @@ async function claudeSteers({ open, gate, openGate, homeRoot, runnerRoot, curren
   const reply = (ids: string[]) => ({ type: "assistant", user_message_uuids: ids, parent_tool_use_id: null });
   send(started, claudeTurn(session, first, [{ say: "one" }, { gate: gate("steer-1") }]));
   await started.lines.until('"one"');
-  const remote = join(runnerRoot, home.store.homeId, "Agents", "agent-steer");
+  const remote = remoteWorkspace({ runnerRoot }, home, "agent-steer");
   const steps = [{ gate: gate("steer-2") }, { raw: reply([steer]) }, { gate: gate("steer-3") }];
   send(started, claudeTurn(session, steer, steps));
   await until(() => readFileSync(join(remote, "inputs.log"), "utf8").includes(steer));
-  mkdirSync(join(remote, "repo", ".git"), { recursive: true });
-  writeFileSync(join(remote, "repo", ".git", "HEAD"), "ref: main");
+  writeRepository(remote);
   const head = join(homeRoot, "Agents", "agent-steer", "repo", ".git", "HEAD");
   openGate("steer-1");
   await started.lines.until('"type":"result"');
@@ -582,6 +583,46 @@ async function claudeSteers({ open, gate, openGate, homeRoot, runnerRoot, curren
   openGate("own");
   await started.lines.until('"type":"result"');
   check("and it ends", await until(() => !currentHost().busy));
+}
+
+async function cancelledCall({ open, gate, openGate }: World): Promise<void> {
+  const [session, message] = [randomUUID(), randomUUID()];
+  const before = await open();
+  const old = await before.start("claude", "agent-cancel", session);
+  const call = {
+    type: "control_request",
+    request_id: "cancelled-call",
+    request: { subtype: "mcp_message", server_name: "openbot", message: { method: "tools/call" } },
+  };
+  const cancel = { type: "control_cancel_request", request_id: "cancelled-call" };
+  const steps = [
+    { say: "one" },
+    { gate: gate("call") },
+    { raw: call },
+    { gate: gate("cancel") },
+    { raw: cancel },
+    { gate: gate("after-cancel") },
+    { say: "after the cancel" },
+  ];
+  send(old, claudeInitialize("init-1"));
+  await old.lines.until("init-1");
+  send(old, claudeTurn(session, message, steps));
+  await old.lines.until('"one"');
+  before.crash();
+  openGate("call");
+  await wait(300);
+  const home = await open();
+  await outlook(home, session, message);
+  home.service.continueRun([message]);
+  const next = await home.start("claude", "agent-cancel", session);
+  send(next, claudeInitialize("init-2"));
+  await next.lines.until("init-2");
+  openGate("cancel");
+  await wait(600);
+  send(next, claudeTurn(session, message, steps));
+  openGate("after-cancel");
+  await next.lines.until("after the cancel");
+  check("a call that Claude cancelled does not reach home", next.lines.count("cancelled-call") === 0);
 }
 
 async function refusedTurn({ open, currentHost }: World): Promise<void> {
@@ -615,12 +656,7 @@ async function claudeChats({ open, gate, openGate, homeRoot, runnerRoot }: World
   const second = await home.start("claude", "agent-pair", two);
   send(first, claudeTurn(one, randomUUID(), [{ say: "long" }, { gate: gate("pair") }]));
   await first.lines.until("long");
-  const remote = readdirSync(runnerRoot)
-    .map((homeId) => join(runnerRoot, homeId, "Agents", "agent-pair"))
-    .find((path) => existsSync(path));
-  if (!remote) throw new Error("The runner has no workspace.");
-  mkdirSync(join(remote, "repo", ".git"), { recursive: true });
-  writeFileSync(join(remote, "repo", ".git", "HEAD"), "ref: main");
+  writeRepository(remoteWorkspace({ runnerRoot }, home, "agent-pair"));
   send(second, claudeTurn(two, randomUUID(), [{ say: "short" }]));
   await second.lines.until('"type":"result"');
   const head = join(homeRoot, "Agents", "agent-pair", "repo", ".git", "HEAD");
@@ -635,6 +671,7 @@ const scenarios = {
   claimStops,
   claudeSteers,
   refusedTurn,
+  cancelledCall,
   secondRestart,
   claimFails,
   diskFails,

@@ -24,6 +24,7 @@ const LEFT_OUT_FOLDERS: ReadonlySet<string> = new Set([
 const LEFT_OUT_FILES: ReadonlySet<string> = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 const LEFT_OUT_SHARED_FOLDERS: readonly string[] = ["Shared/Data", "Shared/Transfers"];
 const AGENTS_FOLDER = "Agents";
+const NEW_FILE_MODE = 0o600;
 const TEMPORARY_SUFFIX = ".openbot-sync";
 const PARTIAL_UPLOAD = /^\.[A-Za-z0-9-]{8,128}\.openbot-sync$/u;
 const PARTIAL_UPLOAD_KEPT_MS = 60 * 60_000;
@@ -63,20 +64,24 @@ interface KnownHash {
 interface SyncFolderOptions {
   readonly root: string;
   readonly recovery: string;
-  readonly leftOut?: (path: string) => boolean;
+  readonly leftOut?: () => (path: string) => boolean;
+}
+
+function isLeftOutOfShared(path: string): boolean {
+  return LEFT_OUT_SHARED_FOLDERS.some((folder) => path === folder || path.startsWith(`${folder}/`));
 }
 
 export class SyncFolder implements SyncSide {
   readonly modes = process.platform !== "win32";
   readonly #root: string;
   readonly #recovery: string;
-  readonly #leftOut: (path: string) => boolean;
+  readonly #leftOut: () => (path: string) => boolean;
   readonly #hashes = new Map<string, KnownHash>();
 
   constructor(options: SyncFolderOptions) {
     this.#root = options.root;
     this.#recovery = options.recovery;
-    this.#leftOut = options.leftOut ?? (() => false);
+    this.#leftOut = options.leftOut ?? (() => () => false);
   }
 
   readonly list = Effect.fn("SyncFolder.list")(function* (this: SyncFolder, folder: string) {
@@ -87,6 +92,7 @@ export class SyncFolder implements SyncSide {
     const files: RunnerFileEntry[] = [];
     const skipped: string[] = [];
     const pending = [folder];
+    const leftOut = this.#leftOut();
     let seen = 0;
     for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
       const path = current;
@@ -109,7 +115,7 @@ export class SyncFolder implements SyncSide {
           continue;
         }
         if (LEFT_OUT_FILES.has(entry.name) || !isRunnerPath(child)) continue;
-        if (!asked && this.#leavesOut(child)) skipped.push(child);
+        if (!asked && (leftOut(child) || isLeftOutOfShared(child))) skipped.push(child);
         else if (entry.isDirectory()) {
           if (LEFT_OUT_FOLDERS.has(entry.name) && !inRepository) skipped.push(child);
           else pending.push(child);
@@ -165,8 +171,9 @@ export class SyncFolder implements SyncSide {
     return yield* Effect.gen({ self: this }, function* () {
       const received = yield* this.#hashOf(temporary);
       if (received !== finish.hash || (yield* this.#currentHash(target)) !== finish.expected) return false;
-      const executable = finish.executable ?? (yield* this.#isExecutable(target));
-      yield* runnerIO(() => chmod(temporary, executable ? 0o755 : 0o644));
+      const mode = yield* this.#modeOf(target);
+      const executable = finish.executable ?? (mode & 0o100) !== 0;
+      yield* runnerIO(() => chmod(temporary, executable ? mode | ((mode & 0o444) >> 2) : mode & ~0o111));
       yield* runnerIO(() => rename(temporary, target));
       return true;
     }).pipe(Effect.ensuring(runnerIO(() => rm(temporary, { force: true })).pipe(Effect.ignore)));
@@ -197,12 +204,6 @@ export class SyncFolder implements SyncSide {
     yield* runnerIO(() => copyFile(source, kept));
     return kept;
   }).bind(this);
-
-  #leavesOut(path: string): boolean {
-    return (
-      LEFT_OUT_SHARED_FOLDERS.some((folder) => path === folder || path.startsWith(`${folder}/`)) || this.#leftOut(path)
-    );
-  }
 
   #entries(path: string) {
     return runnerIO(async () => {
@@ -241,10 +242,10 @@ export class SyncFolder implements SyncSide {
     return sha256File(path).pipe(toRunnerFailure);
   }
 
-  #isExecutable(target: string): Effect.Effect<boolean> {
+  #modeOf(target: string): Effect.Effect<number> {
     return runnerIO(() => stat(target)).pipe(
-      Effect.map(({ mode }) => (mode & 0o100) !== 0),
-      Effect.orElseSucceed(() => false),
+      Effect.map(({ mode }) => mode & 0o777),
+      Effect.orElseSucceed(() => NEW_FILE_MODE),
     );
   }
 

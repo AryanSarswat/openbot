@@ -1,4 +1,5 @@
 import type { ServerResponse } from "node:http";
+import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import {
   decodeRunnerClaimRequest,
   decodeRunnerDoorRequest,
@@ -136,12 +137,15 @@ export async function routeRunner(
   context: RunnerRequestContext,
   runner: RunnerHost | undefined,
   doors?: RunnerDoors,
+  onlyHomeId?: string,
 ): Promise<RouteOutcome> {
   const { method, url, request, json, member } = context;
   if (method !== "POST" || !RUNNER_CODECS.has(url.pathname)) return "unmatched";
   if (!runner) throw new HttpError(400, sourceText("error.runner.off"));
   if (member.role !== "owner") throw new HttpError(403, sourceText("error.runner.ownerOnly"));
   const body = await readJson(request);
+  if (onlyHomeId !== undefined && !(isDynamicRecord(body) && body.homeId === onlyHomeId))
+    throw new HttpError(403, sourceText("error.runner.ownerOnly"));
   switch (url.pathname) {
     case RUNNER_ROUTES.open:
       return json(200, await run(runner.open(decode(decodeRunnerOpenRequest, body))));
