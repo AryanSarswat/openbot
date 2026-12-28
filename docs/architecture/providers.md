@@ -182,6 +182,22 @@ does not find it. When a feature depends on an agent that calls an OpenBot tool,
 argument names in the instructions, because the model guesses them. Agents seldom search for a tool
 that is only behind `tool_call`. To check, count the `ToolSearch` calls in the bench transcripts.
 
+Claude Code checks each tool in a `tools/list` answer. Before 2.1.349 it can refuse the full list for one
+bad tool, and the app then shows as connected with no tools (#31383). Later versions leave out only the
+bad tool and say nothing. Before a chat starts, `McpToolCheck` thus reads the tool list of each HTTP app,
+with a limit of 5 seconds, and keeps the result for 30 minutes. `claudeAcceptsMcpTool` holds the rule. It
+was measured with Claude Code 2.1.309 to 2.1.358: from 2.1.326, `null` in an optional field counts as not
+set. When Claude refuses a tool, a notice names it. From 2.1.349 the app keeps its direct path. For an
+older version, `mcp-tool-filter-relay.ts` takes the tool out of the list. The relay is on `127.0.0.1`, so
+with a proxy OpenBot adds that address to `NO_PROXY` in the flag settings. Claude compares its
+`allowedMcpServers` and `deniedMcpServers` rules with the address that it gets, so a relay would hide the
+app from them. With such rules, or when OpenBot cannot read them (`claudeHasMcpServerRules`), there is no
+relay and no notice. Claude also reads `.claude/settings.local.json` at the root of the Git repository and in
+the main checkout of a worktree, which `resolveSettings` does not. OpenBot thus reads that file in each folder
+above the agent, and uses no relay when `.git` is a file. The app also keeps its direct path when all its tools are good, when the check is slow
+or fails, and when it redirects to another address, which the relay does not follow. Local (stdio) apps are
+not checked, because the check would start a second copy of the program.
+
 A toolless Claude call (`generateTextWithoutTools`) sends a plain system prompt and no tools in place
 of the `claude_code` preset. It also works with a subscription sign-in. Background calls use the
 lowest effort of the model above `none` (`withBackgroundEffort`). `scripts/background-call-bench.ts` measures the toolless
@@ -2030,7 +2046,9 @@ attempt number: OpenCode does not say how many attempts it makes. A rate limit c
 for the provider's retry-after time, up to 15 minutes for each attempt, so without this status the chat
 showed only that it waited (#22155). The first output after it replaces the status. When OpenCode gives up, a
 `provider.internal` error shows `error.provider.opencodeProviderFailed`, also when its text matches
-no OpenCode 1 pattern (#10129).
+no OpenCode 1 pattern (#10129). A custom endpoint that answers with an HTTP error shows the same text
+when the error body has a network error of its upstream, such as `ENOTFOUND`. A request that got no answer
+(`provider.transport`) still says that OpenBot cannot reach the endpoint (#35775).
 
 At each rate-limit retry the ACP client also sends `openbot/rateLimitRetry`. When an Automatic backup
 model or a pooled account can take the turn, `TurnLifecycle` stops the OpenCode turn and moves its
@@ -2063,15 +2081,19 @@ version with `--version`. OpenBot never searches `PATH`, because the Antigravity
 `agy_acp_server` from the ACP registry; an install of it is not used (`legacyExecutableNames`), and
 `antigravityTakesStateFolders` (1.5.3 and later) gates the accounts after the first.
 
-The CLI drops each `resource_link` item of an MCP tool result, so an app tool that answers only with a
-file link gives the model an empty output (checked with 1.5.19 and 1.6.4, #18884). For Antigravity
-agents, the sign-in proxy (`resourceLinksAsText`) and the stdio relay (`mcpResourceLinksAsText` in the
-flavor) send the item as text, with the JSON that `openbot.tool_call` gives
-(`src/backend/mcp-resource-links.ts`). The model still loses the links of an HTTP server with no
-sign-in or with its own `Authorization` header, of the GitHub connector, of a stdio server of a
-**Workspace only** agent, and of a JSON answer over 1 MB (`JSON_REWRITE_LIMIT`).
-`bun run test:mcp-resource-links --agy=<path>` checks this with a real CLI. Remove the change when the
-CLI passes these links on.
+The CLI drops each `resource_link` item and the `structuredContent` of an MCP tool result. An app tool
+that answers only with a file link, or with a status line beside its data, then gives the model no link
+and no data (links checked with 1.5.19 and 1.6.4, #18884; data checked with 1.6.4, #18698). For
+Antigravity agents, the sign-in proxy (`resultsAsText`) and the stdio relay (`mcpResultsAsText` in the
+flavor) send both as text, with the JSON that `openbot.tool_call` gives
+(`src/backend/mcp-result-text.ts`). The data goes in one more text item, and only when the text of the
+result does not have it already: the same fields as JSON, or the bare value that the MCP SDKs send for
+`{ "result": value }`. Computer Use is left out, because its driver relay adds its own shorter copy.
+The model still loses the links and the data of an HTTP server with no sign-in or with its own
+`Authorization` header, of the GitHub connector, of a stdio server of a **Workspace only** agent, and
+of a JSON answer over 1 MB (`JSON_REWRITE_LIMIT`); `openbot.tool_call` gives them where it can run the
+tool. `bun run test:mcp-resource-links --agy=<path>` checks this with a real CLI. Remove the change when
+the CLI passes both on.
 
 For each `session/list`, the CLI opens every saved chat file at the same time, also the files of other
 folders. With thousands of chats it passes the thread limit of a process and stops
@@ -2487,6 +2509,10 @@ time and keeps the message queued. The flavor shows it with `error.provider.anti
 which does not tell the user to choose another Gemini model, because the lock can cover it too
 (#18869).
 
+A custom ACP agent can run the same CLI, in any version and behind a wrapper with any name. Thus
+`customReportedFailure` in `src/backend/acp-flavor.ts` ends its turn as a usage limit when the whole
+reply is one of these notices. A reply that has other text stays a reply (#16928).
+
 Antigravity 1.3.0 to 1.4.5 send ACP `usage_update` after each model step: `used` is the size of
 the last model call, and `size` is the model's context window. The adapter turns it into
 `thread/tokenUsage/updated`, also after a turn that OpenBot already ended. The update has no
@@ -2707,9 +2733,15 @@ install check runs `copilot --version` with it too: without it, the CLI runs the
 cache and reports that version, so a newer cached package failed the check (#9888).
 
 The executable unpacks its JavaScript package into `pkg/<platform>/<version>` of its cache folder
-when that folder is missing. A confined process gets `COPILOT_CACHE_HOME` and
+when that folder is missing. For a managed CLI, OpenBot sets `COPILOT_PKG_CACHE_HOME` to a separate
+folder beside each installed version. Verification, sign-in and normal sessions use that folder.
+OpenBot removes it with the old version. It leaves the user's shared cache and session history
+alone. A confined process gets `COPILOT_CACHE_HOME` and
 `COPILOT_PKG_CACHE_HOME` in its own temporary folder (`COPILOT_CONFINED_ENV`), so it never writes a
 package that an unconfined process runs.
+
+When Copilot requires sign-in, automatic provider refreshes skip it and automatic updates pause.
+A manual refresh, a new sign-in or a change to the saved sign-in file can start it again.
 
 Sign in runs `copilot login`, which opens GitHub's page in the system browser and takes the result
 on a `127.0.0.1` callback. A joined computer signs in the host with `copilot login --device-code`,
@@ -3425,7 +3457,12 @@ Two holds move an agent:
   After an `empty_answer` the note
   reads `status.agent.modelSwitchedForNoAnswer`. The return is marked `cause: "provider-error"`, so the notes read
   `model-switch:provider-error` and `model-switch:provider-error-ended`.
-- A rate limit while each backup is held waits on a usage-limit hold with the `backupWait` mark. The
+- `classifyFailure` reads an error that says that a quota is exhausted (`QUOTA_EXHAUSTED`, "quota exhausted"
+  or "quota pool exhausted") as `usage_limit`, also when it has `RESOURCE_EXHAUSTED`. The agent then goes back
+  only with proof, and started work continues on the backup in "Ask before switching" too. A plain
+  `RESOURCE_EXHAUSTED` stays `rate_limit`, because Google also sends it for a short limit (#18999).
+- A rate limit, or a Gemini usage limit that is not a plan limit, while each backup is held waits on a
+  usage-limit hold with the `backupWait` mark. The
   switch away from it has the same two notes and shows the provider's error in the toast. Its return is
   marked `cause: "backup-wait"`: the agent goes back with the same proof as after a usage limit, because
   the provider can also use a rate limit error for a spent quota.

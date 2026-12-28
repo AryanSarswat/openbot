@@ -134,6 +134,7 @@ export interface AgentClient {
   runsTurn?(externalThreadId: string, turnId: string): boolean;
   turnSilence?(externalThreadId: string, turnId: string): TurnSilence | null;
   unsentPrompt?(externalThreadId: string): UnsentPrompt | null;
+  failedStartWasUnsent?(externalThreadId: string): boolean;
   runsTypedCommand?(externalThreadId: string, text: string): Effect.Effect<boolean>;
   blockedThreads?(): ReadonlySet<string>;
   mustResume?(externalThreadId: string): boolean;
