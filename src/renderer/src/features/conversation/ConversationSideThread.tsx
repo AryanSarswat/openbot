@@ -21,7 +21,7 @@ import { usePlatform } from "../../platform";
 import { deviceQuoteShortcut, deviceSendShortcut } from "../../send-shortcut-preference";
 import { remoteAgentError } from "../agents/agent-error-text";
 import { useRemoteChatContent } from "../servers/remote-chat-content";
-import { ChatRunnerPicker } from "./ChatRunnerPicker";
+import { ChatRunnerPicker, mayChooseRunner } from "./ChatRunnerPicker";
 import { useThreadVisualReplyCard } from "./ChatVisualReply";
 import { answerShownApproval, useCardPaymentApproval } from "./card-payment-approval";
 import { shownVisualReply } from "./chat-visual-url";
@@ -99,7 +99,7 @@ export function ConversationSideThread(props: {
   } = useConversationViewScope();
   const remoteChatContent = useRemoteChatContent();
   const backdropAction = useMessageBackdropAction(conversationRuntime(view));
-  const runnerCalls = () => conversationRuntime(view).runners;
+  const runnerCalls = () => (mayChooseRunner(view.server) ? conversationRuntime(view).runners : undefined);
   const agent = () => (props.teammate ? props.teammate.agent : (view.agent ?? thread()?.agent));
   const threads = () => (props.teammate ? props.teammate.threads : view.threads);
   const forOwnThread = <Value,>(value: () => Value): Value | undefined => (props.teammate ? undefined : value());

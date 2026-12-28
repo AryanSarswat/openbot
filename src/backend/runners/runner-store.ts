@@ -143,10 +143,6 @@ export class RunnerStore {
     return own === THIS_COMPUTER ? null : (own ?? this.agentRunner(agentId));
   }
 
-  usedRunners(): ReadonlySet<string> {
-    return new Set([...this.#records.agents.values(), ...this.#records.threads.values()]);
-  }
-
   setAgent(agentId: string, runnerId: string | null) {
     if (runnerId === null) this.#records.agents.delete(agentId);
     else this.#records.agents.set(agentId, runnerId);

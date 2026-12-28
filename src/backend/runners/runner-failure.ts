@@ -13,6 +13,8 @@ export function runnerFailed(message: string): RunnerFailure {
 
 export class RunnerRefused extends Error {}
 
+export class RunnerClosed extends RunnerRefused {}
+
 export class RunnerProcessGone extends RunnerRefused {}
 
 export class RunnerOff extends Error {}

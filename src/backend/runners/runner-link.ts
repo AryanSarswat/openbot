@@ -24,7 +24,14 @@ import { isPathInside } from "../path-containment";
 import type { LaunchedProcess, ProcessLaunch, ProcessLaunchOptions } from "../process-launch";
 import { type JournalLine, type RunAttach, runAttach } from "./run-attach";
 import { runnerVariables } from "./runner-environment";
-import { type RunnerFailure, RunnerProcessGone, RunnerRefused, runnerFailed, runnerIO } from "./runner-failure";
+import {
+  type RunnerFailure,
+  RunnerProcessGone,
+  RunnerRefused,
+  runnerFailed,
+  runnerIO,
+  runnerSync,
+} from "./runner-failure";
 import type { RunnerPaths } from "./runner-paths";
 import { LAUNCH_FILE_ARGUMENT } from "./runner-process-host";
 import type { FileFinish, FolderListing, SyncSide } from "./sync-folder";
@@ -284,12 +291,12 @@ export function runnerProcessLaunch(context: RunnerLaunchContext): ProcessLaunch
       started = true;
       child.emit("spawn");
       yield* sendInput(context, ids, child, run).pipe(
-        Effect.catch((failure) => Effect.sync(() => endLost(context, child, failure))),
+        Effect.catch((failure) => Effect.sync(() => endLost(context, child, failure, processId))),
         Effect.forkIn(scope),
       );
       yield* Effect.raceFirst(receiveOutput(context, ids, child, run), endOf(child));
     }).pipe(
-      Effect.catch((failure) => Effect.sync(() => endLost(context, child, failure))),
+      Effect.catch((failure) => Effect.sync(() => endLost(context, child, failure, processId))),
       Effect.onInterrupt(() =>
         Effect.sync(() => {
           Effect.runFork(stopRun(context, processId, "SIGKILL").pipe(Effect.ignore));
@@ -314,12 +321,14 @@ function endOf(child: RemoteProcess): Effect.Effect<void> {
   });
 }
 
-function endLost(context: RunnerLaunchContext, child: RemoteProcess, failure: RunnerFailure): void {
+function endLost(context: RunnerLaunchContext, child: RemoteProcess, failure: RunnerFailure, processId: string): void {
   if (context.link.detached()) {
     child.end(null, "SIGTERM");
     return;
   }
   logger.warn("Lost a provider process on a runner.", { provider: context.provider });
+  if (!(failure.cause instanceof RunnerRefused))
+    Effect.runFork(stopRun(context, processId, "SIGKILL").pipe(Effect.ignore));
   child.fail(asError(failure.cause));
 }
 
@@ -380,7 +389,7 @@ const claimRun = Effect.fn("RunnerLink.claimRun")(function* (context: RunnerLaun
       if (seq > claim.last) break;
       after = seq;
       if (stream === "stderr") continue;
-      for (const line of held[stream].push(Buffer.from(data, "base64")))
+      for (const line of yield* runnerSync(() => held[stream].push(Buffer.from(data, "base64"))))
         lines.push({
           input: stream === "stdin",
           line: context.paths.lineToHome(line.replace(/\n$/u, "")),
@@ -493,7 +502,7 @@ const sendInput = Effect.fn("RunnerLink.sendInput")(function* (
   for (;;) {
     const next = yield* runnerIO(() => input.next());
     if (next.done) break;
-    for (const line of lines.push(next.value)) yield* takeLine(line.replace(/\n$/u, ""));
+    for (const line of yield* runnerSync(() => lines.push(next.value))) yield* takeLine(line.replace(/\n$/u, ""));
   }
   if (context.link.detached()) return;
   const rest = lines.rest();
@@ -533,7 +542,7 @@ const receiveOutput = Effect.fn("RunnerLink.receiveOutput")(function* (
     for (const { seq, stream, data } of answer.output) {
       if (seq <= after || stream === "stdin") continue;
       after = seq;
-      for (const line of streams[stream].push(Buffer.from(data, "base64"))) {
+      for (const line of yield* runnerSync(() => streams[stream].push(Buffer.from(data, "base64")))) {
         if (stream === "stderr") child.stderr.write(line);
         else {
           const text = line.replace(/\n$/u, "");

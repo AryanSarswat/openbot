@@ -4,6 +4,7 @@ import {
   LOCAL_SERVER_ID,
   type OpenBotDesktopApi,
   type RunnerSummary,
+  type ServerSummary,
 } from "@openbot/contracts/ipc";
 import { toast } from "@openbot/ui";
 import { RunnerPicker } from "@openbot/ui/features/conversation/RunnerPicker";
@@ -13,6 +14,10 @@ import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js"
 const REMOTE_STATE_POLL_MS = 5_000;
 
 export type ChatRunnerCalls = Pick<OpenBotDesktopApi["runners"], "list" | "readChat" | "choose" | "onChanged">;
+
+export function mayChooseRunner(server: Pick<ServerSummary, "kind" | "role"> | undefined): boolean {
+  return server === undefined || server.kind === "local" || server.role === "owner";
+}
 
 export function ChatRunnerPicker(props: {
   calls: ChatRunnerCalls;

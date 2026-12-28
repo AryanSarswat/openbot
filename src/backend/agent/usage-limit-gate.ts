@@ -1,5 +1,5 @@
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import type { AgentEvent, AgentRuntimeSnapshot } from "@openbot/contracts/ipc";
+import type { AgentEvent, AgentRuntimeSnapshot, AgentSummary } from "@openbot/contracts/ipc";
 import type { CauseCode } from "@openbot/telemetry";
 import { Effect, Exit, Schema, Scope } from "effect";
 import type { AgentProvider } from "../agent-client";
@@ -58,6 +58,7 @@ const MAX_TIMER_MS = 2_147_483_647;
 const RETURN_READ_TIMEOUT_MS = 10_000;
 
 export interface UsageLimitHooks {
+  usesRunner?(agent: AgentSummary, accountId: string): boolean;
   emit(event: AgentEvent): void;
   emitRuntimeSnapshot(): void;
   scheduleDrain(agentId: string): void;
@@ -67,7 +68,7 @@ export interface UsageLimitHooks {
     accountId: string | null,
   ): Effect.Effect<ModelAccountUsage | null, UsageReadFailed>;
   held(agentIds: readonly string[]): Effect.Effect<void>;
-  waits(agentId: string): boolean;
+  waits(agentId: string, accountId: string | null): boolean;
   paused(agentId: string, deliveryIds: readonly string[]): Effect.Effect<void>;
   released(limit: UsageLimitKey): Effect.Effect<void>;
   signInCoversAccount(provider: AgentProvider): boolean;
@@ -1063,7 +1064,7 @@ export class UsageLimitGate {
     const reached = [limit, ...this.#sharedKeys(limit).flatMap(({ key }) => this.#limits.get(key) ?? [])];
     const waiting = reached
       .flatMap((shared) => this.#heldAgents(shared))
-      .filter((agent) => this.#hooks.waits(agent.id));
+      .filter((agent) => this.#hooks.waits(agent.id, limit.accountId));
     const shown = waiting.find((agent) => agent.id === agentId) ?? waiting[0];
     for (const shared of reached) shared.unannounced = !shown;
     if (!shown) return;
@@ -1281,6 +1282,11 @@ export class UsageLimitGate {
   }
 
   #heldAgents(limit: UsageLimit) {
+    const { accountId } = limit;
+    if (accountId !== null && isRunnerAccount(accountId))
+      return this.#store
+        .list()
+        .filter((agent) => agent.provider === limit.provider && this.#hooks.usesRunner?.(agent, accountId) === true);
     return this.#store
       .list()
       .filter(

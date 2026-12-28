@@ -4,11 +4,11 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { RUNNER_LIMITS, type RunnerFileEntry } from "@openbot/contracts/team-protocol/runner-v1";
-import { createOpenBotLogger } from "@openbot/logging";
+import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Semaphore } from "effect";
 import { writeJsonFileAtomically } from "../atomic-json-file";
 import { readVersionedJsonFile, type VersionedJsonFormat } from "../versioned-json-store";
-import { type RunnerFailure, runnerIO, toRunnerFailure } from "./runner-failure";
+import { RunnerClosed, type RunnerFailure, RunnerRefused, runnerIO, toRunnerFailure } from "./runner-failure";
 import type { SyncFolder, SyncSide } from "./sync-folder";
 import { conflictPath, isRepositoryDirection, planSync, type RepositoryDirection, type SyncStep } from "./sync-plan";
 
@@ -125,6 +125,8 @@ export class FolderSync {
     const [home, remote] = yield* Effect.all([this.#home.list(folder), runner.side.list(folder)], {
       concurrency: "unbounded",
     });
+    const forgets = unfinished.size > 0 && (home.files.length === 0 || remote.files.length === 0);
+    if (forgets) unfinished.clear();
     const plan = planSync({ home, runner: remote, base, unfinished, repositories: request.repositories });
     const next = new Map(base);
     for (const [path, hash] of plan.same) next.set(path, hash);
@@ -135,6 +137,13 @@ export class FolderSync {
     const total = plan.steps.length + plan.repositories.reduce((sum, { steps }) => sum + steps.length, 0);
     const run = (step: SyncStep) =>
       this.#apply(step, runner, next, conflicts, taken, counts).pipe(
+        Effect.catch((failure) => {
+          if (!concernsOneFile(failure.cause)) return Effect.fail(failure);
+          counts.unfinished += 1;
+          return Effect.sync(() =>
+            logger.warn("A file did not synchronize with a runner.", { error: toLogValue(failure.cause) }),
+          );
+        }),
         Effect.tap(() =>
           Effect.sync(() => {
             counts.done += 1;
@@ -144,7 +153,10 @@ export class FolderSync {
       );
     const copied = yield* Effect.exit(
       Effect.gen({ self: this }, function* () {
-        yield* Effect.forEach(plan.steps, run, { concurrency: COPIES_AT_ONCE, discard: true });
+        const removes = plan.steps.filter((step) => step.kind === "remove");
+        const copies = plan.steps.filter((step) => step.kind !== "remove");
+        for (const steps of [removes, copies])
+          yield* Effect.forEach(steps, run, { concurrency: COPIES_AT_ONCE, discard: true });
         for (const repository of plan.repositories) {
           unfinished.set(repository.path, repository.direction);
           yield* this.#save(loaded.writePath, next, unfinished);
@@ -156,7 +168,8 @@ export class FolderSync {
         }
       }),
     );
-    if (plan.repositories.length > 0 || !sameRecord(base, next)) yield* this.#save(loaded.writePath, next, unfinished);
+    if (forgets || plan.repositories.length > 0 || !sameRecord(base, next))
+      yield* this.#save(loaded.writePath, next, unfinished);
     yield* copied;
     if (total > 0)
       logger.info("Synchronized a folder with a runner.", {
@@ -266,6 +279,11 @@ export class FolderSync {
       Effect.asVoid,
     );
   }
+}
+
+function concernsOneFile(cause: unknown): boolean {
+  if (cause instanceof RunnerRefused) return !(cause instanceof RunnerClosed);
+  return cause instanceof Error && "syscall" in cause && "path" in cause;
 }
 
 function sameRecord(left: ReadonlyMap<string, string>, right: ReadonlyMap<string, string>): boolean {

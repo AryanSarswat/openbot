@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_PROVIDERS } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n/source";
@@ -15,8 +15,16 @@ import { waitFor, waitForIdle } from "./wait-for";
 const PERSON = { id: "local", name: "Alex" };
 const MEMBER = { id: "member-remote", name: "Sam" };
 
+const LIMIT = { message: "You've hit your usage limit. Try again later.", codexErrorInfo: "usageLimitExceeded" };
+const SIGN_IN = { message: "401 Unauthorized", codexErrorInfo: "unauthorized" };
+const BACKUP = "gpt-6-terra";
+
 const program = (root: string) =>
   fakeCodexProgram({
+    models: [
+      { model: "gpt-6-luna", displayName: "GPT-6 Luna" },
+      { model: BACKUP, displayName: "GPT-6 Terra" },
+    ],
     logPath: join(root, "codex.jsonl"),
     setup: `
 const fs = require("node:fs");
@@ -37,7 +45,13 @@ const whenReleased = (step, run) => {
       const text = inputText(message);
       const turnId = startTurn(message);
       const step = [...text.matchAll(/STEP:([a-z0-9-]+)/g)].at(-1)?.[1] ?? "none";
-      log({ step, pid: process.pid });
+      log({ step, pid: process.pid, model: params.model });
+      const place = onRunner ? "runner" : "home";
+      const error = fs.existsSync(${JSON.stringify(root)} + "/limit-" + place) ? ${JSON.stringify(LIMIT)} : fs.existsSync(${JSON.stringify(root)} + "/refused-" + place) ? ${JSON.stringify(SIGN_IN)} : null;
+      if (error) {
+        write({ method: "error", params: { threadId: params.threadId, turnId, error, willRetry: false } });
+        return write({ method: "turn/completed", params: { threadId: params.threadId, turn: { id: turnId, status: "failed", error } } });
+      }
       if (step.startsWith("held-")) return whenReleased(step, () => finish(params.threadId, turnId, "Result of " + step));
       if (step.startsWith("files-")) return callTool(params.threadId, turnId, "read_agent", { agentId: fs.readFileSync(${JSON.stringify(root)} + "/owner", "utf8"), path: "plan.md" });
       return setTimeout(() => finish(params.threadId, turnId), 20);
@@ -49,6 +63,7 @@ interface FakeEntry {
   readonly cwd?: string;
   readonly method?: string;
   readonly step?: string;
+  readonly model?: string;
   readonly result?: { readonly success: boolean; readonly contentItems: readonly { readonly text: string }[] };
 }
 
@@ -118,6 +133,8 @@ async function newWorld(name: string, beforeCli?: () => Promise<void>) {
     hidden,
     openHome,
     log,
+    set: (flag: string) => writeFileSync(join(world.root, flag), ""),
+    clear: (flag: string) => rmSync(join(world.root, flag)),
     release: (step: string) => writeFileSync(join(world.root, `release-${step}`), ""),
     starts: (step: string) => log().filter((entry) => entry.step === step),
     results: () => log().flatMap((entry) => (entry.result ? [entry.result] : [])),
@@ -372,7 +389,106 @@ async function signedOutHome(): Promise<void> {
   await world.close();
 }
 
+const withBackup = (agents: AgentService, agentId: string) =>
+  runCauseEffect(
+    agents.updateAgent({
+      agentId,
+      backupModels: { automatic: true, order: [{ provider: "codex", model: BACKUP }] },
+    }),
+  );
+const failedDelivery = (agents: AgentService, agentId: string) =>
+  waitFor("the message to fail", () =>
+    agents.listQueue(agentId).deliveries.find((delivery) => delivery.status === "failed"),
+  );
+
+async function limits(): Promise<void> {
+  const long: (() => void)[] = [];
+  const realTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = Object.assign((run: () => void, ms?: number) => {
+    if ((ms ?? 0) > 60_000) long.push(run);
+    return realTimeout(run, ms);
+  }, realTimeout);
+  const world = await newWorld("agents-limits");
+  const { agents, close } = await world.openHome();
+  const local = await createAgent(agents, "Local");
+  const remote = await createAgent(agents, "Remote");
+  await choose(agents, remote.id, null, RUNNER_ID);
+  await withBackup(agents, remote.id);
+  world.set("limit-home");
+  await send(agents, local.id, "STEP:limited");
+  await waitFor("the limit at home", () => world.starts("limited").length > 0);
+  await waitFor("the message to wait", () =>
+    agents.listQueue(local.id).deliveries.some((delivery) => delivery.status === "queued"),
+  );
+  world.release("held-free");
+  await send(agents, remote.id, "STEP:none");
+  await idle(agents, remote.id);
+  await send(agents, remote.id, "STEP:held-free");
+  await chatSays(agents, remote.id, "Result of held-free");
+  processOn(world, "runner", "held-free");
+  const model = agents.listAgents().find((agent) => agent.id === remote.id)?.model;
+  check(
+    "a limit at home does not change the model of an agent on a runner",
+    model === "gpt-6-luna" && world.starts("held-free")[0]?.model === "gpt-6-luna",
+    [model, world.starts("held-free")],
+  );
+  await idle(agents, remote.id);
+
+  world.set("limit-runner");
+  long.length = 0;
+  await send(agents, remote.id, "STEP:held-later");
+  await waitFor("the limit on the runner", () => world.starts("held-later").length > 0);
+  await waitFor("the message to wait", () =>
+    agents.listQueue(remote.id).deliveries.some((delivery) => delivery.status === "queued"),
+  );
+  await new Promise<void>((done) => realTimeout(done, 500));
+  check(
+    "a message waits at the limit of the runner",
+    world.starts("held-later").length === 1,
+    world.starts("held-later"),
+  );
+  world.clear("limit-runner");
+  world.release("held-later");
+  for (const wake of [...long]) wake();
+  await chatSays(agents, remote.id, "Result of held-later");
+  check("it runs when the limit ends", world.starts("held-later").length === 2, world.starts("held-later"));
+  globalThis.setTimeout = realTimeout;
+  await close();
+  await world.close();
+}
+
+async function failures(): Promise<void> {
+  const world = await newWorld("agents-failures");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  await withBackup(first.agents, agent.id);
+  setLink(first.link, false);
+  await send(first.agents, agent.id, "STEP:offline");
+  const offline = await failedDelivery(first.agents, agent.id);
+  check("a start that fails on a runner fails with a backup too", (offline.error ?? "").includes("offline"), offline);
+  await first.close();
+
+  world.set("signed-out");
+  world.set("refused-runner");
+  const { agents, close } = await world.openHome();
+  await send(agents, agent.id, "STEP:refused");
+  const refused = await waitFor("the message to fail", () =>
+    agents
+      .listQueue(agent.id)
+      .deliveries.find((delivery) => delivery.status === "failed" && delivery.id !== offline.id),
+  );
+  check("a refused sign-in of the runner fails and does not repeat", world.starts("refused").length <= 2, [
+    refused,
+    world.starts("refused").length,
+  ]);
+  await close();
+  await world.close();
+}
+
 const scenarios = {
+  limits,
+  failures,
   runnerChat,
   signedOutHome,
   lostAtHome: () => lostProcess("home"),

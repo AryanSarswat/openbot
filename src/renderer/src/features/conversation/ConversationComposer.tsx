@@ -89,7 +89,7 @@ import { screenAskForChat } from "../screen-ask/screen-ask-preference";
 import { marketplacePluginsForServer } from "../settings/marketplace-plugin-source";
 import { speechReading } from "../speech/speech-playback";
 import { stopSpokenReply } from "../speech/speech-replies";
-import { ChatRunnerPicker } from "./ChatRunnerPicker";
+import { ChatRunnerPicker, mayChooseRunner } from "./ChatRunnerPicker";
 import { copyComposerSelection, pasteComposerCopy } from "./composer-clipboard";
 import { createComposerResize } from "./composer-resize";
 import { useConversationController } from "./conversation-controller-context";
@@ -245,6 +245,7 @@ export function ConversationComposer() {
     const { runners } = conversationRuntime(props);
     const { agent, threads } = props;
     if (channel || !runners || !agent || threads?.header.activeId === DRAFT_THREAD_ID) return undefined;
+    if (!mayChooseRunner(props.server)) return undefined;
     return {
       calls: runners,
       serverId: props.server?.id ?? LOCAL_SERVER_ID,

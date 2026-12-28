@@ -2936,7 +2936,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         emitError: (code, error) => this.#emitError(code, error),
         usageLimited: (channelId) => {
           const lead = this.channels.store.get(channelId).leadAgentId;
-          return lead !== null && !this.#usageLimits.mayDrain(lead) && !this.#usageLimits.waitsForBackup(lead);
+          if (lead === null) return false;
+          if (this.#channelAgent(lead)?.runnerId) return this.#channelHeld(lead);
+          return !this.#usageLimits.mayDrain(lead) && !this.#usageLimits.waitsForBackup(lead);
         },
         forkRun: this.#forkRoutineRun,
       },
@@ -3037,7 +3039,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             Effect.asVoid,
           );
         },
-        waits: (agentId) => this.#waitsAtLimit(agentId),
+        waits: (agentId, accountId) => this.#waitsForAccount(agentId, accountId),
+        usesRunner: (agent, accountId) => this.#usesRunner(agent, accountId),
         paused: (agentId, deliveryIds) => this.#tellRequestersOfLimitWait(agentId, deliveryIds),
         released: (limit) =>
           this.channels.wake().pipe(
@@ -3414,7 +3417,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           );
         },
         turnAccount: (agentId, turnId) => this.#drain.accountForTurn(agentId, turnId),
-        signInMissing: (agentId) => {
+        signInMissing: (agentId, turnId) => {
+          if (isRunnerAccount(this.#drain.accountForTurn(agentId, turnId)?.accountId ?? null)) return false;
           const agent = this.#store.get(agentId);
           return (
             agent !== undefined &&
@@ -3423,7 +3427,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         },
         holdForSignIn: (agentId, provider, deliveryIds) => this.#drain.holdForSignIn(agentId, provider, deliveryIds),
         threadAgent: (agent, threadId) => this.#threadAgent(agent, threadId),
-        mayFailOver: (agentId, turnId) => this.#turnFailsOver(agentId, turnId) ?? this.#mayFailOver(agentId),
+        mayFailOver: (agentId, turnId) =>
+          this.#turnFailsOver(agentId, turnId) ??
+          (!isRunnerAccount(
+            (turnId === null ? undefined : this.#drain.accountForTurn(agentId, turnId))?.accountId ?? null,
+          ) &&
+            this.#mayFailOver(agentId)),
         runsOnBackup: (agentId, model) => this.#runsOnBackup(agentId, model),
         automaticBackupReady: (agentId) => this.#automaticBackupReady(agentId),
         backupReadyAt: (agentId) => this.#backupReadyAt(agentId),
@@ -3559,16 +3568,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             yield* lifecycleStep("clear agent channel contexts", () => this.channels.store.clearAgentContexts(agentId));
           }).pipe(Effect.mapError((failure) => new AgentRemovalFailed({ cause: failure.cause }))),
         cancelMemoryReview: (agentId) => this.#memoryReview.cancel(agentId),
+        threadIds: (agent) => [
+          ...(agent.threadId ? [agent.threadId] : []),
+          ...this.#tasks.threadIdsForAgent(agent.id),
+          ...this.channels.store.contextThreadsForAgent(agent.id),
+        ],
+        forgetRunners: (agentId, threadIds) =>
+          this.#runners?.store
+            .forgetAgent(agentId, threadIds)
+            .pipe(Effect.mapError((failure) => new AgentRemovalFailed({ cause: failure.cause }))) ?? Effect.void,
         stopAgentProcess: (agentId) =>
           Effect.gen({ self: this }, function* () {
             yield* this.#providers
               .stopAgentProcess(agentId)
               .pipe(Effect.mapError((failure) => new AgentRemovalFailed({ cause: failure.cause })));
-            const threadId = this.#store.get(agentId)?.threadId;
-            if (this.#runners)
-              yield* this.#runners.store
-                .forgetAgent(agentId, threadId ? [threadId] : [])
-                .pipe(Effect.mapError((failure) => new AgentRemovalFailed({ cause: failure.cause })));
             if (process.platform !== "win32") return false;
             const providers = yield* Effect.try({
               try: () => this.#sharedProcessesToRelease(agentId),
@@ -6776,7 +6789,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     returnOnly = false,
   ): { input: UpdateAgentInput; move: ModelMove | null; continuesStartedWork?: boolean } | null {
     const agent = this.#store.get(agentId);
-    if (!agent) return null;
+    if (!agent || this.#mainOnRunner(agent)) return null;
     const pooled =
       returnOnly ||
       this.#runsTurn(agentId) ||
@@ -6974,8 +6987,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   #waitsOnAccount(agent: AgentSummary, { provider, accountId }: UsageLimitKey): boolean {
+    if (accountId !== null && isRunnerAccount(accountId))
+      return agent.provider === provider && this.#usesRunner(agent, accountId) && this.#hasWaitingWork(agent.id);
     const run = runAccountOf(agent);
     return run.provider === provider && run.accountId === accountId && this.#hasWaitingWork(agent.id);
+  }
+
+  #mainOnRunner(agent: AgentSummary): boolean {
+    return Boolean(this.#threadAgent(agent, null).runnerId);
+  }
+
+  #usesRunner(agent: AgentSummary, accountId: string): boolean {
+    const runners = this.#runners;
+    if (!runners) return false;
+    return [agent.threadId, null, ...this.#tasks.threadIdsForAgent(agent.id)].some(
+      (threadId) => runAccountOf(runners.placed(agent, threadId)).accountId === accountId,
+    );
   }
 
   #poolMove(agent: AgentSummary): AgentModelChoice | null {
@@ -7226,8 +7253,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   #routineAtLimit(agentId: string, routineId: string): boolean | null {
     const agent = this.#store.get(agentId);
-    const run = agent && this.#routineModels.runAgent(agent, routineId);
-    return !run || run === agent ? null : this.#usageLimits.atLimit(usageLimitOf(agentModelChoice(run)));
+    const model = agent && this.#routineModels.runAgent(agent, routineId);
+    const threadId = this.#tasks.threadOfRoutine(agentId, routineId)?.threadId ?? null;
+    const run = model && (this.#runners?.placed(model, threadId) ?? model);
+    return !run || run === agent ? null : this.#usageLimits.atLimit({ ...runAccountOf(run), model: run.model });
   }
 
   #routineRunsOn(agentId: string, routineId: string): RoutineRunsOn | null {
@@ -7436,6 +7465,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     );
   }
 
+  #waitsForAccount(agentId: string, accountId: string | null): boolean {
+    if (isRunnerAccount(accountId)) return true;
+    const agent = this.#store.get(agentId);
+    return !(agent && this.#mainOnRunner(agent)) && this.#waitsAtLimit(agentId);
+  }
+
   #poolBackup(agentId: string): boolean {
     const agent = this.#store.get(agentId);
     if (agent && this.#builderAccountMove(agent)) return true;
@@ -7630,6 +7665,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   #channelHeld(agentId: string): boolean {
+    const agent = this.#channelAgent(agentId);
+    if (agent?.runnerId) return this.#usageLimits.atLimit({ ...runAccountOf(agent), model: agent.model });
     return !this.#usageLimits.mayDrain(agentId) && !this.#usageLimits.mayTry(agentId);
   }
 

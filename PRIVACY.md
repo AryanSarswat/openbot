@@ -98,7 +98,8 @@ computer through the encrypted host connection, and copies changed files back. T
 signed in on the runner gets the prompts. OpenBot does not send saved keys, tokens, connected apps, the
 chat database or memories as files. The copies stay on the runner until the user deletes them. While an agent
 works there, the runner also keeps its messages and output on its disk, so the work can continue without
-the home computer. OpenBot deletes them when the process ends. With an SSH connection, OpenBot uses the
+the home computer. OpenBot deletes them a few minutes after the process ends, or after 24 hours when the home
+computer did not read them. With an SSH connection, OpenBot uses the
 SSH program and keys of the user to reach the address that the user wrote. It does not read, copy or
 store the keys.
 An owner or admin of a joined server can also share the internet connection of their own computer

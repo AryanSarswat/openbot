@@ -168,10 +168,10 @@ export class RunnerSsh {
     this.#changed();
   }).bind(this);
 
-  add(address: string, name: string): Effect.Effect<string, RunnerFailure> {
+  add(address: string): Effect.Effect<string, RunnerFailure> {
     return this.#adds.withPermit(
       Effect.gen({ self: this }, function* () {
-        const adding = Effect.runFork(this.#add(address, name));
+        const adding = Effect.runFork(this.#add(address));
         this.#adding = adding;
         return yield* Fiber.join(adding).pipe(Effect.onInterrupt(() => Fiber.interrupt(adding)));
       }).pipe(
@@ -197,7 +197,7 @@ export class RunnerSsh {
     this.#routes.clear();
   }).bind(this);
 
-  readonly #add = Effect.fn("RunnerSsh.add")(function* (this: RunnerSsh, address: string, name: string) {
+  readonly #add = Effect.fn("RunnerSsh.add")(function* (this: RunnerSsh, address: string) {
     const target = yield* readTarget(address);
     this.#progress("checking");
     const computer = yield* probeComputer(this.#launch, target);
@@ -212,7 +212,7 @@ export class RunnerSsh {
         launch: this.#launch,
         target,
         computer,
-        name: name || target.host,
+        name: target.host,
         script: yield* this.#options.installScript(),
         claim: yield* this.#options.createClaim(),
         onLine: (line) => this.#progress("installing", line.slice(0, 200)),

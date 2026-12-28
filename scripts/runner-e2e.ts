@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -13,6 +14,7 @@ import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect } from "effect";
 import { runnerVariables } from "../src/backend/runners/runner-environment";
+import { RunnerRefused } from "../src/backend/runners/runner-failure";
 import { RunnerPaths } from "../src/backend/runners/runner-paths";
 import { NO_REPOSITORIES } from "../src/backend/runners/turn-files";
 import {
@@ -45,7 +47,7 @@ const write = (base: string, path: string, text: string) => {
   writeFileSync(join(base, path), text);
 };
 const read = (base: string, path: string) =>
-  existsSync(join(base, path)) ? readFileSync(join(base, path), "utf8") : null;
+  statSync(join(base, path), { throwIfNoEntry: false })?.isFile() ? readFileSync(join(base, path), "utf8") : null;
 const ALL = { workspace: true, shared: true };
 const sync = (repositories = true) => run(service.syncAgent(ada, RUNNER_ID, repositories ? ALL : NO_REPOSITORIES));
 const recovered = (folder: string): string[] =>
@@ -119,21 +121,37 @@ rmSync(join(remoteWorkspace, "repo/.git/index.lock"));
 await sync();
 check("a repository change comes home as a unit", read(workspace, "repo/.git/index") === "b");
 
+write(workspace, "swap/inside.txt", "inside");
+write(workspace, "turned", "file");
+await sync();
+rmSync(join(workspace, "swap"), { recursive: true });
+write(workspace, "swap", "now a file");
+rmSync(join(remoteWorkspace, "turned"));
+write(remoteWorkspace, "turned/inside.txt", "now a folder");
+await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
+check(
+  "a folder that becomes a file, and a file that becomes a folder, arrive",
+  read(remoteWorkspace, "swap") === "now a file" && read(workspace, "turned/inside.txt") === "now a folder",
+);
+
 for (const name of ["a", "b", "c", "d"]) write(remoteWorkspace, `repo/.git/objects/${name}`, `one ${name}`);
 write(remoteWorkspace, "repo/.git/HEAD", "ref: runner");
 const records = join(homeData, "runner-sync");
-const atCrash = new Map<string, Buffer>();
-let copies = 0;
-link.before = async (path) => {
-  if (!path.endsWith("/files/read")) return;
-  copies += 1;
-  if (copies <= 2) return;
-  for (const name of readdirSync(records)) atCrash.set(name, readFileSync(join(records, name)));
-  throw new Error("The link is lost.");
+const stopInTheMiddle = async (from: typeof service) => {
+  const atCrash = new Map<string, Buffer>();
+  let copies = 0;
+  link.before = async (path) => {
+    if (!path.endsWith("/files/read")) return;
+    copies += 1;
+    if (copies <= 2) return;
+    for (const name of readdirSync(records)) atCrash.set(name, readFileSync(join(records, name)));
+    throw new Error("The link is lost.");
+  };
+  await run(Effect.ignore(from.syncAgent(ada, RUNNER_ID, ALL)));
+  link.before = null;
+  for (const [name, record] of atCrash) writeFileSync(join(records, name), record);
 };
-await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
-link.before = null;
-for (const [name, record] of atCrash) writeFileSync(join(records, name), record);
+await stopInTheMiddle(service);
 check("the copy of a repository stops in the middle", read(workspace, "repo/.git/HEAD") === "ref: main");
 write(remoteWorkspace, "repo/.git/objects/a", "two a");
 const { service: later } = await world.home(link, [excluded]);
@@ -145,6 +163,34 @@ check(
     read(workspace, "repo/.git/objects/a") === "two a",
   [read(workspace, "repo/.git/HEAD"), read(remoteWorkspace, "repo/.git/HEAD"), read(workspace, "repo/.git/objects/a")],
 );
+
+for (const name of ["a", "b", "c", "d"]) write(remoteWorkspace, `repo/.git/objects/${name}`, `three ${name}`);
+await stopInTheMiddle(later);
+rmSync(remoteWorkspace, { recursive: true });
+const { service: afterWipe } = await world.home(link, [excluded]);
+await run(afterWipe.syncAgent(ada, RUNNER_ID, ALL));
+check(
+  "a runner folder that is wiped after a stopped copy deletes no repository at home",
+  read(workspace, "repo/.git/HEAD") === "ref: runner" && read(remoteWorkspace, "repo/.git/HEAD") === "ref: runner",
+  [read(workspace, "repo/.git/HEAD"), read(remoteWorkspace, "repo/.git/HEAD")],
+);
+await sync();
+
+write(workspace, "aa-refused.txt", "refused");
+write(workspace, "bb-after.txt", "after");
+link.before = async (path, body) => {
+  if (path.endsWith("/files/write") && JSON.stringify(body).includes("aa-refused.txt"))
+    throw new RunnerRefused("The file name is not valid.");
+};
+const partly = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, ALL)));
+link.before = null;
+check(
+  "a file that cannot be written does not stop the other files",
+  partly._tag === "Success" && partly.success[0]?.unfinished === 1 && read(remoteWorkspace, "bb-after.txt") === "after",
+  partly,
+);
+await sync();
+check("the file arrives when it can be written", read(remoteWorkspace, "aa-refused.txt") === "refused");
 
 write(remoteWorkspace, "notes.md", "newer on the runner");
 await run(service.fetchAgentFiles(ada, RUNNER_ID, "notes.md"));
@@ -202,6 +248,12 @@ check(
   "a settings file reaches the runner with runner paths",
   JSON.parse(hello.settings).allow[0] === `${workspace}/**`,
   hello.settings,
+);
+const received = JSON.parse(read(remoteWorkspace, "received.json") ?? "{}");
+check(
+  "the runner process gets the paths of the runner",
+  received.cwd === remoteWorkspace && received.settings?.allow[0] === `${remoteWorkspace}/**`,
+  received,
 );
 check("a process with no turn does not hold updates of the runner", !host.busy);
 check("no local PID is shown for a remote process", first.child.pid === undefined);
@@ -268,6 +320,23 @@ check(
 );
 stopNotices();
 third.child.kill("SIGKILL");
+
+write(workspace, "cc-refused.txt", "refused");
+link.before = async (path, body) => {
+  if (path.endsWith("/files/write") && JSON.stringify(body).includes("cc-refused.txt"))
+    throw new RunnerRefused("The file name is not valid.");
+};
+const fourth = start();
+await fourth.lines.until('"hello"');
+fourth.child.stdin.write(turn({ say: "partly" }));
+await fourth.lines.until("turn/completed");
+const unfinished = service.syncOf(ada.id, RUNNER_ID).problem;
+check("a file that does not arrive again and again is shown", unfinished?.includes("1") === true, unfinished);
+link.before = null;
+fourth.child.stdin.write(turn({ say: "all" }));
+await fourth.lines.until("turn/completed");
+check("the problem ends when it arrives", service.syncOf(ada.id, RUNNER_ID).problem === null);
+fourth.child.kill("SIGKILL");
 
 role = "admin";
 const refused = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, NO_REPOSITORIES)));

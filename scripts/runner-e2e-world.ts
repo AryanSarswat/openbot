@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect } from "effect";
 import type { LaunchedProcess } from "../src/backend/process-launch";
-import { RunnerFailure, RunnerProcessGone, RunnerRefused } from "../src/backend/runners/runner-failure";
+import { RunnerClosed, RunnerFailure, RunnerProcessGone, RunnerRefused } from "../src/backend/runners/runner-failure";
 import { RunnerHost } from "../src/backend/runners/runner-process-host";
 import { type RunnerComputers, RunnerService } from "../src/backend/runners/runner-service";
 import { RunnerStore } from "../src/backend/runners/runner-store";
@@ -23,8 +23,10 @@ if (process.argv[2] === "--version") { console.log("9.9.9"); process.exit(0); }
 const claude = process.argv.includes("--session-id") || process.argv.includes("--resume");
 const settings = process.argv[process.argv.indexOf("--settings") + 1];
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
-if (process.argv.includes("--settings"))
+if (process.argv.includes("--settings")) {
+  writeFileSync("received.json", JSON.stringify({ cwd: process.cwd(), settings: JSON.parse(readFileSync(settings, "utf8")) }));
   send({ hello: true, cwd: process.cwd(), env: process.env, settings: readFileSync(settings, "utf8") });
+}
 const answers = new Map();
 let calls = 0;
 const gate = async (file) => { while (!existsSync(file)) await new Promise((done) => setTimeout(done, 40)); };
@@ -55,8 +57,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   else if (message.method === "thread/resume") send({ id: message.id, result: { thread: { id: message.params.threadId } } });
   else if (message.method === "turn/start") {
     const { threadId, clientUserMessageId, steps } = message.params;
-    send({ id: message.id, result: { turn: { id: "turn-" + clientUserMessageId } } });
-    void work(threadId, "turn-" + clientUserMessageId, steps);
+    const begin = () => {
+      send({ id: message.id, result: { turn: { id: "turn-" + clientUserMessageId } } });
+      void work(threadId, "turn-" + clientUserMessageId, steps);
+    };
+    if (steps[0]?.answerAfter) void gate(steps[0].answerAfter).then(begin);
+    else begin();
   } else if (message.method === undefined && answers.has(message.id)) answers.get(message.id)(message.result);
   else if (message.type === "control_request") send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { pid: process.pid } } });
   else if (message.type === "control_response") answers.get(message.response.request_id)?.(message.response.response);
@@ -220,7 +226,8 @@ export async function runnerWorld(
             });
             const answer = await response.json();
             if (response.status === 404) throw new RunnerProcessGone("gone");
-            if (response.status < 500 && !response.ok) throw new RunnerRefused(JSON.stringify(answer));
+            if (response.status === 400) throw new RunnerRefused(JSON.stringify(answer));
+            if (response.status < 500 && !response.ok) throw new RunnerClosed(JSON.stringify(answer));
             if (!response.ok) throw new Error(JSON.stringify(answer));
             return decode(answer);
           } finally {

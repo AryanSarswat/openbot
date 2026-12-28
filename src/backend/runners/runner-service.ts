@@ -106,6 +106,7 @@ export class RunnerService {
   readonly #open = new Map<string, OpenRunner>();
   readonly #syncing = new Map<string, SyncProgress>();
   readonly #syncProblems = new Map<string, string>();
+  readonly #unfinishedSyncs = new Set<string>();
   readonly #listeners = new Set<() => void>();
   readonly #waitingRuns = new Map<string, WaitingRun>();
   readonly #continued = new Map<string, ReadonlySet<string>>();
@@ -430,16 +431,28 @@ export class RunnerService {
     );
     this.#showSync(agent.id, runnerId, null);
     if (Result.isSuccess(synced)) {
-      if (this.#syncProblems.delete(`${agent.id}\n${runnerId}`)) this.#notify();
+      const unfinished = synced.success.reduce((count, result) => count + result.unfinished, 0);
+      const key = `${agent.id}\n${runnerId}`;
+      const again = this.#unfinishedSyncs.has(key);
+      if (unfinished > 0) this.#unfinishedSyncs.add(key);
+      else this.#unfinishedSyncs.delete(key);
+      if (unfinished > 0 && again)
+        this.#showProblem(key, sourceText("error.runner.filesUnfinished", { count: String(unfinished) }));
+      else if (this.#syncProblems.delete(key)) this.#notify();
       return;
     }
     const { cause } = synced.failure;
     const problem = cause instanceof Error ? cause.message : String(cause);
-    if (this.#syncProblems.get(`${agent.id}\n${runnerId}`) === problem) return;
-    logger.warn("The files of an agent did not synchronize with its runner.", { agentId: agent.id, error: cause });
-    this.#syncProblems.set(`${agent.id}\n${runnerId}`, problem);
-    this.#notify();
+    if (this.#showProblem(`${agent.id}\n${runnerId}`, problem))
+      logger.warn("The files of an agent did not synchronize with its runner.", { agentId: agent.id, error: cause });
   });
+
+  #showProblem(key: string, problem: string): boolean {
+    if (this.#syncProblems.get(key) === problem) return false;
+    this.#syncProblems.set(key, problem);
+    this.#notify();
+    return true;
+  }
 
   #showSync(agentId: string, runnerId: string, progress: SyncProgress | null): void {
     const key = `${agentId}\n${runnerId}`;

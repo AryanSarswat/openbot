@@ -91,7 +91,7 @@ function RunnerSshItem(props: {
   disabled: boolean;
   run: (key: string, action: () => Promise<void>) => Promise<boolean>;
 }) {
-  const { t } = useText();
+  const { t, sourceText } = useText();
   const [route, setRoute] = createSignal<RunnerSshRoute | null>(null);
   const [address, setAddress] = createSignal("");
   const shownCalls = createMemo(() => props.calls);
@@ -121,7 +121,7 @@ function RunnerSshItem(props: {
   function status(): string {
     const current = route();
     if (!current) return t("server.settings.runnerSshDescription");
-    if (current.problem !== null) return current.problem;
+    if (current.problem !== null) return sourceText(current.problem);
     return t(current.connected ? "server.settings.runnerSshConnected" : "server.settings.runnerSshConnecting", {
       address: current.address,
     });

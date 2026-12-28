@@ -15,6 +15,8 @@ export const messages = defineMessages("error.runner", {
   "error.runner.choicesUnsupported": "Chats on this server cannot run on another computer.",
   "error.runner.chatBusy": "The agent is working. Wait until it finishes, or stop it, then change the computer.",
   "error.runner.fileMissing": "The agent has no file or folder at {path}.",
+  "error.runner.filesUnfinished":
+    "Some files did not reach the other computer: {count}. OpenBot tries again at each turn.",
   "error.runner.linkLost":
     "{name} is not reachable now. The agent continues there, and OpenBot connects again automatically.",
   "error.runner.ownerOnly": "Only the owner can use this computer as a runner.",

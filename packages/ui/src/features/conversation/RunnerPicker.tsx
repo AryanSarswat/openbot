@@ -14,7 +14,7 @@ export interface RunnerPickerProps {
 }
 
 export function RunnerPicker(props: RunnerPickerProps) {
-  const { t } = useText();
+  const { t, sourceText } = useText();
   const [open, setOpen] = createSignal(false);
   const chosen = () => props.state.runnerId ?? HOME_COMPUTER;
   const remote = () => props.state.runnerId !== null;
@@ -24,7 +24,8 @@ export function RunnerPicker(props: RunnerPickerProps) {
     const { sync } = props.state;
     return sync ? t("composer.runner.copying", { done: sync.done, total: sync.total }) : name();
   };
-  const tooltip = () => props.state.problem ?? t("composer.runner.runsOn", { name: name() });
+  const tooltip = () =>
+    props.state.problem === null ? t("composer.runner.runsOn", { name: name() }) : sourceText(props.state.problem);
   const shown = () => props.runners.filter((runner) => runner.enabled || !runner.online || runner.id === chosen());
   const status = (runner: RunnerSummary) => {
     if (!runner.online) return t("composer.runner.offline");

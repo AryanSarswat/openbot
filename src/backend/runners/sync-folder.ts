@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { chmod, copyFile, lstat, mkdir, open, opendir, rename, rm, stat, unlink } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, open, opendir, rename, rm, rmdir, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isRunnerPath, RUNNER_LIMITS, type RunnerFileEntry } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect } from "effect";
 import { yieldToEventLoop } from "../effect-boundary";
 import { sha256File } from "../file-hash";
-import { type RunnerFailure, runnerFailed, runnerIO, toRunnerFailure } from "./runner-failure";
+import { RunnerFailure, RunnerRefused, runnerFailed, runnerIO, toRunnerFailure } from "./runner-failure";
 
 const LEFT_OUT_FOLDERS: ReadonlySet<string> = new Set([
   "node_modules",
@@ -22,6 +22,7 @@ const LEFT_OUT_FOLDERS: ReadonlySet<string> = new Set([
 ]);
 const LEFT_OUT_FILES: ReadonlySet<string> = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
 const LEFT_OUT_SHARED_FOLDERS: readonly string[] = ["Shared/Data", "Shared/Transfers"];
+const AGENTS_FOLDER = "Agents";
 const TEMPORARY_SUFFIX = ".openbot-sync";
 const PARTIAL_UPLOAD = /^\.[A-Za-z0-9-]{8,128}\.openbot-sync$/u;
 const PARTIAL_UPLOAD_KEPT_MS = 60 * 60_000;
@@ -168,8 +169,17 @@ export class SyncFolder implements SyncSide {
     if ((yield* this.#currentHash(target)) !== expected) return false;
     yield* this.keepCopy(path);
     yield* runnerIO(() => unlink(target));
+    yield* this.#removeEmptyParents(path);
     return true;
   }).bind(this);
+
+  #removeEmptyParents(path: string): Effect.Effect<void> {
+    return runnerIO(async () => {
+      const parts = path.split("/").slice(0, -1);
+      const kept = parts[0] === AGENTS_FOLDER ? 2 : 1;
+      for (; parts.length > kept; parts.pop()) await rmdir(join(this.#root, ...parts));
+    }).pipe(Effect.ignore);
+  }
 
   readonly keepCopy = Effect.fn("SyncFolder.keepCopy")(function* (this: SyncFolder, path: string) {
     const source = yield* this.#safePath(path);
@@ -237,7 +247,8 @@ export class SyncFolder implements SyncSide {
       const place = current;
       const info = yield* runnerIO(() => lstat(place)).pipe(Effect.orElseSucceed(() => null));
       if (!info) break;
-      if (info.isSymbolicLink()) return yield* runnerFailed(`${path} goes through a link.`);
+      if (info.isSymbolicLink())
+        return yield* new RunnerFailure({ cause: new RunnerRefused(`${path} goes through a link.`) });
     }
     return join(this.#root, ...path.split("/"));
   });

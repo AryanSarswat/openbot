@@ -109,6 +109,8 @@ with the hashes of the last copy (`runner-sync/`):
   stopped in the middle continues the same way. It moves only when no chat of the agent works on that runner (in
   `Shared`: no chat of any agent), and not while it has a lock file. When both sides
   changed it, home wins and the runner's files go to its recovery folder.
+- One file that cannot be read or written does not stop the others. OpenBot tries it again at the next copy, and shows a
+  problem in the chat when a file does not arrive in two copies. Only a lost link or a refusal stops the copy.
 - Not copied: `Shared/Data` (SQLite), `Shared/Transfers` (an attachment goes when a prompt names it),
   excluded folders, links, `node_modules`, virtual environments, caches and files over 100 MB.
 
@@ -120,6 +122,9 @@ and only for the agents that the people who asked can use.
 `runner-v1` (`packages/contracts/src/team-protocol/runner-v1.ts`, `runner-choices-v1.ts`) is one
 host-only capability for the process, file, choice and switch routes. The protocol 10 list was full,
 so the host no longer sends `stopped-notice-turn-v1`; no client in the support window reads it.
+
+Usage limits and sign-in failures of a runner belong to that runner. A limit at home does not hold or move an
+agent whose chat is on a runner, and backup models do not apply there.
 
 ## Limits
 

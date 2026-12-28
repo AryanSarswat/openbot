@@ -664,7 +664,7 @@ export interface TurnHooks {
   turnModel(agentId: string, turnId: string): string | null;
   followProviderModel(agentId: string, from: string, to: string): void;
   turnAccount(agentId: string, turnId: string): RunAccount | undefined;
-  signInMissing(agentId: string): boolean;
+  signInMissing(agentId: string, turnId: string): boolean;
   holdForSignIn(agentId: string, provider: AgentClient["provider"], deliveryIds: readonly string[]): void;
   mayFailOver(agentId: string, turnId: string | null): boolean;
   threadAgent(agent: AgentSummary, threadId: string): AgentSummary;
@@ -1304,7 +1304,11 @@ export class TurnLifecycle {
 
   #noteSignInFailure(agentId: string, turnId: string): void {
     const running = this.#runningTurns.get(turnId);
-    if (!running || this.#hooks.signInMissing(agentId) || !this.#mayRunSilentTurnAgain(agentId, turnId, running))
+    if (
+      !running ||
+      this.#hooks.signInMissing(agentId, turnId) ||
+      !this.#mayRunSilentTurnAgain(agentId, turnId, running)
+    )
       return;
     keepNewest(this.#signInRetries, turnId);
   }
@@ -5993,7 +5997,7 @@ export class TurnLifecycle {
         !this.#hooks.inMessagingLane(agentId, publicThreadId) &&
         deliveries.length > 0 &&
         deliveries.every(({ delivery }) => delivery.sender.kind === "user") &&
-        this.#hooks.signInMissing(agentId);
+        this.#hooks.signInMissing(agentId, turnId);
       const continuedWork = Effect.gen({ self: this }, function* () {
         let workSteps: string | undefined;
         if (running) {

@@ -56,6 +56,7 @@ interface RunnerProcess {
   lastWrite: number;
   exit: RunnerExit | null;
   unrecorded: boolean;
+  endKnown: boolean;
   readAt: number;
   readonly waiters: Set<() => void>;
 }
@@ -177,6 +178,7 @@ export class RunnerHost {
       lastWrite: 0,
       exit: null,
       unrecorded: false,
+      endKnown: false,
       readAt: Date.now(),
       waiters: new Set(),
     };
@@ -212,7 +214,9 @@ export class RunnerHost {
       page = entry.journal.read(request.after, request.journal);
     }
     entry.readAt = Date.now();
-    return { output: page.output, exit: page.more ? null : entry.exit } satisfies RunnerReadAnswer;
+    const exit = page.more ? null : entry.exit;
+    if (exit) entry.endKnown = true;
+    return { output: page.output, exit } satisfies RunnerReadAnswer;
   }).bind(this);
 
   readonly write = Effect.fn("RunnerHost.write")(function* (this: RunnerHost, request: RunnerWriteRequest) {
@@ -241,6 +245,7 @@ export class RunnerHost {
       yield* runnerSync(() => entry.child.kill("SIGINT"));
       return;
     }
+    entry.endKnown = true;
     yield* endProcessTree(entry.child).pipe(Effect.mapError((cause) => new RunnerFailure({ cause })));
   }).bind(this);
 
@@ -349,7 +354,7 @@ export class RunnerHost {
 
   #forgetLater(processId: string, entry: RunnerProcess): void {
     const timer = setInterval(() => {
-      const keptMs = entry.journal.unseenTurn ? UNREAD_RUN_MS : ENDED_PROCESS_MS;
+      const keptMs = entry.journal.unseenTurn && !entry.endKnown ? UNREAD_RUN_MS : ENDED_PROCESS_MS;
       if (Date.now() - entry.readAt >= keptMs) this.#forget(processId, entry, timer);
     }, UNREAD_CHECK_MS);
     timer.unref();

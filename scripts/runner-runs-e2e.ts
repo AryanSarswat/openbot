@@ -7,6 +7,7 @@ import { RunnerRefused } from "../src/backend/runners/runner-failure";
 import type { RunnerService } from "../src/backend/runners/runner-service";
 import type { RunnerStore } from "../src/backend/runners/runner-store";
 import { check, Lines, type Link, newLink, RUNNER_ID, report, run, runnerWorld, setLink } from "./runner-e2e-world";
+import { waitFor } from "./wait-for";
 
 type World = Awaited<ReturnType<typeof newWorld>>;
 type Provider = "claude" | "codex";
@@ -89,10 +90,11 @@ function idOf(line: string, key: "id" | "request_id"): string | number {
 }
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-async function until(test: () => boolean, timeoutMs = 10_000): Promise<boolean> {
-  for (const ends = Date.now() + timeoutMs; Date.now() < ends; await wait(30)) if (test()) return true;
-  return test();
-}
+const until = (test: () => boolean | Promise<boolean>, timeoutMs = 10_000): Promise<boolean> =>
+  waitFor("the state", test, timeoutMs).then(
+    () => true,
+    () => false,
+  );
 const outlook = (home: Home, session: string, message: string, placedOn: string | null = RUNNER_ID) =>
   run(home.service.outlook(session, placedOn, [message]));
 const ended = ({ child }: Started) => new Promise<void>((done) => child.once("close", () => done()));
@@ -259,12 +261,7 @@ async function quitAndLeave({ open, gate }: World): Promise<void> {
   );
   setLink(changed.link, true);
   changed.service.endUnwantedRuns(() => true);
-  let gone = false;
-  for (let tries = 0; tries < 60 && !gone; tries += 1) {
-    await wait(100);
-    const probe = await open();
-    gone = (await outlook(probe, "thread-quit", "m-quit")) === "ended";
-  }
+  const gone = await until(async () => (await outlook(await open(), "thread-quit", "m-quit")) === "ended");
   check("the run that the chat left ends when the runner is back", gone);
 }
 
@@ -337,6 +334,64 @@ async function severalChats({ open, gate, openGate, homeRoot, runnerRoot }: Worl
   await next.lines.until("b two");
   await next.lines.until("turn/completed");
   check("the repository comes home when no chat works", existsSync(head));
+}
+
+async function lateStartAnswer({ open, gate, openGate, prompts }: World): Promise<void> {
+  const before = await open();
+  const old = await before.start("codex", "agent-late", "thread-late");
+  const steps = [{ answerAfter: gate("late") }, { say: "late words" }];
+  send(old, codexTurn("thread-late", "m-late", steps));
+  await until(() => prompts("agent-late") === 1);
+  before.crash();
+  const home = await open();
+  check("a message with no answer yet is found", (await outlook(home, "thread-late", "m-late")) === "continues");
+  home.service.continueRun(["m-late"]);
+  const next = await home.start("codex", "agent-late", "thread-late");
+  send(next, { id: 1, method: "initialize", params: {} });
+  await next.lines.until("userAgent");
+  openGate("late");
+  await wait(600);
+  send(next, codexTurn("thread-late", "m-late", steps, 4));
+  const answer = idOf(await next.lines.until("turn-m-late", 5_000), "id");
+  check("an answer that came before the message was sent again is kept", answer === 4 && prompts("agent-late") === 1);
+  await next.lines.until("late words");
+}
+
+async function stoppedTurn({ open, gate, runnerRoot }: World): Promise<void> {
+  const [realNow, realInterval] = [Date.now, globalThis.setInterval];
+  globalThis.setInterval = Object.assign(
+    (run: () => void, ms?: number) => realInterval(run, Math.min(ms ?? 0, 50)),
+    realInterval,
+  );
+  const home = await open();
+  const started = await home.start("codex", "agent-kept", "thread-kept");
+  send(started, codexTurn("thread-kept", "m-kept", [{ say: "alive" }, { gate: gate("never") }]));
+  await started.lines.until("alive");
+  const kept = () =>
+    readdirSync(join(runnerRoot, home.store.homeId, ".launch")).filter((name) => !name.startsWith("."));
+  const during = kept().length;
+  const closed = ended(started);
+  started.child.kill("SIGKILL");
+  await closed;
+  Date.now = () => realNow() + 3 * 60_000;
+  const removed = await until(() => kept().length === 0, 200_000);
+  Date.now = realNow;
+  globalThis.setInterval = realInterval;
+  check("the output of a stopped turn is deleted in minutes", during > 0 && removed, [during, kept()]);
+}
+
+async function endlessLine({ open, currentHost }: World): Promise<void> {
+  const home = await open();
+  const started = await home.start("codex", "agent-long", "thread-long");
+  const failed = new Promise<string>((done) => {
+    started.child.once("error", (error) => done(error.message));
+    started.child.once("close", () => done("closed"));
+  });
+  const steps = [{ say: "alive" }, { big: 70 * 1024 * 1024 }, { gate: "/never" }];
+  send(started, codexTurn("thread-long", "m-long", steps));
+  const result = await Promise.race([failed, wait(40_000).then(() => "")]);
+  check("a line that is too long ends the process at home", result !== "", result);
+  check("it ends the process on the runner too", await until(() => !currentHost().busy));
 }
 
 async function largeLine({ open, gate, openGate }: World): Promise<void> {
@@ -504,6 +559,7 @@ async function claudeChats({ open, gate, openGate, homeRoot, runnerRoot }: World
 }
 
 const scenarios = {
+  lateStartAnswer,
   secondRestart,
   claimFails,
   diskFails,
@@ -554,12 +610,13 @@ async function offDuringStart(): Promise<void> {
 }
 await offDuringStart().catch((error: unknown) => check("offDuringStart finishes", false, String(error)));
 
-await Promise.all(
-  Object.entries(scenarios).map(async ([name, scenario]) => {
-    const world = await newWorld(name);
-    await scenario(world).catch((error: unknown) => check(`${name} finishes`, false, String(error)));
-    check(`${name}: no turn stays open on the runner`, await until(() => !world.currentHost().busy, 5_000));
-    await world.close();
-  }),
-);
+async function runScenario([name, scenario]: [string, (world: World) => Promise<void>]): Promise<void> {
+  const world = await newWorld(name);
+  await scenario(world).catch((error: unknown) => check(`${name} finishes`, false, String(error)));
+  check(`${name}: no turn stays open on the runner`, await until(() => !world.currentHost().busy, 5_000));
+  await world.close();
+}
+
+await Promise.all(Object.entries(scenarios).map(runScenario));
+for (const alone of Object.entries({ endlessLine, stoppedTurn })) await runScenario(alone);
 report("runs");

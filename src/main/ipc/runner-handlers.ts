@@ -115,7 +115,7 @@ export function runnerIpcHandlers({
       }),
       disconnectSsh: payloadHandler(parseSshText, (serverId) => runCauseEffect(sshRunners().disconnect(serverId))),
       addOverSsh: payloadHandler(parseSshText, async (address) => {
-        const serverId = await runCauseEffect(sshRunners().add(address, ""));
+        const serverId = await runCauseEffect(sshRunners().add(address));
         runnerChanged(serverId);
         return serverId;
       }),

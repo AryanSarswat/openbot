@@ -5,7 +5,13 @@ import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
 import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
-import { RunnerFailure, RunnerProcessGone, RunnerRefused, toRunnerFailure } from "../backend/runners/runner-failure";
+import {
+  RunnerClosed,
+  RunnerFailure,
+  RunnerProcessGone,
+  RunnerRefused,
+  toRunnerFailure,
+} from "../backend/runners/runner-failure";
 import type { RunnerHost } from "../backend/runners/runner-process-host";
 import type { RunnerComputer, RunnerComputers, RunnerService } from "../backend/runners/runner-service";
 import type { RunnerStore } from "../backend/runners/runner-store";
@@ -28,7 +34,8 @@ function refusal(cause: unknown): RunnerRefused | null {
 
 function refusedWith(status: number | null, message: string): RunnerRefused | null {
   if (status === null || !REFUSED_STATUS.has(status)) return null;
-  return status === 404 ? new RunnerProcessGone(message) : new RunnerRefused(message);
+  if (status === 404) return new RunnerProcessGone(message);
+  return status === 400 ? new RunnerRefused(message) : new RunnerClosed(message);
 }
 
 type RunnerServers = Pick<RemoteServerManager, "list" | "request" | "supportsCapability">;

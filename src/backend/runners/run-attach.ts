@@ -222,7 +222,10 @@ class CodexAttach implements RunAttach {
       return [JSON.stringify({ ...message, id: kind === "number" ? Number(own) : own })];
     }
     const waiting = this.#awaitedStarts.get(id);
-    if (waiting === undefined) return [];
+    if (waiting === undefined) {
+      this.#responses.set(id, message);
+      return [];
+    }
     this.#awaitedStarts.delete(id);
     return [JSON.stringify({ ...message, id: waiting })];
   }
