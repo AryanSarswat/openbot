@@ -34,6 +34,7 @@ const PERSON = { id: "local", name: "Alex" };
 const DECISION = "We decided: ship on Friday.";
 const QUOTE = "ship on Friday";
 const NEWER_COPIES = 25;
+const NEWER_INSTRUCTIONS = 20;
 const BRIEF_MARK = "WRITE-THE-BRIEF";
 const BRIEF = "Morning brief for Monday: two meetings.";
 const BRIEF_QUOTE = "brief for Monday";
@@ -333,6 +334,20 @@ try {
       nothing.text,
     );
   }
+
+  const frequent = addRoutine(agent.id, "Frequent check", `${BRIEF_MARK} here.`, "thread");
+  await runRoutine(agent.id, frequent.id);
+  const setInstruction = (instruction: string) =>
+    agents.updateRoutine({ agentId: agent.id, routineId: frequent.id, instruction });
+  setInstruction(`Keep the ${BRIEF_QUOTE} in mind.`);
+  for (let run = 1; run <= NEWER_INSTRUCTIONS; run += 1) await runRoutine(agent.id, frequent.id);
+  setInstruction(callText({ quote: BRIEF_QUOTE }));
+  const underInstructions = await pinFromRoutine("report under newer instructions", agent.id, frequent.id);
+  pass(
+    `A routine pins its earlier report under ${NEWER_INSTRUCTIONS} newer instructions with the same words`,
+    underInstructions.success && briefPins().length === 1 && briefPins()[0]?.text === BRIEF,
+    `${underInstructions.text} ${JSON.stringify(briefPins())}`,
+  );
 
   const known = new Set(agents.listRoutines(agent.id).map(({ id }) => id));
   const sidePlan = "Side plan: paint the fence.";

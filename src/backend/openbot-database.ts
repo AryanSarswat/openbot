@@ -557,7 +557,7 @@ export class OpenBotDatabase {
   threadMessagesContaining(
     threadId: string,
     quote: string,
-    options: { limit: number; pinnedOnly: boolean },
+    options: { limit: number; pinnedOnly: boolean; skipRoutineInstructions?: boolean },
   ): ConversationMessage[] {
     return threadMessagesContaining(this.connection, threadId, quote, options);
   }

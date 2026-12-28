@@ -82,8 +82,12 @@ export class MessagePins {
     options: { turnMessages: ReadonlySet<string>; pinned: boolean; inRoutineRun: boolean },
   ): ConversationMessage | null {
     const matches = this.#store.database
-      .threadMessagesContaining(threadId, quote, { limit: QUOTE_MATCH_LIMIT, pinnedOnly: !options.pinned })
-      .filter((message) => canPin(message) && !(options.pinned && options.inRoutineRun && isInstruction(message)));
+      .threadMessagesContaining(threadId, quote, {
+        limit: QUOTE_MATCH_LIMIT,
+        pinnedOnly: !options.pinned,
+        skipRoutineInstructions: options.pinned && options.inRoutineRun,
+      })
+      .filter(canPin);
     const earlier = matches.find((message) => !options.turnMessages.has(message.id));
     return earlier ?? (options.pinned ? null : (matches[0] ?? null));
   }
@@ -150,10 +154,6 @@ export class MessagePins {
     const taskId = this.#tasks.taskForThread(threadId);
     return taskId !== null && this.#tasks.has(agentId, taskId);
   }
-}
-
-function isInstruction(message: ConversationMessage): boolean {
-  return message.source === "routine";
 }
 
 function canPin(message: ConversationMessage): boolean {
