@@ -5,6 +5,7 @@ import { useCSSVariable } from "uniwind";
 import { AGENT_WAIT_ACTION, AGENT_WAIT_STATE } from "@/features/agents/components/agent-wait-badge";
 import { BloubAvatarThumbnail } from "@/features/agents/components/bloub-avatar";
 import { SettingsRow, SettingsSection } from "@/features/settings/components/settings-content";
+import { useAgentActivity } from "@/features/workspace/components/use-agent-activity";
 import type { MobileAgent } from "@/features/workspace/context/mobile-workspace-context";
 import { useText } from "@/shared/lib/text";
 import { lineDirectionStyle } from "@/shared/lib/text-direction";
@@ -21,6 +22,26 @@ const STATE_KEYS = {
   replied: "mobile.chat.queue.replyState.replied",
   failed: "mobile.chat.queue.replyState.failed",
 } as const satisfies Record<AwaitingReplyState, MobileTextKey>;
+
+function RowPreview({ text }: { text: string }) {
+  return (
+    <Typography.Paragraph
+      type="body-sm"
+      numberOfLines={2}
+      className="text-grouped-secondary"
+      style={lineDirectionStyle(text)}
+    >
+      {text}
+    </Typography.Paragraph>
+  );
+}
+
+function TeammateStep({ agentId }: { agentId: string }) {
+  const { sourceText } = useText();
+  const activity = useAgentActivity(agentId);
+  const step = activity && activity.phase !== "waiting" ? activity.detail?.trim() : undefined;
+  return step ? <RowPreview text={sourceText(step)} /> : null;
+}
 
 export function AwaitingRepliesSection({
   rows,
@@ -76,6 +97,7 @@ export function AwaitingRepliesSection({
           );
           const agent = workers[0];
           const preview = channel ? workers.map((worker) => worker.name).join(", ") : row.preview;
+          const showsStep = row.state === "working" && !wait && !channel && row.threadTitle === undefined;
           return (
             <SettingsRow
               key={row.id}
@@ -141,14 +163,9 @@ export function AwaitingRepliesSection({
                   {sourceText(wait.detail)}
                 </Typography.Paragraph>
               ) : preview ? (
-                <Typography.Paragraph
-                  type="body-sm"
-                  numberOfLines={2}
-                  className="text-grouped-secondary"
-                  style={lineDirectionStyle(preview)}
-                >
-                  {preview}
-                </Typography.Paragraph>
+                <RowPreview text={preview} />
+              ) : showsStep ? (
+                <TeammateStep agentId={row.agentId} />
               ) : null}
             </SettingsRow>
           );
