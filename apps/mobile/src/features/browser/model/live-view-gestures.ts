@@ -70,6 +70,7 @@ const PINCH_SLOP = 16;
 const SCROLL_SLOP = 8;
 const SCROLL_AXIS_RATIO = 0.5;
 const PAN_ROUNDING = 0.01;
+const PAN_JITTER = 2;
 const POINTER_ACCELERATION_START = 0.3;
 const POINTER_ACCELERATION_RANGE = 1.2;
 const FLING_MIN_SPEED = 0.25;
@@ -324,6 +325,7 @@ export function createLiveViewGestures(host: LiveViewGestureHost, scheduler: Liv
     if (distance(mid, fingers.spreadMid) > PINCH_SLOP) {
       fingers.spreadMid = mid;
       fingers.startDistance = spread;
+      fingers.travel = { x: fingers.travel.x / 2, y: fingers.travel.y / 2 };
     }
     host.setZoom(next);
     if (!fingers.following || stopped) host.follow(follow(fingers, "pan", stage, frame));
@@ -332,7 +334,7 @@ export function createLiveViewGestures(host: LiveViewGestureHost, scheduler: Liv
     const scrollsX = Math.abs(unused.x) > PAN_ROUNDING && travel.x >= travel.y * SCROLL_AXIS_RATIO;
     const scrollsY = Math.abs(unused.y) > PAN_ROUNDING && travel.y >= travel.x * SCROLL_AXIS_RATIO;
     if (!scrollsX && !scrollsY) {
-      if (moved.x !== 0 || moved.y !== 0) fingers.samples = [];
+      if (distance(next, fingers.startZoom) > PAN_JITTER) fingers.samples = [];
       return;
     }
     if (started) return;
@@ -377,7 +379,7 @@ export function createLiveViewGestures(host: LiveViewGestureHost, scheduler: Liv
       }
       fingers.phase = "zoom";
       fingers.following = false;
-      restartTwo(fingers, layout.zoom, mid);
+      restartTwo(fingers, layout.zoom, fingers.lastMid);
       fingers.startDistance = spread;
     }
     const pinch = follow(fingers, "pinch", layout.stage, layout.frame);
