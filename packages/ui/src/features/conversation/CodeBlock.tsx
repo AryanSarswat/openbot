@@ -27,7 +27,7 @@ export type CodeLine = CodeToken[];
 const HIGHLIGHT_LIMIT = 200_000;
 const HIGHLIGHT_LINE_LIMIT = 5_000;
 const LONG_TEXT = 10_000;
-const LONG_TEXT_PARTS = /.{1,2000}/gsu;
+const LONG_TEXT_PART = 2_000;
 
 interface HighlightedCode {
   code: string;
@@ -381,8 +381,27 @@ export function codeLanguageLabel(language: string, t: AppTranslate): string {
 }
 
 export function longText(text: string): JSX.Element {
-  if (text.length <= LONG_TEXT) return text;
-  return (text.match(LONG_TEXT_PARTS) ?? []).map((part) => <span class="code-text-part">{part}</span>);
+  if (text.length <= LONG_TEXT || typeof Intl.Segmenter !== "function") return text;
+  return longTextParts(text).map((part) => <span class="code-text-part">{part}</span>);
+}
+
+function longTextParts(text: string): string[] {
+  const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
+  const parts: string[] = [];
+  let start = 0;
+  while (start < text.length) {
+    const space = text.slice(start, start + LONG_TEXT_PART).search(/\s\S*$/u);
+    const next = graphemes.containing(start + (space === -1 ? LONG_TEXT_PART : space + 1));
+    const end = next ? (next.index > start ? next.index : next.index + next.segment.length) : text.length;
+    parts.push(text.slice(start, end));
+    start = end;
+  }
+  return parts;
+}
+
+function longLineAsPlainText(line: CodeLine): CodeLine {
+  const text = codeLineText(line) ?? "";
+  return text.length > LONG_TEXT ? [{ text }] : line;
 }
 
 function plainCodeLines(code: string): CodeLine[] {
@@ -482,7 +501,7 @@ async function tokenizedCode(
         }
       }
     });
-    return { lines, restarts };
+    return { lines: lines.map(longLineAsPlainText), restarts };
   } catch {
     return undefined;
   }
