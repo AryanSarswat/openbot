@@ -62,8 +62,9 @@ const RUN_TURN_STEPS = `
     if (written) {
       const { threadId } = message.params;
       const turnId = startTurn(message);
-      const { text, quote } = JSON.parse(written[1]);
-      const own = text.replace("DAY", "day " + turnId.slice("turn-".length));
+      const { text, quotes } = JSON.parse(written[1]);
+      const withDay = (value) => value.replace("DAY", "day " + turnId.slice("turn-".length));
+      const own = withDay(text);
       const item = { type: "agentMessage", id: "written-" + turnId, text: own, phase: "commentary" };
       write({ method: "item/completed", params: { threadId, turnId, item } });
       const saved = () => {
@@ -76,7 +77,7 @@ const RUN_TURN_STEPS = `
       const pinWhenSaved = () => {
         if (!saved()) return setTimeout(pinWhenSaved, 25);
         answers.set(turnId, own);
-        turnSteps.set(turnId, [{ __tool: "pin_message", quote }]);
+        turnSteps.set(turnId, quotes.map((quote) => ({ __tool: "pin_message", quote: withDay(quote) })));
         nextStep(threadId, turnId);
       };
       pinWhenSaved();
@@ -375,61 +376,100 @@ try {
     `${underInstructions.text} ${JSON.stringify(briefPins())}`,
   );
 
-  const writes = (text: string, quote: string) => `<<WRITE${JSON.stringify({ text, quote })}WRITE>>`;
+  const writes = (text: string, ...quotes: string[]) => `<<WRITE${JSON.stringify({ text, quotes })}WRITE>>`;
   const newestPin = () => pins(agent.id)[0]?.text ?? "";
-  await say(agent.id, "Write a Garden plan for me each morning.");
-  const dayOf = (text: string) => text.match(/day \d+/)?.[0];
-  for (const [name, quote] of [
-    ["begins with", "Garden plan"],
-    ["contains", "water the roses"],
+  const lastReport = async () =>
+    (await runCauseEffect(agents.readConversation(agent.id))).messages
+      .filter((message) => message.author === "assistant")
+      .at(-1)?.text ?? "";
+  const planner = addRoutine(agent.id, "Garden plan", "Wait.");
+  const runPlanner = async (name: string, instruction: string) => {
+    agents.updateRoutine({ agentId: agent.id, routineId: planner.id, instruction });
+    const before = readJsonLines<ToolLog>(fakeLog).length;
+    await runRoutine(agent.id, planner.id);
+    const calls = readJsonLines<ToolLog>(fakeLog)
+      .slice(before)
+      .map((entry) => ({
+        success: entry.result?.success === true,
+        text: entry.result?.contentItems.map((item) => item.text).join("\n") ?? JSON.stringify(entry.error),
+      }));
+    report.calls.push(...calls.map((result, index) => ({ name: `${name}, call ${index + 1}`, ...result })));
+    return calls;
+  };
+  const plan = "**Garden plan**, DAY: water the roses.";
+  await say(agent.id, "Each morning, write a Garden plan for me and pin it.");
+  for (const [name, text] of [
+    ["first run", plan],
+    ["next run", plan],
+    ["run with an intro line", `Good morning! Here is the plan for today:\n\n${plan}`],
   ] as const) {
-    const planner = addRoutine(
-      agent.id,
-      `Garden plan that ${name}`,
-      writes("**Garden plan**, DAY: water the roses.", quote),
-    );
-    const days: string[] = [];
-    for (const run of ["first", "second"]) {
-      const planned = await pinFromRoutine(`own text that ${name} the quote, ${run} run`, agent.id, planner.id);
-      const day = dayOf(newestPin());
-      assert.ok(planned.success && day, planned.text);
-      days.push(day);
-    }
-    const messages = (await runCauseEffect(agents.readConversation(agent.id))).messages;
-    const lastReport = messages.filter((message) => message.author === "assistant").at(-1)?.text ?? "";
+    const [planned] = await runPlanner(`own text, ${name}`, writes(text, "Garden plan"));
     pass(
-      `A routine pins the text of its current run when that text ${name} the quote, not the report of its last run`,
-      days[0] !== days[1] && dayOf(lastReport) === days[1],
-      `${JSON.stringify(days)} ${lastReport}`,
-    );
-    agents.updateRoutine({
-      agentId: agent.id,
-      routineId: planner.id,
-      instruction: writes('I will pin my last "Garden plan", DAY.', "Garden plan"),
-    });
-    const lastPlan = await pinFromRoutine(`announced pin of the last report, ${name}`, agent.id, planner.id);
-    pass(
-      `A routine pins its last report, not its own sentence about that report (${name})`,
-      lastPlan.success && newestPin() === lastReport,
-      `${lastPlan.text} ${newestPin()}`,
+      `A routine pins the text of its current run, not the request or an earlier report (${name})`,
+      planned?.success === true && newestPin() === (await lastReport()),
+      `${planned?.text} ${newestPin()}`,
     );
   }
-  const narrator = addRoutine(
-    agent.id,
-    "Announced pin",
-    writes(`I will pin the message with "We decided: ship on Friday", DAY.`, "We decided: ship on Friday"),
+
+  const chatPlan = (await runCauseEffect(agents.readConversation(agent.id))).messages.findLast((message) =>
+    message.text.startsWith("**Garden plan**"),
   );
+  assert.ok(chatPlan);
+  await Effect.runPromise(
+    agents.setMessagePinned(
+      { agentId: agent.id, messageId: chatPlan.id, pinned: true },
+      { kind: "person", sender: null },
+    ),
+  );
+  const threadPlans = () => pins(agent.id).filter((pin) => pin.taskId !== null && pin.text.includes("Garden plan"));
+  const plansBefore = threadPlans().length;
+  const [ownUnpinned] = await runPlanner(
+    "unpin under a person's pin",
+    callText({ quote: "Garden plan", pinned: false }),
+  );
+  pass(
+    "A routine unpins its own pin when a person pinned a matching message in the chat",
+    ownUnpinned?.success === true &&
+      threadPlans().length === plansBefore - 1 &&
+      pins(agent.id).some((pin) => pin.messageId === chatPlan.id),
+    `${ownUnpinned?.text} ${JSON.stringify(threadPlans())}`,
+  );
+
+  await say(agent.id, "Thanks, the Garden plan helps me a lot.");
+  const pinsBefore = JSON.stringify(pins(agent.id));
+  const [unclear] = await runPlanner("unclear quote", writes(`Good morning! ${plan}`, "Garden plan"));
+  pass(
+    "A quote that fits both a chat message and a sentence of the current run pins nothing and shows both",
+    unclear?.success === false &&
+      unclear.text.includes("helps me a lot") &&
+      unclear.text.includes("Good morning!") &&
+      JSON.stringify(pins(agent.id)) === pinsBefore,
+    unclear?.text ?? "",
+  );
+  const longer = await runPlanner(
+    "longer quote",
+    writes(`Good morning! ${plan}`, "Garden plan", "**Garden plan**, DAY"),
+  );
+  pass(
+    "A longer quote then pins the text of the current run",
+    longer[1]?.success === true && newestPin() === (await lastReport()),
+    `${JSON.stringify(longer)} ${newestPin()}`,
+  );
+
   await Effect.runPromise(
     agents.setMessagePinned(
       { agentId: agent.id, messageId: decision.messageId, pinned: false },
       { kind: "person", sender: null },
     ),
   );
-  const announced = await pinFromRoutine("pin that the agent announces", agent.id, narrator.id);
+  const announced = await runPlanner(
+    "pin that the agent announces",
+    writes(`I will pin the message with "We decided: ship on Friday", DAY.`, "We decided: ship", "ship on Friday."),
+  );
   pass(
-    "A routine pins the message in the chat, not its own sentence about that message",
-    announced.success && newestPin() === DECISION,
-    `${announced.text} ${newestPin()}`,
+    "An agent that announces a pin pins the chat message with a longer quote, never its own sentence",
+    announced[0]?.success === false && announced[1]?.success === true && newestPin() === DECISION,
+    `${JSON.stringify(announced)} ${newestPin()}`,
   );
 
   const known = new Set(agents.listRoutines(agent.id).map(({ id }) => id));

@@ -160,8 +160,9 @@ function withoutLeadingMarks(text: string): string {
   return text.replace(/^[^\p{L}\p{N}]+/u, "").toLowerCase();
 }
 
-export function beginsWithQuote(text: string, quote: string): boolean {
-  return withoutLeadingMarks(text).startsWith(withoutLeadingMarks(quote));
+export function hasLineWithQuote(text: string, quote: string): boolean {
+  const start = withoutLeadingMarks(quote);
+  return text.split("\n").some((line) => withoutLeadingMarks(line).startsWith(start));
 }
 
 function canPin(message: ConversationMessage): boolean {

@@ -354,7 +354,7 @@ import {
   mcpToolCallResponse,
   searchSignIns,
 } from "./mcp-tools";
-import { type AgentPinRefusal, beginsWithQuote, type MessagePins } from "./message-pins";
+import { type AgentPinRefusal, hasLineWithQuote, type MessagePins } from "./message-pins";
 import {
   agentAccountSetup,
   agentReasoningEffort,
@@ -558,6 +558,7 @@ const PIN_REFUSALS: Record<AgentPinRefusal, string> = {
   "pinned-by-person": "A person pinned that message. Only a person can unpin it; tell the user.",
   "not-pinnable-chat": "This chat keeps no pins. Pins are only in your own chat and its side threads.",
 };
+const PIN_CHOICE_TEXT_LIMIT = 300;
 const FEEDBACK_URL_LIMIT = 8000;
 const REMEMBERED_THREAD_LIMIT = 4_096;
 const COMMAND_OUTPUT_LIMIT = 32_000;
@@ -5977,35 +5978,37 @@ export class OpenBotToolRouter {
         });
         return message ? { threadId: searchedThreadId, messageId: message.id, message } : null;
       };
-      const findInRun = () => {
-        const inThread = findIn(threadId);
-        const inReportChat = reportThreadId ? findIn(reportThreadId) : null;
-        if (!pinned || !routineRun || !inThread || !inReportChat) return inReportChat ?? inThread;
-        const wroteItNow =
-          inThread.message.turnId === params.turnId &&
-          (beginsWithQuote(inThread.message.text, quote) ||
-            (!beginsWithQuote(inReportChat.message.text, quote) &&
-              this.#routines.isOwnReport(routineRun.delivery.id, inReportChat.messageId)));
-        return wroteItNow ? inThread : inReportChat;
-      };
       const currentMessageId = turnMessages.at(-1);
-      const target = quote ? findInRun() : currentMessageId ? { threadId, messageId: currentMessageId } : null;
+      const inReportChat = quote && reportThreadId ? findIn(reportThreadId) : null;
+      const inThread = quote ? findIn(threadId) : null;
+      const writtenNow = pinned && routineRun && inThread?.message.turnId === params.turnId ? inThread : null;
+      if (inReportChat && writtenNow && !hasLineWithQuote(writtenNow.message.text, quote))
+        return openBotToolFailure(
+          `Nothing was pinned, because two messages contain that quote. In the chat that gets this routine's report: ${JSON.stringify(inReportChat.message.text.slice(0, PIN_CHOICE_TEXT_LIMIT))}. Written in this run: ${JSON.stringify(writtenNow.message.text.slice(0, PIN_CHOICE_TEXT_LIMIT))}. Call this again with a longer exact part that only the message to pin contains.`,
+        );
+      const quoted = writtenNow ?? inReportChat ?? inThread;
+      const target = quote ? quoted : currentMessageId ? { threadId, messageId: currentMessageId } : null;
       if (!target)
         return openBotToolFailure(
           quote
             ? `No ${pinned ? "finished" : "pinned"} message of ${reportThreadId ? "the chat that gets this routine's report, or of this thread," : "this chat"} contains that quote. Copy a short exact part of the message text and call this again.`
             : "This turn has no user message. Pass quote with a short exact part of the message to pin.",
         );
-      const result = yield* this.#messagePins
-        .setByAgent({ agentId: senderAgentId, threadId: target.threadId, messageId: target.messageId, pinned })
-        .pipe(toToolOperationFailed);
+      const change = (choice: { threadId: string; messageId: string }) =>
+        this.#messagePins
+          .setByAgent({ agentId: senderAgentId, threadId: choice.threadId, messageId: choice.messageId, pinned })
+          .pipe(toToolOperationFailed);
+      const first = yield* change(target);
+      const ownPin = first.refused === "pinned-by-person" && target === inReportChat ? inThread : null;
+      const result = ownPin ? yield* change(ownPin) : first;
       if (result.refused) return openBotToolFailure(PIN_REFUSALS[result.refused]);
-      const taskId = this.#tasks.taskForThread(target.threadId);
+      const changed = ownPin ?? target;
+      const taskId = this.#tasks.taskForThread(changed.threadId);
       const pins = result.snapshot.pins.filter((pin) => pin.taskId === taskId);
       return openBotToolResult({
         status: pinned ? "pinned" : "unpinned",
-        messageId: target.messageId,
-        ...(target.threadId === threadId ? {} : { chat: "the chat that gets this routine's report" }),
+        messageId: changed.messageId,
+        ...(changed.threadId === threadId ? {} : { chat: "the chat that gets this routine's report" }),
         pinsInThisChat: pins.map((pin) => ({
           text: pin.text.slice(0, 160),
           pinnedBy:

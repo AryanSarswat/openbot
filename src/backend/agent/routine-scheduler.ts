@@ -27,7 +27,6 @@ import {
   ROUTINE_MISSED_COUNT_LIMIT,
   routineConversationEventItemType,
   routinePausedItemType,
-  routineReportMessageId,
   routineRunConversationEventItemType,
   TURN_FAILURE_NOTICE_ITEM_TYPE,
 } from "@openbot/contracts/ipc";
@@ -480,14 +479,6 @@ export class RoutineScheduler implements RoutineDueSource {
     const route = this.cards.route(run);
     if (!route?.returnAnswer || !this.cards.hasSource(run.agentId, route)) return null;
     return route.sideThreadId ?? this.#store.get(run.agentId)?.threadId ?? null;
-  }
-
-  isOwnReport(deliveryId: string, messageId: string): boolean {
-    const prefix = routineReportMessageId("");
-    if (!messageId.startsWith(prefix)) return false;
-    const [reportedRunId = ""] = messageId.slice(prefix.length).split(":");
-    const routineId = this.runForDelivery(deliveryId)?.routineId;
-    return routineId !== undefined && this.#routines.run(reportedRunId)?.routineId === routineId;
   }
 
   skippedBefore(run: RoutineRun): SkippedRoutineRuns | null {
