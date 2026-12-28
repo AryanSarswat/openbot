@@ -1360,7 +1360,10 @@ function QuestionContent(props: {
     props.progress.keep(requestKey(), { ...progress(), ...changed });
   const questionIndex = () => progress().index;
   const picks = () => progress().picks;
-  createEffect(requestKey, resetSubmission);
+  createEffect(requestKey, () => {
+    resetSubmission();
+    setSentCard(undefined);
+  });
   onCleanup(resetSubmission);
   const questions = () => props.item.questions;
   const directAnswerAvailable = createMemo(
@@ -1466,7 +1469,7 @@ function QuestionContent(props: {
           answers: nextAnswers,
         })) !== false;
       if (sent) {
-        setSentCard({ requestKey: sentKey, progress: sentProgress });
+        if (requestKey() === sentKey) setSentCard({ requestKey: sentKey, progress: sentProgress });
         props.progress.forget(sentKey);
       }
       return sent;
