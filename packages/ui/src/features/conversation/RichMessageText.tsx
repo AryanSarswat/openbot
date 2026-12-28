@@ -351,6 +351,10 @@ export function MessageLink(props: {
   isolate?: boolean | undefined;
   onOpenLink: (url: string) => void;
 }) {
+  const favicon = createMemo(() =>
+    props.favicon !== false && !isMailLink(props.url) ? faviconUrl(props.url) : undefined,
+  );
+  const [loadedFavicon, setLoadedFavicon] = createSignal<string | null>(null);
   return (
     <a
       class="message-link"
@@ -365,16 +369,21 @@ export function MessageLink(props: {
       }}
     >
       <span class="message-link-icon" aria-hidden="true">
-        <LinkIcon />
-        <Show when={props.favicon !== false && !isMailLink(props.url)}>
-          <img
-            src={faviconUrl(props.url)}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            referrerpolicy="no-referrer"
-            onError={(event) => event.currentTarget.remove()}
-          />
+        <Show when={loadedFavicon() !== favicon()}>
+          <LinkIcon />
+        </Show>
+        <Show when={favicon()}>
+          {(url) => (
+            <img
+              src={url()}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              referrerpolicy="no-referrer"
+              onLoad={() => setLoadedFavicon(url())}
+              onError={(event) => event.currentTarget.remove()}
+            />
+          )}
         </Show>
       </span>
       {props.children}
