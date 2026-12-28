@@ -667,6 +667,7 @@ interface TokenOutage {
   firstAccountOut: RefusedRow[];
   firstAccountError: string | null;
   addedAgentInOutage: string | null;
+  updateInOutage: { error: string | null; version: string | null | undefined; accounts: RefusedRow[] };
   firstAccountBack: RefusedRow[];
   firstAgentBack: string | null;
   signInEnded: RefusedRow[];
@@ -677,7 +678,7 @@ async function tokenOutage(): Promise<TokenOutage> {
   assert.ok(added);
   const firstHome = process.env.GEMINI_HOME;
   const refuse = (home: string | undefined, log: string) =>
-    writeFile(withoutModels, JSON.stringify({ home, versions: ["1.6.1"], log, asksForSignIn: true }));
+    writeFile(withoutModels, JSON.stringify({ home, versions: ["1.6.1", "1.6.2"], log, asksForSignIn: true }));
   const agent = await runCauseEffect(
     agents.createAgent({ name: "Outage", description: "", avatarSeed: "outage", avatarHue: null }),
   );
@@ -715,13 +716,29 @@ async function tokenOutage(): Promise<TokenOutage> {
     const firstAccountOut = await settled(gemini, 1, "connected");
     const firstAccountError = await start(gemini);
     const addedAgentInOutage = await start(gemini, added.id);
+    const newer = await cli("1.6.2");
+    const updateError = failureText(
+      await Effect.runPromiseExit(
+        gemini.updateProviderCli(
+          "antigravity",
+          () => Effect.succeed(newer),
+          new AbortController().signal,
+          () => undefined,
+        ),
+      ),
+    );
+    const updateInOutage = {
+      error: updateError,
+      version: gemini.status().providers?.find((row) => row.id === "antigravity")?.version,
+      accounts: await settled(gemini, 0, "error"),
+    };
     await rm(withoutModels);
-    await runCauseEffect(gemini.refreshProviders({ automatic: false }));
     const firstAccountBack = await settled(gemini, 0, "connected");
     return {
       firstAccountOut,
       firstAccountError,
       addedAgentInOutage,
+      updateInOutage,
       firstAccountBack,
       firstAgentBack: await start(gemini),
     };
@@ -1667,6 +1684,11 @@ try {
       firstAccountOut: [{ state: "error", message: unreachable }, connected],
       firstAccountError: unreachable,
       addedAgentInOutage: null,
+      updateInOutage: {
+        error: null,
+        version: "1.6.2",
+        accounts: [{ state: "error", message: unreachable }, connected],
+      },
       firstAccountBack: [connected, connected],
       firstAgentBack: null,
       signInEnded: [

@@ -675,6 +675,7 @@ export class ProviderRuntime implements ProviderPort {
   readonly #restartAttempts = new Map<AgentProvider, number>();
   readonly #signInRechecks = new Map<AgentProvider, { attempts: number; timer: NodeJS.Timeout | null }>();
   readonly #ownSignedOut = new Map<AgentProvider, string | null>();
+  readonly #firstAccountRechecks = new Set<AgentProvider>();
   readonly #refusedCredentials = new Map<AgentProvider, RefusedCredential>();
   readonly #clientCredentialSettings = new WeakMap<AgentClient, CredentialSettings>();
   readonly #firstSignInFailureRechecked = new Set<AgentProvider>();
@@ -4747,18 +4748,43 @@ export class ProviderRuntime implements ProviderPort {
       (provider) => !this.#off.has(provider) && !(automatic && this.#startPaused(provider)),
     );
     yield* this.#connectTogether(providers);
-    if (!automatic)
-      yield* Effect.forEach(activeClients, ([provider]) => this.#retryUnreachableAccounts(provider), { discard: true });
+    if (!automatic) {
+      for (const [provider] of activeClients)
+        if (this.#firstAccountUnreachable(provider))
+          yield* this.#readOwnModelsAgain(provider).pipe(Effect.ignore, Effect.forkIn(this.#scope));
+      for (const provider of providers)
+        if (provider !== "acp") yield* this.#providerAccounts?.retryWaitingChecks(provider) ?? Effect.void;
+    }
     return this.status();
   }, Effect.uninterruptible);
 
-  readonly #retryUnreachableAccounts = Effect.fn("ProviderRuntime.retryUnreachableAccounts")(function* (
+  #firstAccountUnreachable(provider: AgentProvider): boolean {
+    return (
+      this.#clients.has(provider) &&
+      this.#ownWithoutModels(provider) === sourceText("error.provider.geminiSignInCheckUnreachable")
+    );
+  }
+
+  #recheckFirstAccount(provider: AgentProvider): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      if (this.#firstAccountRechecks.has(provider)) return Effect.void;
+      this.#firstAccountRechecks.add(provider);
+      return this.#recheckUntilReachable(provider).pipe(
+        Effect.ensuring(Effect.sync(() => this.#firstAccountRechecks.delete(provider))),
+      );
+    });
+  }
+
+  readonly #recheckUntilReachable = Effect.fn("ProviderRuntime.recheckUntilReachable")(function* (
     this: ProviderRuntime,
     provider: AgentProvider,
   ) {
-    if (this.#ownWithoutModels(provider) === sourceText("error.provider.geminiSignInCheckUnreachable"))
-      yield* this.#readOwnModelsAgain(provider).pipe(Effect.ignore, Effect.forkIn(this.#scope));
-    if (provider !== "acp") yield* this.#providerAccounts?.retryWaitingChecks(provider) ?? Effect.void;
+    let delayMs = SIGN_IN_RECHECK_DELAYS_MS[0] ?? UNREACHABLE_RETRY_MS;
+    while (this.#firstAccountUnreachable(provider)) {
+      yield* Effect.sleep(delayMs);
+      delayMs = Math.min(delayMs * 2, UNREACHABLE_RETRY_MS);
+      if (this.#firstAccountUnreachable(provider)) yield* this.#readOwnModelsAgain(provider).pipe(Effect.ignore);
+    }
   });
 
   readonly #connectTogether = Effect.fn("ProviderRuntime.connectTogether")(function* (
@@ -5274,6 +5300,7 @@ export class ProviderRuntime implements ProviderPort {
         () => Effect.succeed(null),
       ),
       Effect.catch((failure) => {
+        if (this.#firstAccountStaysOut(provider, failure.cause)) return Effect.succeed(null);
         if (!(failure.cause instanceof ProviderWithoutModelsError)) return Effect.fail(failure);
         withoutModels = failure.cause.message;
         return this.#requireSameWithEarlierCli(provider, workingCli, withoutModels).pipe(Effect.as(null));
@@ -5293,6 +5320,14 @@ export class ProviderRuntime implements ProviderPort {
       change: "process",
     }).pipe(toProviderOperationFailed);
   }, Effect.uninterruptible);
+
+  #firstAccountStaysOut(provider: AgentProvider, cause: unknown): boolean {
+    return (
+      cause instanceof ProviderSignInUnreachableError &&
+      this.#ownSignedOut.has(provider) &&
+      this.#runsWithoutOwnSignIn(provider)
+    );
+  }
 
   readonly #requireSameWithEarlierCli = Effect.fn("ProviderRuntime.requireSameWithEarlierCli")(function* (
     this: ProviderRuntime,
@@ -5379,6 +5414,7 @@ export class ProviderRuntime implements ProviderPort {
           Effect.catch((failure) => {
             const cause = failure.cause;
             const ownAccountMissing =
+              this.#firstAccountStaysOut(provider, cause) ||
               (cause instanceof ProviderWithoutModelsError &&
                 (this.#ownSignedOut.has(provider) || geminiRefusedAccount(cause.message))) ||
               (cause instanceof ProviderSignInError && cause.message === this.#noAccountMessage(provider));
@@ -5700,6 +5736,8 @@ export class ProviderRuntime implements ProviderPort {
           this.#compactionModes.set(provider, candidate.contextCompaction ?? "unsupported");
           this.#activatedAt.set(provider, Date.now());
           this.#setOwnAccount(provider, authenticated, candidate.withoutModelsReason ?? null);
+          if (this.#firstAccountUnreachable(provider))
+            yield* this.#recheckFirstAccount(provider).pipe(Effect.forkIn(this.#scope));
           this.#retryUsageAfterRecovery(provider);
           activated.push(provider);
           this.#setStatus({
