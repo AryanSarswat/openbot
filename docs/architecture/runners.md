@@ -81,8 +81,9 @@ way, so a run moves between them in the middle of a turn.
   only in memory, and it only proves which server answers.
 - **Tunnel** (`src/main/runner-ssh/ssh-tunnel.ts`): the `ssh` program of the computer with
   `LocalForward`, keepalive and `ExitOnForwardFailure`. It checks the door each 10 seconds and when the
-  computer wakes, and opens again after 1 to 60 seconds. The door proves that it knows the token before
-  the home sends it, because another program can use the port. The remote command is `cat`, so `ssh`
+  computer wakes, and opens again after 1 to 60 seconds. Another program can take the port, so the home never sends
+  the token: the door proves that it knows the token, and the home signs each request with it. A proof names the port
+  and the start of the door, so another program cannot use it at the real door. The remote command is `cat`, so `ssh`
   ends when the home app dies.
 - **Sign-in**: the SSH keys, agent and settings of the user, with `BatchMode`. OpenBot asks for no
   password and accepts no host key. The errors say what to do in a terminal.

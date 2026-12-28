@@ -61,11 +61,6 @@ function decodeFiles(files: unknown): Map<string, string> {
 }
 
 export interface SyncResult {
-  readonly sent: number;
-  readonly received: number;
-  readonly removed: number;
-  readonly conflicts: readonly string[];
-  readonly skipped: readonly string[];
   readonly unfinished: number;
   readonly incomplete: number | null;
 }
@@ -151,12 +146,11 @@ export class FolderSync {
     const next = new Map(base);
     for (const [path, hash] of plan.same) next.set(path, hash);
     for (const path of plan.forgotten) next.delete(path);
-    const conflicts: string[] = [];
-    const counts = { sent: 0, received: 0, removed: 0, unfinished: 0, done: 0 };
+    const counts = { sent: 0, received: 0, removed: 0, conflicts: 0, unfinished: 0, done: 0 };
     const taken = new Set([...home.files, ...remote.files].map((file) => file.path));
     const total = plan.steps.length + plan.repositories.reduce((sum, { steps }) => sum + steps.length, 0);
     const run = (step: SyncStep) =>
-      this.#apply(step, runner, next, conflicts, taken, counts, modes).pipe(
+      this.#apply(step, runner, next, taken, counts, modes).pipe(
         Effect.catch((failure) => {
           if (!concernsOneFile(failure.cause)) return Effect.fail(failure);
           counts.unfinished += 1;
@@ -196,17 +190,12 @@ export class FolderSync {
         sent: counts.sent,
         received: counts.received,
         removed: counts.removed,
-        conflicts: conflicts.length,
+        conflicts: counts.conflicts,
         unfinished: counts.unfinished,
       });
     return {
-      sent: counts.sent,
-      received: counts.received,
-      removed: counts.removed,
       unfinished: counts.unfinished,
       incomplete: request.repositories ? plan.incomplete.length : null,
-      conflicts,
-      skipped: [...new Set([...home.skipped, ...remote.skipped])],
     } satisfies SyncResult;
   });
 
@@ -215,9 +204,8 @@ export class FolderSync {
     step: SyncStep,
     runner: FolderSyncRequest["runner"],
     record: Map<string, string>,
-    conflicts: string[],
     taken: Set<string>,
-    counts: { sent: number; received: number; removed: number; unfinished: number },
+    counts: { sent: number; received: number; removed: number; conflicts: number; unfinished: number },
     modes: boolean,
   ) {
     const note = (applied: boolean, path: string, hash: string | null, count: "sent" | "received" | "removed") => {
@@ -249,7 +237,7 @@ export class FolderSync {
           counts.unfinished += 1;
           return;
         }
-        conflicts.push(path);
+        counts.conflicts += 1;
         const sent = yield* copyFileBetween(this.#home, runner.side, step.home, step.home.path, step.runner.hash);
         note(sent, step.home.path, fileVersion(step.home, modes), "sent");
         return;
@@ -265,7 +253,7 @@ export class FolderSync {
             fileVersion(home, modes),
             "sent",
           );
-        if (other?.path.endsWith("/.git/HEAD")) conflicts.push(other.path.slice(0, -"/HEAD".length));
+        if (other?.path.endsWith("/.git/HEAD")) counts.conflicts += 1;
         return;
       }
     }

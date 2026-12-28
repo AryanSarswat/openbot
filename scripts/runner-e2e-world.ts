@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync 
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect } from "effect";
 import { claudeMachineSignIn } from "../src/backend/claude-client";
@@ -75,6 +76,31 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   else if (message.type === "user") void work("session", "", JSON.parse(message.message.content));
 }).on("close", () => process.exit(0));
 `;
+
+export const codexTurn = (thread: string, message: string, steps: DynamicRecord[], id: number) => ({
+  id,
+  method: "turn/start",
+  params: { threadId: thread, clientUserMessageId: message, steps },
+});
+
+export async function startAgent(
+  service: RunnerService,
+  homeRoot: string,
+  provider: "claude" | "codex",
+  agentId: string,
+  session = "",
+) {
+  const workspacePath = join(homeRoot, "Agents", agentId);
+  mkdirSync(workspacePath, { recursive: true });
+  const launch = await run(service.launch(RUNNER_ID, provider, { id: agentId, workspacePath }));
+  const child = launch.launchProcess({
+    command: launch.cli.executable,
+    args: provider === "codex" ? ["app-server"] : ["--session-id", session],
+    cwd: workspacePath,
+    env: {},
+  });
+  return { child, lines: new Lines(child) };
+}
 
 export type RunnerRole = "owner" | "admin";
 
@@ -298,6 +324,8 @@ export async function runnerWorld(
     restartRunner,
     home,
     close,
+    gate: (gateName: string) => join(root, `gate-${gateName}`),
+    openGate: (gateName: string) => writeFileSync(join(root, `gate-${gateName}`), ""),
   };
 }
 

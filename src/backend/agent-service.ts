@@ -2504,6 +2504,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           (agentId) => this.#stopping || this.#runsTurn(agentId) || this.#attention.hasAttentionFor(agentId),
         ),
     });
+    runners?.decideRunsWith((deliveryId) => this.#boot.awaitsRecovery(deliveryId));
     this.#boot = new BootRecovery({
       store,
       mailbox,
@@ -9973,7 +9974,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         cause: new Error(sourceText("error.runner.choicesUnsupported")),
       });
     const threadId = target === "agent" ? null : yield* this.#runnerThread(agentId, taskId);
-    if (this.#runsTurn(agentId) || this.#startsWork(agentId))
+    if (this.#runsTurn(agentId) || this.#startsWork(agentId) || this.#continuesRun(agentId))
       return yield* new AgentLifecycleFailed({
         operation: "choose runner",
         cause: new Error(sourceText("error.runner.chatBusy")),
@@ -9988,6 +9989,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.#mailbox
       .unresolvedDeliveries()
       .some(({ delivery }) => delivery.recipientAgentId === agentId && !this.#boot.awaitsRecovery(delivery.id));
+  }
+
+  #continuesRun(agentId: string): boolean {
+    return (this.#runners?.continuedMessages() ?? []).some((id) => {
+      const delivery = this.#mailbox.getDelivery(id)?.delivery;
+      return delivery?.recipientAgentId === agentId && delivery.status === "queued";
+    });
   }
 
   ensureRunnerProvider(provider: AgentProvider): Effect.Effect<unknown, { readonly cause: unknown }> {
@@ -12030,7 +12038,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const validateRecipient = yield* lifecycleStep("prepare reminder delivery", () =>
       this.#mailbox.prepareDelivery([agentId]),
     );
-    if (!this.#providers.wakesAfterIdleStop(agent.provider))
+    if (!this.#mainOnRunner(agent) && !this.#providers.wakesAfterIdleStop(agent.provider))
       yield* this.#providers.ensureProvider(agent.provider).pipe(toLifecycleFailed("ensure reminder provider"));
     yield* lifecycleStep("validate reminder recipient", validateRecipient);
     const receipt = yield* this.#mailbox

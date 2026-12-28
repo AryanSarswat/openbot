@@ -22,10 +22,14 @@ function rootPattern({ root, platform }: MachineRoot): string {
     .join(platform === "win32" ? SEPARATOR : "/");
 }
 
+export function slashRoot({ root, platform }: MachineRoot): string {
+  return platform === "win32" ? root.replaceAll("\\", "/") : root;
+}
+
 function pathTranslator(from: MachineRoot, to: MachineRoot, aliases: readonly string[]): (text: string) => string {
   const pattern = [rootPattern(from), ...aliases.map(escaped)].join("|");
   const search = new RegExp(`(?:${pattern})${ROOT_END}`, from.platform === "win32" ? "giu" : "gu");
-  const target = to.platform === "win32" ? to.root.replaceAll("\\", "/") : to.root;
+  const target = slashRoot(to);
   const windowsTail = from.platform === "win32";
   return (text) => {
     let result = "";

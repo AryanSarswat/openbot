@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Writable } from "node:stream";
@@ -39,6 +39,8 @@ const logger = createOpenBotLogger("runner-host");
 
 export const LAUNCH_FILE_ARGUMENT = "openbot-runner-file:";
 const SETTINGS_ARGUMENT = "--settings";
+const LAUNCH_FOLDER = ".launch";
+const OWNER_FILE = "owner";
 const UNSEEN_OUTPUT_BYTES = 512 * 1024 * 1024;
 const UNREAD_IDLE_MS = 10 * 60_000;
 const UNREAD_RUN_MS = 24 * 60 * 60_000;
@@ -82,9 +84,13 @@ export class RunnerHost {
   readonly #starts = Semaphore.makeUnsafe(1);
   #disposed = false;
   readonly #unreadCheck: ReturnType<typeof setInterval>;
+  readonly #oldRunsCleared: Promise<void>;
 
   constructor(options: RunnerHostOptions) {
     this.#options = options;
+    this.#oldRunsCleared = clearEndedRuns(options.root).catch((error: unknown) => {
+      logger.warn("The runner could not delete the files of old agent processes.", { error: toLogValue(error) });
+    });
     this.#unreadCheck = setInterval(() => this.#endUnread(Date.now()), UNREAD_CHECK_MS);
     this.#unreadCheck.unref();
   }
@@ -127,7 +133,7 @@ export class RunnerHost {
     homeRun: string,
   ) {
     if (![...this.#processes.values()].some((entry) => entry.homeId === homeId))
-      yield* runnerIO(() => rm(join(this.#root(homeId), ".launch"), { recursive: true, force: true }));
+      yield* runnerIO(() => rm(join(this.#root(homeId), LAUNCH_FOLDER), { recursive: true, force: true }));
     yield* this.#endProcesses((entry) => entry.homeId === homeId && entry.homeRun !== homeRun && !keptForHome(entry));
   });
 
@@ -137,6 +143,7 @@ export class RunnerHost {
 
   readonly #start = Effect.fn("RunnerHost.start")(function* (this: RunnerHost, request: RunnerStartRequest) {
     yield* this.#requireEnabled();
+    yield* Effect.promise(() => this.#oldRunsCleared);
     const known = this.#processes.get(request.processId);
     if (known) {
       if (known.homeId !== request.homeId || known.child.pid === undefined) return yield* gone();
@@ -146,9 +153,10 @@ export class RunnerHost {
     if (!cli) return yield* runnerRefused(sourceText("error.runner.providerMissing"));
     const root = this.#root(request.homeId);
     const cwd = request.cwd === null ? root : join(root, ...request.cwd.split("/"));
-    const files = join(root, ".launch", request.processId);
+    const files = join(root, LAUNCH_FOLDER, request.processId);
     yield* runnerIO(() => mkdir(cwd, { recursive: true, mode: 0o700 }));
     yield* runnerIO(() => mkdir(files, { recursive: true, mode: 0o700 }));
+    yield* runnerIO(() => writeFile(join(files, OWNER_FILE), String(process.pid), { mode: 0o600 }));
     const environment = this.#options.environment?.(request.provider) ?? {};
     for (const file of request.files)
       yield* runnerIO(() => writeFile(join(files, `${file.token}.json`), file.text, { mode: 0o600 }));
@@ -162,7 +170,7 @@ export class RunnerHost {
       Effect.onError(() => runnerIO(() => rm(files, { recursive: true, force: true })).pipe(Effect.ignore)),
     );
     const journal = yield* runnerSync(
-      () => new ProcessJournal(join(root, ".launch", request.processId, "journal"), request.provider),
+      () => new ProcessJournal(join(root, LAUNCH_FOLDER, request.processId, "journal"), request.provider),
     );
     const child = yield* runnerSync(() =>
       startProcess(cli, args, cwd, {
@@ -298,6 +306,10 @@ export class RunnerHost {
     clearInterval(this.#unreadCheck);
     this.#disposed = true;
     yield* this.#endProcesses(() => true);
+    for (const entry of this.#processes.values()) {
+      entry.journal.close();
+      yield* runnerIO(() => rm(entry.files, { recursive: true, force: true })).pipe(Effect.ignore);
+    }
   }).bind(this);
 
   #root(homeId: string): string {
@@ -395,6 +407,30 @@ export class RunnerHost {
       logger.warn("Ended a provider process that its home computer no longer reads.");
       Effect.runFork(endProcessTree(entry.child).pipe(Effect.ignore));
     }
+  }
+}
+
+async function namesIn(folder: string): Promise<string[]> {
+  return readdir(folder).catch(() => []);
+}
+
+async function clearEndedRuns(root: string): Promise<void> {
+  for (const homeId of await namesIn(root)) {
+    const folder = join(root, homeId, LAUNCH_FOLDER);
+    for (const name of await namesIn(folder)) {
+      const owner = Number(await readFile(join(folder, name, OWNER_FILE), "utf8").catch(() => ""));
+      if (owner === process.pid || !isAlive(owner)) await rm(join(folder, name), { recursive: true, force: true });
+    }
+  }
+}
+
+function isAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "EPERM";
   }
 }
 

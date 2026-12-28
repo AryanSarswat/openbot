@@ -4,18 +4,30 @@ import { createServer } from "node:http";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { ServerSummary } from "@openbot/contracts/ipc";
-import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { RUNNER_ROUTES } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect, Result } from "effect";
 import { RunnerFailure } from "../src/backend/runners/runner-failure";
 import { RunnerService } from "../src/backend/runners/runner-service";
 import { RemoteWorkflowError } from "../src/main/remote-service-effects";
-import { RunnerDoor } from "../src/main/runner-door";
+import { doorRequestProof, RunnerDoor, runnerDoorKey } from "../src/main/runner-door";
 import { runnerComputers, runnerSshServers } from "../src/main/runner-services";
 import { RunnerSsh } from "../src/main/runner-ssh/runner-ssh";
 import { parseSshAddress, type SshLaunch, sshAddress } from "../src/main/runner-ssh/ssh-command";
 import { freePort } from "./free-port";
-import { check, Lines, newLink, RUNNER_ID, report, run, runnerWorld, setLink, until, wait } from "./runner-e2e-world";
+import {
+  check,
+  codexTurn,
+  newLink,
+  RUNNER_ID,
+  report,
+  run,
+  runnerWorld,
+  setLink,
+  startAgent,
+  until,
+  wait,
+} from "./runner-e2e-world";
 
 const SSHD = "/usr/sbin/sshd";
 const CLAIM = "claim-0123456789abcdef";
@@ -113,7 +125,8 @@ async function newWorld(name: string) {
   await run(world.runnerStore.setEnabled(true));
   const link = newLink();
   const { store, computers } = await world.home(link);
-  const state = { registered: true, foreign: false, doorsOpened: 0, claims: 0 };
+  const tokens: string[] = [];
+  const state = { registered: true, foreign: false, doorsOpened: 0, claims: 0, tokens };
   const summary: ServerSummary = {
     id: RUNNER_ID,
     name: "Office VPS",
@@ -144,7 +157,16 @@ async function newWorld(name: string) {
           Effect.mapError(({ cause }) => new RemoteWorkflowError({ cause })),
         );
       return computers
-        .request(serverId, path, init?.body, decoder, init?.timeoutMs)
+        .request(
+          serverId,
+          path,
+          init?.body,
+          (value) => {
+            if (isDynamicRecord(value) && isString(value.token)) tokens.push(value.token);
+            return decoder(value);
+          },
+          init?.timeoutMs,
+        )
         .pipe(Effect.mapError(({ cause }) => new RemoteWorkflowError({ cause })));
     },
   });
@@ -190,20 +212,9 @@ async function newWorld(name: string) {
     homeName: () => "MacBook",
   });
   const start = async () => {
-    const workspacePath = join(world.homeRoot, "Agents", "agent-ada");
-    mkdirSync(workspacePath, { recursive: true });
-    const launched = await run(service.launch(RUNNER_ID, "codex", { id: "agent-ada", workspacePath }));
-    const child = launched.launchProcess({
-      command: launched.cli.executable,
-      args: ["app-server"],
-      cwd: workspacePath,
-      env: {},
-    });
-    const lines = new Lines(child);
+    const { child, lines } = await startAgent(service, world.homeRoot, "codex", "agent-ada");
     const turn = (message: string, steps: DynamicRecord[]) =>
-      child.stdin.write(
-        `${JSON.stringify({ id: 1, method: "turn/start", params: { threadId: "T", clientUserMessageId: message, steps } })}\n`,
-      );
+      child.stdin.write(`${JSON.stringify(codexTurn("T", message, steps, 1))}\n`);
     return { child, lines, turn };
   };
   return {
@@ -215,8 +226,6 @@ async function newWorld(name: string) {
     service,
     newRoutes,
     start,
-    gate: (gateName: string) => join(world.root, `gate-${gateName}`),
-    openGate: (gateName: string) => writeFileSync(join(world.root, `gate-${gateName}`), ""),
     end: async () => {
       await run(ssh.dispose());
       sshd.stop();
@@ -353,6 +362,9 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
   await moved.restore();
   check("a runner whose port is taken uses another port", runnerStore.doorPort !== port);
   const opened = state.doorsOpened;
+  service.runnerChanged(RUNNER_ID);
+  await run(service.states());
+  check("an open connection reaches the other program", heard.length > 0, heard);
   ssh.wake();
   check("home sees that another program answers", await until(() => heard.length > 0));
   const renewed = await until(async () => {
@@ -361,10 +373,26 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
     return state.doorsOpened > opened;
   }, 15_000);
   check("home asks for a new door", renewed);
+  const tokens = state.tokens;
   check(
     "home sends its token to no other program",
-    heard.every((line) => line === "GET "),
+    tokens.length > 0 && heard.every((line) => !tokens.some((sent) => line.includes(sent))),
     heard,
+  );
+  const captured = heard.flatMap((line) => (line.startsWith("POST ") ? [line.slice(5)] : []));
+  const replayed = await Promise.all(
+    captured.map((authorization) =>
+      fetch(`http://127.0.0.1:${runnerStore.doorPort}${RUNNER_ROUTES.open}`, {
+        method: "POST",
+        headers: { authorization, "x-openbot-home": service.store.homeId },
+        body: JSON.stringify({ homeId: service.store.homeId, homeRun: "other" }),
+      }).then(({ status }) => status),
+    ),
+  );
+  check(
+    "a request that another program heard opens nothing",
+    replayed.every((status) => status === 401),
+    replayed,
   );
   other.close();
   moved.close();
@@ -372,13 +400,18 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
   let owner = "owner";
   const sold = new RunnerDoor({ host, store: runnerStore, ownerId: () => owner });
   const { port: soldPort, token } = await sold.open("home-1");
-  const hello = () =>
-    fetch(`http://127.0.0.1:${soldPort}/hello?home=home-1&nonce=${"a".repeat(32)}`).then(({ status }) => status);
-  check("a home with a door is known", (await hello()) === 200 && token.length === 64);
+  const sayHello = () => fetch(`http://127.0.0.1:${soldPort}/hello?home=home-1&nonce=${"a".repeat(32)}`);
+  const hello = () => sayHello().then(({ status }) => status);
+  const greeting = await sayHello();
+  const { challenge } = await greeting.json();
+  check("a home with a door is known", greeting.status === 200 && token.length === 64);
   const asks = (path: string, homeId: string, sent = token) =>
     fetch(`http://127.0.0.1:${soldPort}${path}`, {
       method: "POST",
-      headers: { authorization: `Bearer ${sent}`, "x-openbot-home": "home-1" },
+      headers: {
+        authorization: doorRequestProof(runnerDoorKey(sent), { port: soldPort, challenge }, path),
+        "x-openbot-home": "home-1",
+      },
       body: JSON.stringify({ homeId, folder: "Shared", after: null }),
     }).then(({ status }) => status);
   check("the token opens the files of its home", (await asks(RUNNER_ROUTES.listFiles, "home-1")) === 200);

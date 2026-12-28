@@ -8,7 +8,7 @@ import type { RunnerService } from "../src/backend/runners/runner-service";
 import type { RunnerStore } from "../src/backend/runners/runner-store";
 import {
   check,
-  Lines,
+  type Lines,
   type Link,
   newLink,
   RUNNER_ID,
@@ -16,6 +16,8 @@ import {
   run,
   runnerWorld,
   setLink,
+  startAgent,
+  codexTurn as turnStart,
   until,
   wait,
 } from "./runner-e2e-world";
@@ -41,26 +43,14 @@ class Home {
   }
 
   async start(provider: Provider, agentId: string, session: string): Promise<Started> {
-    const workspacePath = join(this.homeRoot, "Agents", agentId);
-    mkdirSync(workspacePath, { recursive: true });
     await run(this.store.rememberSession(session, RUNNER_ID));
-    const launch = await run(this.service.launch(RUNNER_ID, provider, { id: agentId, workspacePath }));
-    const child = launch.launchProcess({
-      command: launch.cli.executable,
-      args: provider === "codex" ? ["app-server"] : ["--session-id", session],
-      cwd: workspacePath,
-      env: {},
-    });
-    return { child, lines: new Lines(child) };
+    return startAgent(this.service, this.homeRoot, provider, agentId, session);
   }
 }
 
 const send = ({ child }: Started, message: DynamicRecord) => child.stdin.write(`${JSON.stringify(message)}\n`);
-const codexTurn = (thread: string, message: string, steps: DynamicRecord[], id = 7) => ({
-  id,
-  method: "turn/start",
-  params: { threadId: thread, clientUserMessageId: message, steps },
-});
+const codexTurn = (thread: string, message: string, steps: DynamicRecord[], id = 7) =>
+  turnStart(thread, message, steps, id);
 const claudeTurn = (session: string, message: string, steps: DynamicRecord[]) => ({
   type: "user",
   uuid: message,
@@ -74,7 +64,7 @@ const claudeInitialize = (id: string) => ({
 });
 async function newWorld(name: string) {
   const world = await runnerWorld(name, { enabled: () => true, role: () => "owner" });
-  const { homeRoot, runnerRoot, root } = world;
+  const { homeRoot, runnerRoot } = world;
   const inputs = (agentId: string): string[] =>
     readdirSync(runnerRoot)
       .map((homeId) => join(runnerRoot, homeId, "Agents", agentId, "inputs.log"))
@@ -82,8 +72,6 @@ async function newWorld(name: string) {
       .flatMap((path) => readFileSync(path, "utf8").trim().split("\n"));
   return {
     ...world,
-    gate: (gateName: string) => join(root, `gate-${gateName}`),
-    openGate: (gateName: string) => writeFileSync(join(root, `gate-${gateName}`), ""),
     prompts: (agentId: string) =>
       inputs(agentId).filter((line) => line.includes('"turn/start"') || line.startsWith('{"type":"user"')).length,
     open: async () => {
@@ -553,6 +541,58 @@ async function claimStops({ open, gate, openGate, prompts, currentHost }: World)
   check("the next start continues it", prompts("agent-claim-stop") === 1);
 }
 
+async function undecidedRun({ open, gate, openGate, prompts }: World): Promise<void> {
+  const before = await open();
+  const steps = [{ say: "first chat" }, { gate: gate("undecided") }, { say: "first end" }];
+  const old = await before.start("codex", "agent-undecided", "thread-one");
+  send(old, codexTurn("thread-one", "m-one", steps, 1));
+  await old.lines.until("first chat");
+  before.crash();
+  const home = await open();
+  const undecided = new Set(["m-one"]);
+  home.service.decideRunsWith((message) => undecided.has(message));
+  const next = await home.start("codex", "agent-undecided", "thread-two");
+  send(next, codexTurn("thread-two", "m-two", [{ say: "second chat" }], 2));
+  await next.lines.until("second chat");
+  await next.lines.until("turn/completed");
+  check(
+    "a new chat leaves the run of a chat that is not decided yet",
+    (await outlook(home, "thread-one", "m-one")) === "continues",
+  );
+  undecided.clear();
+  home.service.continueRun(["m-one"]);
+  send(next, codexTurn("thread-one", "m-one", steps, 3));
+  openGate("undecided");
+  await next.lines.until("first end");
+  await next.lines.until("turn/completed");
+  check("that chat continues in the same process", prompts("agent-undecided") === 2);
+}
+
+async function oldFiles({ open, gate, runnerRoot, restartRunner }: World): Promise<void> {
+  const home = await open();
+  const started = await home.start("codex", "agent-files", "thread-files");
+  send(started, codexTurn("thread-files", "m-files", [{ say: "alive" }, { gate: gate("never") }]));
+  await started.lines.until("alive");
+  const launches = join(runnerRoot, home.store.homeId, ".launch");
+  const during = readdirSync(launches).length;
+  home.crash();
+  for (const [name, owner] of [
+    ["of-crashed-app", "999999999"],
+    ["of-running-app", String(process.ppid)],
+  ] as const) {
+    mkdirSync(join(launches, name, "journal"), { recursive: true });
+    writeFileSync(join(launches, name, "journal", "1.log"), "messages");
+    writeFileSync(join(launches, name, "owner"), owner);
+  }
+  await restartRunner();
+  const kept = () => readdirSync(launches).join();
+  check(
+    "a runner that starts deletes the output of processes that ended with it",
+    during === 1 && (await until(() => kept() === "of-running-app")),
+    kept(),
+  );
+}
+
 async function claimAnswerLost({ open, gate, openGate, prompts }: World): Promise<void> {
   const before = await open();
   const steps = [{ say: "alive" }, { gate: gate("claim-lost") }, { say: "end" }];
@@ -751,6 +791,8 @@ async function claudeChats({ open, gate, openGate, homeRoot, runnerRoot }: World
 const scenarios = {
   lateStartAnswer,
   claimStops,
+  undecidedRun,
+  oldFiles,
   claimAnswerLost,
   claudeSteers,
   refusedTurn,

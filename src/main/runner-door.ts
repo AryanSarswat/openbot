@@ -26,8 +26,22 @@ function newToken(): string {
   return randomBytes(32).toString("hex");
 }
 
-export function runnerDoorProof(key: string, port: number, nonce: string): string {
-  return createHmac("sha256", key).update(`${port}\n${nonce}`).digest("hex");
+export interface DoorPlace {
+  readonly port: number;
+  readonly challenge: string;
+}
+
+export function doorHelloProof(key: string, { port, challenge }: DoorPlace, nonce: string): string {
+  return createHmac("sha256", key).update(`hello\n${port}\n${challenge}\n${nonce}`).digest("hex");
+}
+
+export function doorRequestProof(key: string, { port, challenge }: DoorPlace, path: string): string {
+  return createHmac("sha256", key).update(`request\n${port}\n${challenge}\n${path}`).digest("hex");
+}
+
+function sameText(left: string, right: string): boolean {
+  const [one, two] = [Buffer.from(left), Buffer.from(right)];
+  return one.length === two.length && timingSafeEqual(one, two);
 }
 
 interface RunnerDoorOptions {
@@ -40,6 +54,7 @@ export class RunnerDoor implements RunnerDoors {
   readonly #options: RunnerDoorOptions;
   #server: Server | null = null;
   #port: Promise<number> | null = null;
+  #challenge = "";
   readonly #trials = new Map<string, { readonly key: string; readonly timer: ReturnType<typeof setTimeout> }>();
   #stopWatching: (() => void) | null = null;
 
@@ -115,8 +130,13 @@ export class RunnerDoor implements RunnerDoors {
       store.doorPort ?? undefined,
     );
     this.#server = server;
+    this.#challenge = newToken();
     await runCauseEffect(store.setDoorPort(port));
     return port;
+  }
+
+  async #place(): Promise<DoorPlace> {
+    return { port: await this.#listen(), challenge: this.#challenge };
   }
 
   #keyOf(homeId: string | null): string | null {
@@ -140,16 +160,16 @@ export class RunnerDoor implements RunnerDoors {
         const keys = [this.#keyOf(homeId), this.#trials.get(homeId ?? "")?.key].filter(isString);
         const nonce = url.searchParams.get("nonce") ?? "";
         if (keys.length === 0 || !NONCE.test(nonce)) throw new HttpError(401, sourceText("error.runner.ownerOnly"));
-        const port = await this.#listen();
-        json(200, { proofs: keys.map((key) => runnerDoorProof(key, port, nonce)) });
+        const place = await this.#place();
+        json(200, { challenge: place.challenge, proofs: keys.map((key) => doorHelloProof(key, place, nonce)) });
         return;
       }
       const header = request.headers[RUNNER_HOME_HEADER];
       const homeId = typeof header === "string" ? header : null;
       const key = this.#keyOf(homeId);
-      const token = request.headers.authorization?.replace(/^Bearer /u, "") ?? "";
-      if (homeId === null || key === null || !timingSafeEqual(Buffer.from(key), Buffer.from(runnerDoorKey(token))))
-        throw new HttpError(401, sourceText("error.runner.ownerOnly"));
+      const proof = request.headers.authorization ?? "";
+      const signed = key !== null && sameText(proof, doorRequestProof(key, await this.#place(), url.pathname));
+      if (homeId === null || !signed) throw new HttpError(401, sourceText("error.runner.ownerOnly"));
       const outcome = await routeRunner(
         {
           request,

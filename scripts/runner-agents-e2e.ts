@@ -291,6 +291,17 @@ async function homeRestart(): Promise<void> {
   await first.close();
   setLink(first.link, false);
   const second = await world.openHome(1);
+  const moved = await runCauseEffect(
+    second.agents.chooseRunner({ agentId: agent.id, taskId: null, target: "chat", runnerId: null }),
+  ).then(
+    () => "",
+    (error: unknown) => String(error),
+  );
+  check(
+    "the computer does not change while a run continues after a restart",
+    moved.includes(sourceText("error.runner.chatBusy")),
+    moved,
+  );
   world.release("held-main");
   await chatSays(second.agents, agent.id, "Result of held-main");
   world.release("held-side");

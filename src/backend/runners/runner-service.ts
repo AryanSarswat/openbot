@@ -21,7 +21,7 @@ import { clearOldRecovery, FolderSync, type SyncProgress, type SyncResult } from
 import { runKeyOf } from "./run-protocol";
 import { type RunnerFailure, RunnerRefused, runnerFailed, runnerIO } from "./runner-failure";
 import { RemoteFolder, type RunnerLink, type RunnerRequests, runnerProcessLaunch, stopRun } from "./runner-link";
-import { RunnerPaths } from "./runner-paths";
+import { RunnerPaths, slashRoot } from "./runner-paths";
 import { runnerPlatform } from "./runner-process-host";
 import type { RunnerStore } from "./runner-store";
 import { SyncFolder } from "./sync-folder";
@@ -112,6 +112,8 @@ export class RunnerService {
   readonly #listeners = new Set<() => void>();
   readonly #waitingRuns = new Map<string, WaitingRun>();
   readonly #claiming = new Set<string>();
+  readonly #claimedRuns = new Map<string, WaitingRun>();
+  #awaitsDecision: (message: string) => boolean = () => false;
   readonly #continued = new Map<string, ReadonlySet<string>>();
   readonly #continuedSessions = new Map<string, readonly string[]>();
   readonly #lostLinks = new Map<string, number>();
@@ -220,12 +222,15 @@ export class RunnerService {
     const launch = (options: ProcessLaunchOptions) => {
       const key = runKeyOf(provider, agent.id, options.args);
       const sameKey = [...this.#waitingRuns.values()].filter((run) => run.runnerId === runnerId && run.key === key);
-      const attachTo = sameKey.find((run) => run.messages.some((message) => this.#continued.has(message))) ?? null;
+      const attachTo =
+        sameKey.find((run) => run.messages.some((message) => this.#continued.has(message))) ??
+        sameKey.find((run) => run.messages.some(this.#awaitsDecision)) ??
+        null;
       for (const run of sameKey) if (run !== attachTo) this.#take(run);
       if (attachTo) this.#claiming.add(attachTo.processId);
       const files = new TurnFiles({
         provider,
-        root: this.#openbotRoot,
+        root: slashRoot({ root: this.#openbotRoot, platform: runnerPlatform() }),
         turns: this.#turnsOn(runnerId),
         agentId: agent.id,
         sync: (repositories) => this.#syncTurn(agent, runnerId, repositories),
@@ -248,9 +253,13 @@ export class RunnerService {
           if (!attachTo) return;
           this.#claiming.delete(attachTo.processId);
           this.#take(attachTo);
+          this.#claimedRuns.set(attachTo.processId, attachTo);
         },
         joined: (line) => files.joined(line),
-        ended: () => files.stop(),
+        ended: () => {
+          files.stop();
+          if (attachTo) this.#claimedRuns.delete(attachTo.processId);
+        },
       })(options);
     };
     return {
@@ -272,7 +281,13 @@ export class RunnerService {
   #turnsOn(runnerId: string): OpenTurns {
     const turns =
       this.#openTurns.get(runnerId) ??
-      new OpenTurns(() => [...this.#waitingRuns.values()].some((run) => run.runnerId === runnerId));
+      new OpenTurns(
+        () =>
+          [...this.#waitingRuns.values()].some((run) => run.runnerId === runnerId) ||
+          [...this.#claimedRuns.values()].some(
+            (run) => run.runnerId === runnerId && run.messages.some(this.#awaitsDecision),
+          ),
+      );
     this.#openTurns.set(runnerId, turns);
     return turns;
   }
@@ -303,7 +318,7 @@ export class RunnerService {
     const opened = yield* Effect.result(this.#openRunner(runnerId, true));
     if (Result.isFailure(opened))
       return opened.failure.cause instanceof RunnerRefused ? ("ended" as const) : ("waits" as const);
-    const run = [...this.#waitingRuns.values()].find(
+    const run = [...this.#waitingRuns.values(), ...this.#claimedRuns.values()].find(
       (candidate) =>
         candidate.runnerId === runnerId && candidate.messages.some((message) => messages.includes(message)),
     );
@@ -324,9 +339,18 @@ export class RunnerService {
   }
 
   continueRun(messages: readonly string[], steered: ReadonlySet<string> = new Set()): void {
-    const arrived = new Set([...this.#waitingRuns.values()].flatMap((run) => run.messages));
+    const runs = [...this.#waitingRuns.values(), ...this.#claimedRuns.values()];
+    const arrived = new Set(runs.flatMap((run) => run.messages));
     const batch = new Set(messages.filter((message) => !steered.has(message) || arrived.has(message)));
     for (const message of batch) this.#continued.set(message, batch);
+  }
+
+  continuedMessages(): readonly string[] {
+    return [...this.#continued.keys()];
+  }
+
+  decideRunsWith(awaitsDecision: (message: string) => boolean): void {
+    this.#awaitsDecision = awaitsDecision;
   }
 
   continuedBatch(message: string): ReadonlySet<string> | null {

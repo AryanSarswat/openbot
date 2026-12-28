@@ -1645,8 +1645,9 @@ export class ThreadLifecycle {
         ).pipe(toThreadOperationFailed)),
         ...Object.fromEntries(
           Object.entries({
-            ...client.commandProxyVariables?.(own.read),
-            ...this.#codexCommandCertificates(),
+            ...(client.onRunner
+              ? {}
+              : { ...client.commandProxyVariables?.(own.read), ...this.#codexCommandCertificates() }),
             ...environment,
           }).map(([name, value]) => [`shell_environment_policy.set.${name}`, value]),
         ),

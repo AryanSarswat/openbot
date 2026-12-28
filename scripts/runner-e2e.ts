@@ -21,7 +21,7 @@ import { FolderSync } from "../src/backend/runners/folder-sync";
 import { runnerVariables } from "../src/backend/runners/runner-environment";
 import { RunnerFailure, RunnerRefused } from "../src/backend/runners/runner-failure";
 import { RemoteFolder } from "../src/backend/runners/runner-link";
-import { RunnerPaths } from "../src/backend/runners/runner-paths";
+import { RunnerPaths, slashRoot } from "../src/backend/runners/runner-paths";
 import { SyncFolder } from "../src/backend/runners/sync-folder";
 import { NO_REPOSITORIES } from "../src/backend/runners/turn-files";
 import {
@@ -558,6 +558,18 @@ check(
   arrivedFile,
 );
 
+await sync();
+write(workspace, "repo/.git/index", "refreshed by git status");
+write(remoteWorkspace, "repo/.git/objects/runner-commit", "commit");
+write(remoteWorkspace, "repo/.git/HEAD", "ref: runner-commit");
+await sync();
+check(
+  "a refreshed index at home does not discard a commit of the runner",
+  read(workspace, "repo/.git/HEAD") === "ref: runner-commit" &&
+    read(remoteWorkspace, "repo/.git/objects/runner-commit") === "commit",
+  [read(workspace, "repo/.git/HEAD"), read(remoteWorkspace, "repo/.git/HEAD")],
+);
+
 rmSync(join(remoteWorkspace, "repo"), { recursive: true });
 write(workspace, "repo/.git/objects/home-commit", "commit");
 write(workspace, "repo/.git/HEAD", "ref: home");
@@ -671,6 +683,14 @@ check(
   JSON.parse(sent).cwd === "C:/Users/ada/OpenBot/Runner/h1/Agents/a" &&
     JSON.parse(sent).other === "/Users/ada/OpenBot2/x",
   sent,
+);
+const windowsHomeRoot = { root: "C:\\Users\\ada\\OpenBot", platform: "win32" } as const;
+const toWindows = new RunnerPaths(windowsHomeRoot, { root: "/srv/OpenBot/Runner/h1", platform: "linux" });
+const toolCall = toWindows.lineToHome(JSON.stringify({ sourcePath: "/srv/OpenBot/Runner/h1/Agents/a/site" }));
+check(
+  "a tool call shows the Windows home folder with slashes",
+  toolCall.includes(slashRoot(windowsHomeRoot)),
+  toolCall,
 );
 const twice = windows.toHome("[C:\\Users\\ada\\OpenBot\\Runner\\h1\\x.md](C:\\Users\\ada\\OpenBot\\Runner\\h1\\x.md)");
 check(

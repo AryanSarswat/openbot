@@ -60,6 +60,10 @@ function repositoryOf(path: string): string | null {
   return index === -1 ? null : parts.slice(0, index + 1).join("/");
 }
 
+function isGitIndex(path: string): boolean {
+  return path.endsWith("/index") && !/\/(?:refs|logs)\//u.test(path);
+}
+
 function skippedTest(skipped: readonly string[]): (path: string) => boolean {
   const places = new Set(skipped);
   return (path) => {
@@ -170,7 +174,8 @@ export function planSync(input: SyncPlanInput): SyncPlan {
   function repositoryDirection(paths: readonly string[], different: readonly string[]): RepositoryDirection {
     const runnerChanged = changed(runner, different);
     const atHome = paths.some((path) => home.has(path));
-    if (runnerChanged && changed(home, different) && atHome) return "keep-home";
+    const work = different.filter((path) => !isGitIndex(path));
+    if (runnerChanged && changed(home, work) && atHome) return "keep-home";
     return runnerChanged ? "to-home" : "to-runner";
   }
 
