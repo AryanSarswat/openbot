@@ -74,6 +74,7 @@ import {
 } from "../mailbox-store";
 import type { McpCallOrigin } from "../mcp-approval-relay";
 import type { ModelTextMask } from "../mcp-redaction";
+import { isQuietLine } from "../messaging/messaging-prompt";
 import { perfCount } from "../perf-probe-hooks";
 import {
   type AppServerNotification,
@@ -198,6 +199,7 @@ import {
   isNoResponseRequestedAnswer,
   isNoUpdateAnswer,
   isNoUpdateToolCall,
+  isRoutineNoUpdateLookalike,
   keptQuietAnswer,
   mayBecomeNoResponseRequestedAnswer,
   mayBecomeNoUpdateAnswer,
@@ -8105,7 +8107,8 @@ export class TurnLifecycle {
     else this.#failedAttempts.delete(item.id);
     const replacedAnswerIds = getArray(item, "replacedAnswerIds").filter(isString);
     if (replacedAnswerIds.length > 0) this.#retriedAnswers.set(turnId, new Set(replacedAnswerIds));
-    const keepsBlockedAnswer = held && running?.stopHookBlocked === true;
+    const keepsBlockedAnswer =
+      running?.stopHookBlocked === true && (held || this.#noUpdateTurns.has(turnId) || isHiddenRunAnswer(message.text));
     if (completed && isReplyAnswer(message) && !keepsBlockedAnswer)
       this.#dropRetriedAnswers(agentId, snapshot, turnId, item.id);
     if (held) return;
@@ -8851,6 +8854,10 @@ function routineRunTurn(deliveries: readonly DeliveryContext[]): boolean {
 
 function selfStartedTurn(running: RunningTurn | undefined, deliveries: readonly DeliveryContext[]): boolean {
   return running?.unprompted === true && deliveries.length === 0;
+}
+
+function isHiddenRunAnswer(text: string): boolean {
+  return isEmptyRunAnswer(text) || isRoutineNoUpdateLookalike(text) || isQuietLine(text);
 }
 
 function hasNoWords(text: string): boolean {

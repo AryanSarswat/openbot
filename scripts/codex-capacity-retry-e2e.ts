@@ -608,32 +608,38 @@ try {
     {
       name: "blocked, new answer",
       stopHook: { status: "blocked", newAnswer: "Done." },
-      routine: false,
+      run: null,
       answers: ["Done."],
     },
     {
       name: "blocked, no new answer",
       stopHook: { status: "blocked", newAnswer: null },
-      routine: false,
+      run: null,
       answers: ["Draft."],
     },
     {
       name: "allowed, new answer",
       stopHook: { status: "completed", newAnswer: "Done." },
-      routine: false,
+      run: null,
       answers: ["Draft.", "Done."],
     },
     {
       name: "blocked routine report, then only the no-update marker",
       stopHook: { status: "blocked", newAnswer: ROUTINE_NO_UPDATE_MARKER },
-      routine: true,
+      run: "scheduled",
+      answers: ["Draft."],
+    },
+    {
+      name: "blocked report of a Test run, then only the no-update marker",
+      stopHook: { status: "blocked", newAnswer: ROUTINE_NO_UPDATE_MARKER },
+      run: "test",
       answers: ["Draft."],
     },
   ];
   for (const [index, entry] of stopHooks.entries()) {
     const setStopHook = (stopHook: typeof entry.stopHook | null) =>
       writeFile(controlPath, JSON.stringify({ retries: [], release: true, stopHook }));
-    await setStopHook(entry.routine ? null : entry.stopHook);
+    await setStopHook(entry.run ? null : entry.stopHook);
     const agent = await runCauseEffect(
       agents.createAgent({
         name: `Stop hook ${index + 1}`,
@@ -647,22 +653,26 @@ try {
       "the hook turn to end",
       () => agents.listQueue(agent.id).deliveries.find((item) => item.status === "completed")?.turnId,
     );
-    if (entry.routine) {
+    if (entry.run) {
       await setStopHook(entry.stopHook);
       const routine = agents.createRoutine({
         agentId: agent.id,
         name: "Report",
         instruction: "Report the state.",
-        active: true,
+        active: entry.run === "scheduled",
         timezone: "UTC",
         schedule: { kind: "daily", time: "09:00" },
         runIn: "chat",
         missedPolicy: "run-once",
       });
-      database.connection
-        .prepare("UPDATE projection_routine_triggers SET next_run_at = ? WHERE routine_id = ?")
-        .run(new Date(Date.now() - 1_000).toISOString(), routine.id);
-      agents.armRoutines();
+      if (entry.run === "test") {
+        await runCauseEffect(agents.testRoutine({ agentId: agent.id, routineId: routine.id }));
+      } else {
+        database.connection
+          .prepare("UPDATE projection_routine_triggers SET next_run_at = ? WHERE routine_id = ?")
+          .run(new Date(Date.now() - 1_000).toISOString(), routine.id);
+        agents.armRoutines();
+      }
       const run = await waitFor("the routine run to end", () =>
         agents
           .listRoutineRuns({ agentId: agent.id, routineId: routine.id })
@@ -674,7 +684,7 @@ try {
       .prepare("SELECT thread_id FROM projection_thread_messages WHERE turn_id = ?")
       .get(turnId);
     const saved = database.readConversation(agent.id, getString(thread, "thread_id"));
-    const chats = entry.routine ? [saved] : [saved, await runCauseEffect(agents.readConversation(agent.id))];
+    const chats = entry.run ? [saved] : [saved, await runCauseEffect(agents.readConversation(agent.id))];
     const result: StopHookReport = {
       name: entry.name,
       answers: chats.map(({ messages }) =>
