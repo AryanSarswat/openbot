@@ -97,7 +97,9 @@ export function needsSystemPointer(action: AssistantAction): boolean {
 const logger = createOpenBotLogger("screen-assistant");
 const opposite = { up: "down", down: "up", left: "right", right: "left" } as const;
 const sensitiveApp =
-  /(?:securityagent|terminal|iterm|powershell|^pwsh|command prompt|^cmd(?:\.exe)?$|script editor|automator|keychain access|passwords|1password|bitwarden|authenticator|lastpass|dashlane|keepass|proton pass|nordpass|enpass|console|konsole|warp|wezterm|tabby|alacritty|kitty|ghostty|hyper|system settings|system preferences|systemsettings|^settings$|^(?:control|mmc)(?:\.exe)?$|credentialuibroker|^consent(?:\.exe)?$|activity monitor|disk utility|task manager|taskmgr|regedit|registry editor|systemeinstellungen|ustawienia systemowe|réglages système|ajustes del sistema|ajustes do sistema|definições do sistema|impostazioni di sistema|systeeminstellingen|sistem ayarları|pengaturan sistem|системные настройки|إعدادات النظام|הגדרות המערכת|システム設定|시스템 설정|系统设置|系統設定|การตั้งค่าระบบ)/iu;
+  /(?:securityagent|terminal|iterm|powershell|^pwsh|command prompt|^cmd(?:\.exe)?$|script editor|automator|keychain access|passwords|1password|bitwarden|authenticator|lastpass|dashlane|keepass|proton pass|nordpass|enpass|console|konsole|warp|wezterm|tabby|alacritty|kitty|ghostty|hyper|system settings|system preferences|systemsettings|^(?:control|mmc)(?:\.exe)?$|credentialuibroker|^consent(?:\.exe)?$|activity monitor|disk utility|task manager|taskmgr|regedit|registry editor|systemeinstellungen|ustawienia systemowe|réglages système|ajustes del sistema|ajustes do sistema|definições do sistema|impostazioni di sistema|systeeminstellingen|sistem ayarları|pengaturan sistem|системные настройки|إعدادات النظام|הגדרות המערכת|システム設定|시스템 설정|系统设置|系統設定|การตั้งค่าระบบ)/iu;
+const settingsApp =
+  /^(?:settings|einstellungen|ustawienia|paramètres|configuración|configurações|definições|impostazioni|instellingen|ayarlar|setelan|pengaturan|параметры|الإعدادات|הגדרות|設定|설정|设置|การตั้งค่า)$/iu;
 const browserApp =
   /^(?:safari|safari technology preview|google chrome(?: (?:beta|dev|canary|for testing))?|chrome|chromium|arc|dia|comet|zen|zen browser|firefox|mozilla firefox|brave|brave browser|microsoft edge(?: (?:beta|dev|canary))?|msedge|opera|vivaldi|orion|browser)$/iu;
 const appAliases = new Map([
@@ -119,6 +121,7 @@ const appAliases = new Map([
   ["ms-teams", "microsoft teams"],
   ["zoom", "zoom.us"],
 ]);
+const isSensitiveApp = (name: string) => sensitiveApp.test(name) || settingsApp.test(name);
 const systemDialogApp = "UserNotificationCenter";
 const WINDOW_RETURN_MS = 3_000;
 const WINDOW_RETURN_POLL_MS = 100;
@@ -147,7 +150,7 @@ function staleElement({ message }: { message: string }) {
 }
 
 function isPrivateWindow({ appName }: AssistantTarget): boolean {
-  return appName === "SecurityAgent" || sensitiveApp.test(appName);
+  return appName === "SecurityAgent" || isSensitiveApp(appName);
 }
 
 export class DriverRefusal extends Error {}
@@ -186,6 +189,11 @@ export function sameAssistantWindow(a: AssistantTarget, b: AssistantTarget): boo
 
 export function retitledWindow(a: AssistantTarget, b: AssistantTarget): boolean {
   return a.pid === b.pid && a.windowId === b.windowId && a.appName === b.appName && sameRectangle(a.bounds, b.bounds);
+}
+
+function shownAppName({ appName, title }: DriverWindow): string {
+  if (!/^applicationframehost(?:\.exe)?$/iu.test(appName)) return appName;
+  return title.split(" - ").at(-1)?.trim() || appName;
 }
 
 function productName(name: string): string {
@@ -307,12 +315,12 @@ export class ScreenAssistantDesktop {
                 window.bounds.height > 32,
             )
             .sort((a, b) => b.zIndex - a.zIndex)
-            .map(({ pid, windowId, appName, bounds, title }, index) => ({
-              pid,
-              windowId,
-              appName,
-              title,
-              bounds: toDesktop(bounds),
+            .map((window, index) => ({
+              pid: window.pid,
+              windowId: window.windowId,
+              appName: shownAppName(window),
+              title: window.title,
+              bounds: toDesktop(window.bounds),
               topmost: index === 0,
             }));
           const front = visible.findIndex((window) => this.#onDisplay(window));
@@ -404,7 +412,7 @@ export class ScreenAssistantDesktop {
     name: string,
     launch: boolean,
   ) {
-    if (sensitiveApp.test(name) || /openbot/iu.test(name)) return yield* Effect.fail(refused());
+    if (isSensitiveApp(name) || /openbot/iu.test(name)) return yield* Effect.fail(refused());
     const launchedPid = launch
       ? yield* this.#options.driver.launchApp(this.#agent, name).pipe(Effect.mapError(driverFailure))
       : null;
@@ -412,7 +420,7 @@ export class ScreenAssistantDesktop {
       const match = (yield* this.#windows()).find(
         (window) =>
           window.pid !== process.pid &&
-          !sensitiveApp.test(window.appName) &&
+          !isSensitiveApp(window.appName) &&
           (launchedPid ? window.pid === launchedPid : matchesApp(window, name)),
       );
       if (match) {
@@ -508,15 +516,15 @@ export class ScreenAssistantDesktop {
     launch: boolean,
   ) {
     const names = [name, appAliases.get(name)].flatMap((item) => item ?? []);
-    if (names.some((item) => sensitiveApp.test(item) || /openbot/iu.test(item))) return null;
+    if (names.some((item) => isSensitiveApp(item) || /openbot/iu.test(item))) return null;
     const window = (yield* this.#windows()).find(
-      (item) => item.pid !== process.pid && !sensitiveApp.test(item.appName) && matchesApp(item, name),
+      (item) => item.pid !== process.pid && !isSensitiveApp(item.appName) && matchesApp(item, name),
     );
     if (window) return { kind: "focus" as const, app: window.appName };
     if (!launch) return null;
     const installed = yield* (this.#options.installedApps ?? installedMacApps)();
     const app = installed.find((item) => names.includes(item.toLowerCase()));
-    return app && !sensitiveApp.test(app) ? { kind: "launch" as const, app } : null;
+    return app && !isSensitiveApp(app) ? { kind: "launch" as const, app } : null;
   }).bind(this);
 
   readonly menuCommand = Effect.fn("ScreenAssistant.menuCommand")(function* (
@@ -524,7 +532,7 @@ export class ScreenAssistantDesktop {
     target: AssistantTarget,
     matches: (path: readonly string[]) => boolean,
   ) {
-    if (target.pid === process.pid || sensitiveApp.test(target.appName) || !this.available()) return null;
+    if (target.pid === process.pid || isSensitiveApp(target.appName) || !this.available()) return null;
     return yield* (this.#options.menus ?? macAppMenus).find(target.pid, matches);
   }).bind(this);
 
@@ -534,7 +542,7 @@ export class ScreenAssistantDesktop {
   ) {
     const current = yield* this.front();
     if (!current || !expected || !sameAssistantWindow(current, expected)) return yield* Effect.fail(changed());
-    if (current.pid === process.pid || sensitiveApp.test(current.appName)) return yield* Effect.fail(refused());
+    if (current.pid === process.pid || isSensitiveApp(current.appName)) return yield* Effect.fail(refused());
     return current;
   });
 
@@ -548,7 +556,7 @@ export class ScreenAssistantDesktop {
     if (current?.appName === "SecurityAgent") return yield* Effect.fail(permissionRequest());
     if (!current || !expected || current.pid !== expected.pid || current.appName !== expected.appName)
       return yield* Effect.fail(changed());
-    if (current.pid === process.pid || sensitiveApp.test(current.appName)) return yield* Effect.fail(refused());
+    if (current.pid === process.pid || isSensitiveApp(current.appName)) return yield* Effect.fail(refused());
     const parent = windows.find((window) => window.pid === expected.pid && window.windowId === expected.windowId);
     if (
       current.windowId === expected.windowId &&
@@ -667,7 +675,7 @@ export class ScreenAssistantDesktop {
     if (
       !(this.#options.nativeButtons?.() ?? process.platform === "darwin") ||
       target.pid === process.pid ||
-      sensitiveApp.test(target.appName)
+      isSensitiveApp(target.appName)
     )
       return null;
     if (!this.available()) return yield* Effect.fail(unavailable());

@@ -3741,14 +3741,14 @@ try {
   checked(
     "After Glide opens a page, it waits for the browser. It brings a browser that stays behind another app to the front once, but not over a password manager.",
   );
-  const windowsDesktop = (program: string) =>
+  const windowsDesktop = (program: string, title = "Window") =>
     fixtureDesktop({
       inputs: [],
       windowWidth: () => Effect.die("Unexpected coordinate input."),
       windowElements: () => Effect.die("Unexpected element read."),
       windows: () =>
         Effect.succeed({
-          windows: [{ pid: 5300, app_name: program, window_id: 53, bounds: display, title: "Window", z_index: 1 }],
+          windows: [{ pid: 5300, app_name: program, window_id: 53, bounds: display, title, z_index: 1 }],
         }),
       display,
       nativeButtons: () => false,
@@ -3768,6 +3768,15 @@ try {
   for (const program of ["SystemSettings.exe", "Taskmgr.exe", "pwsh.exe", "cmd.exe", "CredentialUIBroker.exe"]) {
     assert.equal(await run(windowsDesktop(program).appAction(program.toLowerCase(), false)), null);
   }
+  for (const title of ["Settings", "Ustawienia", "設定"]) {
+    const settings = windowsDesktop("ApplicationFrameHost.exe", title);
+    assert.equal(await run(settings.appAction(title.toLowerCase(), false)), null);
+    await assert.rejects(run(settings.perform({ kind: "click", x: 500, y: 500 }, await run(settings.front()))));
+  }
+  assert.deepEqual(
+    await run(windowsDesktop("ApplicationFrameHost.exe", "Tax - Calculator").appAction("calculator", false)),
+    { kind: "focus", app: "Calculator" },
+  );
   checked("Glide finds a Windows program by its product name. It does not use Windows system programs or shells.");
   const twoDisplays = async (raiseWorks: boolean, windowHere: boolean) => {
     const inputs: FixtureInput[] = [];
