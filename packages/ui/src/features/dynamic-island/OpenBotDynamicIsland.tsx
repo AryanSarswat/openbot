@@ -117,6 +117,7 @@ interface QuestionCardProgressStore {
 
 const NO_QUESTION_CARD_PROGRESS: QuestionCardProgress = { index: 0, answers: {}, picks: {} };
 const KEPT_QUESTION_CARDS_LIMIT = 50;
+const QUESTION_KEY_TEXT_LENGTH = 64;
 
 const COMPACT_INDICES = [0, 1, 2] as const;
 const ROW_INDICES = [0, 1, 2] as const;
@@ -1345,7 +1346,7 @@ function QuestionContent(props: {
       props.serverId,
       props.item.agent.id,
       props.item.requestId,
-      props.item.questions.map((question) => question.id),
+      props.item.questions.map((question) => [question.id, question.question.slice(0, QUESTION_KEY_TEXT_LENGTH)]),
     ]),
   );
   const progress = () => props.progress.of(requestKey());

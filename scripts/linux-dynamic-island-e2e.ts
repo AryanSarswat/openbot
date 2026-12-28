@@ -117,7 +117,7 @@ const QUESTION_TEXT = [
 ].join(" ");
 const QUESTION = longQuestion("request-2", ["Done", "I need help", "Skip this step"]);
 const REFUSED_QUESTION = longQuestion("refused-request", ["Done", "I need help"]);
-const THREE_QUESTIONS: DynamicIslandPresentation = {
+const THREE_QUESTIONS: Extract<DynamicIslandPresentation, { mode: "question" }> = {
   serverId: "local",
   mode: "question",
   remainingCount: 0,
@@ -131,6 +131,16 @@ const THREE_QUESTIONS: DynamicIslandPresentation = {
       { ...shortQuestion("systems", "Which systems get it?", ["Linux", "Windows"]), multiSelect: true },
       shortQuestion("time", "When does it start?", ["Now", "Tomorrow"]),
     ],
+  },
+};
+const REUSED_REQUEST: DynamicIslandPresentation = {
+  ...THREE_QUESTIONS,
+  item: {
+    ...THREE_QUESTIONS.item,
+    questions: THREE_QUESTIONS.item.questions.map((question) => ({
+      ...question,
+      question: `Next: ${question.question}`,
+    })),
   },
 };
 const WORKING: DynamicIslandPresentation = {
@@ -378,6 +388,12 @@ try {
   );
   assert.deepEqual(threeAnswers, { channel: ["Stable"], systems: ["Linux"], time: ["Now"] });
   steps.push({ step: "a card with three questions keeps its answers when the island shuts", detail: threeAnswers });
+
+  await leave(app, desktop);
+  await app.publish(REUSED_REQUEST);
+  await hoverOpen(app, desktop, island);
+  await untilOption(app, "Stable", "the first question of a new card with an old request number");
+  steps.push({ step: "a new card with an old request number starts at its first question" });
 
   await leave(app, desktop);
   await checkOtherWorkspace(session, desktop, island.xid, "08-workspace-2");
