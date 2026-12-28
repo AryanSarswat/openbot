@@ -342,6 +342,7 @@ interface OpenCodePluginAddresses {
   readonly goKey?: string | null;
   readonly accountModels?: string | null;
   readonly nulText?: string | null;
+  readonly oldSubagent?: string | null;
 }
 
 function mergeOpenCodeConfig(
@@ -358,7 +359,7 @@ function mergeOpenCodeConfig(
   const customGo = customEntries?.[OPENCODE_GO_PROVIDER] !== undefined;
   const goPlugin = customGo ? null : apiKey === null ? plugins.accountModels : plugins.goKey;
   const native = nativeProviderEntries(providers);
-  const loaded = [goPlugin, plugins.nulText].filter((address) => address != null);
+  const loaded = [goPlugin, plugins.nulText, plugins.oldSubagent].filter((address) => address != null);
   return {
     ...base,
     agent: OPENCODE_TITLE_OFF,
