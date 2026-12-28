@@ -5027,11 +5027,15 @@ export class TurnLifecycle {
     turnId: string,
     blocked: ReadonlySet<string> | undefined,
   ): void {
-    const answer = latestTurnAnswer(snapshot.messages, turnId);
-    if (!blocked?.size || !answer || blocked.has(answer.id)) return;
-    if (!isReplyAnswer(answer) || isHiddenRunAnswer(answer.text)) return;
-    this.#retriedAnswers.set(turnId, new Set(blocked));
-    this.#dropRetriedAnswers(agentId, snapshot, turnId, answer.id);
+    const answers = snapshot.messages.filter((message) => message.turnId === turnId && isReplyAnswer(message));
+    const newest = answers.findLastIndex((answer) => !isHiddenRunAnswer(answer.text));
+    const shown = answers[newest];
+    if (!shown) return;
+    const replaced = answers.slice(0, newest).filter((answer) => blocked?.has(answer.id));
+    if (replaced.length === 0) return;
+    this.#conversation.emitConversation(snapshot);
+    this.#retriedAnswers.set(turnId, new Set(replaced.map((answer) => answer.id)));
+    this.#dropRetriedAnswers(agentId, snapshot, turnId, shown.id);
   }
 
   #noteRetriedAnswers(agentId: string, threadId: string, turnId: string): void {
@@ -8875,7 +8879,7 @@ function selfStartedTurn(running: RunningTurn | undefined, deliveries: readonly 
 }
 
 function isHiddenRunAnswer(text: string): boolean {
-  return isEmptyRunAnswer(text) || isRoutineNoUpdateLookalike(text) || isQuietLine(text);
+  return hasNoWords(text) || isEmptyRunAnswer(text) || isRoutineNoUpdateLookalike(text) || isQuietLine(text);
 }
 
 function hasNoWords(text: string): boolean {

@@ -128,12 +128,13 @@ const control = () => JSON.parse(fs.readFileSync(process.env.OPENBOT_FAKE_CODEX_
       const threadId = params.threadId;
       startTurn(message, turnId);
       if (stopHook) {
-        const draft = { type: "agentMessage", id: "draft-" + turnId, text: "Draft.", phase: "final_answer" };
-        write({ method: "item/completed", params: { threadId, turnId, item: draft } });
-        const run = { id: "stop:0:/fake/hooks.json", eventName: "stop", status: stopHook.status, entries: [{ kind: "feedback", text: "Write it again." }] };
-        write({ method: "hook/completed", params: { threadId, turnId, run } });
-        if (stopHook.status === "blocked") {
-          const item = { type: "hookPrompt", id: "hook-" + turnId, fragments: [{ text: "Write it again.", hookRunId: run.id }] };
+        for (const [index, text] of (stopHook.drafts || ["Draft."]).entries()) {
+          const draft = { type: "agentMessage", id: "draft-" + index + "-" + turnId, text, phase: "final_answer" };
+          write({ method: "item/completed", params: { threadId, turnId, item: draft } });
+          const run = { id: "stop:0:/fake/hooks.json", eventName: "stop", status: stopHook.status, entries: [{ kind: "feedback", text: "Write it again." }] };
+          write({ method: "hook/completed", params: { threadId, turnId, run } });
+          if (stopHook.status !== "blocked") continue;
+          const item = { type: "hookPrompt", id: "hook-" + index + "-" + turnId, fragments: [{ text: "Write it again.", hookRunId: run.id }] };
           write({ method: "item/completed", params: { threadId, turnId, item } });
         }
         if (!stopHook.newAnswer) return write({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
@@ -618,6 +619,12 @@ try {
       answers: ["Draft."],
     },
     {
+      name: "blocked two times, no new answer",
+      stopHook: { status: "blocked", newAnswer: null, drafts: ["Draft.", "Second draft."] },
+      run: null,
+      answers: ["Second draft."],
+    },
+    {
       name: "allowed, new answer",
       stopHook: { status: "completed", newAnswer: "Done." },
       run: null,
@@ -636,10 +643,10 @@ try {
       answers: ["Draft."],
     },
     {
-      name: "blocked answer to a teammate, then only a check mark",
-      stopHook: { status: "blocked", newAnswer: "✅" },
+      name: "two blocked answers to a teammate, then only a check mark",
+      stopHook: { status: "blocked", newAnswer: "✅", drafts: ["Draft.", "Second draft."] },
       run: "teammate",
-      answers: ["Draft."],
+      answers: ["Second draft."],
     },
   ];
   const teammate = await runCauseEffect(
