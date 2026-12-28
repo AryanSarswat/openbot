@@ -93,6 +93,7 @@ export const messages = {
   "agent.screenAsk.live.lockedAppOther": "Gizli mod {app} uygulamasına kilitli. Oraya dönün veya kilidi aç deyin.",
   "agent.screenAsk.live.unlockedApp": "Gizli mod kapalı.",
   "agent.screenAsk.live.switchedDisplay": "{display} ekranına geçildi.",
+  "agent.screenAsk.live.displayNumber": "Ekran {number}",
   "agent.screenAsk.live.onlyOneDisplay": "Yalnızca bir ekran bağlı.",
   "agent.screenAsk.sayYesOrNo": "Evet veya hayır deyin.",
   "agent.screenAsk.live.stopWord": "Dur",

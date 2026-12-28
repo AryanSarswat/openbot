@@ -99,6 +99,7 @@ export const messages = {
     "Mode privat dikunci ke {app}. Kembali ke aplikasi itu atau ucapkan buka kunci.",
   "agent.screenAsk.live.unlockedApp": "Mode privat nonaktif.",
   "agent.screenAsk.live.switchedDisplay": "Beralih ke {display}.",
+  "agent.screenAsk.live.displayNumber": "Layar {number}",
   "agent.screenAsk.live.onlyOneDisplay": "Hanya satu layar yang terhubung.",
   "agent.screenAsk.sayYesOrNo": "Katakan ya atau tidak.",
   "agent.screenAsk.live.stopWord": "Berhenti",

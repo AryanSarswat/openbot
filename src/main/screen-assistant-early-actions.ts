@@ -1,5 +1,6 @@
 import { containsSecret } from "@openbot/logging";
 import { Deferred, Effect } from "effect";
+import { hasConsequence } from "./screen-assistant-consequence";
 import { navigationKey } from "./screen-assistant-local";
 import { type AssistantAction, type AssistantPlan, plainClick } from "./screen-assistant-plan";
 
@@ -14,11 +15,51 @@ export interface ActionItem {
 function isActionPlan(plan: AssistantPlan | null): plan is ActionPlan {
   return (
     !!plan?.actions?.length &&
+    !!plan.summary?.trim() &&
+    !hasConsequence(plan.summary) &&
     !plan.edits &&
     !plan.repeat &&
     !plan.check &&
     (plan.mode === "done" || plan.mode === "continue")
   );
+}
+
+function sameAction(a: AssistantAction | undefined, b: AssistantAction | undefined): boolean {
+  if (!a || !b || a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "click":
+      return (
+        b.kind === "click" &&
+        a.x === b.x &&
+        a.y === b.y &&
+        a.button === b.button &&
+        a.count === b.count &&
+        a.modifier === b.modifier
+      );
+    case "type":
+      return b.kind === "type" && a.text === b.text;
+    case "key":
+      return (
+        b.kind === "key" &&
+        a.name === b.name &&
+        (a.modifiers?.length ?? 0) === (b.modifiers?.length ?? 0) &&
+        (a.modifiers ?? []).every((mod, idx) => mod === b.modifiers?.[idx])
+      );
+    case "scroll":
+      return b.kind === "scroll" && a.x === b.x && a.y === b.y && a.direction === b.direction && a.amount === b.amount;
+    case "drag":
+      return (
+        b.kind === "drag" &&
+        a.x === b.x &&
+        a.y === b.y &&
+        a.x2 === b.x2 &&
+        a.y2 === b.y2 &&
+        a.ms === b.ms &&
+        a.modifier === b.modifier
+      );
+    default:
+      return false;
+  }
 }
 
 export function safeEarlyAction(action: AssistantAction): boolean {
@@ -32,7 +73,7 @@ export function safeEarlyAction(action: AssistantAction): boolean {
     case "type":
       return !action.text.includes("\n") && !containsSecret(action.text);
     case "key":
-      return navigationKey(action) || (!action.modifiers && (action.name === "escape" || action.name === "space"));
+      return navigationKey(action) || (!action.modifiers && action.name === "escape");
     default:
       return false;
   }
@@ -87,7 +128,8 @@ export class EarlyActions {
   continues(plan: AssistantPlan | null): plan is ActionPlan {
     return (
       isActionPlan(plan) &&
-      JSON.stringify(plan.actions.slice(0, this.#sentActions.length)) === JSON.stringify(this.#sentActions)
+      plan.actions.length >= this.#sentActions.length &&
+      this.#sentActions.every((action, idx) => sameAction(action, plan.actions[idx]))
     );
   }
 

@@ -245,16 +245,22 @@ export function ScreenAssistantPanel(props: {
   );
   createEffect(
     () => ({
-      speakEnabled: props.workspace.glide.speakReplies === true || glidePreferences().speakReplies === true,
+      speakEnabled: glidePreferences().speakReplies === true,
       replyText: view()?.reply?.text?.trim() ?? "",
+      isBusy: busy(),
       ready: !ended && !state.stopping && !busy(),
     }),
-    ({ speakEnabled, replyText, ready }) => {
-      if (!speakEnabled) {
-        lastSpokenReply = replyText;
+    ({ speakEnabled, replyText, isBusy, ready }) => {
+      if (isBusy) {
+        lastSpokenReply = "";
         return;
       }
-      if (!ready || !replyText || replyText === lastSpokenReply) return;
+      if (!speakEnabled || !replyText) {
+        stopSpeech();
+        lastSpokenReply = "";
+        return;
+      }
+      if (!ready || replyText === lastSpokenReply) return;
       lastSpokenReply = replyText;
       void readAloud(replyText, null).catch(() => {});
     },

@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { promisify } from "node:util";
+import { SCREEN_ASK_MAX_PIXELS } from "@openbot/contracts/ipc";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect } from "effect";
 import type * as Koffi from "koffi";
@@ -82,9 +83,10 @@ function bitmap(api: CoreGraphics, image: unknown, limit = Infinity) {
   const sourceWidth = Number(api.imageWidth(image));
   const sourceHeight = Number(api.imageHeight(image));
   if (sourceWidth < 1 || sourceHeight < 1) return undefined;
-  const scale = Math.min(1, limit / Math.max(sourceWidth, sourceHeight));
-  const width = Math.max(1, Math.round(sourceWidth * scale));
-  const height = Math.max(1, Math.round(sourceHeight * scale));
+  const areaScale = Math.sqrt(SCREEN_ASK_MAX_PIXELS / (sourceWidth * sourceHeight));
+  const scale = Math.min(1, limit / Math.max(sourceWidth, sourceHeight), areaScale);
+  const width = Math.max(1, Math.floor(sourceWidth * scale));
+  const height = Math.max(1, Math.floor(sourceHeight * scale));
   const bgra = Buffer.alloc(width * height * 4);
   const context = api.createContext(
     bgra,
@@ -115,6 +117,7 @@ function draw(api: CoreGraphics, image: unknown): DisplayPixels | undefined {
 async function frameWithinLimit(capture: Promise<DisplayPixels | undefined>): Promise<DisplayPixels | undefined> {
   const limit = Promise.withResolvers<null>();
   const timer = setTimeout(() => limit.resolve(null), FRAME_LIMIT_MS);
+  timer.unref();
   try {
     const pixels = await Promise.race([capture, limit.promise]);
     if (pixels !== null) return pixels;
@@ -155,10 +158,27 @@ export const captureMacFrame = Effect.fn("ScreenAssistant.captureMacFrame")(func
   if (process.platform !== "darwin" || !Number.isInteger(displayId) || displayId < 0) return undefined;
   const api = coreGraphics();
   if (!api) return undefined;
+  let pending: Promise<DisplayPixels | undefined> | null = null;
   return yield* Effect.tryPromise({
-    try: () => frameWithinLimit(macFrame(api, displayId, maxDimension)),
-    catch: () => undefined,
-  }).pipe(Effect.orElseSucceed(() => undefined));
+    try: () => {
+      pending = frameWithinLimit(macFrame(api, displayId, maxDimension));
+      return pending;
+    },
+    catch: (error) => {
+      logger.warn("A display frame capture failed:", toLogValue(error));
+      return undefined;
+    },
+  }).pipe(
+    Effect.onInterrupt(() =>
+      Effect.sync(() => {
+        void pending?.then(
+          (late) => late?.bgra.fill(0),
+          () => undefined,
+        );
+      }),
+    ),
+    Effect.orElseSucceed(() => undefined),
+  );
 });
 
 export function captureMacDisplay(displayId: number): DisplayPixels | undefined {

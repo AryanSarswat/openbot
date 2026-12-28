@@ -1,5 +1,8 @@
 import { SCREEN_INK_LIMIT } from "@openbot/contracts/ipc";
-import { SCREEN_ASSISTANT_REPLY_LIMIT } from "@openbot/contracts/team-protocol/screen-assistant-v1";
+import {
+  SCREEN_ASSISTANT_ACTION_LIMIT,
+  SCREEN_ASSISTANT_REPLY_LIMIT,
+} from "@openbot/contracts/team-protocol/screen-assistant-v1";
 import { redactSecrets } from "@openbot/logging";
 
 type Redact = (text: string) => string;
@@ -146,6 +149,9 @@ function actionsPrefix(text: string) {
   const scopes = ["{"];
   let field = "";
   let mode: string | null = null;
+  let summary: string | null = null;
+  let arrayStart = -1;
+  let actionsClosed = false;
   let end = 0;
   let count = 0;
   for (let i = 1; i < text.length; i++) {
@@ -153,35 +159,39 @@ function actionsPrefix(text: string) {
     if (token === '"') {
       const last = stringEnd(text, i);
       if (last < 0) break;
-      const value = text.slice(i + 1, last);
+      const raw = text.slice(i + 1, last);
       if (/^\s*:/u.test(text.slice(last + 1, last + 20))) {
         if (scopes.length === 1) {
-          field = value;
+          field = raw;
           if (field === "repeat" || field === "check" || field === "edits") return null;
         }
       } else if (scopes.length === 1 && field === "mode") {
-        if (value !== "done" && value !== "continue") return null;
-        mode = value;
+        if (raw !== "done" && raw !== "continue") return null;
+        mode = raw;
+      } else if (scopes.length === 1 && field === "summary") {
+        summary = text.slice(i, last + 1);
       }
       i = last;
     } else if (token === "[" || token === "{") {
+      if (scopes.length === 1 && field === "actions" && token === "[") {
+        if (arrayStart >= 0) return null;
+        arrayStart = i;
+      }
       scopes.push(token);
     } else if (token === "]" || token === "}") {
       if (scopes.pop() !== (token === "]" ? "[" : "{")) return null;
-      if (field !== "actions") continue;
+      if (field !== "actions" || actionsClosed) continue;
       if (scopes.length === 2) {
         end = i + 1;
         count++;
-        if (count > 12) return null;
-      } else if (scopes.length < 2) break;
+        if (count > SCREEN_ASSISTANT_ACTION_LIMIT) return null;
+      } else if (scopes.length < 2) {
+        actionsClosed = true;
+      }
     }
   }
-  if (!end || !mode) return null;
-  const actionsStart = text.indexOf('"actions"');
-  if (actionsStart < 0 || actionsStart >= end) return null;
-  const arrayStart = text.indexOf("[", actionsStart);
-  if (arrayStart < 0 || arrayStart >= end) return null;
-  return `{"mode":"${mode}","actions":${text.slice(arrayStart, end)}],"summary":"step"}`;
+  if (!end || !mode || arrayStart < 0 || arrayStart >= end || !summary) return null;
+  return `{"mode":"${mode}","summary":${summary},"actions":${text.slice(arrayStart, end)}]}`;
 }
 
 function inkCandidate(prefix: string) {

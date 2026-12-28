@@ -359,6 +359,7 @@ export class ScreenAssistantDesktop {
 
   stop(): Effect.Effect<void> {
     this.#scrollSize = null;
+    this.#browserCache = null;
     this.#keptWidth = null;
     this.#passedPopover = null;
     const agent = this.#agent;
@@ -786,8 +787,18 @@ export class ScreenAssistantDesktop {
     this: ScreenAssistantDesktop,
     target: AssistantTarget,
   ) {
-    return screenButtons(yield* this.#elements(target), target, this.#display);
+    return screenButtons(yield* this.#elements(target), target, this.#display, this.#options.toDesktop);
   }).bind(this);
+
+  #browserKey(target: AssistantTarget): string {
+    return `${target.pid}:${target.windowId}:${target.title}`;
+  }
+
+  #freshBrowserBinding(target: AssistantTarget): BrowserTargetBinding | null {
+    const cached = this.#browserCache;
+    if (!cached || cached.key !== this.#browserKey(target) || cached.expires <= performance.now()) return null;
+    return cached.binding;
+  }
 
   readonly browserContext = Effect.fn("ScreenAssistant.browserContext")(function* (
     this: ScreenAssistantDesktop,
@@ -795,7 +806,7 @@ export class ScreenAssistantDesktop {
   ) {
     if (!this.#options.driver.browserState || !chromiumBrowser.test(target.appName.trim()) || !this.available())
       return null;
-    const key = `${target.pid}:${target.windowId}:${target.title}`;
+    const key = this.#browserKey(target);
     if (this.#browserCache && this.#browserCache.key === key && this.#browserCache.expires > performance.now())
       return this.#browserCache.value;
     const raw = yield* this.#options.driver.browserState(this.#agent, target.pid, target.windowId);
@@ -814,9 +825,12 @@ export class ScreenAssistantDesktop {
     this: ScreenAssistantDesktop,
     target: AssistantTarget,
   ) {
-    if (!this.#options.driver.browserCdp || !isBrowserWindow(target) || !this.available()) return null;
-    yield* this.browserContext(target);
-    const binding = this.#browserCache?.binding;
+    if (!this.#options.driver.browserCdp || !chromiumBrowser.test(target.appName.trim()) || !this.available())
+      return null;
+    const verified = yield* this.#verify(target).pipe(Effect.orElseSucceed(() => null));
+    if (!verified) return null;
+    yield* this.browserContext(verified);
+    const binding = this.#freshBrowserBinding(verified);
     if (!binding?.activeTabId) return null;
     const raw = yield* this.#options.driver.browserCdp(
       this.#agent,
@@ -978,7 +992,8 @@ export class ScreenAssistantDesktop {
       return current;
     }
     if (action.kind === "tab") {
-      const binding = this.#browserCache?.binding;
+      if (!isBrowserWindow(current)) return yield* Effect.fail(refused());
+      const binding = this.#freshBrowserBinding(current);
       const tabId = binding?.tabs.get(action.id);
       if (binding && tabId && this.#options.driver.browserCdp) {
         const result = yield* this.#options.driver.browserCdp(

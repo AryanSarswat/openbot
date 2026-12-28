@@ -876,7 +876,7 @@ export class ScreenAskWindowController {
   #switchDisplay(
     entry: SelectionWindow,
     direction: "next" | "prev",
-  ): { display: Rectangle; workArea: Rectangle; name: string } | null {
+  ): { display: Rectangle; workArea: Rectangle; label: string | null; index: number } | null {
     if (
       entry !== this.#selection ||
       entry.session?.kind !== "quick" ||
@@ -893,18 +893,27 @@ export class ScreenAskWindowController {
     const nextIndex = ((currentIndex < 0 ? 0 : currentIndex) + offset + sorted.length) % sorted.length;
     const next = sorted[nextIndex];
     if (!next || next.id === entry.display.id) return null;
+    const previousInset = menuBarHeight(entry.display);
     entry.display = next;
     const size = entry.pendingCompact ?? entry.panelSize ?? true;
     entry.window.setBounds(glideBounds(next, size), false);
-    const inset = menuBarHeight(next);
-    if (inset || entry.ignoringPointer) {
+    const topInset = menuBarHeight(next);
+    if (topInset !== previousInset) {
+      sendToRenderer(entry.window, IPC_ENDPOINTS.screenAsk.modeChange, {
+        mode: "quick",
+        workspace: entry.session.workspace,
+        ...(topInset ? { topInset } : {}),
+      });
+    }
+    if (topInset || entry.ignoringPointer) {
       const cursor = this.#options.screen.getCursorScreenPoint();
       keepMenuBarAccessible(entry, cursor.y - entry.window.getBounds().y);
     }
     return {
       display: next.bounds,
       workArea: relativeWorkArea(next),
-      name: next.label?.trim() || `Display ${nextIndex + 1}`,
+      label: next.label?.trim() || null,
+      index: nextIndex + 1,
     };
   }
 

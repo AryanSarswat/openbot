@@ -241,6 +241,12 @@ export class WarmGenerations {
           activeTask.prefixHash === parts.prefixHash
             ? parts.delta
             : parts.full;
+        const keepThread =
+          mode === "screen" &&
+          taskId !== undefined &&
+          outputSchema === null &&
+          isScreenAssistantProvider(entry.client.provider) &&
+          Boolean(entry.client.releaseThread);
         const turn = yield* toollessTurn(
           entry.client,
           entry.cwd,
@@ -253,6 +259,9 @@ export class WarmGenerations {
           outputSchema,
           existingThread,
           entry,
+          undefined,
+          null,
+          keepThread,
         ).pipe(
           Effect.tapError(() =>
             Effect.gen(function* () {
@@ -261,14 +270,15 @@ export class WarmGenerations {
               yield* entry.release(existingThread);
             }),
           ),
+          Effect.onInterrupt(() =>
+            Effect.gen(function* () {
+              if (!existingThread || entry.task?.id !== existingThread) return;
+              entry.task = null;
+              if (entry.client.provider !== "claude") yield* entry.release(existingThread);
+            }),
+          ),
         );
-        if (
-          mode === "screen" &&
-          taskId !== undefined &&
-          outputSchema === null &&
-          isScreenAssistantProvider(entry.client.provider) &&
-          entry.client.releaseThread
-        ) {
+        if (keepThread) {
           const turns = reuse && entry.task?.id === turn.threadId ? entry.task.turns + 1 : 1;
           if (turns < MAX_TASK_THREAD_TURNS) {
             entry.task = {

@@ -92,6 +92,7 @@ export const messages = {
     "プライベートモードで {app} に固定されています。戻るか「ロック解除」と言ってください。",
   "agent.screenAsk.live.unlockedApp": "プライベートモードをオフにしました。",
   "agent.screenAsk.live.switchedDisplay": "{display} に切り替えました。",
+  "agent.screenAsk.live.displayNumber": "ディスプレイ {number}",
   "agent.screenAsk.live.onlyOneDisplay": "接続されているディスプレイは1台のみです。",
   "agent.screenAsk.sayYesOrNo": "「はい」か「いいえ」と言ってください。",
   "agent.screenAsk.live.stopWord": "停止",

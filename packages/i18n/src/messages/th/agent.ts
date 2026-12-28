@@ -86,6 +86,7 @@ export const messages = {
   "agent.screenAsk.live.lockedAppOther": "โหมดส่วนตัวล็อกไว้ที่ {app} สลับกลับไปที่แอปนั้นหรือพูดว่าปลดล็อก",
   "agent.screenAsk.live.unlockedApp": "ปิดโหมดส่วนตัวแล้ว",
   "agent.screenAsk.live.switchedDisplay": "สลับไปที่ {display} แล้ว",
+  "agent.screenAsk.live.displayNumber": "จอแสดงผล {number}",
   "agent.screenAsk.live.onlyOneDisplay": "เชื่อมต่ออยู่เพียงจอเดียว",
   "agent.screenAsk.sayYesOrNo": "พูดว่าใช่หรือไม่",
   "agent.screenAsk.live.stopWord": "หยุด",

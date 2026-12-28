@@ -230,5 +230,29 @@ describe("screen selection bridge", () => {
       screenMode: "taken",
     });
     expect(() => decodeScreenShortcuts({ askScreen: "on", screenMode: false })).toThrow();
+    const { speakReplies: _omitted, ...legacyGlide } = glide;
+    expect(decodeScreenAskLaunch({ ...launch, workspace: { serverId, serverName, glide: legacyGlide } })).toEqual({
+      ...launch,
+      workspace: { serverId, serverName, glide: legacyGlide },
+    });
+    expect(
+      decodeScreenAskLaunch({
+        ...launch,
+        workspace: { serverId, serverName, glide: { ...glide, speakReplies: true } },
+      }),
+    ).toEqual({
+      ...launch,
+      workspace: { serverId, serverName, glide: { ...glide, speakReplies: true } },
+    });
+    for (const badGlide of [
+      { ...glide, speakReplies: "yes" },
+      { ...glide, speakReplies: undefined },
+      { ...glide, extra: true },
+      { ...legacyGlide, extra: true },
+    ]) {
+      expect(() =>
+        decodeScreenAskLaunch({ ...launch, workspace: { serverId, serverName, glide: badGlide } }),
+      ).toThrow();
+    }
   });
 });

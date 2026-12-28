@@ -90,6 +90,7 @@ export const messages = defineMessages("agent", {
   "agent.screenAsk.live.lockedAppOther": "Private mode is locked to {app}. Switch back to it, or say unlock.",
   "agent.screenAsk.live.unlockedApp": "Private mode off.",
   "agent.screenAsk.live.switchedDisplay": "Switched to {display}.",
+  "agent.screenAsk.live.displayNumber": "Display {number}",
   "agent.screenAsk.live.onlyOneDisplay": "Only one display is connected.",
   "agent.screenAsk.sayYesOrNo": "Say yes or no.",
   "agent.screenAsk.live.stopWord": "Stop",

@@ -166,7 +166,7 @@ export interface ScreenAssistantOptions {
   sharing: () => boolean;
   observe?: () => boolean;
   displayCount?: () => number;
-  switchDisplay?: (direction: "next" | "prev") => { name: string } | null;
+  switchDisplay?: (direction: "next" | "prev") => { label: string | null; index: number } | null;
   replyStyle?: ReplyStyle;
   capture: (fullRes?: boolean) => Effect.Effect<ScreenAskImage, Error>;
   encode: (
@@ -279,10 +279,10 @@ const REPLAY_REQUEST =
   /^(?:(?:please )?(?:do (?:it|that)|repeat(?: (?:it|that|the last (?:task|action|step)))?) again|repeat(?: (?:it|that|the last (?:task|action|step)))?)(?: please)?[.!?]?$/iu;
 
 function replayableAction(action: AssistantAction): boolean {
+  if (action.kind === "key") return action.name !== "delete" && action.name !== "return" && action.name !== "space";
   return (
     action.kind === "click" ||
     action.kind === "type" ||
-    action.kind === "key" ||
     action.kind === "scroll" ||
     action.kind === "drag" ||
     action.kind === "tab" ||
@@ -395,6 +395,26 @@ function windowPixels(
     y: vertical(bounds.y),
     x2: horizontal(bounds.x + bounds.width),
     y2: vertical(bounds.y + bounds.height),
+  };
+}
+
+function windowInRegion(
+  surface: Pick<AnnotationSurface, "display">,
+  target: Pick<AssistantTarget, "bounds">,
+  size: AssistantImageSize,
+  region?: InspectRegion,
+) {
+  if (!region) return windowPixels(surface, target, size);
+  const boundsRegion = windowRegion(surface.display, target.bounds);
+  const visible = boundsRegion ? intersectRegion(boundsRegion, region) : undefined;
+  if (!visible) return { x: 0, y: 0, x2: size.width, y2: size.height };
+  const spanX = region.x2 - region.x;
+  const spanY = region.y2 - region.y;
+  return {
+    x: Math.round(((visible.x - region.x) / spanX) * size.width),
+    y: Math.round(((visible.y - region.y) / spanY) * size.height),
+    x2: Math.round(((visible.x2 - region.x) / spanX) * size.width),
+    y2: Math.round(((visible.y2 - region.y) / spanY) * size.height),
   };
 }
 
@@ -591,6 +611,7 @@ export class ScreenAssistant {
     this.#observation = new ScreenObservation({
       allowed: () =>
         !this.#closed && !this.#stopping && options.sharing() && options.desktop.available() && !!options.observe?.(),
+      canCapture: (target) => !this.#lockedApp || target.pid === this.#lockedApp.pid,
       front: () => options.desktop.front(),
       capture: options.capture,
       panel: options.surface.panel,
@@ -708,7 +729,7 @@ export class ScreenAssistant {
       if (command.phase === "cancel")
         logger.info("Glide dropped a recording without words.", { utteranceId: command.utteranceId });
       if (!this.#stopping) {
-        this.#speech.signal(command, !this.#active && !this.#pending);
+        this.#speech.signal(command, !this.#active && !this.#pending && !this.#lockedApp);
         if (command.phase === "end" && this.#options.sharing()) this.#observation.refresh();
       }
       return;
@@ -839,14 +860,22 @@ export class ScreenAssistant {
     }
     const privacy = privateModeCommand(text);
     if (privacy === "unlock") {
-      this.#lockedApp = null;
-      this.#lastReplay = null;
-      this.#observation.invalidate();
-      this.#localOverlay({ mode: "done", reply: this.#options.translate("agent.screenAsk.live.unlockedApp") });
+      const unlock = () => {
+        this.#lockedApp = null;
+        this.#lastReplay = null;
+        this.#observation.invalidate();
+        this.#localOverlay({ mode: "done", reply: this.#options.translate("agent.screenAsk.live.unlockedApp") });
+      };
+      if (this.#active || this.#pending) {
+        this.#queue.length = 0;
+        this.#forgetApproval();
+        this.#start(Effect.sync(unlock));
+      } else unlock();
       return;
     }
     if (privacy === "lock" && this.#options.sharing() && this.#options.desktop.available()) {
       this.#queue.length = 0;
+      this.#forgetApproval();
       this.#start(this.#lockCurrentApp());
       return;
     }
@@ -856,24 +885,10 @@ export class ScreenAssistant {
         this.#showLockedAppOther();
         return;
       }
-      const switched = this.#options.switchDisplay(switchDir);
-      if (switched) {
-        this.#target = null;
-        this.#lastReplay = null;
-        this.#observation.invalidate();
-        this.#hidePointer();
-        this.#localOverlay({
-          mode: "done",
-          reply: this.#options.translate("agent.screenAsk.live.switchedDisplay", {
-            display: redactSecrets(switched.name).slice(0, 64),
-          }),
-        });
-        return;
-      }
-      if ((this.#options.displayCount?.() ?? 1) <= 1) {
-        this.#localOverlay({ mode: "done", reply: this.#options.translate("agent.screenAsk.live.onlyOneDisplay") });
-        return;
-      }
+      this.#queue.length = 0;
+      this.#forgetApproval();
+      this.#start(this.#switchActiveDisplay(switchDir));
+      return;
     }
     if (this.#view.busy && this.#repeatsApproval(text)) {
       logger.info("Glide ignored a repeated approval.", { voice });
@@ -1200,6 +1215,11 @@ export class ScreenAssistant {
       this.#show({ busy: false, title: "", confirmation: null });
       return;
     }
+    if (this.#lockedApp && pending.target.pid !== this.#lockedApp.pid) {
+      this.#queue.length = 0;
+      this.#showLockedAppOther();
+      return;
+    }
     this.#approvedAt = Date.now();
     this.#start(
       this.#recovered(
@@ -1377,9 +1397,54 @@ export class ScreenAssistant {
     });
   }
 
+  #displayName(switched: { label: string | null; index: number }): string {
+    return redactSecrets(
+      switched.label ??
+        this.#options.translate("agent.screenAsk.live.displayNumber", { number: String(switched.index) }),
+    ).slice(0, 64);
+  }
+
+  #resetForDisplaySwitch(): void {
+    this.#target = null;
+    this.#lastReplay = null;
+    this.#drawing = null;
+    this.#unfinished = null;
+    this.#lastCommand = null;
+    this.#hidePointer();
+    this.#show({ marks: [], reply: null, error: null });
+  }
+
+  readonly #switchActiveDisplay = Effect.fn("ScreenAssistant.switchActiveDisplay")(function* (
+    this: ScreenAssistant,
+    direction: "next" | "prev",
+  ) {
+    yield* this.#observation.stop();
+    const switched = this.#options.switchDisplay?.(direction);
+    if (switched) {
+      this.#resetForDisplaySwitch();
+      this.#observation.start();
+      this.#localOverlay({
+        mode: "done",
+        reply: this.#options.translate("agent.screenAsk.live.switchedDisplay", {
+          display: this.#displayName(switched),
+        }),
+      });
+      return;
+    }
+    this.#observation.start();
+    if ((this.#options.displayCount?.() ?? 1) <= 1) {
+      this.#localOverlay({ mode: "done", reply: this.#options.translate("agent.screenAsk.live.onlyOneDisplay") });
+    }
+  });
+
   readonly #lockCurrentApp = Effect.fn("ScreenAssistant.lockCurrentApp")(function* (this: ScreenAssistant) {
     const target = yield* this.#front(false);
     if (!target) return yield* Effect.fail(windowChanged());
+    this.#forgetApproval();
+    this.#hidePointer();
+    this.#drawing = null;
+    this.#unfinished = null;
+    this.#lastCommand = null;
     this.#lockedApp = { pid: target.pid, appName: target.appName };
     this.#lastReplay = null;
     this.#observation.invalidate();
@@ -1670,6 +1735,11 @@ export class ScreenAssistant {
     };
     if (!sharing() || !observe?.() || !desktop.available() || !tracked.button) return yield* Effect.fail(lost());
     const window = yield* this.#front(false);
+    if (this.#lockedApp && (!window || window.pid !== this.#lockedApp.pid)) {
+      this.#queue.length = 0;
+      this.#showLockedAppOther();
+      return;
+    }
     if (!window || !sameAssistantWindow(window, tracked.window)) return yield* Effect.fail(lost());
     const buttons = yield* desktop.buttons(window);
     const [button] = localButtons(buttons, [tracked.button], (point) => visiblePoint(surface, point));
@@ -1813,6 +1883,11 @@ export class ScreenAssistant {
     otherwise: Effect.Effect<A, E>,
   ) {
     const target = yield* this.#front(false).pipe(Effect.catch(() => Effect.succeed(null)));
+    if (this.#lockedApp && target && target.pid !== this.#lockedApp.pid) {
+      this.#queue.length = 0;
+      this.#showLockedAppOther();
+      return;
+    }
     const path = target ? yield* this.#options.desktop.menuCommand(target, matches) : null;
     if (!path || !(yield* this.#drive([{ kind: "menu", path }]))) yield* otherwise;
   });
@@ -1824,6 +1899,11 @@ export class ScreenAssistant {
   ) {
     const started = performance.now();
     let target = yield* this.#commandWindow(this.#target);
+    if (this.#lockedApp && target.pid !== this.#lockedApp.pid) {
+      this.#queue.length = 0;
+      this.#showLockedAppOther();
+      return true;
+    }
     this.#observation.invalidate();
     const known = yield* this.#withVisiblePart(drawing, unfinished, target);
     if (!known || !sameAssistantWindow(target, known.target)) return yield* this.#drive(command);
@@ -1934,7 +2014,7 @@ export class ScreenAssistant {
       if (this.#lastReplay === saved) this.#lastReplay = null;
       return false;
     }
-    const { desktop } = this.#options;
+    const { desktop, surface } = this.#options;
     const front = yield* desktop.front();
     if (
       !front ||
@@ -1945,8 +2025,19 @@ export class ScreenAssistant {
       return false;
     const replayPlan: AssistantPlan = { mode: "done", actions: [...saved.actions], summary: saved.summary };
     if (needsAssistantConfirmation(replayPlan, saved.summary, front)) return false;
+    const hasClick = saved.actions.some((action) => action.kind === "click");
+    const buttons = hasClick ? yield* desktop.buttons(front) : [];
+    const bound = hasClick ? bindButtons(buttons, saved.actions, [], surface.display) : [];
+    if (
+      !bound ||
+      bound.some(
+        (button) =>
+          button && (!button.enabled || !visiblePoint(surface, button.center) || consequentialButton(button.name)),
+      )
+    )
+      return false;
     const began = performance.now();
-    const ok = yield* this.#execute(replayPlan, front, { shortcut: true });
+    const ok = yield* this.#execute(replayPlan, front, { shortcut: true, buttons: bound });
     if (!ok) return false;
     logger.info("Glide replayed the last safe task without a model.", {
       actions: saved.actions.length,
@@ -1960,9 +2051,7 @@ export class ScreenAssistant {
     this: ScreenAssistant,
     early: EarlyActions,
     target: AssistantTarget,
-    knownButtons: readonly ScreenButton[],
   ) {
-    let buttons: readonly ScreenButton[] | null = knownButtons.length ? knownButtons : null;
     for (;;) {
       const item = yield* early.next();
       if (!item || early.closed) return;
@@ -1983,10 +2072,13 @@ export class ScreenAssistant {
       }
       let bound: (ScreenButton | undefined)[] = [];
       if (action.kind === "click") {
-        buttons ??= yield* desktop.buttons(target);
+        const buttons = yield* desktop.buttons(target);
         const matched = bindButtons(buttons, [action], [], surface.display);
         const button = matched?.[0];
-        if (!matched || (button && (!visiblePoint(surface, button.center) || consequentialButton(button.name)))) {
+        if (
+          !matched ||
+          (button && (!button.enabled || !visiblePoint(surface, button.center) || consequentialButton(button.name)))
+        ) {
           early.abort();
           return;
         }
@@ -2355,6 +2447,7 @@ export class ScreenAssistant {
           ? this.#view
           : { ...this.#view, marks: this.#view.marks.filter((mark) => !this.#privateMarks.has(mark)) },
         canvas,
+        ...(activeCrop ? { cropRegion: activeCrop } : {}),
         ...(inspectRegion ? { zoomed: true } : {}),
         ...(this.#lockedApp ? { lockedApp: redactSecrets(this.#lockedApp.appName).slice(0, 64) } : {}),
         ...(displayCount > 1 ? { displays: displayCount } : {}),
@@ -2381,12 +2474,7 @@ export class ScreenAssistant {
             })()
           : {}),
         ...(image && target && control
-          ? {
-              window:
-                activeCrop && activeCrop === lockedRegion
-                  ? { x: 0, y: 0, x2: image.size.width, y2: image.size.height }
-                  : windowPixels(options.surface, target, image.size),
-            }
+          ? { window: windowInRegion(options.surface, target, image.size, activeCrop) }
           : {}),
         ...(earlier.length ? { earlier } : {}),
         ...(this.#pendingRequest && this.#pendingRequest.text !== this.#request
@@ -2454,7 +2542,7 @@ export class ScreenAssistant {
           : null;
       const earlyActionsWork =
         earlyActions && target
-          ? yield* this.#runEarlyActions(earlyActions, target, buttons).pipe(Effect.result, Effect.forkChild)
+          ? yield* this.#runEarlyActions(earlyActions, target).pipe(Effect.result, Effect.forkChild)
           : null;
       const decision = this.#step(
         prompt,
@@ -2701,14 +2789,16 @@ export class ScreenAssistant {
           this.#showLockedAppOther();
           return;
         }
+        yield* this.#observation.stop();
         const switched = options.switchDisplay?.(displayAction.direction);
         history.clear();
         if (switched) {
-          this.#target = null;
-          this.#observation.invalidate();
+          this.#resetForDisplaySwitch();
+          this.#observation.start();
           checkWindow = false;
-          this.#result = `Switched Glide to ${redactSecrets(switched.name).slice(0, 64)}. Inspect this fresh screen.`;
+          this.#result = `Switched Glide to ${this.#displayName(switched)}. Inspect this fresh screen.`;
         } else {
+          this.#observation.start();
           this.#result = "No other display is available to switch to.";
         }
         continue;
@@ -2726,9 +2816,11 @@ export class ScreenAssistant {
       }
       if (plan.actions && (!control || !desktop.available()))
         return yield* Effect.fail(new Error(sourceText("error.computerUse.enable")));
+      const earlyRanAny = Boolean(started || streamedActions);
+      const remainingActions = streamedActions ? plan.actions?.slice(streamedActions.sent) : plan.actions;
       const beside =
-        target && plan.actions && !started && !desktop.containsPoints(plan.actions, target)
-          ? yield* desktop.besidePopover(plan.actions, target)
+        target && remainingActions?.length && !earlyRanAny && !desktop.containsPoints(remainingActions, target)
+          ? yield* desktop.besidePopover(remainingActions, target)
           : null;
       if (beside) {
         target = beside;
@@ -2736,7 +2828,9 @@ export class ScreenAssistant {
         this.#observation.invalidate();
       }
       const outside =
-        target && !started ? plan.actions?.find((action) => !desktop.containsPoints([action], target)) : undefined;
+        target && !earlyRanAny
+          ? remainingActions?.find((action) => !desktop.containsPoints([action], target))
+          : undefined;
       if (outside && desktop.promptCovers([outside])) return yield* Effect.fail(promptInTheWay());
       let raised = false;
       if (this.#lockedApp && outside) {
@@ -2771,11 +2865,12 @@ export class ScreenAssistant {
       const touches = plan.edits || plan.actions?.some((action) => action.kind === "click");
       const planned = plan.actions ?? [];
       const underPlan = (found: readonly ScreenButton[]) => buttonsUnder(found, plan, labels, options.surface.display);
-      const candidates = started
-        ? []
-        : (!direct || beside || raised) && target && touches
-          ? (plan.edits && !raised && early?.buttons) || (yield* desktop.buttons(target))
-          : buttons;
+      const candidates =
+        started || (streamedActions && streamedActions.sent >= planned.length)
+          ? []
+          : (!direct || beside || raised) && target && touches
+            ? (plan.edits && !raised && early?.buttons) || (yield* desktop.buttons(target))
+            : buttons;
       let under = underPlan(candidates);
       let tiles = image?.tiles;
       if (plan.edits && target && !under.free && !covered && !needsAssistantConfirmation(plan, this.#request, target)) {
@@ -2824,13 +2919,10 @@ export class ScreenAssistant {
       const click = plan.actions?.[0];
       if (reference && click) {
         const location = current.pointerTarget;
-        if (
-          !target ||
-          !location ||
-          click.kind !== "click" ||
-          !plainClick(click) ||
-          Math.hypot((click.x * canvas.width) / 1000 - location.x, (click.y * canvas.height) / 1000 - location.y) > 8
-        )
+        if (!target || !location || click.kind !== "click" || !plainClick(click))
+          return yield* Effect.fail(windowChanged());
+        const clickPoint = activeCrop ? gridToRegionImage(click, canvas, activeCrop) : gridToImage(canvas, click);
+        if (!clickPoint || Math.hypot(clickPoint.x - location.x, clickPoint.y - location.y) > 8)
           return yield* Effect.fail(windowChanged());
         const atPointer = bindButtons(
           candidates,
@@ -2855,6 +2947,18 @@ export class ScreenAssistant {
       const wanted = waiting.length ? context.request : this.#request;
       const sure = named || needsAssistantConfirmation(plan, wanted, target ?? undefined);
       const certainty = sure ? "final" : finalStep(plan, wanted, bound.map(Boolean));
+      if (streamedActions && certainty !== "clear") {
+        logger.info("Glide re-checks screen after early actions before any approval step.", {
+          step,
+          sent: streamedActions.sent,
+        });
+        this.#result = `Glide already executed the first ${streamedActions.sent} safe action(s) while streaming. Inspect this fresh picture before requesting approval or continuing.`;
+        this.#previewAt(null);
+        this.#observation.invalidate();
+        history.clear();
+        checkWindow = true;
+        continue;
+      }
       if (certainty === "unclear" && !unmarked) {
         unmarked = true;
         logger.info("Glide asks if a step only prepares the final action.", { step });

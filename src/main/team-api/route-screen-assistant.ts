@@ -29,9 +29,16 @@ function inkObserver(
   send: (event: ScreenAssistantPreviewEvent) => void,
 ) {
   let sequence = 0;
+  let activeKind: "marks" | "edits" | "actions" | null = null;
   const active = () => !context.response.destroyed && !context.response.writableEnded && permitted();
-  const sendInk = (text: string) => {
+  const sendInk = (kind: "marks" | "edits" | "actions", text: string) => {
     if (!active()) return;
+    if (!text) {
+      if (activeKind !== kind) return;
+      activeKind = null;
+    } else {
+      activeKind = kind;
+    }
     sequence++;
     send({
       type: "screen-assistant-ink",
@@ -47,9 +54,9 @@ function inkObserver(
       sequence++;
       send({ type: "screen-assistant-reply", requestId, sequence, preview });
     },
-    show: (marks) => sendInk(marks.length ? JSON.stringify({ mode: "done", marks }) : ""),
-    edits: (_plan, answer) => sendInk(answer && screenAssistantEditsText(answer)),
-    actions: (_plan, answer) => sendInk(answer && screenAssistantActionsText(answer)),
+    show: (marks) => sendInk("marks", marks.length ? JSON.stringify({ mode: "done", marks }) : ""),
+    edits: (_plan, answer) => sendInk("edits", answer && screenAssistantEditsText(answer)),
+    actions: (_plan, answer) => sendInk("actions", answer && screenAssistantActionsText(answer)),
   });
 }
 

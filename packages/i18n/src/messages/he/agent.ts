@@ -90,6 +90,7 @@ export const messages = {
   "agent.screenAsk.live.lockedAppOther": "המצב הפרטי נעול ל-{app}. חזור אליה או אמור בטל נעילה.",
   "agent.screenAsk.live.unlockedApp": "מצב פרטי כבוי.",
   "agent.screenAsk.live.switchedDisplay": "עבר אל {display}.",
+  "agent.screenAsk.live.displayNumber": "צג {number}",
   "agent.screenAsk.live.onlyOneDisplay": "מחובר רק צג אחד.",
   "agent.screenAsk.sayYesOrNo": "יש לומר כן או לא.",
   "agent.screenAsk.live.stopWord": "עצור",

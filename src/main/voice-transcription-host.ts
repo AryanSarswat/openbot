@@ -675,7 +675,8 @@ function isSpeechCheck(value: unknown): value is VoiceSpeechCheckRequest {
     "speechDetector" in value &&
     typeof value.speechDetector === "string" &&
     "pcm" in value &&
-    value.pcm instanceof Uint8Array
+    value.pcm instanceof Uint8Array &&
+    (!("smartTurn" in value) || value.smartTurn === undefined || typeof value.smartTurn === "boolean")
   );
 }
 
@@ -695,8 +696,8 @@ function smartTurnAfterFirstLoad(directory: string) {
 function checkSpeech(request: VoiceSpeechCheckRequest): VoiceTranscriptionResponse {
   const { id, addonPath, pcm } = request;
   const samples = toSamples(pcm, 0, 0);
-  if (!request.smartTurn) return { id, speech: hasSpeech(addonPath, request.speechDetector, samples) };
   try {
+    if (!request.smartTurn) return { id, speech: hasSpeech(addonPath, request.speechDetector, samples) };
     const probability = smartTurnAfterFirstLoad(dirname(addonPath))?.predict(samples);
     if (probability !== undefined && probability >= 0 && probability <= 1) return { id, probability };
     return { id, error: "inference-failed" };
@@ -710,7 +711,17 @@ function checkSpeech(request: VoiceSpeechCheckRequest): VoiceTranscriptionRespon
 
 function accept(value: unknown, respond: (response: VoiceTranscriptionResponse) => void): void {
   if (!isRequest(value)) {
-    if (isSpeechCheck(value) && !("engine" in value)) queue = queue.then(() => respond(checkSpeech(value)));
+    if (isSpeechCheck(value) && !("engine" in value)) {
+      queue = queue.then(() => {
+        try {
+          respond(checkSpeech(value));
+        } catch {
+          try {
+            respond({ id: value.id, error: "inference-failed" });
+          } catch {}
+        }
+      });
+    }
     return;
   }
   queue = queue.then(async () => {

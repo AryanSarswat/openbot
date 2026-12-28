@@ -384,6 +384,7 @@ export const toollessTurn = Effect.fnUntraced(function* (
   warm?: WarmThreadState,
   cancelled?: () => boolean,
   claudeSettingsFolder: string | null = null,
+  keepThread = false,
 ) {
   const provider: ProviderErrorText = {
     last: null,
@@ -402,13 +403,22 @@ export const toollessTurn = Effect.fnUntraced(function* (
       : yield* threadSettings(client, cwd, model, mode, structured, claudeSettingsFolder);
     const prepareNext =
       settings !== null &&
+      !keepThread &&
       warm !== undefined &&
       mode === "screen" &&
       isScreenAssistantProvider(client.provider) &&
+      client.provider !== "antigravity" &&
       !!client.releaseThread;
     const prepared = settings === null ? null : warm?.prepared;
     if (settings !== null && warm) warm.prepared = null;
-    const matching = prepareNext && prepared && isDeepStrictEqual(prepared.settings, settings);
+    const matching =
+      settings !== null &&
+      warm !== undefined &&
+      mode === "screen" &&
+      isScreenAssistantProvider(client.provider) &&
+      !!client.releaseThread &&
+      prepared &&
+      isDeepStrictEqual(prepared.settings, settings);
     if (settings !== null && warm && prepared && !matching) yield* warm.release(prepared.id);
     const threadId =
       settings === null ? existingThread : matching ? prepared.id : yield* startToollessThread(client, settings);
@@ -423,6 +433,7 @@ export const toollessTurn = Effect.fnUntraced(function* (
       });
     if (hooks && typeof hooks !== "function" && !hooks.beforeStart())
       return yield* new ProfileGenerationFailed({ cause: new Error(CANCELLED_MESSAGE) });
+    const serviceTier = mode === "screen" && client.provider === "codex" ? (model.fastServiceTier ?? null) : null;
     yield* client
       .request(
         "turn/start",
@@ -434,7 +445,7 @@ export const toollessTurn = Effect.fnUntraced(function* (
           ],
           model: model.id,
           effort: model.defaultReasoningEffort,
-          ...(settings?.serviceTier ? { serviceTierForTurn: settings.serviceTier } : {}),
+          ...(serviceTier ? { serviceTierForTurn: serviceTier } : {}),
         },
         decodeRecordResponse,
       )

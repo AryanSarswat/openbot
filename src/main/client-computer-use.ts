@@ -304,16 +304,21 @@ export class RemoteComputerUse {
     );
   }
 
-  browserState(agent: RemoteComputerUseAgent, pid: number, windowId: number) {
-    return this.#invoke(agent, "get_browser_state", { pid, window_id: windowId }).pipe(
+  browserState(_agent: RemoteComputerUseAgent, pid: number, windowId: number) {
+    const address = this.#driver.listAddress();
+    if (address === null) return Effect.succeed(null);
+    const reader = new CuaDriverDaemonClient(() => address, "openbot-browser-state", {
+      timeoutMs: 350,
+      maxResponseBytes: MAX_ANSWER_BYTES,
+    });
+    return reader.call("get_browser_state", { pid, window_id: windowId }, 350).pipe(
       Effect.map((answer) =>
         answer.ok && isDynamicRecord(answer.result) && answer.result.isError !== true
           ? answer.result.structuredContent
           : null,
       ),
-      Effect.timeoutOption(350),
-      Effect.map((option) => (option._tag === "Some" ? option.value : null)),
       Effect.catch(() => Effect.succeed(null)),
+      Effect.ensuring(Effect.sync(() => Effect.runFork(closed(reader)))),
     );
   }
 
@@ -321,7 +326,7 @@ export class RemoteComputerUse {
     agent: RemoteComputerUseAgent,
     targetId: string,
     tabId: string,
-    method: string,
+    method: "Runtime.evaluate" | "Page.bringToFront",
     params: DynamicRecord = {},
   ) {
     return this.#invoke(agent, "browser_cdp", {
@@ -329,14 +334,13 @@ export class RemoteComputerUse {
       tab_id: tabId,
       method,
       params,
+      timeout_ms: 2_500,
     }).pipe(
       Effect.map((answer) =>
         answer.ok && isDynamicRecord(answer.result) && answer.result.isError !== true
           ? answer.result.structuredContent
           : null,
       ),
-      Effect.timeoutOption(3_000),
-      Effect.map((option) => (option._tag === "Some" ? option.value : null)),
       Effect.catch(() => Effect.succeed(null)),
     );
   }

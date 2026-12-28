@@ -92,6 +92,7 @@ export const messages = {
   "agent.screenAsk.live.lockedAppOther": "O modo privado está bloqueado em {app}. Volte para ele ou diga desbloquear.",
   "agent.screenAsk.live.unlockedApp": "Modo privado desativado.",
   "agent.screenAsk.live.switchedDisplay": "Alternado para {display}.",
+  "agent.screenAsk.live.displayNumber": "Monitor {number}",
   "agent.screenAsk.live.onlyOneDisplay": "Apenas um monitor está conectado.",
   "agent.screenAsk.sayYesOrNo": "Diga sim ou não.",
   "agent.screenAsk.live.stopWord": "Pare",

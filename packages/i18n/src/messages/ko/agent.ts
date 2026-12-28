@@ -91,6 +91,7 @@ export const messages = {
   "agent.screenAsk.live.lockedAppOther": "비공개 모드가 {app}에 고정되어 있습니다. 돌아가거나 잠금 해제를 말하세요.",
   "agent.screenAsk.live.unlockedApp": "비공개 모드가 꺼졌습니다.",
   "agent.screenAsk.live.switchedDisplay": "{display}(으)로 전환했습니다.",
+  "agent.screenAsk.live.displayNumber": "디스플레이 {number}",
   "agent.screenAsk.live.onlyOneDisplay": "연결된 디스플레이가 하나뿐입니다.",
   "agent.screenAsk.sayYesOrNo": "예 또는 아니요로 말해 주세요.",
   "agent.screenAsk.live.stopWord": "중지",

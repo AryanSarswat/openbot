@@ -95,6 +95,7 @@ export const messages = {
   "agent.screenAsk.live.lockedAppOther": "Privémodus is vergrendeld op {app}. Ga terug of zeg ontgrendelen.",
   "agent.screenAsk.live.unlockedApp": "Privémodus uit.",
   "agent.screenAsk.live.switchedDisplay": "Overgeschakeld naar {display}.",
+  "agent.screenAsk.live.displayNumber": "Scherm {number}",
   "agent.screenAsk.live.onlyOneDisplay": "Er is slechts één scherm aangesloten.",
   "agent.screenAsk.sayYesOrNo": "Zeg ja of nee.",
   "agent.screenAsk.live.stopWord": "Stop",

@@ -96,6 +96,7 @@ export const messages = {
     "Der Privatmodus ist auf {app} beschränkt. Wechsle zurück oder sage Entsperren.",
   "agent.screenAsk.live.unlockedApp": "Privatmodus aus.",
   "agent.screenAsk.live.switchedDisplay": "Zu {display} gewechselt.",
+  "agent.screenAsk.live.displayNumber": "Bildschirm {number}",
   "agent.screenAsk.live.onlyOneDisplay": "Es ist nur ein Bildschirm angeschlossen.",
   "agent.screenAsk.sayYesOrNo": "Sag Ja oder Nein.",
   "agent.screenAsk.live.stopWord": "Stopp",

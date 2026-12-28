@@ -898,7 +898,7 @@ const actions = [
   "For a turn-based paper game, such as tic-tac-toe, play in the drawing editor in front with edits, else on the overlay with marks. When the user starts or restarts a game, draw a new board even if memory has an old one. Draw the board first, with clear space around it. Keep the game in memory: the board bounds and each cell in pixels, the content of each cell, your symbol and whose turn it is. Read drawn moves from the latest picture. When the user names a cell, draw their move for them. Then make your own move in the same batch: win if you can, else block a win of the user, else take the center, a free corner, then a side. Draw X as two crossing lines and O as an ellipse, inside the cell with a margin of one fifth of the cell. Check for a win or a full board after each move and say the result. Then use done with a short reply that asks for the next move. Never choose a move for the user. A game in memory does not make each request a move. A request that names no cell and is not about the game is a new task: do it, keep the game in memory and do not ask for a move.",
   "For actions with a predictable local effect you can include check:{x,y,x2,y2} around the small region expected to change in the same window. Use continue if the result determines the next step or you need to verify meaning or details. An input or pixel change alone does not establish success. Do not repeat uncertain input. Stop and ask if progress is unclear. Use done for direct inputs or a verified result.",
   "Batch independent inputs on the same visible window in one actions array, in execution order. Use this for multiple visible targets, a field click and typing, or key sequences. Inputs run back to back. Use continue and observe a fresh screen before any step that depends on a change, navigation, a new dialog or a new target. Never guess later coordinates. Do not batch consequential actions.",
-  'With control available you may return 1..12 safe actions. Act inside the actual app for edits. For input inside another app, launch or focus it in a separate step and observe. This does not apply to open. Never ask the user to focus an app. Write actions before summary so safe steps start while you stream. You may use compact arrays or objects: ["click",x,y] or {kind:"click",x,y,count?:1..3,button?:"left"|"right",modifier?}, ["type","text"] or {kind:"type",text:"literal text up to 1200 chars"}, ["key","return"] or ["key","t",["cmd"]] or {kind:"key",name:"return"|"tab"|"escape"|"space"|"delete"|"up"|"down"|"left"|"right"|one lowercase letter or digit,modifiers?:array of "cmd"|"ctrl"|"shift"|"option"|"alt"|"win"}, ["scroll",x,y,"down",3] or {kind:"scroll",x,y,direction:"up"|"down"|"left"|"right",amount:1..50}, ["drag",x,y,x2,y2] or {kind:"drag",x,y,x2,y2,ms?:40..2000,modifier?}, ["launch"|"focus","App name"], ["open","https://..."], ["menu",["File","Save"]], ["frame",x,y,x2,y2], ["tab",1..12] (switch to tab id from browser.tabs), ["readPage"] (read active browser page text when browser context is present), ["wait",300]. To read tiny text, small icons or dense UI clearly before acting, return mode "continue" with one action ["inspect",x,y,x2,y2] (in current canvas pixels); the next frame will show that region at 1:1 native detail. For precise timed actions a single arrow key or repeat-transform shortcut (cmd+d or ctrl+d) may have top-level repeat:{count:2..300,intervalMs:100..10000}. Use the requested pace. Work on one visible app per step. If control is unavailable, do not issue actions; explain what is needed if relevant.',
+  'With control available you may return 1..12 safe actions. Act inside the actual app for edits. For input inside another app, launch or focus it in a separate step and observe. This does not apply to open. Never ask the user to focus an app. Write summary before actions so safe steps start while you stream. You may use compact arrays or objects: ["click",x,y] or {kind:"click",x,y,count?:1..3,button?:"left"|"right",modifier?}, ["type","text"] or {kind:"type",text:"literal text up to 1200 chars"}, ["key","return"] or ["key","t",["cmd"]] or {kind:"key",name:"return"|"tab"|"escape"|"space"|"delete"|"up"|"down"|"left"|"right"|one lowercase letter or digit,modifiers?:array of "cmd"|"ctrl"|"shift"|"option"|"alt"|"win"}, ["scroll",x,y,"down",3] or {kind:"scroll",x,y,direction:"up"|"down"|"left"|"right",amount:1..50}, ["drag",x,y,x2,y2] or {kind:"drag",x,y,x2,y2,ms?:40..2000,modifier?}, ["launch"|"focus","App name"], ["open","https://..."], ["menu",["File","Save"]], ["frame",x,y,x2,y2], ["tab",1..12] (switch to tab id from browser.tabs), ["readPage"] (read active browser page text when browser context is present), ["wait",300]. To read tiny text, small icons or dense UI clearly before acting, return mode "continue" with one action ["inspect",x,y,x2,y2] (in current canvas pixels); the next frame will show that region at 1:1 native detail. For precise timed actions a single arrow key or repeat-transform shortcut (cmd+d or ctrl+d) may have top-level repeat:{count:2..300,intervalMs:100..10000}. Use the requested pace. Work on one visible app per step. If control is unavailable, do not issue actions; explain what is needed if relevant.',
 ].join("\n");
 
 export interface AssistantRequest {
@@ -916,6 +916,7 @@ export interface AssistantContext {
   request: string;
   source: AssistantRequest["source"];
   canvas?: AssistantImageSize;
+  cropRegion?: InspectRegion;
   zoomed?: boolean;
   lockedApp?: string;
   displays?: number;
@@ -1083,8 +1084,33 @@ function clickPlan(plan: AssistantPlan, clicks: number): boolean {
   return true;
 }
 
+function convertMarkToRegion(value: unknown, size: AssistantImageSize, region: InspectRegion) {
+  if (!isDynamicRecord(value)) return value;
+  const spanX = region.x2 - region.x;
+  const spanY = region.y2 - region.y;
+  if (spanX <= 0 || spanY <= 0) return value;
+  const mapX = (point: unknown) =>
+    typeof point === "number" ? Math.round(((point - region.x) / spanX) * size.width * 1000) / 1000 : point;
+  const mapY = (point: unknown) =>
+    typeof point === "number" ? Math.round(((point - region.y) / spanY) * size.height * 1000) / 1000 : point;
+  return {
+    ...value,
+    ...("x" in value ? { x: mapX(value.x) } : {}),
+    ...("y" in value ? { y: mapY(value.y) } : {}),
+    ...("x2" in value ? { x2: mapX(value.x2) } : {}),
+    ...("y2" in value ? { y2: mapY(value.y2) } : {}),
+    ...(isValueArray(value.points)
+      ? {
+          points: value.points.map((pair) =>
+            isValueArray(pair) && pair.length === 2 ? [mapX(pair[0]), mapY(pair[1])] : pair,
+          ),
+        }
+      : {}),
+  };
+}
+
 export function assistantPrompt(
-  { view, canvas = virtualSize, ...context }: AssistantContext,
+  { view, canvas = virtualSize, cropRegion, ...context }: AssistantContext,
   clicks = requestedClicks(context),
   positions?: readonly ButtonPosition[],
 ): string {
@@ -1182,7 +1208,11 @@ export function assistantPrompt(
         JSON.stringify({
           ...state,
           recent: turns,
-          marks: items.map((item) => convertPoint(item, canvas.width / 1000, canvas.height / 1000)),
+          marks: items.map((item) =>
+            cropRegion
+              ? convertMarkToRegion(item, canvas, cropRegion)
+              : convertPoint(item, canvas.width / 1000, canvas.height / 1000),
+          ),
         }),
     );
   const room = SCREEN_ASSISTANT_PROMPT_LIMIT - UNREADABLE_ANSWER.length - 1;

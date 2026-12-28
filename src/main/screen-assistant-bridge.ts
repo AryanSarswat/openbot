@@ -47,7 +47,9 @@ export interface AssistantPanel {
   cursor: () => Point;
   capture: (fullRes?: boolean) => Effect.Effect<ScreenAskImage, Error>;
   displayCount?: () => number;
-  switchDisplay?: (direction: "next" | "prev") => { display: Rectangle; workArea: Rectangle; name: string } | null;
+  switchDisplay?: (
+    direction: "next" | "prev",
+  ) => { display: Rectangle; workArea: Rectangle; label: string | null; index: number } | null;
   sharing: () => boolean;
 }
 
@@ -242,7 +244,7 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
               ink.setBounds(currentDisplay, false);
               paint();
             }
-            return { name: switched.name };
+            return { label: switched.label, index: switched.index };
           },
         }
       : {}),
@@ -295,18 +297,18 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
           .pipe(Effect.ignore, Effect.forkDetach({ startImmediately: true }));
       if (drawing && (drawing.show || drawing.edits || drawing.actions || drawing.reply)) {
         const { size, display, region, show, edits, actions } = drawing;
-        const receive = observeInk({ size: { width: 1000, height: 1000 }, show });
+        const receive = region ? undefined : observeInk({ size: { width: 1000, height: 1000 }, show });
         const receiveEdits = observeInk({ size, display, region, edits, actions });
         let sequence = 0;
         const onInk = (source: string, event: ScreenAssistantPreviewEvent) => {
           if (source !== serverId || event.requestId !== requestId || event.sequence <= sequence) return;
           if (event.type === "screen-assistant-reply") {
             sequence = event.sequence;
-            drawing.reply?.(safeReplyPreview(event.preview, redactSecrets));
+            if (!region) drawing.reply?.(safeReplyPreview(event.preview, redactSecrets));
           } else {
             sequence = event.sequence;
             const prefix = screenInkSnapshot(event.text, redactSecrets);
-            receive(prefix, redactSecrets);
+            receive?.(prefix, redactSecrets);
             receiveEdits(prefix, redactSecrets);
           }
         };

@@ -270,7 +270,7 @@ export class ScreenCapturer implements ScreenCaptureHost {
     const { image } = yield* this.#displayImage(display, displays, !live || !this.#options.liveImage);
     return yield* Effect.try({
       try: (): ScreenAskImage => {
-        const result = fullRes ? image : live ? liveSized(image) : bounded(image, SCREEN_ASK_MAX_PIXELS);
+        const result = live && !fullRes ? liveSized(image) : bounded(image, SCREEN_ASK_MAX_PIXELS);
         const { width, height } = result.getSize();
         return { bgra: result.toBitmap(), width, height };
       },

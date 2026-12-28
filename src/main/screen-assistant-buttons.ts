@@ -104,7 +104,12 @@ export function windowWithoutTextField(result: unknown, target: AssistantTarget)
   );
 }
 
-export function screenButtons(result: unknown, target: AssistantTarget, display: Rectangle): ScreenButton[] {
+export function screenButtons(
+  result: unknown,
+  target: AssistantTarget,
+  display: Rectangle,
+  toDesktop: (rect: Rectangle) => Rectangle = (rect) => rect,
+): ScreenButton[] {
   const tree = screenElements(result, target);
   if (!tree) return [];
   const { state, elements, revision } = tree;
@@ -124,8 +129,11 @@ export function screenButtons(result: unknown, target: AssistantTarget, display:
     )
       return [];
     const location = frames.get(index);
-    if (!location || !sameFrame(location.window, target.bounds)) return [];
-    const middle = rectangleCenter(location.frame);
+    if (!location) return [];
+    const windowBounds = toDesktop(location.window);
+    if (!sameFrame(windowBounds, target.bounds)) return [];
+    const frameBounds = toDesktop(location.frame);
+    const middle = rectangleCenter(frameBounds);
     const name = buttonName(label);
     const enabled =
       entry.enabled === true &&
@@ -137,7 +145,7 @@ export function screenButtons(result: unknown, target: AssistantTarget, display:
     buttons.push({
       name,
       center: desktopToGrid(display, middle),
-      bounds: location.frame,
+      bounds: frameBounds,
       token: entry.element_token,
       revision,
       enabled,

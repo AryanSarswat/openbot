@@ -10,6 +10,7 @@ const logger = createOpenBotLogger("screen-assistant-observation");
 
 interface ObservationOptions {
   allowed: () => boolean;
+  canCapture?: (target: AssistantTarget) => boolean;
   front: () => Effect.Effect<AssistantTarget | null, Error>;
   capture: (fullRes?: boolean) => Effect.Effect<ScreenAskImage, Error>;
   panel: () => Rectangle | null;
@@ -96,7 +97,7 @@ export class ScreenObservation {
     const target = yield* options.front();
     if (revision !== this.#revision || !options.allowed()) return false;
     options.changedWindow(target);
-    if (!target) {
+    if (!target || (options.canCapture && !options.canCapture(target))) {
       this.invalidate();
       return false;
     }

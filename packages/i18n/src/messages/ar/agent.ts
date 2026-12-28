@@ -88,6 +88,7 @@ export const messages = {
   "agent.screenAsk.live.lockedAppOther": "الوضع الخاص مقفل على {app}. ارجع إليه أو قل إلغاء القفل.",
   "agent.screenAsk.live.unlockedApp": "تم إيقاف الوضع الخاص.",
   "agent.screenAsk.live.switchedDisplay": "تم التبديل إلى {display}.",
+  "agent.screenAsk.live.displayNumber": "الشاشة {number}",
   "agent.screenAsk.live.onlyOneDisplay": "توجد شاشة واحدة متصلة فقط.",
   "agent.screenAsk.sayYesOrNo": "قل نعم أو لا.",
   "agent.screenAsk.live.stopWord": "توقف",

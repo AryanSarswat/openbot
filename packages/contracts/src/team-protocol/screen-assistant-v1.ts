@@ -126,16 +126,19 @@ export function screenAssistantEditsText(answer: string): string {
   }
 }
 
+export const SCREEN_ASSISTANT_ACTION_LIMIT = 12;
 const ACTION_MODES = new Set<unknown>(["done", "continue"]);
 
 function isActionsRecord(value: DynamicRecord): boolean {
-  const { mode, actions } = value;
+  const { mode, summary, actions } = value;
   return (
-    Object.keys(value).length === 2 &&
+    Object.keys(value).length === 3 &&
     ACTION_MODES.has(mode) &&
+    isBoundedString(summary, 300) &&
+    summary.trim().length > 0 &&
     isValueArray(actions) &&
     actions.length > 0 &&
-    actions.length <= 12
+    actions.length <= SCREEN_ASSISTANT_ACTION_LIMIT
   );
 }
 
@@ -144,8 +147,8 @@ export function screenAssistantActionsText(answer: string): string {
   try {
     data = JSON.parse(answer);
     if (!isDynamicRecord(data)) return "";
-    const { mode, actions } = data;
-    const text = JSON.stringify({ mode, actions });
+    const { mode, summary, actions } = data;
+    const text = JSON.stringify({ mode, summary, actions });
     return text.length <= SCREEN_ASSISTANT_REPLY_LIMIT && isDrawingText(text) ? text : "";
   } catch {
     return "";

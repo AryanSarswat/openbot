@@ -263,6 +263,8 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     );
   }).bind(this);
 
+  #shuttingDown = false;
+
   getSettings(): VoiceSettingsState {
     return this.#preferences.get();
   }
@@ -278,7 +280,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     this: VoiceTranscriptionService,
     pcm: Uint8Array,
   ) {
-    if (!existsSync(this.#addonPath)) return null;
+    if (this.#shuttingDown || !existsSync(this.#addonPath)) return null;
     const answer = yield* this.#checkWhenFree({ smartTurn: true, pcm });
     return answer && "probability" in answer ? answer.probability : null;
   }).bind(this);
@@ -287,7 +289,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     this: VoiceTranscriptionService,
     pcm: Uint8Array,
   ) {
-    if (!existsSync(this.#addonPath) || !existsSync(this.#speechDetector)) return null;
+    if (this.#shuttingDown || !existsSync(this.#addonPath) || !existsSync(this.#speechDetector)) return null;
     const answer = yield* this.#checkWhenFree({ pcm });
     return answer && "speech" in answer ? answer.speech : null;
   }).bind(this);
@@ -445,6 +447,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
   }).bind(this);
 
   readonly shutdown = Effect.fn("VoiceTranscription.shutdown")(function* (this: VoiceTranscriptionService) {
+    this.#shuttingDown = true;
     this.#endStream();
     this.#stopHost();
     this.#stopCheckHost();
@@ -754,7 +757,12 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
           resume(result);
         },
       };
-      host.send({ ...question, id });
+      try {
+        host.send({ ...question, id });
+      } catch (cause) {
+        this.#settle(id, Effect.fail(new VoiceOperationError({ cause })));
+        this.#stopHost();
+      }
       return Effect.sync(() => {
         if (this.#pending?.id === id) this.#pending = null;
         if (!settled) this.#stopHost();
@@ -826,6 +834,9 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     const host = this.#host;
     this.#host = null;
     this.#hostModelId = null;
+    const pending = this.#pending;
+    if (pending)
+      this.#settle(pending.id, Effect.fail(new VoiceOperationError({ cause: new HostFailure("host-exited") })));
     host?.kill();
   }
 
@@ -833,6 +844,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     question: Omit<VoiceSpeechCheckRequest, "id">,
     timeoutMs: number,
   ): Effect.Effect<HostAnswer, VoiceOperationError> {
+    if (this.#shuttingDown) return Effect.fail(new VoiceOperationError({ cause: new HostFailure("host-exited") }));
     return Effect.callback<HostAnswer, VoiceOperationError>((resume) => {
       this.#cancelCheckIdleStop();
       const host = this.#ensureCheckHost();
@@ -845,7 +857,12 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
           resume(result);
         },
       };
-      host.send({ ...question, id });
+      try {
+        host.send({ ...question, id });
+      } catch (cause) {
+        this.#settleCheck(id, Effect.fail(new VoiceOperationError({ cause })));
+        this.#stopCheckHost();
+      }
       return Effect.sync(() => {
         if (this.#checkPending?.id === id) this.#checkPending = null;
         if (!settled) this.#stopCheckHost();
@@ -903,6 +920,9 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     this.#cancelCheckIdleStop();
     const host = this.#checkHost;
     this.#checkHost = null;
+    const pending = this.#checkPending;
+    if (pending)
+      this.#settleCheck(pending.id, Effect.fail(new VoiceOperationError({ cause: new HostFailure("host-exited") })));
     host?.kill();
   }
 }

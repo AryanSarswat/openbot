@@ -96,6 +96,7 @@ export const messages = {
     "Le mode privé est verrouillé sur {app}. Revenez dessus ou dites déverrouiller.",
   "agent.screenAsk.live.unlockedApp": "Mode privé désactivé.",
   "agent.screenAsk.live.switchedDisplay": "Basculé vers {display}.",
+  "agent.screenAsk.live.displayNumber": "Écran {number}",
   "agent.screenAsk.live.onlyOneDisplay": "Un seul écran est connecté.",
   "agent.screenAsk.sayYesOrNo": "Dites oui ou non.",
   "agent.screenAsk.live.stopWord": "Stop",

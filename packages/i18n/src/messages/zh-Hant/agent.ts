@@ -86,6 +86,7 @@ export const messages = {
   "agent.screenAsk.live.lockedAppOther": "隱私模式已鎖定到 {app}。請切回該應用，或說解除鎖定。",
   "agent.screenAsk.live.unlockedApp": "隱私模式已關閉。",
   "agent.screenAsk.live.switchedDisplay": "已切換到 {display}。",
+  "agent.screenAsk.live.displayNumber": "顯示器 {number}",
   "agent.screenAsk.live.onlyOneDisplay": "僅連線了一個顯示器。",
   "agent.screenAsk.sayYesOrNo": "請說「是」或「不」。",
   "agent.screenAsk.live.stopWord": "停止",

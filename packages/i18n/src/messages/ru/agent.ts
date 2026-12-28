@@ -94,6 +94,7 @@ export const messages = {
     "Приватный режим закреплён за {app}. Вернитесь в него или скажите разблокировать.",
   "agent.screenAsk.live.unlockedApp": "Приватный режим выключен.",
   "agent.screenAsk.live.switchedDisplay": "Переключено на {display}.",
+  "agent.screenAsk.live.displayNumber": "Экран {number}",
   "agent.screenAsk.live.onlyOneDisplay": "Подключён только один экран.",
   "agent.screenAsk.sayYesOrNo": "Скажите «да» или «нет».",
   "agent.screenAsk.live.stopWord": "Стоп",

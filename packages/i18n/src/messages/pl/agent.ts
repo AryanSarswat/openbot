@@ -93,6 +93,7 @@ export const messages = {
   "agent.screenAsk.live.lockedAppOther": "Tryb prywatny jest zablokowany na {app}. Wróć do niej lub powiedz odblokuj.",
   "agent.screenAsk.live.unlockedApp": "Tryb prywatny wyłączony.",
   "agent.screenAsk.live.switchedDisplay": "Przełączono na {display}.",
+  "agent.screenAsk.live.displayNumber": "Ekran {number}",
   "agent.screenAsk.live.onlyOneDisplay": "Podłączony jest tylko jeden ekran.",
   "agent.screenAsk.sayYesOrNo": "Powiedz tak lub nie.",
   "agent.screenAsk.live.stopWord": "Stop",
