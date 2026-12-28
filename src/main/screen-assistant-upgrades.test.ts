@@ -12,8 +12,9 @@ import {
   SCREEN_ASSISTANT_PROVIDERS,
   screenAssistantActionsText,
 } from "@openbot/contracts/team-protocol/screen-assistant-v1";
+import type { AppTranslate } from "@openbot/i18n";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ProfileClients } from "../backend/agent/profile-clients";
 import { screenInkSnapshot } from "../backend/agent/screen-assistant-ink";
 import {
@@ -32,11 +33,24 @@ import {
   type ResponseDecoder,
 } from "../backend/protocol";
 import { providerSync } from "../backend/provider-client-effects";
+import { ScreenAssistant } from "./screen-assistant";
 import { screenButtons, windowWithoutTextField } from "./screen-assistant-buttons";
-import { ScreenAssistantDesktop } from "./screen-assistant-desktop";
+import { consequentialButton } from "./screen-assistant-consequence";
+import { type AssistantTarget, ScreenAssistantDesktop } from "./screen-assistant-desktop";
 import { EarlyActions, safeEarlyAction } from "./screen-assistant-early-actions";
 import { localCommand } from "./screen-assistant-local";
-import { assistantPlan, assistantPrompt } from "./screen-assistant-plan";
+import {
+  assistantPlan,
+  assistantPrompt,
+  gridToRegionImage,
+  type InspectRegion,
+  intersectRegion,
+  needsAssistantConfirmation,
+  privateModeCommand,
+  switchDisplayCommand,
+  windowRegion,
+} from "./screen-assistant-plan";
+import { readReplyRequest } from "./screen-assistant-reply";
 
 interface FakeClientEvents {
   notification: [notification: AppServerNotification];
@@ -489,5 +503,250 @@ describe("Glide upgrades", () => {
     expect(parsedTab?.actions).toEqual([{ kind: "tab", id: 2 }]);
     const parsedRead = assistantPlan(JSON.stringify({ mode: "continue", actions: [["readPage"]] }));
     expect(parsedRead?.actions).toEqual([{ kind: "readPage" }]);
+  });
+
+  it("supports private mode window region cropping, voice toggles, and multi-display switching", () => {
+    expect(privateModeCommand("only this app")).toBe("lock");
+    expect(privateModeCommand("lock to this window")).toBe("lock");
+    expect(privateModeCommand("turn on private mode")).toBe("lock");
+    expect(privateModeCommand("private mode off")).toBe("unlock");
+    expect(privateModeCommand("unlock")).toBe("unlock");
+    expect(privateModeCommand("full screen")).toBeNull();
+
+    expect(switchDisplayCommand("switch to the other screen")).toBe("next");
+    expect(switchDisplayCommand("next monitor")).toBe("next");
+    expect(switchDisplayCommand("previous display")).toBe("prev");
+    expect(switchDisplayCommand("click next")).toBeNull();
+
+    const region = windowRegion(
+      { x: 0, y: 0, width: 2000, height: 1000 },
+      { x: 500, y: 200, width: 1000, height: 600 },
+    );
+    expect(region).toEqual({ x: 250, y: 200, x2: 750, y2: 800 });
+
+    const zoomed = region ? intersectRegion(region, { x: 100, y: 100, x2: 400, y2: 400 }) : undefined;
+    expect(zoomed).toEqual({ x: 250, y: 200, x2: 400, y2: 400 });
+
+    const mappedPointer = region ? gridToRegionImage({ x: 500, y: 500 }, { width: 1000, height: 600 }, region) : null;
+    expect(mappedPointer).toEqual({ x: 500, y: 300 });
+    expect(region ? gridToRegionImage({ x: 100, y: 500 }, { width: 1000, height: 600 }, region) : null).toBeUndefined();
+
+    const parsedDisplay = assistantPlan(JSON.stringify({ mode: "continue", actions: [["display", "next"]] }));
+    expect(parsedDisplay?.actions).toEqual([{ kind: "display", direction: "next" }]);
+
+    const promptMulti = assistantPrompt({
+      request: "Check my other monitor",
+      source: "voice",
+      update: null,
+      recent: [],
+      memory: "",
+      result: "",
+      front: "Safari",
+      displays: 2,
+      control: true,
+      screen: true,
+      view: { busy: true, title: "", model: "", reply: null, marks: [], error: null, confirmation: null },
+    });
+    expect(promptMulti).toContain('["display","next"]');
+
+    const promptPrivate = assistantPrompt({
+      request: "Summarize this note",
+      source: "typed",
+      update: null,
+      recent: [],
+      memory: "",
+      result: "",
+      front: "Notes",
+      lockedApp: "Notes",
+      displays: 2,
+      control: true,
+      screen: true,
+      view: { busy: true, title: "", model: "", reply: null, marks: [], error: null, confirmation: null },
+    });
+    expect(promptPrivate).toContain("Private mode is active and locked to Notes");
+    expect(promptPrivate).not.toContain('["display","next"]');
+  });
+
+  it("enforces hard private-mode isolation, full-res inspect capture, and zero-model/model display switching", async () => {
+    const notes: AssistantTarget = {
+      pid: 101,
+      windowId: 1,
+      appName: "Notes",
+      title: "Draft",
+      bounds: { x: 200, y: 100, width: 800, height: 600 },
+    };
+    const slack: AssistantTarget = {
+      pid: 202,
+      windowId: 2,
+      appName: "Slack",
+      title: "Private DM",
+      bounds: { x: 0, y: 0, width: 1600, height: 1000 },
+    };
+    let currentFront: AssistantTarget = notes;
+    const captureCalls: Array<boolean | undefined> = [];
+    const encodeRegions: Array<InspectRegion | undefined> = [];
+    const modelPrompts: string[] = [];
+    const performed: string[] = [];
+    const switchedDirections: Array<"next" | "prev"> = [];
+    const replies: string[] = [];
+    let busy = false;
+    const queuedAnswers: string[] = [];
+
+    const translate: AppTranslate = (key, ...args) => (args[0] ? `${key}:${JSON.stringify(args[0])}` : key);
+    const assistant = new ScreenAssistant({
+      surface: {
+        display: { x: 0, y: 0, width: 2000, height: 1000 },
+        panel: () => null,
+        cursor: () => ({ x: 400, y: 300 }),
+      },
+      desktop: {
+        available: () => true,
+        stopped: () => false,
+        stop: () => Effect.void,
+        front: () => Effect.succeed(currentFront),
+        buttons: () => Effect.succeed([]),
+        checkButton: (_target, button) => Effect.succeed(button),
+        navigationWithoutField: () => Effect.succeed(false),
+        containsPoints: () => true,
+        promptCovers: () => false,
+        focusAt: () => Effect.succeed(null),
+        returnToWindow: () => Effect.succeed(currentFront),
+        inputWindow: () => Effect.succeed(currentFront),
+        besidePopover: () => Effect.succeed(null),
+        appAction: () => Effect.succeed(null),
+        menuCommand: () => Effect.succeed(null),
+        prepareClick: (target) => Effect.succeed({ target, width: target.bounds.width }),
+        pageOnOtherDisplay: false,
+        perform: (action) =>
+          Effect.sync(() => {
+            performed.push(action.kind);
+            return currentFront;
+          }),
+        finish: () => undefined,
+      },
+      translate,
+      sharing: () => true,
+      displayCount: () => 2,
+      switchDisplay: (direction) => {
+        switchedDirections.push(direction);
+        return { name: direction === "next" ? "Monitor 2" : "Monitor 1" };
+      },
+      capture: (fullRes) =>
+        Effect.sync(() => {
+          captureCalls.push(fullRes);
+          return { bgra: new Uint8Array(16), width: 2, height: 2 };
+        }),
+      encode: (_image, _history, region) => {
+        encodeRegions.push(region);
+        return { jpeg: "AA==", size: { width: 1000, height: 500 } };
+      },
+      step: (prompt) =>
+        Effect.sync(() => {
+          modelPrompts.push(prompt);
+          return { text: queuedAnswers.shift() ?? '{"mode":"done","reply":"ok"}', model: "test-model" };
+        }),
+      preview: () => undefined,
+      publish: (view) => {
+        busy = view.busy;
+        if (view.reply?.text) replies.push(view.reply.text);
+      },
+      dispose: () => undefined,
+    });
+
+    const waitIdle = () => vi.waitFor(() => expect(busy).toBe(false));
+
+    try {
+      assistant.command({ kind: "say", text: "only this app" });
+      await waitIdle();
+      expect(replies.at(-1)).toContain("agent.screenAsk.live.lockedApp");
+      expect(replies.at(-1)).toContain("Notes");
+
+      queuedAnswers.push('{"mode":"done","reply":"Read Notes"}');
+      assistant.command({ kind: "say", text: "summarize this" });
+      await waitIdle();
+      expect(captureCalls.at(-1)).toBe(true);
+      expect(encodeRegions.at(-1)).toEqual({ x: 100, y: 100, x2: 500, y2: 700 });
+      expect(modelPrompts.at(-1)).toContain("Private mode is active and locked to Notes");
+
+      const capturesBefore = captureCalls.length;
+      const promptsBefore = modelPrompts.length;
+      currentFront = slack;
+      assistant.command({ kind: "say", text: "read this message" });
+      await waitIdle();
+      expect(captureCalls.length).toBe(capturesBefore);
+      expect(modelPrompts.length).toBe(promptsBefore);
+      expect(replies.at(-1)).toContain("agent.screenAsk.live.lockedAppOther");
+
+      currentFront = notes;
+      queuedAnswers.push('{"mode":"continue","actions":[["launch","Slack"]],"summary":"Open Slack"}');
+      assistant.command({ kind: "say", text: "open slack" });
+      await waitIdle();
+      expect(performed).toEqual([]);
+      expect(replies.at(-1)).toContain("agent.screenAsk.live.lockedAppOther");
+
+      assistant.command({ kind: "say", text: "unlock" });
+      expect(replies.at(-1)).toContain("agent.screenAsk.live.unlockedApp");
+
+      const promptsBeforeSwitch = modelPrompts.length;
+      assistant.command({ kind: "say", text: "switch to the other screen" });
+      expect(switchedDirections).toEqual(["next"]);
+      expect(modelPrompts.length).toBe(promptsBeforeSwitch);
+      expect(replies.at(-1)).toContain("Monitor 2");
+
+      queuedAnswers.push(
+        '{"mode":"continue","actions":[["inspect",200,100,600,500]]}',
+        '{"mode":"done","reply":"Tiny text"}',
+      );
+      assistant.command({ kind: "say", text: "read the small label" });
+      await waitIdle();
+      expect(captureCalls.at(-2)).toBe(false);
+      expect(captureCalls.at(-1)).toBe(true);
+      expect(encodeRegions.at(-1)).toEqual({ x: 200, y: 200, x2: 600, y2: 1000 });
+
+      queuedAnswers.push(
+        '{"mode":"continue","actions":[["display","prev"]]}',
+        '{"mode":"done","reply":"Checked Monitor 1"}',
+      );
+      assistant.command({ kind: "say", text: "check my first monitor" });
+      await waitIdle();
+      expect(switchedDirections).toEqual(["next", "prev"]);
+      expect(replies.at(-1)).toBe("Checked Monitor 1");
+    } finally {
+      assistant.close();
+    }
+  });
+
+  it("enforces review security and placement fixes (final verbs, Alt+F4/Exit, reply edge)", () => {
+    expect(consequentialButton("Authorize acme-app")).toBe(true);
+    expect(consequentialButton("Subscribe now")).toBe(true);
+    expect(consequentialButton("Donate $50")).toBe(true);
+    expect(consequentialButton("Withdraw funds")).toBe(true);
+    expect(consequentialButton("Always Allow")).toBe(true);
+    expect(consequentialButton("Allow this time")).toBe(true);
+    expect(consequentialButton("Settings")).toBe(false);
+
+    expect(
+      needsAssistantConfirmation(
+        { mode: "done", actions: [{ kind: "key", name: "f4", modifiers: ["alt"] }], summary: "Press shortcut" },
+        "check next",
+      ),
+    ).toBe(true);
+    expect(
+      needsAssistantConfirmation(
+        { mode: "done", actions: [{ kind: "menu", path: ["File", "Exit"] }], summary: "Menu" },
+        "check next",
+      ),
+    ).toBe(true);
+
+    const surface = {
+      display: { x: 0, y: 0, width: 1440, height: 900 },
+      panel: () => null,
+      cursor: () => ({ x: 720, y: 450 }),
+    };
+    const leftEdge = readReplyRequest("Move the reply to the left of the screen", surface);
+    expect(leftEdge?.side).toBeUndefined();
+    expect(leftEdge?.location).toMatchObject({ kind: "at" });
+    if (leftEdge?.location && typeof leftEdge.location === "object" && "x" in leftEdge.location)
+      expect(leftEdge.location.x).toBeLessThan(200);
   });
 });

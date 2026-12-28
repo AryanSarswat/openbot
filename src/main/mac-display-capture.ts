@@ -129,11 +129,11 @@ async function frameWithinLimit(capture: Promise<DisplayPixels | undefined>): Pr
   return undefined;
 }
 
-async function macFrame(api: CoreGraphics, displayId: number): Promise<DisplayPixels | undefined> {
+async function macFrame(api: CoreGraphics, displayId: number, maxDimension = 1440): Promise<DisplayPixels | undefined> {
   const image = await promisify(api.createImage.async)(displayId);
   if (!image) return undefined;
   try {
-    const target = bitmap(api, image, 1440);
+    const target = bitmap(api, image, maxDimension);
     if (!target) return undefined;
     const { context, rect, pixels } = target;
     try {
@@ -148,12 +148,15 @@ async function macFrame(api: CoreGraphics, displayId: number): Promise<DisplayPi
   }
 }
 
-export const captureMacFrame = Effect.fn("ScreenAssistant.captureMacFrame")(function* (displayId: number) {
+export const captureMacFrame = Effect.fn("ScreenAssistant.captureMacFrame")(function* (
+  displayId: number,
+  maxDimension = 1440,
+) {
   if (process.platform !== "darwin" || !Number.isInteger(displayId) || displayId < 0) return undefined;
   const api = coreGraphics();
   if (!api) return undefined;
   return yield* Effect.tryPromise({
-    try: () => frameWithinLimit(macFrame(api, displayId)),
+    try: () => frameWithinLimit(macFrame(api, displayId, maxDimension)),
     catch: () => undefined,
   }).pipe(Effect.orElseSucceed(() => undefined));
 });

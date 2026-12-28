@@ -19,6 +19,7 @@ export interface VoiceTranscriptionRequest {
   numThreads: number;
   sessionConfig: string;
   speechDetector: string;
+  wake?: boolean;
   pcm: Uint8Array;
 }
 

@@ -300,6 +300,7 @@ export function pointsOf(action: AssistantAction): Point[] {
 
 export class ScreenAssistantDesktop {
   readonly #options: AssistantDesktopOptions;
+  #display: Rectangle;
   #agent: RemoteComputerUseAgent;
   #scrollSize: (PreparedClick & { expires: number; reversed: boolean }) | null = null;
   #browserCache: {
@@ -316,12 +317,24 @@ export class ScreenAssistantDesktop {
 
   constructor(options: AssistantDesktopOptions) {
     this.#options = options;
+    this.#display = options.display;
     this.#agent = {
       serverId: `screen-${randomUUID()}`,
       agentId: options.target.agentId,
       agentName: options.agentName,
       agentColor: null,
     };
+  }
+
+  setDisplay(display: Rectangle): void {
+    this.#display = display;
+    this.#scrollSize = null;
+    this.#browserCache = null;
+    this.#keptWidth = null;
+    this.#passedPopover = null;
+    this.#coveredAreas = [];
+    this.#systemPrompts = [];
+    this.#pageOnOtherDisplay = false;
   }
 
   get cursorAgentId() {
@@ -361,7 +374,7 @@ export class ScreenAssistantDesktop {
   }
 
   #onDisplay({ bounds }: AssistantTarget): boolean {
-    return holdsPoint(this.#options.display, rectangleCenter(bounds));
+    return holdsPoint(this.#display, rectangleCenter(bounds));
   }
 
   #windows(): Effect.Effect<AssistantTarget[], Error> {
@@ -371,7 +384,8 @@ export class ScreenAssistantDesktop {
   }
 
   #windowsOnAllDisplays(): Effect.Effect<AssistantTarget[], Error> {
-    const { display, toDesktop } = this.#options;
+    const display = this.#display;
+    const { toDesktop } = this.#options;
     return Effect.suspend(() => {
       if (!this.available()) return Effect.fail(unavailable());
       return this.#options.windows().pipe(
@@ -725,7 +739,7 @@ export class ScreenAssistantDesktop {
   }).bind(this);
 
   #pointIn(window: Rectangle, width: number, at: Point) {
-    const { display } = this.#options;
+    const display = this.#display;
     const spot = gridToDesktop(display, at);
     return this.#coveredAreas.some((area) => holdsPoint(area, spot)) ? null : pointInWindow(display, window, width, at);
   }
@@ -739,7 +753,7 @@ export class ScreenAssistantDesktop {
   }
 
   #underPrompt(at: Point) {
-    const spot = gridToDesktop(this.#options.display, at);
+    const spot = gridToDesktop(this.#display, at);
     return this.#systemPrompts.some((area) => holdsPoint(area, spot));
   }
 
@@ -772,7 +786,7 @@ export class ScreenAssistantDesktop {
     this: ScreenAssistantDesktop,
     target: AssistantTarget,
   ) {
-    return screenButtons(yield* this.#elements(target), target, this.#options.display);
+    return screenButtons(yield* this.#elements(target), target, this.#display);
   }).bind(this);
 
   readonly browserContext = Effect.fn("ScreenAssistant.browserContext")(function* (
@@ -879,7 +893,7 @@ export class ScreenAssistantDesktop {
     const scrollSize = shortcut && action.kind === "scroll" ? this.#scrollSize : null;
     this.#scrollSize = null;
     if (action.kind === "wait") return yield* Effect.sleep(action.ms);
-    if (action.kind === "inspect" || action.kind === "readPage") return;
+    if (action.kind === "inspect" || action.kind === "readPage" || action.kind === "display") return;
     if (action.kind === "launch" || action.kind === "focus")
       return yield* this.#activate(action.app, action.kind === "launch");
     if (action.kind === "open") {
@@ -991,7 +1005,8 @@ export class ScreenAssistantDesktop {
       if (shortcut && (yield* (this.#options.menus ?? macAppMenus).press(pid, action.path))) return current;
       return yield* this.#call("invoke_menu", { ...target, path: [...action.path] });
     }
-    const { display, driver, fromDesktop } = this.#options;
+    const display = this.#display;
+    const { driver, fromDesktop } = this.#options;
     if (action.kind === "frame") {
       const origin = gridToDesktop(display, action);
       const width = Math.floor((display.width * (action.x2 - action.x)) / 1000);

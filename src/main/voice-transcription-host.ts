@@ -434,6 +434,7 @@ function toSamples(pcm: Uint8Array, leadingSilence: number, trailingSilence: num
 async function transcribe(request: VoiceTranscriptionRequest): Promise<string> {
   const recording = toSamples(request.pcm, request.leadingSilenceSamples, request.trailingSilenceSamples);
   if (
+    !request.wake &&
     request.pcm.byteLength >= 2 &&
     SPEECH_GATED_ENGINES.includes(request.engine) &&
     !hasSpeech(request.addonPath, request.speechDetector, recording)

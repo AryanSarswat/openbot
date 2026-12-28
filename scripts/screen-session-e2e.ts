@@ -99,6 +99,9 @@ page.on("pageerror", (error) => failed.push(error.message));
 const bounds = { width: 940, height: 680, x: 0, y: 0 };
 const glide: GlidePreferences = { ...DEFAULT_GLIDE_PREFERENCES, input: "muted" };
 const panel = quick ? { x: 282, y: 8, width: 376, height: 196 } : { x: 425, y: 100, width: 432, height: 360 };
+const savedGlidePreferences = await page
+  .evaluate(() => window.localStorage.getItem("openbot:glide-preferences"))
+  .catch(() => null);
 try {
   const target = await page.evaluate(
     async (glideId) => {
@@ -773,6 +776,12 @@ try {
   writeReport(name, { passed: false, result, failed, controls });
   throw error;
 } finally {
+  await page
+    .evaluate((saved) => {
+      if (saved === null) window.localStorage.removeItem("openbot:glide-preferences");
+      else window.localStorage.setItem("openbot:glide-preferences", saved);
+    }, savedGlidePreferences)
+    .catch(() => undefined);
   await removeTestFrame(page, surface);
   await client.close();
 }

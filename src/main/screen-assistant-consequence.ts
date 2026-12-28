@@ -30,7 +30,8 @@ const finalLabels = new Set(listed(FINAL_LABELS));
 const finalButtons = new Set(["allow", "replace"]);
 
 const finalPhrase =
-  /^(?:discard|erase|approve)\b|\bplace (?:your |my |the )?order\b|\bconfirm (?:(?:your|my|the|and) )?(?:order|payment|pay|purchase|booking|reservation|deletion)\b|\bcomplete (?:your |my |the )?(?:order|purchase|booking|reservation)\b|\b(?:don't|do not) save\b|\bforce quit\b|\brevert (?:to|all)\b|\breset (?:all|everything|settings|password)\b|\bremove (?:this |the )?(?:member|user|account|access|device)\b|\bempty (?:the )?(?:trash|bin|recycle bin)\b|\bmerge (?:pull request|into)\b|\ballow (?:once|always)\b|^last (?:saved|opened)$/u;
+  /^(?:discard|erase|approve)\b|\bplace (?:your |my |the )?order\b|\bconfirm (?:(?:your|my|the|and) )?(?:order|payment|pay|purchase|booking|reservation|deletion)\b|\bcomplete (?:your |my |the )?(?:order|purchase|booking|reservation)\b|\b(?:don't|do not) save\b|\bforce quit\b|\brevert (?:to|all)\b|\breset (?:all|everything|settings|password)\b|\bremove (?:this |the )?(?:member|user|account|access|device)\b|\bempty (?:the )?(?:trash|bin|recycle bin)\b|\bmerge (?:pull request|into)\b|\b(?:always allow|allow (?:once|always|this time))\b|^last (?:saved|opened)$/u;
+const englishFinalVerb = /\b(?:subscribe|donate|withdraw|erase|discard|merge|approve|authori[sz]e)\b/iu;
 
 const AMBIGUOUS_WORDS = new Set(["pesan", "ordina", "перевести", "sair", "esci", "keluar", "выйти"]);
 const unspaced = /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}ー]+$/u;
@@ -105,7 +106,8 @@ function plainLabel(name: string): string {
 function finalLabel(name: string): boolean {
   const label = plainLabel(name);
   if (finalLabels.has(label) || finalPhrase.test(label)) return true;
-  if (!unspaced.test(label)) return label.split(" ").length <= 4 && foreignLabel.test(label);
+  if (!unspaced.test(label))
+    return label.split(" ").length <= 4 && (foreignLabel.test(label) || englishFinalVerb.test(label));
   return unspacedLabels.some((final) =>
     hanOnly.test(label) || thai.test(label) ? label.startsWith(final) : label.endsWith(final),
   );

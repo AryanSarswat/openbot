@@ -96,6 +96,7 @@ const Action = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("inspect"), ...point, ...end }),
   Schema.Struct({ kind: Schema.Literal("tab"), id: integer(1, 12) }),
   Schema.Struct({ kind: Schema.Literal("readPage") }),
+  Schema.Struct({ kind: Schema.Literal("display"), direction: Schema.Literals(["next", "prev"]) }),
   Schema.Struct({ kind: Schema.Literal("wait"), ms: integer(30, 3000) }),
 ]);
 
@@ -288,6 +289,8 @@ function expandedAction(action: unknown) {
       return action.length === 2 ? { kind, id: a } : null;
     case "readPage":
       return action.length === 1 ? { kind } : null;
+    case "display":
+      return action.length === 2 ? { kind, direction: a } : null;
     case "wait":
       return action.length === 2 ? { kind, ms: a } : null;
     default:
@@ -300,6 +303,75 @@ export interface InspectRegion {
   y: number;
   x2: number;
   y2: number;
+}
+
+export function windowRegion(
+  display: { x: number; y: number; width: number; height: number },
+  bounds: { x: number; y: number; width: number; height: number },
+): InspectRegion | undefined {
+  if (display.width <= 0 || display.height <= 0 || bounds.width <= 0 || bounds.height <= 0) return undefined;
+  const x = Math.max(0, Math.min(999, ((bounds.x - display.x) * 1000) / display.width));
+  const y = Math.max(0, Math.min(999, ((bounds.y - display.y) * 1000) / display.height));
+  const x2 = Math.max(x + 1, Math.min(1000, ((bounds.x + bounds.width - display.x) * 1000) / display.width));
+  const y2 = Math.max(y + 1, Math.min(1000, ((bounds.y + bounds.height - display.y) * 1000) / display.height));
+  return x2 > x && y2 > y ? { x, y, x2, y2 } : undefined;
+}
+
+export function intersectRegion(a: InspectRegion, b: InspectRegion): InspectRegion | undefined {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x2, b.x2);
+  const y2 = Math.min(a.y2, b.y2);
+  return x2 > x + 1 && y2 > y + 1 ? { x, y, x2, y2 } : undefined;
+}
+
+export function gridToRegionImage(
+  point: { x: number; y: number },
+  size: AssistantImageSize,
+  region: InspectRegion,
+): { x: number; y: number } | undefined {
+  if (point.x < region.x || point.x > region.x2 || point.y < region.y || point.y > region.y2) return undefined;
+  const spanX = region.x2 - region.x;
+  const spanY = region.y2 - region.y;
+  if (spanX <= 0 || spanY <= 0) return undefined;
+  return {
+    x: Math.round(((point.x - region.x) / spanX) * size.width),
+    y: Math.round(((point.y - region.y) / spanY) * size.height),
+  };
+}
+
+export function privateModeCommand(text: string): "lock" | "unlock" | null {
+  const cue = overlayCue(text);
+  if (
+    /^(?:(?:only|just|lock(?: to)?|stick(?: to)?|restrict(?: to)?) (?:this|the current|the front) (?:app|application|window)|(?:turn on|enable|start|enter) (?:private|single[- ]app|one[- ]app) mode|(?:private|single[- ]app|one[- ]app) mode(?: on)?)$/u.test(
+      cue,
+    )
+  )
+    return "lock";
+  if (
+    /^(?:(?:turn off|disable|stop|exit|leave) (?:private|single[- ]app|one[- ]app) mode|(?:private|single[- ]app|one[- ]app) mode off|unlock(?: (?:this |the )?(?:app|window|glide))?|(?:allow|use|see) all apps)$/u.test(
+      cue,
+    )
+  )
+    return "unlock";
+  return null;
+}
+
+export function switchDisplayCommand(text: string): "next" | "prev" | null {
+  const cue = overlayCue(text);
+  if (
+    /^(?:(?:switch|move|go|jump|change) (?:to )?(?:the )?(?:previous|prev) (?:screen|display|monitor)|(?:previous|prev) (?:screen|display|monitor))$/u.test(
+      cue,
+    )
+  )
+    return "prev";
+  if (
+    /^(?:(?:switch|move|go|jump|change) (?:to )?(?:the )?(?:next|other|second) (?:screen|display|monitor)|(?:next|other) (?:screen|display|monitor)|switch (?:screens?|displays?|monitors?))$/u.test(
+      cue,
+    )
+  )
+    return "next";
+  return null;
 }
 
 function mapRegionPoint(value: unknown, size: AssistantImageSize, region: InspectRegion) {
@@ -446,6 +518,9 @@ export function assistantPlan(
   if (plan.actions?.some((action) => action.kind === "readPage")) {
     if (expected || plan.actions.length !== 1 || plan.mode !== "continue" || plan.repeat || plan.check) return null;
   }
+  if (plan.actions?.some((action) => action.kind === "display")) {
+    if (expected || plan.actions.length !== 1 || plan.mode !== "continue" || plan.repeat || plan.check) return null;
+  }
   if (plan.check) {
     const { x, y, x2, y2 } = plan.check;
     if (
@@ -477,7 +552,12 @@ export function assistantPlan(
   if (
     plan.actions &&
     !plan.summary &&
-    !(plan.actions.length === 1 && (plan.actions[0]?.kind === "inspect" || plan.actions[0]?.kind === "readPage"))
+    !(
+      plan.actions.length === 1 &&
+      (plan.actions[0]?.kind === "inspect" ||
+        plan.actions[0]?.kind === "readPage" ||
+        plan.actions[0]?.kind === "display")
+    )
   )
     return null;
   if (plan.repeat && (plan.actions?.length !== 1 || plan.mode === "confirm" || !repeatable(plan.actions[0])))
@@ -549,6 +629,7 @@ function commits(action: AssistantAction): boolean {
     case "inspect":
     case "tab":
     case "readPage":
+    case "display":
       return false;
     case "type":
       return action.text.includes("\n");
@@ -566,11 +647,13 @@ const quitRequest =
   /\b(?:quit|clos(?:e|ing)|exit|leave|kill|stop|shut|end)\b|zamkn|wyjdź|schließ|beend|ferme|quitte|cierra|salir|chiudi|fech|sair|sluit|kapat|tutup|keluar|закр|выйди|أغلق|סגור|閉じ|終了|닫|종료|关闭|退出|關閉|ปิด/iu;
 
 function leavesApp(action: AssistantAction): boolean {
-  if (action.kind === "menu") return /^quit\b/iu.test(action.path.at(-1)?.trim() ?? "");
+  if (action.kind === "menu") return /^(?:quit|exit)\b/iu.test(action.path.at(-1)?.trim() ?? "");
   return (
     action.kind === "key" &&
-    action.name === "q" &&
-    Boolean(action.modifiers?.some((modifier) => modifier === "cmd" || modifier === "ctrl"))
+    ((action.name === "q" &&
+      Boolean(action.modifiers?.some((modifier) => modifier === "cmd" || modifier === "ctrl"))) ||
+      (action.name === "f4" &&
+        Boolean(action.modifiers?.some((modifier) => modifier === "alt" || modifier === "option"))))
   );
 }
 
@@ -833,6 +916,8 @@ export interface AssistantContext {
   source: AssistantRequest["source"];
   canvas?: AssistantImageSize;
   zoomed?: boolean;
+  lockedApp?: string;
+  displays?: number;
   elapsedMs?: number;
   browser?: AssistantBrowserContext;
   letterWidth?: number;
@@ -1076,12 +1161,19 @@ export function assistantPrompt(
   const zoomedRule = context.zoomed
     ? "This image is a 1:1 zoomed crop of the region you requested with inspect. Give all x,y,x2,y2 coordinates in this cropped image's canvas pixels; Glide maps them back to the display automatically.\n"
     : "";
+  const lockedRule = context.lockedApp
+    ? `Private mode is active and locked to ${context.lockedApp}. The image shows only that window. Give all coordinates in this cropped image's canvas pixels; Glide maps them back to the display automatically. Do not launch, focus, or open other apps or switch displays.\n`
+    : "";
+  const displayRule =
+    context.displays && context.displays > 1 && !context.lockedApp
+      ? 'When displays > 1, return mode "continue" with ["display","next"] or ["display","prev"] to move Glide to another monitor.\n'
+      : "";
   const elapsedRule =
     context.elapsedMs !== undefined
       ? "elapsedMs is milliseconds since your last input finished. If a slow app transition is still loading, wait instead of clicking or typing again.\n"
       : "";
   const staticPrefix = `${instructions}\n${access}\nCurrent session. Use update if present to steer or replace the request. The user can say update while you still work. For background speech, a broken phrase or words not meant for you, set update:"ignored" and decide the request as if update is absent. If it adds to or changes the request, set update:"added" and do both parts. If it is a new request or a correction, set update:"replaced" and do only that. For simple questions, reply in at most 12 words. Lead with the answer.`;
-  const dynamicRules = `${history}${zoomedRule}${elapsedRule}${pointerRule}${spokenRule}${followUpRule}`;
+  const dynamicRules = `${history}${zoomedRule}${lockedRule}${displayRule}${elapsedRule}${pointerRule}${spokenRule}${followUpRule}`;
   const prefix = `${staticPrefix}${GLIDE_STATE_MARKER}${dynamicRules}`;
   const prompt = (items: readonly unknown[], turns = context.recent) =>
     redactSecrets(

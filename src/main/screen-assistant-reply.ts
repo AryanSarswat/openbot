@@ -90,8 +90,10 @@ export function readReplyRequest(text: string, surface: AnnotationSurface): Repl
     ) ?? /^(?:answer|reply|respond) ([^:]+):\s*(.+)$/iu.exec(cue);
   const raw = (show?.[2] ?? move?.[1] ?? answer?.[1])?.toLowerCase();
   if (!raw || (show?.[1] && show[1].length > 2000)) return null;
-  const side = relativeSide(raw);
-  const spot = location(raw, surface, side);
+  const screenEdge = /^(?:to the )?(left|right) of (?:the |my )?(?:display|screen|overlay)$/u.exec(raw)?.[1];
+  const normalized = screenEdge ?? raw;
+  const side = relativeSide(normalized);
+  const spot = location(normalized, surface, side);
   if (!spot) return null;
   return {
     kind: show ? "show" : move ? "move" : "answer",

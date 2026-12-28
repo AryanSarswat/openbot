@@ -91,6 +91,12 @@ export const messages = {
   "agent.screenAsk.live.drawing": "Dessin à l’écran",
   "agent.screenAsk.live.checking": "Vérification de l’écran",
   "agent.screenAsk.live.heard": "Oui, je vous entends.",
+  "agent.screenAsk.live.lockedApp": "Mode privé : verrouillé sur {app}.",
+  "agent.screenAsk.live.lockedAppOther":
+    "Le mode privé est verrouillé sur {app}. Revenez dessus ou dites déverrouiller.",
+  "agent.screenAsk.live.unlockedApp": "Mode privé désactivé.",
+  "agent.screenAsk.live.switchedDisplay": "Basculé vers {display}.",
+  "agent.screenAsk.live.onlyOneDisplay": "Un seul écran est connecté.",
   "agent.screenAsk.sayYesOrNo": "Dites oui ou non.",
   "agent.screenAsk.live.stopWord": "Stop",
   "agent.screenAsk.arrow": "Flèche",

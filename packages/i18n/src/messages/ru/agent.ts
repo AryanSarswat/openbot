@@ -89,6 +89,12 @@ export const messages = {
   "agent.screenAsk.live.drawing": "Рисование на экране",
   "agent.screenAsk.live.checking": "Проверка экрана",
   "agent.screenAsk.live.heard": "Да, я вас слышу.",
+  "agent.screenAsk.live.lockedApp": "Приватный режим: закреплён за {app}.",
+  "agent.screenAsk.live.lockedAppOther":
+    "Приватный режим закреплён за {app}. Вернитесь в него или скажите разблокировать.",
+  "agent.screenAsk.live.unlockedApp": "Приватный режим выключен.",
+  "agent.screenAsk.live.switchedDisplay": "Переключено на {display}.",
+  "agent.screenAsk.live.onlyOneDisplay": "Подключён только один экран.",
   "agent.screenAsk.sayYesOrNo": "Скажите «да» или «нет».",
   "agent.screenAsk.live.stopWord": "Стоп",
   "agent.screenAsk.arrow": "Стрелка",

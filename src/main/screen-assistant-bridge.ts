@@ -45,7 +45,9 @@ export interface AssistantPanel {
   panel: BrowserWindow;
   panelBounds: () => Rectangle;
   cursor: () => Point;
-  capture: () => Effect.Effect<ScreenAskImage, Error>;
+  capture: (fullRes?: boolean) => Effect.Effect<ScreenAskImage, Error>;
+  displayCount?: () => number;
+  switchDisplay?: (direction: "next" | "prev") => { display: Rectangle; workArea: Rectangle; name: string } | null;
   sharing: () => boolean;
 }
 
@@ -89,17 +91,16 @@ function encodeDisplay(image: ScreenAskImage, history: ScreenFrameHistory, regio
       totalHeight = logicalHeight;
     }
     const sourceSize = source.getSize();
-    const tiers: readonly (readonly [number, number])[] =
-      region || highDetail
-        ? [
-            [1440, 75],
-            [1280, 56],
-            [960, 42],
-          ]
-        : [
-            [1152, 62],
-            [960, 48],
-          ];
+    const tiers: readonly (readonly [number, number])[] = highDetail
+      ? [
+          [1440, 75],
+          [1280, 56],
+          [960, 42],
+        ]
+      : [
+          [1152, 62],
+          [960, 48],
+        ];
     for (const [limit, quality] of tiers) {
       const resize = sourceSize.width > sourceSize.height ? { width: limit } : { height: limit };
       const scaled =
@@ -126,7 +127,10 @@ export interface AssistantSession extends Pick<ScreenAssistant, "command" | "clo
 }
 
 export function createScreenAssistant(options: AssistantBridgeOptions): AssistantSession {
-  const { workspace, display, panel, driver, windows, toDesktop, fromDesktop, sharing, remote } = options;
+  const { workspace, panel, driver, windows, toDesktop, fromDesktop, sharing, remote } = options;
+  let currentDisplay = options.display;
+  let currentWorkArea = options.workArea;
+  const surface = { display: currentDisplay, cursor: options.cursor, panel: options.panelBounds };
   const { serverId, glide } = workspace;
   const name = options.translate("agent.screenAsk.live.title");
   const modelChoice: ScreenAssistantPreparation = {
@@ -143,7 +147,7 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
     windows,
     toDesktop,
     fromDesktop,
-    display,
+    display: currentDisplay,
     coveringWindows,
     target: { serverId, agentId: GLIDE_USAGE_ID },
     agentName: name,
@@ -181,8 +185,8 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
     return {
       ...view,
       replyLayout: {
-        panel: { x: Math.max(0, x - display.x), y: Math.max(0, y - display.y), width, height },
-        workArea: options.workArea,
+        panel: { x: Math.max(0, x - currentDisplay.x), y: Math.max(0, y - currentDisplay.y), width, height },
+        workArea: currentWorkArea,
       },
     };
   };
@@ -220,10 +224,28 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
   const assistant = new ScreenAssistant({
     desktop,
     linkBrowser: options.linkBrowser,
-    surface: { display, cursor: options.cursor, panel: options.panelBounds },
+    surface,
     translate: options.translate,
     sharing,
     observe: options.observe,
+    ...(options.displayCount ? { displayCount: options.displayCount } : {}),
+    ...(options.switchDisplay
+      ? {
+          switchDisplay: (direction: "next" | "prev") => {
+            const switched = options.switchDisplay?.(direction);
+            if (!switched) return null;
+            currentDisplay = switched.display;
+            currentWorkArea = switched.workArea;
+            surface.display = currentDisplay;
+            desktop.setDisplay(currentDisplay);
+            if (ink && !ink.isDestroyed()) {
+              ink.setBounds(currentDisplay, false);
+              paint();
+            }
+            return { name: switched.name };
+          },
+        }
+      : {}),
     replyStyle: { size: glide.replySize, color: glide.replyColor },
     dispose: () => {
       panel.off("resize", reposition);
@@ -315,7 +337,7 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
       const marks = view.marks.map((mark) => (mark.kind === "pointer" ? { ...mark, text: name } : mark));
       latest = { ...view, marks, confirmation: null, error: null, queued: 0 };
       if (!ink && (prepare || view.busy || view.reply || view.marks.length)) {
-        const window = options.createInk(display);
+        const window = options.createInk(currentDisplay);
         if ((process.platform === "darwin" || process.platform === "win32") && sharing())
           window.setContentProtection(true);
         loaded = false;

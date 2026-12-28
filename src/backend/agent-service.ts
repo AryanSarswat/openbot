@@ -5136,16 +5136,30 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ) {
     const listed = this.#glideModel(choice);
     if (listed) return listed;
-    const list = Effect.forEach(
-      SCREEN_ASSISTANT_PROVIDERS,
-      (provider) => this.#providers.listProviderModels(provider).pipe(Effect.ignore),
-      { concurrency: "unbounded", discard: true },
-    );
-    yield* list;
+    const listAvailable = Effect.fn("AgentService.listGlideModels")(function* (this: AgentService) {
+      const done = Deferred.makeUnsafe<void>();
+      const fibers = yield* Effect.forEach(SCREEN_ASSISTANT_PROVIDERS, (provider) =>
+        this.#glideProviderStarted(provider).pipe(
+          Effect.andThen(() => this.#providers.listProviderModels(provider)),
+          Effect.ignore,
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (this.#glideModel(choice)) Deferred.doneUnsafe(done, Effect.void);
+            }),
+          ),
+          Effect.forkChild,
+        ),
+      );
+      const all = Effect.forEach(fibers, (fiber) => Fiber.join(fiber), { discard: true });
+      yield* Effect.raceFirst(Deferred.await(done), all);
+      yield* Effect.forEach(fibers, (fiber) => Fiber.interrupt(fiber), { concurrency: "unbounded", discard: true });
+    }).bind(this);
+    yield* listAvailable();
     const found = this.#glideModel(choice);
     if (found || !this.#checkingGlideProviders()) return found;
     yield* this.#glideProvidersChecked(choice);
-    yield* list;
+    if (this.#glideModel(choice)) return this.#glideModel(choice);
+    yield* listAvailable();
     return this.#glideModel(choice);
   });
 
@@ -5158,15 +5172,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   #glideProvidersChecked(choice: ScreenAssistantPreparation) {
     return Effect.callback<void>((resume) => {
+      const cleanup = () => this.off("event", observe);
       const check = () => {
-        if (this.#stopping || this.#glideModel(choice) || !this.#checkingGlideProviders()) resume(Effect.void);
+        if (this.#stopping || this.#glideModel(choice) || !this.#checkingGlideProviders()) {
+          cleanup();
+          resume(Effect.void);
+        }
       };
       const observe = (event: AgentEvent) => {
         if (event.type === "status") check();
       };
       this.on("event", observe);
       check();
-      return Effect.sync(() => this.off("event", observe));
+      return Effect.sync(cleanup);
     }).pipe(Effect.timeoutOption(GLIDE_PROVIDER_CHECK_MS));
   }
 

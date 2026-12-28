@@ -42,6 +42,7 @@ const actionChoices = [
   object({ kind: kind("inspect"), ...position, ...end }),
   object({ kind: kind("tab"), id: integer }),
   object({ kind: kind("readPage") }),
+  object({ kind: kind("display"), direction: kind("next", "prev") }),
   object({ kind: kind("wait"), ms: integer }),
 ];
 

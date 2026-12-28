@@ -94,6 +94,12 @@ export const messages = {
   "agent.screenAsk.live.drawing": "Menggambar di layar",
   "agent.screenAsk.live.checking": "Memeriksa layar",
   "agent.screenAsk.live.heard": "Ya, saya bisa mendengar Anda.",
+  "agent.screenAsk.live.lockedApp": "Mode privat: dikunci ke {app}.",
+  "agent.screenAsk.live.lockedAppOther":
+    "Mode privat dikunci ke {app}. Kembali ke aplikasi itu atau ucapkan buka kunci.",
+  "agent.screenAsk.live.unlockedApp": "Mode privat nonaktif.",
+  "agent.screenAsk.live.switchedDisplay": "Beralih ke {display}.",
+  "agent.screenAsk.live.onlyOneDisplay": "Hanya satu layar yang terhubung.",
   "agent.screenAsk.sayYesOrNo": "Katakan ya atau tidak.",
   "agent.screenAsk.live.stopWord": "Berhenti",
   "agent.screenAsk.arrow": "Panah",

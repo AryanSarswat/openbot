@@ -11,7 +11,7 @@ const logger = createOpenBotLogger("screen-assistant-observation");
 interface ObservationOptions {
   allowed: () => boolean;
   front: () => Effect.Effect<AssistantTarget | null, Error>;
-  capture: () => Effect.Effect<ScreenAskImage, Error>;
+  capture: (fullRes?: boolean) => Effect.Effect<ScreenAskImage, Error>;
   panel: () => Rectangle | null;
   changedWindow: (target: AssistantTarget | null) => void;
   tracking: () => boolean;
@@ -155,7 +155,7 @@ export class ScreenObservation {
     }
   });
 
-  read<A>(target: AssistantTarget | null, use: (image: ScreenAskImage) => A): Effect.Effect<A, Error> {
+  read<A>(target: AssistantTarget | null, use: (image: ScreenAskImage) => A, fullRes = false): Effect.Effect<A, Error> {
     const consume = (image: ScreenAskImage) =>
       Effect.try({
         try: () => use(image),
@@ -164,6 +164,7 @@ export class ScreenObservation {
     return this.#lock.withPermits(1)(
       Effect.suspend(() => {
         if (
+          !fullRes &&
           this.#latest &&
           target &&
           this.#options.allowed() &&
@@ -172,7 +173,7 @@ export class ScreenObservation {
         )
           return consume(this.#latest.image);
         this.invalidate();
-        return Effect.acquireUseRelease(this.#options.capture(), consume, (image) =>
+        return Effect.acquireUseRelease(this.#options.capture(fullRes), consume, (image) =>
           Effect.sync(() => image.bgra.fill(0)),
         );
       }),

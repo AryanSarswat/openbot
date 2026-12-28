@@ -62,8 +62,13 @@ interface ScreenAskOptions extends DesktopShortcutOptions {
   screen: {
     getCursorScreenPoint(): Point;
     getDisplayNearestPoint(point: Point): ScreenAskDisplay;
+    getAllDisplays?: () => ScreenAskDisplay[];
   };
-  captureDisplay: (displayId: string, live?: boolean) => Effect.Effect<ScreenAskImage, ScreenCaptureFailed>;
+  captureDisplay: (
+    displayId: string,
+    live?: boolean,
+    fullRes?: boolean,
+  ) => Effect.Effect<ScreenAskImage, ScreenCaptureFailed>;
   confirmSession: (
     window: BrowserWindow,
     agent: string | null,
@@ -814,7 +819,9 @@ export class ScreenAskWindowController {
         display: entry.display.bounds,
         workArea: relativeWorkArea(entry.display),
         cursor: () => this.#options.screen.getCursorScreenPoint(),
-        capture: () => this.#captureFrame(session),
+        capture: (fullRes) => this.#captureFrame(session, fullRes),
+        displayCount: () => this.#options.screen.getAllDisplays?.().length ?? 1,
+        switchDisplay: (direction) => this.#switchDisplay(entry, direction),
         sharing: () =>
           entry === this.#selection &&
           entry.session === session &&
@@ -867,6 +874,41 @@ export class ScreenAskWindowController {
     return true;
   }).bind(this);
 
+  #switchDisplay(
+    entry: SelectionWindow,
+    direction: "next" | "prev",
+  ): { display: Rectangle; workArea: Rectangle; name: string } | null {
+    if (
+      entry !== this.#selection ||
+      entry.session?.kind !== "quick" ||
+      entry.window.isDestroyed() ||
+      entry.capturing ||
+      entry.confirming
+    )
+      return null;
+    const all = this.#options.screen.getAllDisplays?.() ?? [];
+    if (all.length < 2) return null;
+    const sorted = [...all].sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y || a.id - b.id);
+    const currentIndex = sorted.findIndex((candidate) => candidate.id === entry.display.id);
+    const offset = direction === "prev" ? -1 : 1;
+    const nextIndex = ((currentIndex < 0 ? 0 : currentIndex) + offset + sorted.length) % sorted.length;
+    const next = sorted[nextIndex];
+    if (!next || next.id === entry.display.id) return null;
+    entry.display = next;
+    const size = entry.pendingCompact ?? entry.panelSize ?? true;
+    entry.window.setBounds(glideBounds(next, size), false);
+    const inset = menuBarHeight(next);
+    if (inset || entry.ignoringPointer) {
+      const cursor = this.#options.screen.getCursorScreenPoint();
+      keepMenuBarAccessible(entry, cursor.y - entry.window.getBounds().y);
+    }
+    return {
+      display: next.bounds,
+      workArea: relativeWorkArea(next),
+      name: next.label?.trim() || `Display ${nextIndex + 1}`,
+    };
+  }
+
   captureSession(): Effect.Effect<ScreenAskImage, Error> {
     return this.#captureFrame(undefined);
   }
@@ -874,6 +916,7 @@ export class ScreenAskWindowController {
   readonly #captureFrame = Effect.fn("ScreenAsk.captureFrame")(function* (
     this: ScreenAskWindowController,
     expected: SelectionWindow["session"],
+    fullRes = false,
   ) {
     const entry = this.#selection;
     if (
@@ -889,7 +932,7 @@ export class ScreenAskWindowController {
     const panel = panelBounds(entry);
     entry.capturing = true;
     return yield* Effect.acquireUseRelease(
-      this.#options.captureDisplay(String(display.id), session.kind === "quick").pipe(
+      this.#options.captureDisplay(String(display.id), session.kind === "quick", fullRes).pipe(
         Effect.mapError((error) => new Error(this.#captureText(session.kind, error.reason))),
         Effect.interruptible,
       ),
@@ -1003,6 +1046,10 @@ export class ScreenAskWindowController {
       y: bounds.y + Math.round(bounds.height / 2),
     });
     if (!sameDisplay(display, entry.display)) return;
+    if (menuBarHeight(display) !== menuBarHeight(entry.display)) {
+      this.interrupt();
+      return;
+    }
     entry.display = display;
     const size = entry.pendingCompact ?? entry.panelSize;
     if (size === undefined || entry.window.isDestroyed()) return;

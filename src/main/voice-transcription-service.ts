@@ -608,7 +608,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
         const { modelId: selected, language } = this.#preferences.get();
         if (selected !== modelId || this.#isWarm(modelId)) return Effect.void;
         const loaded = this.#isLoaded(modelId);
-        return this.#request(new Uint8Array(loaded ? WAKE_AUDIO_BYTES : 0), modelId, language).pipe(
+        return this.#request(new Uint8Array(loaded ? WAKE_AUDIO_BYTES : 0), modelId, language, loaded).pipe(
           Effect.tap(() =>
             Effect.sync(() =>
               logger.info(`Dictation model ${loaded ? "woken" : "loaded"} in advance in ${Date.now() - startedAt}ms.`),
@@ -675,6 +675,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     pcm: Uint8Array,
     modelId: LocalVoiceModelId,
     language: VoiceSettings["language"],
+    wake = false,
   ): Effect.Effect<string, VoiceOperationError> {
     return this.#ask(
       {
@@ -687,6 +688,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
         numThreads: HOST_THREADS,
         sessionConfig: TRANSCRIPTION_SESSION_CONFIGS[modelId],
         speechDetector: this.#speechDetector,
+        ...(wake ? { wake: true } : {}),
         pcm,
       },
       modelId,

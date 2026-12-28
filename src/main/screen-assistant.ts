@@ -95,20 +95,25 @@ import {
   closesTalk,
   directClickCount,
   finalStep,
+  gridToRegionImage,
   groupClicks,
   type InspectRegion,
+  intersectRegion,
   needsAssistantConfirmation,
   overlayCue,
   plainClick,
   pointerClick,
   pointPrompt,
+  privateModeCommand,
   quickReply,
   refersToPointer,
   requestedLinkBrowser,
   restorableRemoval,
   saidForLater,
+  switchDisplayCommand,
   UNREADABLE_ANSWER,
   voiceFiller,
+  windowRegion,
 } from "./screen-assistant-plan";
 import {
   DEFAULT_REPLY_STYLE,
@@ -160,8 +165,10 @@ export interface ScreenAssistantOptions {
   translate: AppTranslate;
   sharing: () => boolean;
   observe?: () => boolean;
+  displayCount?: () => number;
+  switchDisplay?: (direction: "next" | "prev") => { name: string } | null;
   replyStyle?: ReplyStyle;
-  capture: () => Effect.Effect<ScreenAskImage, Error>;
+  capture: (fullRes?: boolean) => Effect.Effect<ScreenAskImage, Error>;
   encode: (
     image: ScreenAskImage,
     history: ScreenFrameHistory,
@@ -501,10 +508,13 @@ function actionResult(
   changed: boolean,
   app: string | undefined,
   pageOnOtherDisplay: boolean,
+  canSwitchDisplay = false,
 ): string {
   const pages = actions.flatMap((action) => (action.kind === "open" ? [action.url] : []));
   if (pages.length === actions.length && pageOnOtherDisplay)
-    return `Sent ${pages.join(" and ")} to the configured browser. The page opened in a browser window on another display, so it is not in the picture. Do not open the same address again. Say in one short sentence that it is open on their other screen, and that they can move that window to this screen for you to work in it.`;
+    return canSwitchDisplay
+      ? `Sent ${pages.join(" and ")} to the configured browser. The page opened in a browser window on another display, so it is not in the picture. Do not open the same address again. Return mode "continue" with ["display","next"] to switch Glide to that display, or say in one short sentence that it is open on their other screen.`
+      : `Sent ${pages.join(" and ")} to the configured browser. The page opened in a browser window on another display, so it is not in the picture. Do not open the same address again. Say in one short sentence that it is open on their other screen, and that they can move that window to this screen for you to work in it.`;
   if (pages.length === actions.length)
     return `Sent ${pages.join(" and ")} to the configured browser. Do not open the same address again. Say it is open only if the latest picture shows its content, and say that you opened it, not that it was already open. If it still loads, use continue. If it shows an error page, it did not open.`;
   const sent = summary?.replace(/[.\s]+$/u, "");
@@ -568,6 +578,7 @@ export class ScreenAssistant {
   #lastActionEndedAt: number | null = null;
   #sentTyped = false;
   #lastReplay: SavedReplay | null = null;
+  #lockedApp: { pid: number; appName: string } | null = null;
   #sourceBeforeUpdate: "voice" | "typed" | null = null;
   #following = false;
   #revision = 0;
@@ -826,6 +837,44 @@ export class ScreenAssistant {
       this.#show({ marks: this.#view.marks.filter((mark) => mark !== last), error: null });
       return;
     }
+    const privacy = privateModeCommand(text);
+    if (privacy === "unlock") {
+      this.#lockedApp = null;
+      this.#lastReplay = null;
+      this.#observation.invalidate();
+      this.#localOverlay({ mode: "done", reply: this.#options.translate("agent.screenAsk.live.unlockedApp") });
+      return;
+    }
+    if (privacy === "lock" && this.#options.sharing() && this.#options.desktop.available()) {
+      this.#queue.length = 0;
+      this.#start(this.#lockCurrentApp());
+      return;
+    }
+    const switchDir = switchDisplayCommand(text);
+    if (switchDir && this.#options.switchDisplay) {
+      if (this.#lockedApp) {
+        this.#showLockedAppOther();
+        return;
+      }
+      const switched = this.#options.switchDisplay(switchDir);
+      if (switched) {
+        this.#target = null;
+        this.#lastReplay = null;
+        this.#observation.invalidate();
+        this.#hidePointer();
+        this.#localOverlay({
+          mode: "done",
+          reply: this.#options.translate("agent.screenAsk.live.switchedDisplay", {
+            display: redactSecrets(switched.name).slice(0, 64),
+          }),
+        });
+        return;
+      }
+      if ((this.#options.displayCount?.() ?? 1) <= 1) {
+        this.#localOverlay({ mode: "done", reply: this.#options.translate("agent.screenAsk.live.onlyOneDisplay") });
+        return;
+      }
+    }
     if (this.#view.busy && this.#repeatsApproval(text)) {
       logger.info("Glide ignored a repeated approval.", { voice });
       return;
@@ -933,6 +982,7 @@ export class ScreenAssistant {
     this.#queue.length = 0;
     if (this.#pending)
       this.#result = `The user did not approve this step. Nothing was sent: ${this.#pending.plan.summary}`;
+    this.#approvedWindowChanged = false;
     this.#forgetApproval();
     this.#source = request.source;
     if (correction) {
@@ -1319,6 +1369,28 @@ export class ScreenAssistant {
     return current;
   });
 
+  #showLockedAppOther(): void {
+    const app = redactSecrets(this.#lockedApp?.appName ?? "").slice(0, 64);
+    this.#localOverlay({
+      mode: "done",
+      reply: this.#options.translate("agent.screenAsk.live.lockedAppOther", { app }),
+    });
+  }
+
+  readonly #lockCurrentApp = Effect.fn("ScreenAssistant.lockCurrentApp")(function* (this: ScreenAssistant) {
+    const target = yield* this.#front(false);
+    if (!target) return yield* Effect.fail(windowChanged());
+    this.#lockedApp = { pid: target.pid, appName: target.appName };
+    this.#lastReplay = null;
+    this.#observation.invalidate();
+    const app = redactSecrets(target.appName).slice(0, 64);
+    logger.info("Glide locked private mode to one app.", { app });
+    this.#localOverlay({
+      mode: "done",
+      reply: this.#options.translate("agent.screenAsk.live.lockedApp", { app }),
+    });
+  });
+
   readonly #annotate = Effect.fn("ScreenAssistant.annotate")(function* (
     this: ScreenAssistant,
     text: string,
@@ -1343,6 +1415,12 @@ export class ScreenAssistant {
       this.#hidePointer();
       if (!sharing()) return yield* Effect.fail(new Error(sourceText("error.computerUse.findTarget")));
       const window = desktop.available() ? yield* this.#front(false) : null;
+      if (this.#lockedApp && (!window || window.pid !== this.#lockedApp.pid)) {
+        this.#queue.length = 0;
+        this.#showLockedAppOther();
+        return;
+      }
+      const lockedRegion = this.#lockedApp && window ? windowRegion(surface.display, window.bounds) : undefined;
       if (annotation.kind === "pointer" && this.#options.observe?.()) trackWindow = window;
       if (previous?.window && (!window || !sameAssistantWindow(previous.window, window)))
         return yield* Effect.fail(windowChanged());
@@ -1371,14 +1449,21 @@ export class ScreenAssistant {
       } else {
         const image = yield* this.#withFrame((frame) => {
           if (trackWindow) original = screenTiles(frame);
-          return this.#options.encode(frame, new ScreenFrameHistory());
-        });
+          return this.#options.encode(frame, new ScreenFrameHistory(), lockedRegion, true);
+        }, Boolean(lockedRegion));
         yield* this.#checkRunning;
         const request = previous?.request ?? text;
         const clarification = previous ? { question: previous.question, answer: text } : undefined;
         const answer = yield* this.#step(pointPrompt(request, image.size, clarification), image.jpeg);
         yield* this.#checkRunning;
-        const plan = assistantPlan(redactSecrets(answer.text), image.size, "point");
+        const plan = assistantPlan(
+          redactSecrets(answer.text),
+          image.size,
+          "point",
+          undefined,
+          surface.display,
+          lockedRegion,
+        );
         if (!plan) return yield* Effect.fail(failed());
         this.#show({ model: answer.model });
         if (plan.mode === "ask" && plan.reply) {
@@ -1478,6 +1563,12 @@ export class ScreenAssistant {
     const requested = replyRequest ? replyLocation(replyRequest, this.#view.marks) : null;
     if (!sharing()) return yield* Effect.fail(new Error(sourceText("error.computerUse.findTarget")));
     const target = desktop.available() ? yield* this.#front(false) : null;
+    if (this.#lockedApp && (!target || target.pid !== this.#lockedApp.pid)) {
+      this.#queue.length = 0;
+      this.#showLockedAppOther();
+      return;
+    }
+    const lockedRegion = this.#lockedApp && target ? windowRegion(surface.display, target.bounds) : undefined;
     if (!sharing() || desktop.stopped() || cleared !== this.#cleared || hidden !== this.#pointerHidden) return;
     const ink: PendingInk = { screen: true, target, marks };
     this.#ink = ink;
@@ -1489,11 +1580,22 @@ export class ScreenAssistant {
       !desktop.stopped() &&
       hidden === this.#pointerHidden &&
       visiblePoint(surface, spot);
-    const image = yield* this.#withFrame((frame) => ({
-      ...this.#options.encode(frame, new ScreenFrameHistory()),
-      regions: replyRegions(frame, surface.display),
-    }));
+    const image = yield* this.#withFrame(
+      (frame) => ({
+        ...this.#options.encode(frame, new ScreenFrameHistory(), lockedRegion, Boolean(lockedRegion)),
+        regions: lockedRegion ? undefined : replyRegions(frame, surface.display),
+      }),
+      Boolean(lockedRegion),
+    );
     if (!live()) return;
+    const pointerTarget = lockedRegion
+      ? gridToRegionImage(spot, image.size, lockedRegion)
+      : gridToImage(image.size, spot);
+    if (!pointerTarget) {
+      this.#ink = null;
+      this.#showLockedAppOther();
+      return;
+    }
     if (image.regions && marks.some((mark) => mark.kind === "ring")) {
       const regions = image.regions;
       ink.marks = marks.map((mark) => outlineSelection(surface, mark, regions));
@@ -1504,6 +1606,7 @@ export class ScreenAssistant {
         request: question,
         source: this.#source,
         canvas: image.size,
+        ...(this.#lockedApp ? { lockedApp: redactSecrets(this.#lockedApp.appName).slice(0, 64) } : {}),
         update: null,
         recent: this.#recent,
         memory: this.#memory,
@@ -1512,7 +1615,7 @@ export class ScreenAssistant {
         front: target?.appName ?? null,
         screen: true,
         control: false,
-        pointerTarget: gridToImage(image.size, spot),
+        pointerTarget,
         view: this.#view,
       },
       0,
@@ -1531,7 +1634,7 @@ export class ScreenAssistant {
       },
     });
     if (!live()) return;
-    const plan = assistantPlan(redactSecrets(answer.text), image.size);
+    const plan = assistantPlan(redactSecrets(answer.text), image.size, 0, undefined, surface.display, lockedRegion);
     if (!plan?.reply || (plan.mode !== "done" && plan.mode !== "ask") || plan.actions || plan.edits)
       return yield* Effect.fail(failed());
     if (target) yield* this.#front(true);
@@ -1628,6 +1731,7 @@ export class ScreenAssistant {
           if (!button || !visiblePoint(surface, button.center)) return null;
           inputs.push({ actions: [{ kind: "click", ...button.center }], button });
         } else {
+          if (this.#lockedApp) return null;
           const action = button ? null : yield* desktop.appAction(step.name, step.launch);
           if (!action) return null;
           inputs.push({ actions: [action] });
@@ -1672,6 +1776,11 @@ export class ScreenAssistant {
   ) {
     const started = performance.now();
     let target = yield* this.#commandWindow(this.#target);
+    if (this.#lockedApp && target.pid !== this.#lockedApp.pid) {
+      this.#queue.length = 0;
+      this.#showLockedAppOther();
+      return true;
+    }
     const inputs = yield* this.#localInputs(steps, target);
     if (!inputs) return false;
     this.#pendingRequest = null;
@@ -1752,6 +1861,7 @@ export class ScreenAssistant {
         now = yield* this.#withFrame(progress);
       }
       if (now.gone) return removed(count);
+      if (now.visible === 0) break;
     }
     if (count > 1 && input?.button) {
       target = yield* this.#commandWindow(target);
@@ -1826,7 +1936,12 @@ export class ScreenAssistant {
     }
     const { desktop } = this.#options;
     const front = yield* desktop.front();
-    if (!front || !sameAssistantWindow(front, saved.target) || !desktop.containsPoints(saved.actions, front))
+    if (
+      !front ||
+      (this.#lockedApp && front.pid !== this.#lockedApp.pid) ||
+      !sameAssistantWindow(front, saved.target) ||
+      !desktop.containsPoints(saved.actions, front)
+    )
       return false;
     const replayPlan: AssistantPlan = { mode: "done", actions: [...saved.actions], summary: saved.summary };
     if (needsAssistantConfirmation(replayPlan, saved.summary, front)) return false;
@@ -1927,8 +2042,10 @@ export class ScreenAssistant {
     return visualCheck(tiles, samples)(early.tiles, false);
   });
 
-  #withPart(drawing: GlideDrawing | null, { target, summary, edits, inputs, tiles }: DrawnPart): GlideDrawing {
+  #withPart(drawing: GlideDrawing | null, { target, summary, edits, tiles }: DrawnPart): GlideDrawing {
     const { display } = this.#options.surface;
+    const undoSteps =
+      edits.reduce((sum, edit) => sum + (edit.kind === "path" ? Math.max(1, edit.points.length - 1) : 1), 0) * 2;
     return {
       target,
       summaries: [...(drawing?.summaries ?? []), summary],
@@ -1937,7 +2054,7 @@ export class ScreenAssistant {
         ...(drawing?.visibleItems ?? []),
         (frame) => edits.length - undrawnEdits(edits, display, tiles, frame).length,
       ],
-      inputs: (drawing?.inputs ?? 0) + inputs,
+      inputs: (drawing?.inputs ?? 0) + undoSteps,
     };
   }
 
@@ -1965,8 +2082,8 @@ export class ScreenAssistant {
     this.#unfinished = null;
   });
 
-  #withFrame<A>(read: (image: ScreenAskImage) => A) {
-    return this.#observation.read(this.#target, read);
+  #withFrame<A>(read: (image: ScreenAskImage) => A, fullRes = false) {
+    return this.#observation.read(this.#target, read, fullRes);
   }
 
   readonly #checkResult = Effect.fn("ScreenAssistant.checkResult")(function* (
@@ -2098,6 +2215,11 @@ export class ScreenAssistant {
       if (keepTarget && !verify && this.#target && !inspect)
         return yield* Effect.fail(new Error(sourceText("error.computerUse.enable")));
       let target: AssistantTarget | null = inspect ? yield* this.#front(keepTarget && !verify) : null;
+      if (this.#lockedApp && screen && (!target || target.pid !== this.#lockedApp.pid)) {
+        this.#queue.length = 0;
+        this.#showLockedAppOther();
+        return;
+      }
       const refers = !verify && step === 0 && pointerClick(update ?? this.#request) && !this.#userPointer;
       const reference = refers ? this.#tracked : null;
       if (refers && (!reference || !control || !target || !sameAssistantWindow(reference.window, target)))
@@ -2159,22 +2281,31 @@ export class ScreenAssistant {
       }
       if (reference) this.#observation.invalidate();
       const looked = performance.now();
+      const lockedRegion: InspectRegion | undefined =
+        this.#lockedApp && screen && target ? windowRegion(options.surface.display, target.bounds) : undefined;
+      const activeCrop: InspectRegion | undefined = lockedRegion
+        ? inspectRegion
+          ? (intersectRegion(lockedRegion, inspectRegion) ?? lockedRegion)
+          : lockedRegion
+        : inspectRegion;
+      const fullRes: boolean = Boolean(
+        inspectRegion ||
+          (lockedRegion && (lockedRegion.x2 - lockedRegion.x < 700 || lockedRegion.y2 - lockedRegion.y < 700)),
+      );
       const highDetail = Boolean(inspectRegion || drawings || direct || watching);
       const image: StepImage | undefined = screen
         ? yield* this.#withFrame((frame): StepImage => {
             if (reference && target) this.#locatePointer(target, frame);
-            const encoded = options.encode(frame, history, inspectRegion, highDetail);
-            if (!inspectRegion) history.begin(frame);
+            const encoded = options.encode(frame, history, activeCrop, highDetail);
+            if (!activeCrop) history.begin(frame);
             return {
               ...encoded,
               tiles: control ? screenTiles(frame) : undefined,
               regions:
-                direct || verify || watching || inspectRegion
-                  ? undefined
-                  : replyRegions(frame, options.surface.display),
+                direct || verify || watching || activeCrop ? undefined : replyRegions(frame, options.surface.display),
               panel: options.surface.panel(),
             };
-          })
+          }, fullRes)
         : undefined;
       const pictureMs = Math.round(performance.now() - looked);
       if (screen !== options.sharing()) {
@@ -2224,15 +2355,38 @@ export class ScreenAssistant {
           : { ...this.#view, marks: this.#view.marks.filter((mark) => !this.#privateMarks.has(mark)) },
         canvas,
         ...(inspectRegion ? { zoomed: true } : {}),
+        ...(this.#lockedApp ? { lockedApp: redactSecrets(this.#lockedApp.appName).slice(0, 64) } : {}),
+        ...(!this.#lockedApp && (options.displayCount?.() ?? 1) > 1 ? { displays: options.displayCount?.() } : {}),
         ...(step > 0 && this.#lastActionEndedAt !== null
           ? { elapsedMs: Math.max(0, Math.round(performance.now() - this.#lastActionEndedAt)) }
           : {}),
         ...(control && {
           letterWidth: Math.round((EDITOR_LETTER_WIDTH * 10 * canvas.width) / options.surface.display.width) / 10,
         }),
-        ...(selectedMark && { pointerTarget: gridToImage(canvas, selectedMark) }),
-        ...(this.#userPointer && image && !selectedMark && { userPointer: gridToImage(canvas, this.#userPointer) }),
-        ...(image && target && control ? { window: windowPixels(options.surface, target, image.size) } : {}),
+        ...(selectedMark
+          ? (() => {
+              const spot = activeCrop
+                ? gridToRegionImage(selectedMark, canvas, activeCrop)
+                : gridToImage(canvas, selectedMark);
+              return spot ? { pointerTarget: spot } : {};
+            })()
+          : {}),
+        ...(this.#userPointer && image && !selectedMark
+          ? (() => {
+              const spot = activeCrop
+                ? gridToRegionImage(this.#userPointer, canvas, activeCrop)
+                : gridToImage(canvas, this.#userPointer);
+              return spot ? { userPointer: spot } : {};
+            })()
+          : {}),
+        ...(image && target && control
+          ? {
+              window:
+                activeCrop && activeCrop === lockedRegion
+                  ? { x: 0, y: 0, x2: image.size.width, y2: image.size.height }
+                  : windowPixels(options.surface, target, image.size),
+            }
+          : {}),
         ...(earlier.length ? { earlier } : {}),
         ...(this.#pendingRequest && this.#pendingRequest.text !== this.#request
           ? { pendingRequest: this.#pendingRequest.text.slice(0, 600) }
@@ -2242,11 +2396,13 @@ export class ScreenAssistant {
         ? { context: current, clicks: 1, waiting: [] }
         : groupClicks(current, separateClick ? [] : this.#queue);
       const requested = reference ? [] : clickTargets(context.request, clicks).map(buttonLabel);
-      const { names: labels, positions }: Partial<ReturnType<typeof buttonSequence>> & { names: string[] } = image
-        ? buttonSequence(buttons, context.request, clicks, requested, image.size, (spot) =>
-            visiblePoint(options.surface, spot),
-          )
-        : { names: requested };
+      const sequence: Partial<ReturnType<typeof buttonSequence>> & { names: string[] } =
+        image && !activeCrop
+          ? buttonSequence(buttons, context.request, clicks, requested, image.size, (spot) =>
+              visiblePoint(options.surface, spot),
+            )
+          : { names: requested };
+      const { names: labels, positions } = sequence;
       const request = assistantPrompt(context, clicks, positions);
       const prompt = unreadable ? `${request}\n${UNREADABLE_ANSWER}` : request;
       if (prompt.length > SCREEN_ASSISTANT_PROMPT_LIMIT) return yield* Effect.fail(failed());
@@ -2306,7 +2462,7 @@ export class ScreenAssistant {
           ? {
               size: canvas,
               display: options.surface.display,
-              region: inspectRegion,
+              region: activeCrop,
               edits: early ? (offered) => early.offer(offered) : undefined,
               actions: earlyActions ? (offered) => earlyActions.offer(offered) : undefined,
               show:
@@ -2359,7 +2515,7 @@ export class ScreenAssistant {
       if (ink) this.#view = { ...this.#view, model };
       else this.#show({ model });
       let plan: AssistantPlan | null = answer
-        ? assistantPlan(redactSecrets(answer.text), canvas, clicks, positions, options.surface.display, inspectRegion)
+        ? assistantPlan(redactSecrets(answer.text), canvas, clicks, positions, options.surface.display, activeCrop)
         : null;
       const activeRegion = inspectRegion;
       inspectRegion = undefined;
@@ -2537,6 +2693,36 @@ export class ScreenAssistant {
           : "Browser page text is unavailable for this window. Use the screenshot or inspect instead.";
         continue;
       }
+      const displayAction = plan.actions?.length === 1 && plan.actions[0]?.kind === "display" ? plan.actions[0] : null;
+      if (displayAction) {
+        if (this.#lockedApp) {
+          this.#queue.length = 0;
+          this.#showLockedAppOther();
+          return;
+        }
+        const switched = options.switchDisplay?.(displayAction.direction);
+        history.clear();
+        if (switched) {
+          this.#target = null;
+          this.#observation.invalidate();
+          checkWindow = false;
+          this.#result = `Switched Glide to ${redactSecrets(switched.name).slice(0, 64)}. Inspect this fresh screen.`;
+        } else {
+          this.#result = "No other display is available to switch to.";
+        }
+        continue;
+      }
+      if (
+        this.#lockedApp &&
+        plan.actions?.some(
+          (action) =>
+            action.kind === "launch" || action.kind === "focus" || action.kind === "open" || action.kind === "display",
+        )
+      ) {
+        this.#queue.length = 0;
+        this.#showLockedAppOther();
+        return;
+      }
       if (plan.actions && (!control || !desktop.available()))
         return yield* Effect.fail(new Error(sourceText("error.computerUse.enable")));
       const beside =
@@ -2552,7 +2738,12 @@ export class ScreenAssistant {
         target && !started ? plan.actions?.find((action) => !desktop.containsPoints([action], target)) : undefined;
       if (outside && desktop.promptCovers([outside])) return yield* Effect.fail(promptInTheWay());
       let raised = false;
-      if (outside && "x" in outside && refocused < WINDOW_RECOVERIES) {
+      if (this.#lockedApp && outside) {
+        this.#queue.length = 0;
+        this.#showLockedAppOther();
+        return;
+      }
+      if (!this.#lockedApp && outside && "x" in outside && refocused < WINDOW_RECOVERIES) {
         refocused++;
         this.#previewAt(null);
         const shown = yield* desktop.focusAt(outside.x, outside.y);
@@ -2878,7 +3069,14 @@ export class ScreenAssistant {
         );
       }
       const result = plan.actions
-        ? actionResult(plan.actions, plan.summary, Boolean(check), target?.appName, desktop.pageOnOtherDisplay)
+        ? actionResult(
+            plan.actions,
+            plan.summary,
+            Boolean(check),
+            target?.appName,
+            desktop.pageOnOtherDisplay,
+            !this.#lockedApp && (options.displayCount?.() ?? 1) > 1,
+          )
         : "Observed screen.";
       if (plan.actions) this.#record(result);
       this.#result = `${result}${this.#undrawn}`;
@@ -3095,6 +3293,7 @@ export class ScreenAssistant {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#lockedApp = null;
     this.#options.dispose();
     Effect.runFork(this.stop());
     this.#view = initialView();

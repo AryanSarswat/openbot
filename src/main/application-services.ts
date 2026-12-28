@@ -1684,7 +1684,7 @@ export async function createApplicationServices({
     waylandSession: inWaylandSession(),
     getSources: (options) => desktopCapturer.getSources(options),
     ...(process.platform === "darwin" && {
-      liveImage: (display) => captureMacFrame(display.id),
+      liveImage: (display, fullRes) => captureMacFrame(display.id, fullRes ? Infinity : 1440),
       displayImage: (display) => {
         const pixels = captureMacDisplay(display.id);
         return pixels && nativeImage.createFromBitmap(pixels.bgra, { width: pixels.width, height: pixels.height });
@@ -1727,9 +1727,9 @@ export async function createApplicationServices({
             linkBrowser: () => externalLinks.browserName(),
             openPage: (url) => externalLinks.open(url),
           }),
-        captureDisplay: (displayId, live) => {
+        captureDisplay: (displayId, live, fullRes) => {
           computerUsePermissionHelp?.closeScreenRecordingHelp();
-          return screenCapturer.captureBitmap(displayId, live);
+          return screenCapturer.captureBitmap(displayId, live, fullRes);
         },
         getMainWindow: windows.getMainWindow,
         presentMainWindow: showMainWindow,
