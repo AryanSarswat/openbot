@@ -862,7 +862,7 @@ interface RunningTurn {
   acted: boolean;
   ranStep?: boolean;
   promptBlock?: string;
-  stopHookBlocked?: boolean;
+  blockedAnswers?: Set<string>;
   carriedHistory: boolean;
   workedBesidesReaction: boolean;
   workedBesidesStepList: boolean;
@@ -4224,9 +4224,9 @@ export class TurnLifecycle {
         if (run.eventName === "stop") {
           const blockedTurnId = getString(params, "turnId");
           const blockedTurn = blockedTurnId ? this.#runningTurns.get(blockedTurnId) : undefined;
-          if (!blockedTurnId || !blockedTurn) return;
-          blockedTurn.stopHookBlocked = true;
-          this.#noteRetriedAnswers(agentId, threadId, blockedTurnId);
+          const answer = blockedTurnId ? this.#lastItemAnswer(agentId, threadId, blockedTurnId) : undefined;
+          if (blockedTurn && answer)
+            blockedTurn.blockedAnswers = new Set([...(blockedTurn.blockedAnswers ?? []), answer.id]);
           return;
         }
         if (run.eventName !== "userPromptSubmit") return;
@@ -5013,13 +5013,30 @@ export class TurnLifecycle {
     return [...snapshot.messages.filter((message) => message.turnId === turnId), ...held];
   }
 
-  #noteRetriedAnswers(agentId: string, threadId: string, turnId: string): void {
-    if (!this.#runningTurns.has(turnId)) return;
+  #lastItemAnswer(agentId: string, threadId: string, turnId: string): ConversationMessage | undefined {
     const snapshot = this.#conversation.ensureSnapshot(agentId, this.#conversation.publicThreadId(agentId, threadId));
     const lastItemId = this.#lastTurnItems.get(turnId);
-    const answer = this.#turnAnswers(snapshot, turnId).find(
+    return this.#turnAnswers(snapshot, turnId).find(
       (message) => message.id === lastItemId && (isReplyAnswer(message) || isCutAnswer(message)),
     );
+  }
+
+  #dropBlockedAnswers(
+    agentId: string,
+    snapshot: ConversationSnapshot,
+    turnId: string,
+    blocked: ReadonlySet<string> | undefined,
+  ): void {
+    const answer = latestTurnAnswer(snapshot.messages, turnId);
+    if (!blocked?.size || !answer || blocked.has(answer.id)) return;
+    if (!isReplyAnswer(answer) || isHiddenRunAnswer(answer.text)) return;
+    this.#retriedAnswers.set(turnId, new Set(blocked));
+    this.#dropRetriedAnswers(agentId, snapshot, turnId, answer.id);
+  }
+
+  #noteRetriedAnswers(agentId: string, threadId: string, turnId: string): void {
+    if (!this.#runningTurns.has(turnId)) return;
+    const answer = this.#lastItemAnswer(agentId, threadId, turnId);
     if (!answer) return;
     this.#retriedAnswers.set(turnId, (this.#retriedAnswers.get(turnId) ?? new Set<string>()).add(answer.id));
   }
@@ -6436,6 +6453,7 @@ export class TurnLifecycle {
       if (settles && running?.unprompted && deliveries.length === 0 && running.continues.length > 0)
         keepNewest(this.#followUpTurns, turnId);
       if (!quiet) this.#quietChannelTurns.delete(turnId);
+      if (!quiet) this.#dropBlockedAnswers(agentId, snapshot, turnId, running?.blockedAnswers);
       if (routineRun && settles && !quiet && running)
         yield* this.#addHiddenRoutineReport(agentId, laneTaskId, turnId, snapshot, deliveries, running.client.provider);
       const latestAssistant = latestTurnAnswer(snapshot.messages, turnId);
@@ -8022,7 +8040,10 @@ export class TurnLifecycle {
   ) {
     if (!completed && this.#endedTurns.has(turnId)) return;
     if (isString(item.id)) this.#lastTurnItems.set(turnId, item.id);
-    if (item.type === "userMessage") this.#retriedAnswers.delete(turnId);
+    if (item.type === "userMessage") {
+      this.#retriedAnswers.delete(turnId);
+      this.#runningTurns.get(turnId)?.blockedAnswers?.clear();
+    }
     const usage = completed ? toolUsage(item) : null;
     if (usage) this.#hooks.emitToolUsage({ ...usage, agentId, turnId });
     if (!completed && item.type !== "userMessage") this.#clearRetryWait(agentId, threadId, turnId);
@@ -8107,10 +8128,7 @@ export class TurnLifecycle {
     else this.#failedAttempts.delete(item.id);
     const replacedAnswerIds = getArray(item, "replacedAnswerIds").filter(isString);
     if (replacedAnswerIds.length > 0) this.#retriedAnswers.set(turnId, new Set(replacedAnswerIds));
-    const keepsBlockedAnswer =
-      running?.stopHookBlocked === true && (held || this.#noUpdateTurns.has(turnId) || isHiddenRunAnswer(message.text));
-    if (completed && isReplyAnswer(message) && !keepsBlockedAnswer)
-      this.#dropRetriedAnswers(agentId, snapshot, turnId, item.id);
+    if (completed && isReplyAnswer(message)) this.#dropRetriedAnswers(agentId, snapshot, turnId, item.id);
     if (held) return;
     this.#conversation.emitConversation(snapshot);
   });

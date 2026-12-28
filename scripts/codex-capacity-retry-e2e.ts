@@ -635,7 +635,22 @@ try {
       run: "test",
       answers: ["Draft."],
     },
+    {
+      name: "blocked answer to a teammate, then only a check mark",
+      stopHook: { status: "blocked", newAnswer: "✅" },
+      run: "teammate",
+      answers: ["Draft."],
+    },
   ];
+  const teammate = await runCauseEffect(
+    agents.createAgent({
+      name: "Teammate",
+      description: "Asks for a result.",
+      avatarSeed: "teammate",
+      avatarHue: null,
+      initialMessage: "Hello.",
+    }),
+  );
   for (const [index, entry] of stopHooks.entries()) {
     const setStopHook = (stopHook: typeof entry.stopHook | null) =>
       writeFile(controlPath, JSON.stringify({ retries: [], release: true, stopHook }));
@@ -653,7 +668,24 @@ try {
       "the hook turn to end",
       () => agents.listQueue(agent.id).deliveries.find((item) => item.status === "completed")?.turnId,
     );
-    if (entry.run) {
+    if (entry.run === "teammate") {
+      await setStopHook(entry.stopHook);
+      const sent = await runCauseEffect(
+        mailbox.enqueue({
+          sender: { kind: "agent", agentId: teammate.id },
+          recipientAgentIds: [agent.id],
+          text: "Report the state.",
+          replyToMessageId: null,
+          expectsReply: true,
+        }),
+      );
+      await runCauseEffect(agents.sendMessage({ agentId: agent.id, text: "Wake up." }));
+      const requestId = sent.deliveries[0]?.id ?? "";
+      turnId = await waitFor("the teammate request to end", () => {
+        const delivery = mailbox.getDelivery(requestId)?.delivery;
+        return delivery?.status === "completed" ? delivery.turnId : null;
+      });
+    } else if (entry.run) {
       await setStopHook(entry.stopHook);
       const routine = agents.createRoutine({
         agentId: agent.id,
