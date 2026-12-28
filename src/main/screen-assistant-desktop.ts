@@ -188,7 +188,7 @@ function parseBrowserContext(raw: unknown): {
     if (active) {
       activeUrl = safeBrowserUrl(entry.url);
       if (title) activeTitle = title;
-      if (rawTabId) activeTabId = rawTabId;
+      if (rawTabId && activeUrl) activeTabId = rawTabId;
     }
     if (title && tabs.length < MAX_BROWSER_TABS) {
       const id = tabs.length + 1;
@@ -804,7 +804,11 @@ export class ScreenAssistantDesktop {
     this: ScreenAssistantDesktop,
     target: AssistantTarget,
   ) {
-    if (!this.#options.driver.browserState || !chromiumBrowser.test(target.appName.trim()) || !this.available())
+    if (
+      !this.#options.driver.browserState ||
+      !chromiumBrowser.test(target.appName.trim().replace(/\.(?:app|exe)$/iu, "")) ||
+      !this.available()
+    )
       return null;
     const key = this.#browserKey(target);
     if (this.#browserCache && this.#browserCache.key === key && this.#browserCache.expires > performance.now())
@@ -825,7 +829,11 @@ export class ScreenAssistantDesktop {
     this: ScreenAssistantDesktop,
     target: AssistantTarget,
   ) {
-    if (!this.#options.driver.browserCdp || !chromiumBrowser.test(target.appName.trim()) || !this.available())
+    if (
+      !this.#options.driver.browserCdp ||
+      !chromiumBrowser.test(target.appName.trim().replace(/\.(?:app|exe)$/iu, "")) ||
+      !this.available()
+    )
       return null;
     const verified = yield* this.#verify(target).pipe(Effect.orElseSucceed(() => null));
     if (!verified) return null;

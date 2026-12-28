@@ -55,8 +55,9 @@
 - Open **Glide** over any app. Press `Control+Space` on Mac or `Ctrl+Space` on Windows or Linux. In the
   development app, also hold `Option` on Mac or `Alt` on Windows or Linux. Speak or type a request.
   Glide answers and draws on the screen, controls apps and opens websites. It needs no chat agent.
-  By default, the microphone and screen control are on. Change these, the model and the shortcuts in
-  **Settings > Glide**. Glide asks before a final step such as send, pay or a permanent deletion.
+  The first time you open Glide, it shows what it hears, sees and sends; the microphone and screen
+  control start after you select **Start Glide**. Change these, spoken replies, the model and the
+  shortcuts in **Settings > Glide**. Glide asks before a final step such as send, pay or a permanent deletion.
   Select **Stop**, press `Esc` in the toolbar or say “Stop” to stop all work. On Mac, plain clicks do
   not move your mouse pointer. On a joined server, update the server and the desktop app.
   See [how Glide works](docs/architecture/computer-use.md#glide).

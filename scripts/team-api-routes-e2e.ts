@@ -25142,6 +25142,8 @@ try {
         { ...request, step: { ...json, prompt: "   " } },
         { ...request, step: { ...json, image: "data:image/png;base64,ABCD" } },
         { ...request, step: { ...json, image: `/9j/${"a".repeat(SCREEN_ASSISTANT_IMAGE_LIMIT)}` } },
+        { ...request, step: { ...json, taskId: "" } },
+        { ...request, step: { ...json, taskId: "x".repeat(129) } },
       ].map((json) => call("POST", SCREEN_ASSISTANT_ROUTE, { ...enabled, json })),
       ...[
         { width: 0 },
@@ -25437,6 +25439,26 @@ try {
         { edits: { ...wire.edits, command: "paste" } },
       ])
         assert.throws(() => optionalTeamEvent({ ...expectedEdits[0], text: JSON.stringify({ ...wire, ...invalid }) }));
+      const actionsWire = {
+        mode: "done",
+        summary: "Click Save",
+        actions: [{ kind: "click", x: 100, y: 200 }],
+      };
+      assert.deepEqual(
+        optionalTeamEvent({ ...expected[0], text: JSON.stringify(actionsWire) }),
+        { ...expected[0], text: JSON.stringify(actionsWire) },
+      );
+      for (const invalid of [
+        { mode: "ask" },
+        { summary: " " },
+        { memory: "Private" },
+        { actions: [] },
+        { actions: [{ kind: "open", url: "https://example.com" }] },
+        { actions: Array.from({ length: 13 }, () => ({ kind: "click", x: 10, y: 20 })) },
+      ])
+        assert.throws(() =>
+          optionalTeamEvent({ ...expected[0], text: JSON.stringify({ ...actionsWire, ...invalid }) }),
+        );
     } finally {
       for (const { socket } of clients) socket.close();
       await call("POST", TEAM_API_ROUTES.auth.logout, { token: otherToken, json: {} });

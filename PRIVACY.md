@@ -3108,8 +3108,8 @@ Typing mode stops microphone capture and discards pending recordings. A typed re
 does not start the microphone. Screen access is a separate setting.
 
 Glide uses the active server and its default provider account. You can choose a model
-for Glide. With the automatic choice, Glide uses Claude or Codex on that server. If one
-of them fails, OpenBot can send the same request and picture to the other one. If you
+for Glide. With the automatic choice, Glide uses Claude, Codex or Gemini on that server. If one
+of them fails, OpenBot can send the same request and picture to another available one. If you
 choose a model, OpenBot uses only the provider of that model. It does not need a chat agent. The server records usage separately for Glide.
 OpenBot can prepare an empty session on the Codex or Claude account. A preparation request to a
 joined server identifies Glide and can include the model and Fast mode setting. It
@@ -3155,10 +3155,15 @@ Glide can edit a document in the active app. The storage and sharing settings
 of that document apply. On a Mac, a click that uses a modifier key moves your pointer.
 For tasks that need a model, OpenBot sends the request and recent session context to the selected
 server and its model provider. With screen control on, the request can also include the
-position and size of the active window in the picture. The client can compare small
-areas of the screen before and after input. The comparison stays on this computer.
+position and size of the active window in the picture. When **Use signed-in browser profiles**
+is on and a Chromium browser is in front, Glide can also read the active web URL, up to 12 tab
+titles and, when requested, up to 4,000 characters of visible text from an `http` or `https`
+page through `cua-driver`. OpenBot redacts saved secrets before it sends that text to the model
+provider. The client can compare small areas of the screen before and after input. The comparison
+stays on this computer.
 A follow-up or a check can send a new picture. Session context includes text and drawing
-instructions from earlier steps. OpenBot uses a separate model session for each step. It does
+instructions from earlier steps. OpenBot uses a temporary model session for each task and can
+reuse it for up to 8 steps of that task. It does
 not add the conversation or pictures to your main chat. OpenBot keeps the current instructions,
 drawings and replies in memory until you close the control or change screen access. The server
 records model usage. The provider and its local software can keep data under their own policies.
@@ -3186,6 +3191,7 @@ picture. A new task, Stop or the end of observation clears them. The server uses
 file for each picture and removes it after the step. If OpenBot or the computer stops suddenly
 during a step, the file can stay in the temporary folder of the server until the operating system
 or you delete it.
+Say “Only this app” to lock Glide to the app in front so captures crop to that window and actions stay inside it; say “Unlock” to end it. Say “Switch display” to move Glide to another display.
 Say “Stop” to interrupt a task. Close Glide to end access.
 When **Share the screen** is on, Glide uses that choice without asking again. An action or request already sent can still finish.
 
@@ -3203,6 +3209,9 @@ With an open microphone, the quick panel listens during work and transcription.
 It keeps up to 12 more spoken requests in memory for transcription in order.
 Stop clears pending audio. Mute and Close also stop microphone capture.
 An audio request already sent to a dictation service can still finish. You can type while muted.
+When you turn on **Speak replies** in **Settings > Glide**, OpenBot sends each completed Glide
+reply to the read-aloud voice provider chosen in **Settings > Voice** (local, cloud or a voice
+server) and stops playback as soon as you speak or start a new request.
 
 While Glide has an open microphone, it always keeps up to the last 20 seconds of audio in memory on
 this computer, also when Smart Turn is off. It checks this audio on this computer for speech. This

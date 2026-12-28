@@ -1,7 +1,14 @@
 import type { ScreenAskImage } from "@openbot/contracts/ipc";
 import type { Point } from "electron";
 import { type ScreenTiles, screenTiles, visualCheck } from "./screen-assistant-frames";
-import type { AssistantAction, AssistantImageSize, CanvasEdit, CanvasTools } from "./screen-assistant-plan";
+import {
+  type AssistantAction,
+  type AssistantImageSize,
+  type CanvasEdit,
+  type CanvasTools,
+  gridToRegionImage,
+  type InspectRegion,
+} from "./screen-assistant-plan";
 import { gridToImage } from "./screen-geometry";
 
 const SHORTEST_DRAWN_LINE_PX = 22;
@@ -113,15 +120,18 @@ export function missingEdits(
   tools: CanvasTools,
   sent: number,
   size: AssistantImageSize,
+  region?: InspectRegion,
 ): string {
+  const toImage = (point: Point) =>
+    region ? (gridToRegionImage(point, size, region) ?? gridToImage(size, point)) : gridToImage(size, point);
   const lines: number[][] = [];
   const shapes: (string | number)[][] = [];
   const labels: string[] = [];
   for (const [index, action] of actions.entries()) {
     if (index < sent) continue;
     if (action.kind === "drag") {
-      const start = gridToImage(size, action);
-      const end = gridToImage(size, { x: action.x2, y: action.y2 });
+      const start = toImage(action);
+      const end = toImage({ x: action.x2, y: action.y2 });
       const pressed = actions[index - 1];
       const shape = SHAPES.find((kind) => pressed?.kind === "key" && tools[kind] === pressed.name);
       if (shape) shapes.push([shape, end.x, end.y, start.x, start.y]);
@@ -144,16 +154,18 @@ export function undrawnEdits(
   return edits.filter((edit) => !visualCheck(initial, editSamples([edit], size))(current, true));
 }
 
-export function editPlaces(edits: readonly CanvasEdit[], size: AssistantImageSize): string {
+export function editPlaces(edits: readonly CanvasEdit[], size: AssistantImageSize, region?: InspectRegion): string {
+  const toImage = (point: Point) =>
+    region ? (gridToRegionImage(point, size, region) ?? gridToImage(size, point)) : gridToImage(size, point);
   return JSON.stringify(
     edits.map((edit) => {
       if (edit.kind === "path") {
-        const points = edit.points.map(([x, y]) => gridToImage(size, { x, y })).map(({ x, y }) => [x, y]);
+        const points = edit.points.map(([x, y]) => toImage({ x, y })).map(({ x, y }) => [x, y]);
         return { kind: edit.kind, points };
       }
-      const start = { kind: edit.kind, ...gridToImage(size, edit) };
+      const start = { kind: edit.kind, ...toImage(edit) };
       if (edit.kind === "label") return { ...start, text: edit.text };
-      const { x: x2, y: y2 } = gridToImage(size, { x: edit.x2, y: edit.y2 });
+      const { x: x2, y: y2 } = toImage({ x: edit.x2, y: edit.y2 });
       return { ...start, x2, y2 };
     }),
   );

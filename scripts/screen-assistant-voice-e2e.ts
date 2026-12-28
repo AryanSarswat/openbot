@@ -986,10 +986,10 @@ try {
 } finally {
   const frame = page.frame({ name: surface.name });
   if (frame) {
-    events = await frame.evaluate(() => window.glideVoice?.events ?? []);
-    await frame.evaluate(() => window.glideVoice?.dispose());
+    events = await frame.evaluate(() => window.glideVoice?.events ?? []).catch(() => []);
+    await frame.evaluate(() => window.glideVoice?.dispose()).catch(() => undefined);
   }
-  await removeTestFrame(page, surface);
+  await removeTestFrame(page, surface).catch(() => undefined);
   await client.close();
   const path = writeReport(name, { passed, checks, events, failures });
   process.stdout.write(`${JSON.stringify({ passed, checks: checks.length, path })}\n`);

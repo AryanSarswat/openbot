@@ -86,10 +86,12 @@ export function ScreenAskSurface() {
     stopping: false,
     pending: [],
   });
+  const [topInset, setTopInset] = createSignal(0);
   const agent = createMemo(() => workspace()?.agents.find((item) => item.id === state.agentId));
   const voice = createAgentDockVoice(() => workspace()?.serverId ?? "");
   reportUnsavedWork("screen-ask", () => (state.sending || state.draft.trim() !== "" ? ["draft"] : []));
   const blocked = () => state.sending || voice.phase !== "idle";
+  const closeDisabled = () => state.sending && !session();
   const close = () => {
     revision++;
     window.close();
@@ -165,6 +167,9 @@ export function ScreenAskSurface() {
   );
 
   async function showQuick(launch: ScreenAskQuickLaunch) {
+    setTopInset(launch.topInset ?? 0);
+    const current = quick();
+    if (current && !closing() && current.workspace.serverId === launch.workspace.serverId) return;
     setClosing(undefined);
     setQuickShown(false);
     setTalkHeld(false);
@@ -374,7 +379,7 @@ export function ScreenAskSurface() {
       if (image) await port.screenAsk.setSending(true);
       const crop = active
         ? await sessionImage(await port.screenAsk.captureSession(), active.area, marks)
-        : image && selection
+        : image
           ? await selectedImage(canvas, selection, image.view, marks)
           : undefined;
       if (cancelled()) return false;
@@ -408,7 +413,7 @@ export function ScreenAskSurface() {
             serverId,
             agentId,
             messageId,
-            selection: selection ? { ...selection } : null,
+            selection: { ...selection },
           });
         } catch {
           await openChat();
@@ -497,7 +502,7 @@ export function ScreenAskSurface() {
         {(launch) => (
           <ScreenAssistantPanel
             workspace={launch.workspace}
-            topInset={launch.topInset ?? 0}
+            topInset={topInset()}
             shown={quickShown()}
             closing={Boolean(closing())}
             talkHeld={talkHeld()}
@@ -585,7 +590,7 @@ export function ScreenAskSurface() {
                     <Maximize2 aria-hidden="true" />
                   </IconButton>
                 </Show>
-                <IconButton label={closeLabel()} variant="ghost" disabled={state.sending && !session()} onClick={close}>
+                <IconButton label={closeLabel()} variant="ghost" disabled={closeDisabled()} onClick={close}>
                   <X aria-hidden="true" />
                 </IconButton>
               </header>

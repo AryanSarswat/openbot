@@ -1366,6 +1366,7 @@ export class TeamApiServer {
     this.#stopFollowUpsListener = null;
     this.#stopNotificationRulesListener?.();
     this.#stopNotificationRulesListener = null;
+    this.#screenAssistantSteps.endAll();
     yield* Scope.close(this.#legacyConversationScope, Exit.void);
     this.#legacyConversationScope = Scope.makeUnsafe();
     for (const [client, connection] of this.#eventClients) {
@@ -1523,6 +1524,7 @@ export class TeamApiServer {
       if (!signedIn && !dropped) {
         this.#sessionUse.delete(sessionId);
         this.#sessionFocus.delete(sessionId);
+        this.#screenAssistantSteps.endSession(sessionId);
       }
     }
   }
@@ -4314,6 +4316,16 @@ export class TeamApiServer {
           this.#geminiLiveSessions.remove(voice.sessionId);
           void runCauseEffect(geminiLive.stop(voice.sessionId, voice.memberId)).catch(() => undefined);
         }
+    this.#screenAssistantSteps.endUnauthorized((memberId) => {
+      const resolved = this.#accessMember(memberId);
+      if (canAdministerServer(resolved.role)) return true;
+      return this.#options.agents
+        .listAgents()
+        .some(
+          ({ id }) =>
+            !isWorkflowBuilderAgentId(id) && agentAccessRank(this.agentLevel(resolved, id)) >= agentAccessRank("chat"),
+        );
+    });
     this.#endClosedAgentTabs();
   }
 

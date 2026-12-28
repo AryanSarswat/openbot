@@ -27,6 +27,7 @@ import {
   TriangleAlert,
 } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
+import { Dynamic } from "@solidjs/web";
 import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { desktopAnalytics } from "../../analytics";
 import { computerUsePort } from "./computer-use-port";
@@ -430,7 +431,6 @@ export function PermissionRow(props: {
   onOpen: () => void;
 }) {
   const { t } = useText();
-  const PermissionIcon = props.icon;
   const grantClass = () => (props.granted ? undefined : "computer-use-grant");
   const actionLabel = () =>
     t(props.granted ? "computerUse.manageLabel" : "computerUse.grantLabel", { permission: props.title });
@@ -438,7 +438,7 @@ export function PermissionRow(props: {
   return (
     <Item class="settings-modal-row computer-use-row">
       <ItemMedia class="computer-use-permission-icon">
-        <PermissionIcon aria-hidden="true" />
+        <Dynamic component={props.icon} aria-hidden="true" />
       </ItemMedia>
       <ItemContent>
         <ItemTitle>{props.title}</ItemTitle>

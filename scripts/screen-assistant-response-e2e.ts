@@ -84,10 +84,12 @@ const result: { passed: boolean; suite: string; attempts: number; samples: objec
 };
 const client = await connectChannelE2e(name, service);
 const { page } = client;
+let restoreGlideWelcome: (() => Promise<void>) | undefined;
 try {
   assert.ok(!glideInk(page));
   for (const p of glidePanels(page)) assert.equal(await p.getByRole("region").count(), 0);
   const target = await openTestGlide(page, suite === "provider" ? (argument("provider") ?? "codex") : undefined);
+  restoreGlideWelcome = target.restore;
   const panel = await glideOpenPanel(page);
   try {
     await panel.evaluate(() => {
@@ -223,6 +225,7 @@ try {
     if (!panel.isClosed()) await panel.close();
   }
 } finally {
+  await restoreGlideWelcome?.();
   process.stdout.write(`${writeReport(name, result)}\n`);
   await client.close();
 }

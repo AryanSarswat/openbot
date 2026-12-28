@@ -101,7 +101,8 @@ const glide: GlidePreferences = { ...DEFAULT_GLIDE_PREFERENCES, input: "muted" }
 const panel = quick ? { x: 282, y: 8, width: 376, height: 196 } : { x: 425, y: 100, width: 432, height: 360 };
 const savedGlidePreferences = await page
   .evaluate(() => window.localStorage.getItem("openbot:glide-preferences"))
-  .catch(() => null);
+  .catch(() => undefined);
+let restoreGlideWelcome: (() => Promise<void>) | undefined;
 try {
   const target = await page.evaluate(
     async (glideId) => {
@@ -133,7 +134,8 @@ try {
       if ((await helper.getByRole("application").count()) || (await helper.getByRole("region").count()))
         throw new Error("Close the current screen panel before this test.");
     }
-    await openTestGlide(page);
+    const opened = await openTestGlide(page);
+    restoreGlideWelcome = opened.restore;
     const helper = await glideOpenPanel(page);
     try {
       await helper.getByRole("region", { name: "Glide", exact: true }).waitFor();
@@ -776,13 +778,16 @@ try {
   writeReport(name, { passed: false, result, failed, controls });
   throw error;
 } finally {
-  await page
-    .evaluate((saved) => {
-      if (saved === null) window.localStorage.removeItem("openbot:glide-preferences");
-      else window.localStorage.setItem("openbot:glide-preferences", saved);
-    }, savedGlidePreferences)
-    .catch(() => undefined);
-  await removeTestFrame(page, surface);
+  await restoreGlideWelcome?.();
+  if (savedGlidePreferences !== undefined) {
+    await page
+      .evaluate((saved) => {
+        if (saved === null) window.localStorage.removeItem("openbot:glide-preferences");
+        else window.localStorage.setItem("openbot:glide-preferences", saved);
+      }, savedGlidePreferences)
+      .catch(() => undefined);
+  }
+  await removeTestFrame(page, surface).catch(() => undefined);
   await client.close();
 }
 process.exit(0);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
-import { mkdirSync, mkdtempSync, rmdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { type AgentModelOption, SCREEN_ASSISTANT_QUEUE_LIMIT, type ScreenAssistantView } from "@openbot/contracts/ipc";
@@ -4134,10 +4134,10 @@ try {
   assistant.close();
   driver.dispose();
   await run(reads.close().pipe(Effect.ignore));
-  await run(tap.close());
+  await run(tap.close().pipe(Effect.ignore));
   for (const socket of sockets) socket.destroy();
   await new Promise<void>((resolve) => daemon.close(() => resolve()));
-  rmdirSync(work);
+  rmSync(work, { recursive: true, force: true });
   const path = writeReport("screen-assistant", {
     ...report,
     screenshots,

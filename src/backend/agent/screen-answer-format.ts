@@ -44,9 +44,10 @@ function answerObject(answer: string): string | null {
 export const formattedScreenAnswer = Effect.fn("ScreenAnswer.formatted")(function* <E, R>(
   provider: AgentSummary["provider"],
   ask: (outputSchema: DynamicRecord | null) => Effect.Effect<string, E, R>,
+  canRetry?: () => boolean,
 ) {
   const answer = yield* ask(null);
-  if (provider !== "claude") return answer;
+  if (provider !== "claude" || canRetry?.() === false) return answer;
   const object = answerObject(answer);
   if (object !== null) return object;
   logger.warn("The model answer had a wrong format. Glide asks again with the schema.", { chars: answer.length });

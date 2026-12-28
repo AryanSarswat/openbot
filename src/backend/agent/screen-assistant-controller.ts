@@ -186,7 +186,13 @@ export class ScreenAssistantController {
       model.id,
     );
     const snapshot = () => this.#options.redactionSnapshot();
-    const preview = onDrawing && screenInkObserver(snapshot, onDrawing);
+    let streamedPreview = false;
+    const preview =
+      onDrawing &&
+      screenInkObserver(snapshot, (drawing, redact) => {
+        if (drawing) streamedPreview = true;
+        onDrawing(drawing, redact);
+      });
     const startedAt = performance.now();
     let firstTokenMs: number | null = null;
     const observe: GenerationObserver = (notification, prefix) => {
@@ -199,24 +205,27 @@ export class ScreenAssistantController {
     };
     const prompt = snapshot()(screenAssistantPrompt(provider, input.prompt));
     const answer = yield* withAssistantImage(input.image, (paths) =>
-      formattedScreenAnswer(provider, (outputSchema) =>
-        answerWithinLimit({
-          attempt: (watched) =>
-            this.#options.isStopping()
-              ? Effect.fail(profileBusy())
-              : this.#options.warmGenerations.generate(
-                  provider,
-                  model,
-                  prompt,
-                  watched,
-                  paths,
-                  outputSchema,
-                  "screen",
-                  input.taskId,
-                ),
-          observe,
-          isLost: isLostProvider,
-        }),
+      formattedScreenAnswer(
+        provider,
+        (outputSchema) =>
+          answerWithinLimit({
+            attempt: (watched) =>
+              this.#options.isStopping()
+                ? Effect.fail(profileBusy())
+                : this.#options.warmGenerations.generate(
+                    provider,
+                    model,
+                    prompt,
+                    watched,
+                    paths,
+                    outputSchema,
+                    "screen",
+                    input.taskId,
+                  ),
+            observe,
+            isLost: isLostProvider,
+          }),
+        () => !streamedPreview,
       ),
     ).pipe(
       Effect.tapError((failure) =>

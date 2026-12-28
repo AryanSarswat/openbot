@@ -205,12 +205,16 @@ Accessibility and Microphone permissions. The renderer keeps the other settings 
   valid, the microphone is muted.
 - **Share the screen**: on by default. If the saved value is not valid, it is off.
 - **Replies on the screen**: the text size and color when the model gives none.
-- **Model**: automatic, or a Codex or Claude model that accepts pictures. Automatic uses Claude
-  Sonnet 5.6 when Claude is available on the host and lists it. If not, it uses GPT-6.1 Terra of Codex
-  by the same rule, and then the starting model of the host. After a refusal, such as a usage limit, it
-  uses the other provider for some time (see [Model and prepared threads](#model-and-prepared-threads)).
-  An unavailable explicit choice gives an error. It cannot change the model of a chat.
+- **Model**: automatic, or a Codex, Claude or Gemini model that accepts pictures. Automatic uses
+  Claude Sonnet 5.6 when Claude is available on the host and lists it. If not, it uses GPT-6.1 Terra
+  of Codex, then a Gemini model on Antigravity, and then the starting model of the host. After a
+  refusal, such as a usage limit, it uses another available provider for some time (see
+  [Model and prepared threads](#model-and-prepared-threads)). An unavailable explicit choice gives an
+  error. It cannot change the model of a chat.
 - **Fast mode**: on by default. It applies only to a Codex model that offers the Fast tier.
+- **Speak replies**: off by default (`speakReplies`). When on, completed Glide replies use the
+  read-aloud voice provider from **Settings > Voice** and stop immediately when the user speaks or
+  starts push to talk.
 
 #### Window and toolbar
 
@@ -254,9 +258,15 @@ focused control can ask for access. A native dialog names Glide, the display and
 Cancel is the default. The panel has no control for screen access.
 
 Each capture needs the same session, a visible window and a panel that did not move. The main process
-masks the panel, clears the full frame and sends a resized JPEG with the step. Live captures have at
-most 1440 px on the longer side on all platforms. Area capture keeps its full resolution. A slow
-native Mac capture falls back to the other capture method.
+masks the panel, clears the full frame and sends a resized JPEG with the step. Routine live captures
+use at most 1152 px on the longer side; high-detail steps and drawings use at most 1440 px; zoomed
+`inspect` steps and narrow private-mode crops capture at native resolution (clamped to
+`SCREEN_ASK_MAX_PIXELS`). Area capture keeps its full resolution. A slow native Mac capture falls
+back to the other capture method. Say “Only this app” to lock Glide to the front app’s PID and window
+crop (“Unlock” ends it), or “Switch display” to move Glide to another display. When signed-in browser
+profiles are on and a Chromium browser is in front, Glide can also attach redacted tab context and
+read `http`/`https` page text through `cua-driver` CDP. Safe single-step tasks can replay locally
+for up to 5 minutes (“Repeat that”) on the same window.
 
 Between tasks, the desktop can check for changes, so that a request starts with a recent picture:
 
@@ -551,25 +561,27 @@ edit that the user makes after the drawing is newer in the history, so Undo remo
 
 #### Model and prepared threads
 
-`AgentService.screenAssistantStep` runs without tools, with low effort when the model has it. Each step
-uses a separate temporary thread on the default provider account. It does not change a chat. Usage has
-the ID `openbot:glide`, separate from chats and workflows.
+`AgentService.screenAssistantStep` runs without tools, with low effort when the model has it. Each
+task uses a temporary thread on the default provider account and can reuse it for up to 8 steps of
+the same `taskId` (`WarmGenerations`). It does not change a chat. Usage has the ID `openbot:glide`,
+separate from chats and workflows.
 
 When the user opens the text field, starts the microphone or allows screen access, the host can prepare
-one empty Codex or Claude thread. It sends no request and no picture. While the model answers, the host
-can prepare the thread for the next step. Before use, it checks the model, speed and settings, with the
-list of disabled tool servers. A difference discards the thread. Accounts never share a client.
+one empty Codex or Claude thread. It sends no request and no picture. While the model answers a single
+step without a task thread, the host can prepare the thread for the next step. Before use, it checks
+the model, speed and settings, with the list of disabled tool servers. A difference discards the
+thread. Accounts never share a client.
 
 Claude writes the JSON as plain text without an output schema, because a schema makes the start of an
 answer slower. The host checks the answer (`screen-answer-format.ts`) and asks once more with the schema
-if it is not valid. If the model gives no output in time, the host asks once more
-(`screen-answer-limit.ts`). It also asks once more when the provider process ends before any text. It
-does not ask again after it received text, because Glide can have drawn a part of it. The logs contain
-times and no request text.
+if it is not valid and no early preview was emitted yet. If the model gives no output in time, the host
+asks once more (`screen-answer-limit.ts`). It also asks once more when the provider process ends before
+any text. It does not ask again after it received text, because Glide can have drawn or executed a part
+of it. The logs contain times and no request text.
 
-With the automatic model, the host uses Claude Sonnet 5.6, or GPT-6.1 Terra when Claude is not
-available. When a provider refuses a request, the host tries the other one once, but not after it
-received text. `ScreenProviderHealth` then skips the failed provider for some time:
+With the automatic model, the host tries Claude Sonnet 5.6, then GPT-6.1 Terra on Codex, then Gemini
+on Antigravity. When a provider refuses a request, the host tries another available provider once, but
+not after it received text. `ScreenProviderHealth` then skips the failed provider for some time:
 
 | Failure | Time |
 | --- | --- |
@@ -589,7 +601,7 @@ Glide needs the capability `glide-v1`. Without it, the client hides the Glide ac
 | Route | Purpose |
 | --- | --- |
 | `/v1/screen-assistant/step` | One decision, with a prompt and an optional JPEG |
-| `/v1/screen-assistant/ink` | The same step, with early marks, edits and replies as events |
+| `/v1/screen-assistant/ink` | The same step, with early marks, edits, safe actions and replies as events |
 | `/v1/screen-assistant/prepare` | Prepares an empty thread. It has no prompt and no picture |
 | `/v1/screen-assistant/cancel` | Stops the step with this session and request ID |
 

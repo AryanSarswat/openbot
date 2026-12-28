@@ -98,6 +98,13 @@ export class ScreenAssistantSteps {
       running.controller.abort();
       return;
     }
+    const tombstones = [...this.#steps.entries()].filter(
+      ([, step]) => step.sessionId === sessionId && step.memberId === null,
+    );
+    if (tombstones.length >= 16) {
+      const oldest = tombstones[0]?.[0];
+      if (oldest) this.#steps.delete(oldest);
+    }
     const early = this.#add(key, { sessionId, memberId: null, controller: new AbortController() });
     early.abort();
     setTimeout(() => this.end(sessionId, requestId, early), EARLY_CANCEL_MS).unref();
@@ -105,6 +112,17 @@ export class ScreenAssistantSteps {
 
   endSession(sessionId: string): void {
     for (const step of this.#steps.values()) if (step.sessionId === sessionId) step.controller.abort();
+  }
+
+  endUnauthorized(canUse: (memberId: string) => boolean): void {
+    for (const step of this.#steps.values()) {
+      if (step.memberId && !canUse(step.memberId)) step.controller.abort();
+    }
+  }
+
+  endAll(): void {
+    for (const step of this.#steps.values()) step.controller.abort();
+    this.#steps.clear();
   }
 
   #add(key: string, step: RunningStep): AbortController {

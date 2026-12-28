@@ -519,7 +519,7 @@ async function runChecks() {
     panel: () => null,
     cursor: () => ({ x: 720, y: 450 }),
   });
-  assert.equal(leftEdge?.side, undefined);
+  assert.deepEqual(leftEdge, { kind: "move", location: { kind: "at", x: 0, y: 500 } });
 
   const notes: AssistantTarget = {
     pid: 101,
@@ -545,6 +545,7 @@ async function runChecks() {
   const queuedAnswers: string[] = [];
   const viewEvents = new EventEmitter();
   let busy = false;
+  let lastError: string | null = null;
   const translate: AppTranslate = (key, ...args) => (args[0] ? `${key}:${JSON.stringify(args[0])}` : key);
 
   const assistant = new ScreenAssistant({
@@ -602,6 +603,7 @@ async function runChecks() {
     preview: () => undefined,
     publish: (view) => {
       busy = view.busy;
+      lastError = view.error;
       if (view.reply?.text) replies.push(view.reply.text);
       if (!busy) viewEvents.emit("idle");
     },
@@ -622,11 +624,13 @@ async function runChecks() {
   try {
     assistant.command({ kind: "say", text: "only this app" });
     await waitIdle();
+    assert.equal(lastError, null);
     assert.ok(replies.at(-1)?.includes("agent.screenAsk.live.lockedApp"));
 
     queuedAnswers.push('{"mode":"done","reply":"Read Notes"}');
     assistant.command({ kind: "say", text: "summarize this" });
     await waitIdle();
+    assert.equal(lastError, null);
     assert.equal(captureCalls.at(-1), true);
     assert.deepEqual(encodeRegions.at(-1), { x: 100, y: 100, x2: 500, y2: 700 });
 
@@ -635,14 +639,22 @@ async function runChecks() {
     currentFront = slack;
     assistant.command({ kind: "say", text: "read this message" });
     await waitIdle();
+    assert.equal(lastError, null);
     assert.equal(captureCalls.length, capturesBefore);
     assert.equal(modelPrompts.length, promptsBefore);
     assert.ok(replies.at(-1)?.includes("agent.screenAsk.live.lockedAppOther"));
 
     currentFront = notes;
+    const promptsBeforeLaunch = modelPrompts.length;
+    const repliesBeforeLaunch = replies.length;
     queuedAnswers.push('{"mode":"continue","actions":[["launch","Slack"]],"summary":"Open Slack"}');
     assistant.command({ kind: "say", text: "open slack" });
     await waitIdle();
+    assert.equal(lastError, null);
+    assert.equal(modelPrompts.length, promptsBeforeLaunch + 1);
+    assert.equal(queuedAnswers.length, 0);
+    assert.ok(replies.length > repliesBeforeLaunch);
+    assert.ok(replies.at(-1)?.includes("agent.screenAsk.live.lockedAppOther"));
     assert.deepEqual(performed, []);
 
     assistant.command({ kind: "say", text: "unlock" });

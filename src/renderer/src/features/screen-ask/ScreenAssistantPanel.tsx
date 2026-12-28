@@ -248,20 +248,23 @@ export function ScreenAssistantPanel(props: {
       speakEnabled: glidePreferences().speakReplies === true,
       replyText: view()?.reply?.text?.trim() ?? "",
       isBusy: busy(),
-      ready: !ended && !state.stopping && !busy(),
+      hasConfirmation: Boolean(confirmation()),
+      talking: voice.speaking() || voice.talking(),
+      ready: !ended && !state.stopping && !busy() && !confirmation(),
     }),
-    ({ speakEnabled, replyText, isBusy, ready }) => {
-      if (isBusy) {
-        lastSpokenReply = "";
-        return;
-      }
+    ({ speakEnabled, replyText, isBusy, hasConfirmation, talking, ready }) => {
       if (!speakEnabled || !replyText) {
         stopSpeech();
         lastSpokenReply = "";
         return;
       }
+      if (isBusy || hasConfirmation) {
+        stopSpeech();
+        return;
+      }
       if (!ready || replyText === lastSpokenReply) return;
       lastSpokenReply = replyText;
+      if (talking) return;
       void readAloud(replyText, null).catch(() => {});
     },
   );
@@ -406,11 +409,11 @@ export function ScreenAssistantPanel(props: {
     microphoneToggle();
   }
   createEffect(
-    () => props.talkHeld && canTalk(),
-    (ready) => {
+    () => ({ ready: props.talkHeld && canTalk(), talkHeld: props.talkHeld }),
+    ({ ready, talkHeld }) => {
       untrack(() => {
         if (ready) startTalking("global");
-        else if (!props.talkHeld) finishTalking("global");
+        else if (!talkHeld) finishTalking("global");
         else if (heldBy === "global") cancelTalking();
       });
     },

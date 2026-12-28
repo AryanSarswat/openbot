@@ -112,6 +112,7 @@ export function createShortcut(
       const environment = shortcutEnvironment();
       const enabled = {
         askScreen: !environment.browser && globalShortcutSwitches.askScreen.enabled(),
+        screenMode: !environment.browser && globalShortcutSwitches.screenMode.enabled(),
         readSelection: !environment.browser && globalShortcutSwitches.readSelection.enabled(),
       };
       const saved = overrides();

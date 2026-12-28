@@ -128,11 +128,23 @@ export async function openTestGlide(page: Page, provider?: string) {
   const model = settings.model;
   if (provider && !models.some((option) => option.id === model && option.provider === provider))
     throw new Error("Select the requested provider's model in Settings > Glide.");
+  const previousWelcome = await page
+    .evaluate(() => window.localStorage.getItem("openbot:glide-welcome"))
+    .catch(() => undefined);
   await page.evaluate((serverId) => {
     window.localStorage.setItem("openbot:glide-welcome", "seen");
     return window.openbot.screenAsk.openMode({ serverId });
   }, serverId);
-  return { model, models };
+  const restore = async () => {
+    if (previousWelcome === undefined) return;
+    await page
+      .evaluate((saved) => {
+        if (saved === null) window.localStorage.removeItem("openbot:glide-welcome");
+        else window.localStorage.setItem("openbot:glide-welcome", saved);
+      }, previousWelcome)
+      .catch(() => undefined);
+  };
+  return { model, models, restore };
 }
 
 export async function glideTextField(scope: GlideScope) {

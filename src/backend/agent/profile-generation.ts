@@ -389,7 +389,7 @@ export const toollessTurn = Effect.fnUntraced(function* (
   const provider: ProviderErrorText = {
     last: null,
     causeCode: null,
-    activeThread: warm && isScreenAssistantProvider(client.provider) ? "" : null,
+    activeThread: warm && isScreenAssistantProvider(client.provider) ? (existingThread ?? "") : null,
   };
   const structured = structuredSchema(client, outputSchema);
   return yield* Effect.gen(function* () {

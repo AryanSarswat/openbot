@@ -526,6 +526,7 @@ export function ScreenInkSurface() {
       unlisten();
     };
   });
+  const cursorPressedAt = () => (preview() ? cursor()?.arrival : undefined);
   return (
     <div class="screen-ink" inert>
       <Show when={drawing()}>{(marks) => <InkDrawing marks={marks()} />}</Show>
@@ -537,7 +538,7 @@ export function ScreenInkSurface() {
             rapid={preview()}
             large
             hidden={point().hidden}
-            pressedAt={preview() ? point().arrival : undefined}
+            pressedAt={cursorPressedAt()}
             name={point().text}
             color={point().color}
           />
@@ -545,7 +546,14 @@ export function ScreenInkSurface() {
       </Show>
       <Show when={scene()}>
         {(current) => (
-          <InkReply scene={current()} bounds={bounds()} closing={closing()} onClosed={() => setScene(null)} />
+          <InkReply
+            scene={current()}
+            bounds={bounds()}
+            closing={closing()}
+            onClosed={() => {
+              if (closing()) setScene(null);
+            }}
+          />
         )}
       </Show>
     </div>

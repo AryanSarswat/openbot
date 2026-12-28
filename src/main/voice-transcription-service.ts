@@ -715,14 +715,21 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
   }
 
   #checkWhenFree(check: Pick<VoiceSpeechCheckRequest, "pcm" | "smartTurn">): Effect.Effect<HostAnswer | null> {
-    return this.#checkQueue
-      .withPermitsIfAvailable(1)(
-        this.#askCheck(
-          { addonPath: this.#addonPath, speechDetector: this.#speechDetector, ...check },
-          SPEECH_CHECK_TIMEOUT_MS,
-        ).pipe(Effect.orElseSucceed(() => null)),
-      )
-      .pipe(Effect.map(Option.getOrNull));
+    return Effect.gen({ self: this }, function* () {
+      if (this.#shuttingDown) return null;
+      const fiber = yield* this.#checkQueue
+        .withPermitsIfAvailable(1)(
+          this.#askCheck(
+            { addonPath: this.#addonPath, speechDetector: this.#speechDetector, ...check },
+            SPEECH_CHECK_TIMEOUT_MS,
+          ).pipe(Effect.orElseSucceed(() => null)),
+        )
+        .pipe(Effect.map(Option.getOrNull), Effect.forkIn(this.#scope, { startImmediately: true }));
+      return yield* Fiber.join(fiber).pipe(
+        Effect.onInterrupt(() => Fiber.interrupt(fiber)),
+        Effect.orElseSucceed(() => null),
+      );
+    });
   }
 
   #hasSpeech(pcm: Uint8Array): Effect.Effect<boolean> {
@@ -844,10 +851,12 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
     question: Omit<VoiceSpeechCheckRequest, "id">,
     timeoutMs: number,
   ): Effect.Effect<HostAnswer, VoiceOperationError> {
-    if (this.#shuttingDown) return Effect.fail(new VoiceOperationError({ cause: new HostFailure("host-exited") }));
     return Effect.callback<HostAnswer, VoiceOperationError>((resume) => {
+      if (this.#shuttingDown) {
+        resume(Effect.fail(new VoiceOperationError({ cause: new HostFailure("host-exited") })));
+        return;
+      }
       this.#cancelCheckIdleStop();
-      const host = this.#ensureCheckHost();
       const id = this.#nextRequestId++;
       let settled = false;
       this.#checkPending = {
@@ -858,6 +867,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
         },
       };
       try {
+        const host = this.#ensureCheckHost();
         host.send({ ...question, id });
       } catch (cause) {
         this.#settleCheck(id, Effect.fail(new VoiceOperationError({ cause })));
@@ -906,7 +916,7 @@ export class VoiceTranscriptionService extends EventEmitter<VoiceTranscriptionEv
 
   #scheduleCheckIdleStop(): void {
     this.#cancelCheckIdleStop();
-    if (!this.#checkHost) return;
+    if (this.#shuttingDown || !this.#checkHost) return;
     this.#checkIdleTimer = setTimeout(() => this.#stopCheckHost(), SPEECH_CHECK_IDLE_MS);
     this.#checkIdleTimer.unref();
   }

@@ -211,13 +211,21 @@ function expandedMark(mark: unknown) {
 
 const LARGEST_RING = 128;
 
-function largeRing(mark: unknown, { width, height }: AssistantImageSize, display: AssistantImageSize) {
+function largeRing(
+  mark: unknown,
+  { width, height }: AssistantImageSize,
+  display: AssistantImageSize,
+  region?: InspectRegion,
+) {
   if (!isDynamicRecord(mark) || mark.kind !== "ring") return mark;
   const { size, x, y, ...ring } = mark;
   if (typeof size !== "number" || typeof x !== "number" || typeof y !== "number" || size <= LARGEST_RING) return mark;
   if (!holdsPoint({ x: 0, y: 0, width, height }, { x, y })) return mark;
-  const radiusX = ((size / 2) * width) / display.width;
-  const radiusY = ((size / 2) * height) / display.height;
+  const spanX = region ? (display.width * (region.x2 - region.x)) / 1000 : display.width;
+  const spanY = region ? (display.height * (region.y2 - region.y)) / 1000 : display.height;
+  if (spanX <= 0 || spanY <= 0) return mark;
+  const radiusX = ((size / 2) * width) / spanX;
+  const radiusY = ((size / 2) * height) / spanY;
   return {
     ...ring,
     kind: "ellipse",
@@ -425,7 +433,7 @@ function normalizedPlan(data: unknown, size: AssistantImageSize, display: Assist
   return withoutBadPresentation({
     ...rest,
     ...(replyPosition !== undefined ? { replyPosition: normalize(replyPosition) } : {}),
-    ...(marks ? { marks: marks.map((mark) => normalize(largeRing(expandedMark(mark), size, display))) } : {}),
+    ...(marks ? { marks: marks.map((mark) => normalize(largeRing(expandedMark(mark), size, display, region))) } : {}),
     ...(actions?.length ? { actions: actions.map(normalizeAction) } : {}),
     ...(edits && isValueArray(edits.items)
       ? {

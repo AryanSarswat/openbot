@@ -193,6 +193,15 @@ await assertNoVoiceModels(resourcesPath);
 for (const name of ["pty.node", "spawn-helper"]) {
   run("codesign", ["--verify", "--strict", "--verbose=2", resolve(nodePtyPath, name)]);
 }
+run("codesign", [
+  "--verify",
+  "--strict",
+  "--verbose=2",
+  resolve(
+    resourcesPath,
+    `app.asar.unpacked/node_modules/@koromix/koffi-darwin-${architecture}/darwin_${architecture}/koffi.node`,
+  ),
+]);
 for (const name of ["Sunshine.app", "web-server", "streamer"]) {
   run("codesign", ["--verify", "--strict", "--verbose=2", resolve(remoteRuntimePath, name)]);
 }

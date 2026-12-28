@@ -204,13 +204,23 @@ async function startTarget(binary: string, ...args: string[]) {
     lines.push(line);
     output.emit("line");
   });
-  await untilEvent(output, "line", () => lines.includes("ready"), 10_000);
+  try {
+    await untilEvent(output, "line", () => lines.includes("ready"), 10_000);
+  } catch (error) {
+    target.kill("SIGKILL");
+    throw error;
+  }
   assert.ok(target.pid);
   return {
     pid: target.pid,
     lines,
     until: (line: string) => untilEvent(output, "line", () => lines.includes(line), 4000),
-    stop: () => target.stdin.end("quit\n"),
+    stop: () => {
+      target.stdin.end("quit\n");
+      const killTimer = setTimeout(() => target.kill("SIGKILL"), 2000);
+      killTimer.unref();
+      target.once("exit", () => clearTimeout(killTimer));
+    },
   };
 }
 

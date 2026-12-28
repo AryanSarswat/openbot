@@ -100,10 +100,12 @@ const result: {
   panelAckMs?: number[];
   panelFrameMs?: number[];
 } = { passed: false };
+let restoreGlideWelcome: (() => Promise<void>) | undefined;
 try {
   assert.ok(!glideInk(page));
   for (const panel of glidePanels(page)) assert.equal(await panel.getByRole("region").count(), 0);
   const target = await openTestGlide(page, argument("provider"));
+  restoreGlideWelcome = target.restore;
   const checkModel = (model: string) => {
     if (target.model) assert.equal(model, target.model);
     else assert.ok(target.models.some((option) => option.id === model));
@@ -492,6 +494,7 @@ try {
     if (!panel.isClosed()) await panel.close();
   }
 } finally {
+  await restoreGlideWelcome?.();
   process.stdout.write(`${writeReport(name, result)}\n`);
   await client.close();
 }

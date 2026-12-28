@@ -375,6 +375,7 @@ export const navItems: ReadonlyArray<SettingsNavItem> = [
       { titleKey: "settings.glide.replyColor.title", descriptionKey: "settings.glide.replyColor.description" },
       { titleKey: "settings.glide.model.title", descriptionKey: "settings.glide.model.description" },
       { titleKey: "settings.glide.fastMode.title", descriptionKey: "settings.glide.fastMode.description" },
+      { titleKey: "settings.glide.speakReplies.title", descriptionKey: "settings.glide.speakReplies.description" },
     ],
   },
   {
