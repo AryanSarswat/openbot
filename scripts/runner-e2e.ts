@@ -459,6 +459,9 @@ Object.assign(host, {
       : readOutput(request);
   },
 });
+first.child.stdin.write(turn({ say: "ends the open request" }));
+await first.lines.until("turn/completed");
+await waitFor("the unexpected errors", () => unexpected > 2);
 first.child.stdin.write(turn({ say: "after the error" }));
 await first.lines.until("after the error");
 await first.lines.until("turn/completed");
