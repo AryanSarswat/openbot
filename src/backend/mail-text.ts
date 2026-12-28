@@ -29,8 +29,8 @@ export function plainAsHtml(text: string): string {
 const XML_DECLARATION = /^<\?xml\b[^>]*>\s*/iu;
 const PAGE_START = /^<(?:!doctype\s+html|html|head|body)(?=[\s>])[^>]*>\s*<\/?[a-z]/iu;
 const MAX_PAGES = 20;
-const OPEN_TAG = /<\/?[a-z]/iuy;
-const WHOLE_TAG = /<(!doctype|\/?[a-z][^\s/>]*)[^"'>]*(?:(?:"[^"]*"|'[^']*')[^"'>]*)*>/iuy;
+const TAG_NAME = /<(!doctype|\/?[a-z][^\s/>]*)/iuy;
+const QUOTE_OR_TAG_END = /=\s*["']|>/gu;
 const PAGE_CLOSING = /<\/(?:html|body)\s*>/iu;
 const WRITTEN_ADDRESS = /@|^(?:https?|mailto):/u;
 const HIDES_ITS_TEXT =
@@ -50,20 +50,34 @@ function matchAt(pattern: RegExp, text: string, at: number): RegExpExecArray | n
   return pattern.exec(text);
 }
 
+function tagEnd(text: string, from: number): number | null {
+  for (let at = from; ; ) {
+    const stop = matchAt(QUOTE_OR_TAG_END, text, at);
+    if (!stop) return null;
+    const next = stop.index + stop[0].length;
+    if (stop[0] === ">") return next;
+    const close = text.indexOf(stop[0].slice(-1), next);
+    if (close === -1) return null;
+    at = close + 1;
+  }
+}
+
 function pageLength(text: string): number | null {
   let bodyEnd: number | null = null;
   let previous = "";
   let at = text.indexOf("<");
   while (at !== -1) {
     let end = at + 1;
-    const tag = matchAt(WHOLE_TAG, text, at);
+    const tag = matchAt(TAG_NAME, text, at);
     if (text.startsWith("<!--", at)) {
       const close = text.indexOf("-->", at + 4);
       if (close === -1) return bodyEnd;
       end = close + 3;
     } else if (tag) {
       const name = (tag[1] ?? "").toLowerCase();
-      end = at + tag[0].length;
+      const closing = tagEnd(text, at + tag[0].length);
+      if (closing === null) return bodyEnd;
+      end = closing;
       const opensAgain =
         (name === "!doctype" && previous !== "") || (name === "html" && previous !== "" && previous !== "!doctype");
       if (opensAgain || WRITTEN_ADDRESS.test(name)) return bodyEnd;
@@ -73,7 +87,7 @@ function pageLength(text: string): number | null {
         end = close.index + close[0].length;
       }
       previous = name;
-    } else if (matchAt(OPEN_TAG, text, at)) return bodyEnd;
+    }
     if (PAGE_CLOSING.test(text.slice(at + 1, end))) return bodyEnd;
     if (previous === "/html") return end;
     if (previous === "/body") bodyEnd ??= end;
