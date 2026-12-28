@@ -3359,11 +3359,13 @@ leaves the skill as it is. The files are checked again after the answer: a chang
 was open stops the call. When a tool call ends before the answer and the agent calls again, the answer
 counts only for the same state of the files; a later change closes the old card and shows a new one. Without a request of an owner or admin in a person's chat, there is no card and
 the tools refuse.
-`openbot.update_agents` gives several agents the same provider, model, reasoning effort, access,
-Computer Use, or notifications setting in one call. Each agent gets the checks of `update_profile`
+`openbot.update_agents` gives several agents the same provider, model, reasoning effort, backup models,
+access, Computer Use, or notifications setting in one call. The backup list of each agent leaves out
+that agent's own model. Each agent gets the checks of `update_profile`
 and its own `updateAgent` write, in order. A failure for one agent does not stop or undo the others,
 and the result reports `ok` with the new settings, or the error, for each agent id. A provider or
-model that is not listed fails the whole call before any write.
+model that is not listed fails the whole call before any write. A backup model that is not listed fails
+only the agents whose saved list does not have it.
 `openbot.delete_agent` deletes up to 20 other local agents in one call, with their chats and files,
 through the same steps as the app's Delete agent: `AgentService.deleteAgent`, then the sidebar and
 Library places. A deletion cannot be undone, so the tool asks the owner on one owner-only card
@@ -3377,6 +3379,10 @@ accept it deletes the agents one after the other and reports `ok` or the error f
 the sidebar or Library cleanup fails after an agent is deleted, the tool logs it and reports the
 agent as deleted; the next start removes the places of agents that are gone. `scripts/agent-delete-tool-e2e.ts`
 checks these rules.
+On Linux and macOS, a read-only folder stops `rm` with `EACCES` while its other removals still run.
+`AgentStore` then gives the owner access to each folder that is left and runs `rm` one more time. It
+skips a folder that is already gone or that it cannot change (#43636). When the computer still refuses
+some files, the agent stays in the list and the error says that other files may already be gone.
 On Windows, a program that uses the agent's folder keeps the folder from removal, for example the
 provider process that this agent shares with others. Windows can also refuse access to a file in the
 folder (`EPERM`, `EACCES`) or keep a folder from removal because it is not empty yet (`ENOTEMPTY`, #42014).

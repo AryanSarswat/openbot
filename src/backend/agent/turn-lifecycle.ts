@@ -3667,7 +3667,7 @@ export class TurnLifecycle {
     this.#clearRetryWait(agentId, threadId, turnId);
     const snapshot = this.#conversation.ensureSnapshot(agentId, publicThreadId);
     const held = this.#heldQuietAnswers.get(turnId)?.get(itemId)?.message;
-    let message = held ?? snapshot.messages.find((candidate) => candidate.id === itemId);
+    let message = held ?? snapshot.messages.findLast((candidate) => candidate.id === itemId);
     const fresh = message === undefined;
     if (!message) {
       message = newAssistantMessage(itemId, turnId);
