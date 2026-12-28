@@ -964,6 +964,7 @@ const MessageRow = memo(function MessageRow({
     animationEnabled: animate,
     align: message.kind === "message" && message.author === "user" ? ("end" as const) : ("start" as const),
     literalWordStars: message.kind === "message" && message.author === "user",
+    typedListNumbers: message.kind === "message" && message.author === "user",
     looseTables,
     agentReply,
     remoteContent: shared.remoteContent,
@@ -1228,7 +1229,7 @@ const MessageRow = memo(function MessageRow({
                 </View>
                 {selecting ? (
                   <ChatSelectableText
-                    text={markdownPlainText(message.body)}
+                    text={markdownPlainText(message.body, message.author === "user")}
                     color={textColor}
                     onHeight={setSelectionHeight}
                     onSelectionChange={actions.selectionChange}
