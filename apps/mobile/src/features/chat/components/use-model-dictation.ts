@@ -1,4 +1,5 @@
 import { concatBytes } from "@openbot/contracts/bytes";
+import { isRepeatLoop } from "@openbot/contracts/transcript-repeat";
 import { sourceText } from "@openbot/i18n/source";
 import { base64ToBytes } from "@openbot/team-client/base64";
 import { referenceFrom } from "@openbot/user-errors";
@@ -44,6 +45,7 @@ import type { VoiceDictation } from "./use-voice-dictation";
 export type ModelRecognition = LocalRecognition | "elevenlabs" | "voice-server" | "groq" | "speech";
 
 const LOCAL_MODEL_THREADS = 4;
+const WHISPER_ENGINES: readonly ModelRecognition[] = ["whisper-turbo", "lomasub-open"];
 const STOP_TIMEOUT_MS = {
   parakeet: 8_000,
   "parakeet-unified": 8_000,
@@ -389,7 +391,9 @@ export function useModelDictation({
           current.engine === "groq"
         )
           return;
-        current.transcript = applyDictationResult(current.transcript, { isFinal: final, text });
+        const repeats = WHISPER_ENGINES.includes(current.engine) && isRepeatLoop(text);
+        if (repeats && !final) return;
+        current.transcript = applyDictationResult(current.transcript, { isFinal: final, text: repeats ? "" : text });
         showText(current, spokenText(current.transcript), current.engine === "speech" ? settled : settled === true);
       }),
       module.addListener("onCaptureEnd", ({ error }) => {
