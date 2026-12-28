@@ -269,7 +269,6 @@ interface StoredDelivery extends UsageLimitState {
   turnStarts?: DeliveryTurnStarts;
   waitReminders?: string[];
   waitClosed?: true;
-  wokenRequestIds?: string[];
   closedWaitRequestIds?: string[];
   planWaits?: true;
   unreadReply?: true | undefined;
@@ -323,6 +322,7 @@ type AgentRequest = StoredMessage & { sender: { kind: "agent"; agentId: string }
 export interface OwnWorkRequest {
   agentId: string;
   turnId: string;
+  wakeDeliveryId?: string | null;
 }
 
 type StartedDelivery = StoredDelivery & { turnId: string };
@@ -1994,10 +1994,10 @@ export class MailboxStore {
     return this.#deliveriesFor(agentId).some((delivery) => {
       if (!messageIds.includes(delivery.messageId)) return false;
       const message = this.#messageById(delivery.messageId);
-      const woken = (delivery.wokenRequestIds ?? []).flatMap((id) => this.#deliveryById(id)?.turnId ?? []);
+      const woken = this.#openOwnWork().filter(({ wakeDeliveryId }) => wakeDeliveryId === delivery.id);
       return (
         (message && isRequestTo(message, agentId) && message.sender.agentId !== requesterId) ||
-        [delivery.turnId ?? [], ...woken].flat().some((turnId) => this.turnAnswersPerson(agentId, turnId))
+        [delivery, ...woken].some(({ turnId }) => turnId !== null && this.turnAnswersPerson(agentId, turnId))
       );
     });
   }
@@ -2157,7 +2157,6 @@ export class MailboxStore {
       const failureTold = this.#state.idempotency[failedLaterTurnKey(turnId, requestId)] !== undefined;
       if (failureTold) held.clear();
       if (status !== "completed") continue;
-      if (this.#messageIdsOfTurn(agentId, turnId).some((id) => this.isUserMessage(id))) continue;
       if (this.wroteTo(agentId, turnId, requesterId)) held.clear();
       else held.add(turnId);
     }
@@ -5622,18 +5621,8 @@ export class MailboxStore {
 
   noteClosedWaitRequest(agentId: string, turnId: string, requestDeliveryId: string): void {
     const [delivery] = this.#deliveriesOfTurn(agentId, turnId);
-    if (delivery && this.#deliveryById(requestDeliveryId)?.turnId !== delivery.turnId)
-      this.noteWaitRequests(delivery.id, "closedWaitRequestIds", [requestDeliveryId]);
-  }
-
-  noteWaitRequests(
-    deliveryId: string,
-    kind: "wokenRequestIds" | "closedWaitRequestIds",
-    requestDeliveryIds: readonly string[],
-  ): void {
-    const delivery = this.#deliveryById(deliveryId);
-    if (!delivery || requestDeliveryIds.length === 0) return;
-    delivery[kind] = [...new Set([...(delivery[kind] ?? []), ...requestDeliveryIds])];
+    if (!delivery || this.#deliveryById(requestDeliveryId)?.turnId === delivery.turnId) return;
+    delivery.closedWaitRequestIds = [...new Set([...(delivery.closedWaitRequestIds ?? []), requestDeliveryId])];
     this.#changes.deliveryIds.add(delivery.id);
     this.#persist("delivery.updated");
   }
@@ -6296,7 +6285,6 @@ export class MailboxStore {
       turnStarts: _turnStarts,
       waitReminders: _waitReminders,
       waitClosed: _waitClosed,
-      wokenRequestIds: _wokenRequestIds,
       closedWaitRequestIds: _closedWaitRequestIds,
       planWaits: _planWaits,
       unreadReply: _unreadReply,
@@ -7174,8 +7162,6 @@ function isStoredDelivery(value: unknown): value is StoredDelivery {
     (value.waitReminders === undefined ||
       (Array.isArray(value.waitReminders) && value.waitReminders.every(isString))) &&
     (value.waitClosed === undefined || value.waitClosed === true) &&
-    (value.wokenRequestIds === undefined ||
-      (Array.isArray(value.wokenRequestIds) && value.wokenRequestIds.every(isString))) &&
     (value.closedWaitRequestIds === undefined ||
       (Array.isArray(value.closedWaitRequestIds) && value.closedWaitRequestIds.every(isString))) &&
     (value.planWaits === undefined || value.planWaits === true) &&

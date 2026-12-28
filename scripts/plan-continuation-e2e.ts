@@ -8950,18 +8950,20 @@ try {
       const hold = join(root, `own-work-${tag}`);
       const release = `${hold}-channel`;
       const routine = waitRoutine(worker.id, "Build event");
-      const channelWork: NonNullable<FakeTurn["calls"]>[number] = {
-        tool: "send_to_channel",
-        arguments: {
-          channelId: await createWorkerChannel(`Builds ${tag}`, "Build", member.id),
-          recipientAgentIds: [member.id],
-          text: plan({
-            steps: [],
-            answer: `Built. ${plan({ steps: [], answer: "Private words and build 42." })}`,
-            holdUntil: release,
-          }),
-        },
-      };
+      const channelWork: NonNullable<FakeTurn["calls"]> = await Promise.all(
+        [1, 2].map(async (part) => ({
+          tool: "send_to_channel",
+          arguments: {
+            channelId: await createWorkerChannel(`Builds ${tag} ${part}`, "Build", member.id),
+            recipientAgentIds: [member.id],
+            text: plan({
+              steps: [],
+              answer: `Built ${part}. ${plan({ steps: [], answer: `Private words and part ${part}.` })}`,
+              holdUntil: `${release}-${part}`,
+            }),
+          },
+        })),
+      );
       const threadWork: NonNullable<FakeTurn["calls"]> = [
         { tool: "await_event", arguments: { note: "Wait for it.", routineId: routine.id } },
         {
@@ -8979,7 +8981,7 @@ try {
       const work42 = plan({
         steps: [],
         answer: "It runs.",
-        calls: joins ? [channelWork, accepts("I accept it.")] : [...threadWork, accepts("I accept it.")],
+        calls: joins ? [...channelWork, accepts("I accept it.")] : [...threadWork, accepts("I accept it.")],
         ...(joins ? { takesSteer: true, holdUntil: hold } : {}),
       });
       const asked = await send(
@@ -9002,7 +9004,12 @@ try {
           current.service.steerQueuedMessage({ agentId: worker.id, deliveryId, expectedTurnId: turnId }),
         );
         await writeFile(hold, "");
-        await writeFile(release, "");
+        await writeFile(`${release}-1`, "");
+        await waitFor("the first part", () =>
+          chatMessages(worker.id).some(({ text }) => text === "Private words and part 1."),
+        );
+        assert.equal(incoming().length, 1, "The lead gets nothing while the second channel works.");
+        await writeFile(`${release}-2`, "");
       }
       await waitFor("the result", () => incoming().length > 1);
       await waitFor("the end of the hold", () => !current.mailbox.awaitsTeammate(lead.id, null, null, true));
@@ -9011,7 +9018,7 @@ try {
         .slice(1)
         .map(({ text }) => text);
       assert.equal(results.length, 1, "The lead gets one result.");
-      if (joins) assert.match(results[0] ?? "", /^Status: partial\n(?![\s\S]*Private words)/);
+      if (joins) assert.match(results[0] ?? "", /^Status: partial\n(?![\s\S]*(?:Private words|Status:))/);
       else assert.equal(results[0], "Build 42 is good.");
       return { results: 1 };
     });

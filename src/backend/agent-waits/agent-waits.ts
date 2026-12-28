@@ -87,10 +87,10 @@ export class AgentWaits {
   }
 
   openRequests(): OwnWorkRequest[] {
-    return this.#store.all().flatMap(({ agentId, routineId, requestMessageId }) => {
+    return this.#store.all().flatMap(({ agentId, routineId, requestMessageId, wakeDeliveryId }) => {
       const turnId = this.#mailbox.getDelivery(requestMessageId)?.delivery.turnId;
       const canWake = routineId ? this.#hooks.ownsRoutine(agentId, routineId) : this.#hooks.hasRoutine(agentId);
-      return turnId && canWake ? [{ agentId, turnId }] : [];
+      return turnId && canWake ? [{ agentId, turnId, wakeDeliveryId }] : [];
     });
   }
 
@@ -186,8 +186,6 @@ export class AgentWaits {
   markWoken(agentId: string, waitIds: readonly string[], deliveryId: string): void {
     if (waitIds.length === 0) return;
     this.#store.markWoken(agentId, waitIds, deliveryId);
-    const requestIds = this.#store.wokenBy(deliveryId).map(({ requestMessageId }) => requestMessageId);
-    this.#mailbox.noteWaitRequests(deliveryId, "wokenRequestIds", requestIds);
     this.#changed(agentId);
   }
 

@@ -7973,6 +7973,12 @@ export class TurnLifecycle {
     }
   });
 
+  #heldTexts(agentId: string, messages: readonly ConversationMessage[], turnIds: readonly string[]): string[] {
+    const textFor = (id: string) => (text: string) =>
+      this.#mailbox.turnAnswersPerson(agentId, id) ? TEXT_FOR_OTHERS_NOTE : text;
+    return [...new Set(turnIds.flatMap((id) => writtenAnswers(messages, [id]).map(textFor(id))))];
+  }
+
   readonly relayHeldAnswers = Effect.fn("TurnLifecycle.relayHeldAnswers")(function* (
     this: TurnLifecycle,
     deliveryId: string,
@@ -7985,7 +7991,11 @@ export class TurnLifecycle {
       const request = this.#mailbox.deliveryForMessage(requestId, agentId);
       if (!turnId || !request || !this.#store.has(requesterId)) continue;
       const threadId = this.#hooks.deliveryThreadId(request.delivery.id) ?? this.#store.get(agentId)?.threadId ?? null;
-      const answers = writtenAnswers(this.#store.database.readConversation(agentId, threadId).messages, heldTurnIds);
+      const answers = this.#heldTexts(
+        agentId,
+        this.#store.database.readConversation(agentId, threadId).messages,
+        heldTurnIds,
+      );
       if (answers.length > 0) yield* this.#sendResult(agentId, turnId, requestId, requesterId, answers.join("\n\n"));
     }
     if (beforeNote) yield* note;
@@ -8006,11 +8016,12 @@ export class TurnLifecycle {
       const { requestId, requesterId, heldTurnIds, answersOthers } = result;
       if (!this.#store.has(requesterId) || this.#mailbox.wroteTo(agentId, turnId, requesterId)) continue;
       const earlierTurnIds = heldTurnIds.filter((id) => id !== turnId);
-      const answers = writtenAnswers(messages, earlierTurnIds);
+      const answers = this.#heldTexts(agentId, messages, earlierTurnIds);
       if (answersOthers) answers.push(TEXT_FOR_OTHERS_NOTE);
       else if (text && !addsNoResult(text)) answers.push(text);
       const answered = this.#mailbox.hasReplyFrom(agentId, requestId);
-      const answer = answers.join("\n\n") || (answered ? nothingToAddNote("other work for your request") : noResult);
+      const answer =
+        [...new Set(answers)].join("\n\n") || (answered ? nothingToAddNote("other work for your request") : noResult);
       yield* this.#sendResult(agentId, turnId, requestId, requesterId, answer);
       const request = this.#mailbox.deliveryForMessage(requestId, agentId);
       if (request) relayed.push(request);
