@@ -48,6 +48,7 @@ export interface GlidePreferences {
   replyColor: string | null;
   model: AgentModelId | null;
   fastMode: boolean;
+  speakReplies?: boolean;
 }
 
 export const DEFAULT_GLIDE_PREFERENCES: GlidePreferences = {
@@ -57,18 +58,22 @@ export const DEFAULT_GLIDE_PREFERENCES: GlidePreferences = {
   replyColor: null,
   model: null,
   fastMode: true,
+  speakReplies: false,
 };
 
 export function isGlidePreferences(value: unknown): value is GlidePreferences {
+  const keys = isDynamicRecord(value) ? Object.keys(value) : [];
+  const hasSpeak = isDynamicRecord(value) && Object.hasOwn(value, "speakReplies");
   return (
     isDynamicRecord(value) &&
-    Object.keys(value).length === 6 &&
+    keys.length === (hasSpeak ? 7 : 6) &&
     isOneOf(GLIDE_INPUTS, value.input) &&
     isBoolean(value.screen) &&
     integerInRange(value.replySize, 10, 128) &&
     (value.replyColor === null || screenInkColor(value.replyColor)) &&
     (value.model === null || isAgentModel(value.model)) &&
-    isBoolean(value.fastMode)
+    isBoolean(value.fastMode) &&
+    (!hasSpeak || isBoolean(value.speakReplies))
   );
 }
 

@@ -11,6 +11,7 @@ const GLIDE_KEYS = [
   "replyColor",
   "model",
   "fastMode",
+  "speakReplies",
 ] as const satisfies readonly (keyof GlidePreferences)[];
 
 function copyChoice<K extends keyof GlidePreferences>(

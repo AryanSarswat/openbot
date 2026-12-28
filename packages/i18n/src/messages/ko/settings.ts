@@ -510,6 +510,8 @@ export const messages = {
   "settings.glide.replyColor.green": "초록색",
   "settings.glide.replyColor.orange": "주황색",
   "settings.glide.replyColor.pink": "분홍색",
+  "settings.glide.speakReplies.title": "답변 읽어주기",
+  "settings.glide.speakReplies.description": "Glide의 짧은 답변을 소리 내어 읽고 말을 시작하면 바로 멈춥니다.",
   "settings.glide.choice.title": "모델 설정",
   "settings.glide.model.title": "모델",
   "settings.glide.model.description": "Glide는 활성 서버의 모델을 사용합니다. 채팅 에이전트가 필요하지 않습니다.",

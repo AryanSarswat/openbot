@@ -568,6 +568,8 @@ export const messages = {
   "settings.glide.replyColor.green": "أخضر",
   "settings.glide.replyColor.orange": "برتقالي",
   "settings.glide.replyColor.pink": "وردي",
+  "settings.glide.speakReplies.title": "نطق الردود",
+  "settings.glide.speakReplies.description": "قراءة ردود Glide القصيرة بصوت عالٍ والتوقف فور بدء كلامك.",
   "settings.glide.choice.title": "إعدادات النموذج",
   "settings.glide.model.title": "النموذج",
   "settings.glide.model.description": "يستخدم Glide نموذجًا على الخادم النشط. لا تحتاج إلى وكيل محادثة.",

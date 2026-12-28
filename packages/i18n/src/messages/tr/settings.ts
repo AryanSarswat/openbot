@@ -521,6 +521,9 @@ export const messages = {
   "settings.glide.replyColor.green": "Yeşil",
   "settings.glide.replyColor.orange": "Turuncu",
   "settings.glide.replyColor.pink": "Pembe",
+  "settings.glide.speakReplies.title": "Yanıtları seslendir",
+  "settings.glide.speakReplies.description":
+    "Kısa Glide yanıtlarını sesli okur ve konuşmaya başladığınızda hemen durur.",
   "settings.glide.choice.title": "Model ayarları",
   "settings.glide.model.title": "Model",
   "settings.glide.model.description": "Glide, etkin sunucudaki bir modeli kullanır. Sohbet aracısına gerek yoktur.",

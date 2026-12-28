@@ -1,5 +1,10 @@
 import { EventEmitter } from "node:events";
-import { type AgentModelOption, isGlideModel } from "@openbot/contracts/ipc";
+import {
+  type AgentModelOption,
+  DEFAULT_GLIDE_PREFERENCES,
+  isGlideModel,
+  isGlidePreferences,
+} from "@openbot/contracts/ipc";
 import {
   GLIDE_STATE_MARKER,
   isScreenAssistantProvider,
@@ -27,7 +32,10 @@ import {
   type ResponseDecoder,
 } from "../backend/protocol";
 import { providerSync } from "../backend/provider-client-effects";
+import { screenButtons, windowWithoutTextField } from "./screen-assistant-buttons";
+import { ScreenAssistantDesktop } from "./screen-assistant-desktop";
 import { EarlyActions, safeEarlyAction } from "./screen-assistant-early-actions";
+import { localCommand } from "./screen-assistant-local";
 import { assistantPlan, assistantPrompt } from "./screen-assistant-plan";
 
 interface FakeClientEvents {
@@ -314,5 +322,141 @@ describe("Glide upgrades", () => {
     expect(prefixA).toBe(prefixB);
     expect(promptA).toContain("elapsedMs");
     expect(promptA).toContain("1:1 zoomed crop");
+  });
+
+  it("validates speakReplies preference while staying compatible with 6-key payloads", () => {
+    const legacy = {
+      input: "push",
+      screen: false,
+      replySize: 18,
+      replyColor: null,
+      model: null,
+      fastMode: true,
+    };
+    expect(isGlidePreferences(legacy)).toBe(true);
+    expect(isGlidePreferences({ ...DEFAULT_GLIDE_PREFERENCES, speakReplies: true })).toBe(true);
+    expect(isGlidePreferences({ ...DEFAULT_GLIDE_PREFERENCES, speakReplies: "yes" })).toBe(false);
+  });
+
+  it("supports Windows UIA and Linux AT-SPI buttons and text fields", () => {
+    const target = {
+      pid: 10,
+      windowId: 20,
+      appName: "App",
+      bounds: { x: 0, y: 0, width: 800, height: 600 },
+      title: "Main",
+    };
+    const display = { x: 0, y: 0, width: 800, height: 600 };
+    const makeTree = (role: string, action: string, extraRole: string) => ({
+      structuredContent: {
+        pid: 10,
+        window_id: 20,
+        window_title: "Main",
+        truncated: false,
+        degraded: false,
+        snapshot_id: "s1234abcd",
+        ui_tree_revision: 1,
+        returned_element_count: 2,
+        total_element_count: 2,
+        window_bounds: { x: 0, y: 0, width: 800, height: 600 },
+        elements: [
+          {
+            role,
+            title: "Search",
+            element_index: 0,
+            element_token: "s1234abcd:0",
+            enabled: true,
+            hidden: false,
+            actions: [action],
+            frame: { x: 100, y: 100, w: 80, h: 30 },
+          },
+          {
+            role: extraRole,
+            title: "Box",
+            element_index: 1,
+            element_token: "s1234abcd:1",
+            enabled: true,
+            hidden: false,
+            actions: [],
+            frame: { x: 200, y: 100, w: 120, h: 30 },
+          },
+        ],
+      },
+    });
+    const winTree = makeTree("Button", "Invoke", "Edit");
+    const linuxTree = makeTree("push-button", "click", "entry");
+    expect(screenButtons(winTree, target, display).map((b) => b.name)).toEqual(["search"]);
+    expect(screenButtons(linuxTree, target, display).map((b) => b.name)).toEqual(["search"]);
+    expect(windowWithoutTextField(winTree, target)).toBe(false);
+    expect(windowWithoutTextField(linuxTree, target)).toBe(false);
+  });
+
+  it("handles new zero-model tab, find, and address bar commands", () => {
+    const memory = { answering: false, previous: null };
+    expect(localCommand("last tab", memory)?.[0]).toMatchObject({
+      kind: "input",
+      actions: [{ kind: "key", name: "9" }],
+    });
+    expect(localCommand("first tab", memory)?.[0]).toMatchObject({
+      kind: "input",
+      actions: [{ kind: "key", name: "1" }],
+    });
+    expect(localCommand("switch to tab 3", memory)?.[0]).toMatchObject({
+      kind: "input",
+      actions: [{ kind: "key", name: "3" }],
+    });
+    expect(localCommand("find on this page", memory)?.[0]).toMatchObject({
+      kind: "input",
+      actions: [{ kind: "key", name: "f" }],
+    });
+    expect(localCommand("address bar", memory)?.[0]).toMatchObject({
+      kind: "browser",
+      action: { kind: "key", name: "l" },
+    });
+  });
+
+  it("extracts redacted browser URL and tabs from get_browser_state", async () => {
+    const target = {
+      pid: 42,
+      windowId: 7,
+      appName: "Google Chrome",
+      bounds: { x: 0, y: 0, width: 1200, height: 800 },
+      title: "Docs",
+    };
+    const desktop = new ScreenAssistantDesktop({
+      driver: {
+        available: () => true,
+        stopped: () => false,
+        windowWidth: () => Effect.succeed(1200),
+        windowElements: () => Effect.succeed(null),
+        browserState: () =>
+          Effect.succeed({
+            target_id: "t1",
+            tabs: [
+              { tab_id: "1", title: "Docs", url: "https://user:pass@example.com/guide?token=abc", active: true },
+              { tab_id: "2", title: "Inbox", url: "https://mail.example.com", active: false },
+            ],
+          }),
+        call: () => Effect.succeed({ text: "", image: null }),
+        launchApp: () => Effect.succeed(null),
+        stop: () => Effect.succeed(false),
+        releaseSession: () => Effect.void,
+        finishActions: () => undefined,
+      },
+      windows: () => Effect.succeed([]),
+      toDesktop: (r) => r,
+      fromDesktop: (r) => r,
+      coveringWindows: () => new Set(),
+      display: { x: 0, y: 0, width: 1200, height: 800 },
+      target: { serverId: "local", agentId: "glide" },
+      agentName: "Glide",
+      permitted: () => true,
+    });
+    const info = await Effect.runPromise(desktop.browserContext(target));
+    expect(info?.url).toBe("https://example.com/guide?token=[redacted]");
+    expect(info?.tabs).toEqual([
+      { title: "Docs", active: true },
+      { title: "Inbox", active: false },
+    ]);
   });
 });

@@ -516,6 +516,8 @@ export const messages = {
   "settings.glide.replyColor.green": "緑",
   "settings.glide.replyColor.orange": "オレンジ",
   "settings.glide.replyColor.pink": "ピンク",
+  "settings.glide.speakReplies.title": "返答を読み上げる",
+  "settings.glide.speakReplies.description": "Glide の短い返答を読み上げ、話し始めるとすぐに止めます。",
   "settings.glide.choice.title": "モデル設定",
   "settings.glide.model.title": "モデル",
   "settings.glide.model.description":

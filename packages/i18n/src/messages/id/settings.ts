@@ -526,6 +526,9 @@ export const messages = {
   "settings.glide.replyColor.green": "Hijau",
   "settings.glide.replyColor.orange": "Oranye",
   "settings.glide.replyColor.pink": "Merah muda",
+  "settings.glide.speakReplies.title": "Bacakan balasan",
+  "settings.glide.speakReplies.description":
+    "Bacakan balasan singkat Glide dengan lantang dan berhenti saat Anda berbicara.",
   "settings.glide.choice.title": "Pengaturan model",
   "settings.glide.model.title": "Model",
   "settings.glide.model.description": "Glide menggunakan model di server aktif. Anda tidak memerlukan agen chat.",

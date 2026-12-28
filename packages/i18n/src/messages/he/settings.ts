@@ -534,6 +534,8 @@ export const messages = {
   "settings.glide.replyColor.green": "ירוק",
   "settings.glide.replyColor.orange": "כתום",
   "settings.glide.replyColor.pink": "ורוד",
+  "settings.glide.speakReplies.title": "הקראת תשובות",
+  "settings.glide.speakReplies.description": "הקראת תשובות קצרות של Glide בקול ועצירה מיד כשמתחילים לדבר.",
   "settings.glide.choice.title": "הגדרות המודל",
   "settings.glide.model.title": "מודל",
   "settings.glide.model.description": "Glide משתמש במודל בשרת הפעיל. אין צורך בסוכן צ׳אט.",

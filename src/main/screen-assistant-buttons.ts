@@ -80,15 +80,26 @@ function screenElements(result: unknown, target: AssistantTarget) {
   return { state, elements: state.elements, revision: state.ui_tree_revision };
 }
 
+const BUTTON_ROLES = new Set(["AXButton", "Button", "push-button", "button"]);
+const PRESS_ACTIONS = new Set(["AXPress", "Invoke", "click", "press"]);
+const TEXT_FIELD_ROLES = new Set([
+  "AXTextField",
+  "AXTextArea",
+  "AXComboBox",
+  "AXSecureTextField",
+  "Edit",
+  "ComboBox",
+  "text",
+  "entry",
+  "password-text",
+]);
+
 export function windowWithoutTextField(result: unknown, target: AssistantTarget) {
   const tree = screenElements(result, target);
   return (
     !!tree &&
     tree.elements.every(
-      (item) =>
-        isDynamicRecord(item) &&
-        typeof item.role === "string" &&
-        !["AXTextField", "AXTextArea", "AXComboBox", "AXSecureTextField"].includes(item.role),
+      (item) => isDynamicRecord(item) && typeof item.role === "string" && !TEXT_FIELD_ROLES.has(item.role),
     )
   );
 }
@@ -101,7 +112,7 @@ export function screenButtons(result: unknown, target: AssistantTarget, display:
   if (!frames) return [];
   const buttons: Omit<ScreenButton, "unique">[] = [];
   for (const entry of elements) {
-    if (!isDynamicRecord(entry) || entry.role !== "AXButton") continue;
+    if (!isDynamicRecord(entry) || typeof entry.role !== "string" || !BUTTON_ROLES.has(entry.role)) continue;
     const label = entry.title || entry.label;
     if (typeof label !== "string" || !label.trim() || label.length > 180) continue;
     const index = entry.element_index;
@@ -120,7 +131,7 @@ export function screenButtons(result: unknown, target: AssistantTarget, display:
       entry.enabled === true &&
       !entry.hidden &&
       isValueArray(entry.actions) &&
-      entry.actions.includes("AXPress") &&
+      entry.actions.some((action) => typeof action === "string" && PRESS_ACTIONS.has(action)) &&
       (!entry.label || (typeof entry.label === "string" && buttonName(entry.label) === name)) &&
       holdsPoint(target.bounds, middle);
     buttons.push({

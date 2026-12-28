@@ -28,6 +28,7 @@ import {
 import { currentDevicePlatform } from "../../send-shortcut-preference";
 import { createVoiceConversation } from "../conversation/stores/voice-conversation-store";
 import { useVoiceTalkKey } from "../conversation/voice-talk-key";
+import { readAloud, stopSpeech } from "../speech/speech-playback";
 import { changeGlidePreferences, glidePreferences, markGlideWelcomeSeen, needsGlideWelcome } from "./glide-preference";
 import { ScreenAssistantDrip } from "./ScreenAssistantDrip";
 import { screenAskPort } from "./screen-ask-port";
@@ -80,12 +81,14 @@ export function ScreenAssistantPanel(props: {
   let heldBy: TalkSource | undefined;
   let ended = false;
   let lastView: ScreenAssistantView | undefined;
+  let lastSpokenReply = "";
   const voice = createVoiceConversation({
     serverId: props.workspace.serverId,
     voice: port.voice,
     serverOnline: () => true,
     quick: true,
     screenUtterance: (phase, utteranceId) => {
+      if (phase === "start") stopSpeech();
       if (!state.sharing || state.confirming || state.stopping) return;
       void port.screenAsk.assistantCommand({ kind: "speech", phase, utteranceId }).catch(() => {});
     },
@@ -200,6 +203,7 @@ export function ScreenAssistantPanel(props: {
   };
   async function command(next: ScreenAssistantCommand) {
     if (ended || state.confirming || state.stopping) return false;
+    if (next.kind === "say") stopSpeech();
     setState((draft) => {
       draft.error = "";
       if (next.kind !== "prepare") draft.started = true;
@@ -223,6 +227,7 @@ export function ScreenAssistantPanel(props: {
   function end() {
     if (ended) return;
     ended = true;
+    stopSpeech();
     voice.dispose();
   }
   onCleanup(end);
@@ -232,6 +237,28 @@ export function ScreenAssistantPanel(props: {
       if (closing) end();
     },
   );
+  createEffect(
+    () => voice.speaking() || voice.talking(),
+    (active) => {
+      if (active) stopSpeech();
+    },
+  );
+  createEffect(
+    () => ({
+      speakEnabled: props.workspace.glide.speakReplies === true || glidePreferences().speakReplies === true,
+      replyText: view()?.reply?.text?.trim() ?? "",
+      ready: !ended && !state.stopping && !busy(),
+    }),
+    ({ speakEnabled, replyText, ready }) => {
+      if (!speakEnabled) {
+        lastSpokenReply = replyText;
+        return;
+      }
+      if (!ready || !replyText || replyText === lastSpokenReply) return;
+      lastSpokenReply = replyText;
+      void readAloud(replyText, null).catch(() => {});
+    },
+  );
   function close() {
     if (ended) return;
     end();
@@ -239,6 +266,7 @@ export function ScreenAssistantPanel(props: {
   }
   async function stop() {
     if (state.stopping) return;
+    stopSpeech();
     cancelTalking();
     voice.interrupt();
     setState((next) => {

@@ -1668,7 +1668,7 @@ export async function createApplicationServices({
           desktop.createScreenAssistant({
             ...panel,
             observe: () =>
-              process.platform !== "linux" &&
+              (process.platform !== "linux" || !inWaylandSession()) &&
               (process.platform !== "darwin" || systemPreferences.getMediaAccessStatus("screen") === "granted"),
             service,
             remote: remoteServers,

@@ -490,6 +490,8 @@ export const messages = {
   "settings.glide.replyColor.green": "เขียว",
   "settings.glide.replyColor.orange": "ส้ม",
   "settings.glide.replyColor.pink": "ชมพู",
+  "settings.glide.speakReplies.title": "อ่านคำตอบออกเสียง",
+  "settings.glide.speakReplies.description": "อ่านคำตอบสั้นๆ ของ Glide ออกเสียงและหยุดทันทีเมื่อคุณเริ่มพูด",
   "settings.glide.choice.title": "การตั้งค่าโมเดล",
   "settings.glide.model.title": "โมเดล",
   "settings.glide.model.description": "Glide ใช้โมเดลบนเซิร์ฟเวอร์ที่ใช้งานอยู่ คุณไม่จำเป็นต้องมีเอเจนต์แชต",

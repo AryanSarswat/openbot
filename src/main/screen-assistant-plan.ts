@@ -806,12 +806,19 @@ export interface AssistantRequest {
   source: "voice" | "typed";
 }
 
+export interface AssistantBrowserContext {
+  url?: string;
+  title?: string;
+  tabs?: Array<{ title: string; active: boolean }>;
+}
+
 export interface AssistantContext {
   request: string;
   source: AssistantRequest["source"];
   canvas?: AssistantImageSize;
   zoomed?: boolean;
   elapsedMs?: number;
+  browser?: AssistantBrowserContext;
   letterWidth?: number;
   earlier?: number[];
   update: string | null;

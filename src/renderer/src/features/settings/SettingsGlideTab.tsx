@@ -356,6 +356,13 @@ export function SettingsGlideTab(props: {
               />
             </ItemActions>
           </Item>
+          <SwitchField
+            data-settings-row="settings.glide.speakReplies.title"
+            checked={preferences().speakReplies === true}
+            onChange={(speakReplies) => changeGlidePreferences({ speakReplies })}
+            label={t("settings.glide.speakReplies.title")}
+            description={t("settings.glide.speakReplies.description")}
+          />
         </ItemGroup>
       </SettingsSection>
 

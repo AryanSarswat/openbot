@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChatWindowTarget } from "@openbot/contracts/ipc";
-import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { containsSecret, createOpenBotLogger, redactSecrets } from "@openbot/logging";
 import { Effect, Fiber, Option, Result } from "effect";
@@ -14,7 +14,7 @@ import { isFrontmostMacApp } from "./mac-panel-activation";
 import { macWheelReversed } from "./mac-scroll-direction";
 import { matchingButton, type ScreenButton, screenButtons, windowWithoutTextField } from "./screen-assistant-buttons";
 import { navigationKey } from "./screen-assistant-local";
-import { type AssistantAction, plainClick } from "./screen-assistant-plan";
+import { type AssistantAction, type AssistantBrowserContext, plainClick } from "./screen-assistant-plan";
 import { gridToDesktop, holdsPoint, rectangleCenter, rectanglesOverlap, sameRectangle } from "./screen-geometry";
 
 export interface AssistantDesktopOptions {
@@ -29,7 +29,8 @@ export interface AssistantDesktopOptions {
     | "stop"
     | "releaseSession"
     | "finishActions"
-  >;
+  > &
+    Partial<Pick<RemoteComputerUse, "browserState">>;
   nativeButtons?: () => boolean;
   frontmostApp?: (pid: number) => boolean;
   wheelReversed?: (pid: number) => Effect.Effect<boolean>;
@@ -142,6 +143,42 @@ const refused = () => new Error(sourceText("error.computerUse.assistantFailed"))
 const permissionRequest = () => new Error(sourceText("error.computerUse.permissionRequest"));
 export const promptInTheWay = () => new Error(sourceText("error.computerUse.promptInTheWay"));
 const KEPT_WIDTH_MS = 30_000;
+const BROWSER_CONTEXT_MS = 2_000;
+const MAX_BROWSER_TABS = 12;
+
+function safeBrowserUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string" || !URL.canParse(raw)) return undefined;
+  const parsed = new URL(raw);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return undefined;
+  parsed.username = "";
+  parsed.password = "";
+  if (parsed.search.length > 80) parsed.search = "";
+  if (parsed.hash.length > 80) parsed.hash = "";
+  return redactSecrets(parsed.toString()).slice(0, 240);
+}
+
+function parseBrowserContext(raw: unknown): AssistantBrowserContext | null {
+  if (!isDynamicRecord(raw) || !Array.isArray(raw.tabs)) return null;
+  const tabs: Array<{ title: string; active: boolean }> = [];
+  let activeUrl: string | undefined;
+  let activeTitle: string | undefined;
+  for (const entry of raw.tabs) {
+    if (!isDynamicRecord(entry)) continue;
+    const title = typeof entry.title === "string" ? redactSecrets(entry.title.trim()).slice(0, 100) : "";
+    const active = entry.active === true;
+    if (active) {
+      activeUrl = safeBrowserUrl(entry.url);
+      if (title) activeTitle = title;
+    }
+    if (title && tabs.length < MAX_BROWSER_TABS) tabs.push({ title, active });
+  }
+  if (!activeUrl && !tabs.length) return null;
+  return {
+    ...(activeUrl ? { url: activeUrl } : {}),
+    ...(activeTitle ? { title: activeTitle } : {}),
+    ...(tabs.length ? { tabs } : {}),
+  };
+}
 function missingScreenshot({ message }: { message: string }) {
   return message.includes("get_window_state(") && /screenshot/iu.test(message);
 }
@@ -229,6 +266,7 @@ export class ScreenAssistantDesktop {
   readonly #options: AssistantDesktopOptions;
   #agent: RemoteComputerUseAgent;
   #scrollSize: (PreparedClick & { expires: number; reversed: boolean }) | null = null;
+  #browserCache: { key: string; value: AssistantBrowserContext | null; expires: number } | null = null;
   #keptWidth: (PreparedClick & { expires: number }) | null = null;
   #passedPopover: number | null = null;
   #coveredAreas: Rectangle[] = [];
@@ -672,11 +710,7 @@ export class ScreenAssistantDesktop {
     this: ScreenAssistantDesktop,
     target: AssistantTarget,
   ) {
-    if (
-      !(this.#options.nativeButtons?.() ?? process.platform === "darwin") ||
-      target.pid === process.pid ||
-      isSensitiveApp(target.appName)
-    )
+    if (!(this.#options.nativeButtons?.() ?? true) || target.pid === process.pid || isSensitiveApp(target.appName))
       return null;
     if (!this.available()) return yield* Effect.fail(unavailable());
     this.#scrollSize = null;
@@ -698,6 +732,20 @@ export class ScreenAssistantDesktop {
     target: AssistantTarget,
   ) {
     return screenButtons(yield* this.#elements(target), target, this.#options.display);
+  }).bind(this);
+
+  readonly browserContext = Effect.fn("ScreenAssistant.browserContext")(function* (
+    this: ScreenAssistantDesktop,
+    target: AssistantTarget,
+  ) {
+    if (!this.#options.driver.browserState || !isBrowserWindow(target) || !this.available()) return null;
+    const key = `${target.pid}:${target.windowId}:${target.title}`;
+    if (this.#browserCache && this.#browserCache.key === key && this.#browserCache.expires > performance.now())
+      return this.#browserCache.value;
+    const raw = yield* this.#options.driver.browserState(this.#agent, target.pid, target.windowId);
+    const value = parseBrowserContext(raw);
+    this.#browserCache = { key, value, expires: performance.now() + BROWSER_CONTEXT_MS };
+    return value;
   }).bind(this);
 
   readonly navigationWithoutField = Effect.fn("ScreenAssistant.navigationWithoutField")(function* (
@@ -799,7 +847,7 @@ export class ScreenAssistantDesktop {
             element_token: verified.token,
             ui_tree_revision: verified.revision,
             action: "press",
-            delivery_mode: "background",
+            delivery_mode: process.platform === "darwin" ? "background" : "foreground",
             ...actionWait(waitForChange),
           }),
         ),

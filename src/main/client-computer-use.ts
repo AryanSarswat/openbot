@@ -304,6 +304,19 @@ export class RemoteComputerUse {
     );
   }
 
+  browserState(agent: RemoteComputerUseAgent, pid: number, windowId: number) {
+    return this.#invoke(agent, "get_browser_state", { pid, window_id: windowId }).pipe(
+      Effect.map((answer) =>
+        answer.ok && isDynamicRecord(answer.result) && answer.result.isError !== true
+          ? answer.result.structuredContent
+          : null,
+      ),
+      Effect.timeoutOption(350),
+      Effect.map((option) => (option._tag === "Some" ? option.value : null)),
+      Effect.catch(() => Effect.succeed(null)),
+    );
+  }
+
   windowWidth(agent: RemoteComputerUseAgent, pid: number, windowId: number) {
     return this.#invoke(agent, "get_window_state", {
       pid,

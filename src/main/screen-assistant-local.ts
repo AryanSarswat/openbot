@@ -93,9 +93,16 @@ function shortcutStep(cue: string): LocalStep | null {
     ...(modifiers.length ? { modifiers } : {}),
   });
   const input = (action: AssistantAction): LocalStep => ({ kind: "input", actions: [action] });
-  const tab = /^(?:(?:go|switch|move) to )?(?:the )?(next|previous|prev|last) tab$/u.exec(cue)?.[1];
+  const tab = /^(?:(?:go|switch|move) to )?(?:the )?(first|next|previous|prev|last) tab$/u.exec(cue)?.[1];
+  if (tab === "first") return input(key("1", modifier));
   if (tab === "next") return input(key("tab", "ctrl"));
   if (tab === "previous" || tab === "prev") return input(key("tab", "ctrl", "shift"));
+  if (tab === "last") return input(key("9", modifier));
+  const tabNumber = /^(?:(?:go|switch|move) to )?tab ([1-8])$/u.exec(cue)?.[1];
+  if (tabNumber) return input(key(tabNumber, modifier));
+  if (/^(?:find|search)(?: (?:on|in) (?:the|this) (?:page|document))?$/u.test(cue)) return input(key("f", modifier));
+  if (/^(?:focus |go to |open )?(?:the )?(?:address|url|location) bar$/u.test(cue))
+    return { kind: "browser", action: key("l", modifier) };
   if (/^zoom in(?: a (?:little )?bit| a little| more)?$/u.test(cue)) return input(key("=", modifier));
   if (/^zoom out(?: a (?:little )?bit| a little| more)?$/u.test(cue)) return input(key("-", modifier));
   if (/^(?:reset (?:the )?zoom|zoom (?:to )?(?:100(?: ?%| percent)?|normal)|actual size)$/u.test(cue))

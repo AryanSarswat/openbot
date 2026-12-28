@@ -549,6 +549,8 @@ export const messages = {
   "settings.glide.replyColor.green": "Verde",
   "settings.glide.replyColor.orange": "Laranja",
   "settings.glide.replyColor.pink": "Rosa",
+  "settings.glide.speakReplies.title": "Falar respostas",
+  "settings.glide.speakReplies.description": "Lê em voz alta respostas curtas do Glide e para assim que você fala.",
   "settings.glide.choice.title": "Configurações do modelo",
   "settings.glide.model.title": "Modelo",
   "settings.glide.model.description": "O Glide usa um modelo no servidor ativo. Você não precisa de um agente de chat.",

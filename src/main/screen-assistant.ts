@@ -155,7 +155,8 @@ export interface ScreenAssistantOptions {
     | "pageOnOtherDisplay"
     | "perform"
     | "finish"
-  >;
+  > &
+    Partial<Pick<ScreenAssistantDesktop, "browserContext">>;
   translate: AppTranslate;
   sharing: () => boolean;
   observe?: () => boolean;
@@ -2134,6 +2135,10 @@ export class ScreenAssistant {
       const checkOpen: boolean = Boolean(
         !reviewPage && browser?.answering && this.#view.reply && target && !matchesApp(target, browser.name),
       );
+      const browserInfo =
+        control && target && !direct && !watching && !inspectRegion && desktop.browserContext
+          ? yield* desktop.browserContext(target)
+          : null;
       const current: AssistantContext = {
         request: this.#request,
         source: this.#source,
@@ -2147,6 +2152,7 @@ export class ScreenAssistant {
             : this.#result,
         front: target?.appName ?? null,
         ...(browser && { linkBrowser: browser.name }),
+        ...(browserInfo ? { browser: browserInfo } : {}),
         control,
         screen,
         view: screen

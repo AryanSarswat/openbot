@@ -523,6 +523,8 @@ export const messages = defineMessages("settings", {
   "settings.glide.replyColor.green": "Green",
   "settings.glide.replyColor.orange": "Orange",
   "settings.glide.replyColor.pink": "Pink",
+  "settings.glide.speakReplies.title": "Speak replies",
+  "settings.glide.speakReplies.description": "Read short Glide replies aloud and stop as soon as you speak.",
   "settings.glide.choice.title": "Model settings",
   "settings.glide.model.title": "Model",
   "settings.glide.model.description": "Glide uses a model on the active server. You do not need a chat agent.",

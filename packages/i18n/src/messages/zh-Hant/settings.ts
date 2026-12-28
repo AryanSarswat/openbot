@@ -492,6 +492,8 @@ export const messages = {
   "settings.glide.replyColor.green": "綠色",
   "settings.glide.replyColor.orange": "橙色",
   "settings.glide.replyColor.pink": "粉色",
+  "settings.glide.speakReplies.title": "朗讀回覆",
+  "settings.glide.speakReplies.description": "朗讀簡短的 Glide 回覆，並在你開口時立即停止。",
   "settings.glide.choice.title": "模型設定",
   "settings.glide.model.title": "模型",
   "settings.glide.model.description": "Glide 使用目前伺服器上的模型，無需聊天智慧體。",
