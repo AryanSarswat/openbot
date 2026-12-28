@@ -5386,12 +5386,17 @@ export class TurnLifecycle {
     return this.#quietRoutineTurn(agentId, threadId, deliveries, true, () => true) ? "unanswered" : "shown";
   }
 
-  wokenWaitClosed(agentId: string, turnId: string, wakeDeliveryId: string): "answer-due" | null {
+  wokenWaitClosed(
+    agentId: string,
+    turnId: string,
+    wakeDeliveryId: string,
+    requestDeliveryId: string,
+  ): "answer-due" | null {
     const wokeTurn = this.#mailbox
       .findDeliveriesByTurn(agentId, turnId)
       .some(({ delivery }) => delivery.id === wakeDeliveryId);
     if (!wokeTurn) return null;
-    this.#mailbox.noteClosedWait(wakeDeliveryId);
+    this.#mailbox.noteClosedWait(wakeDeliveryId, requestDeliveryId);
     if (this.#quietStops.has(turnId) || !this.#noUpdateTurns.delete(turnId)) return null;
     this.#answeredBeforeNoUpdate.delete(turnId);
     this.#clearQuietEnd(turnId);
@@ -7938,7 +7943,7 @@ export class TurnLifecycle {
       if (
         !requesterId ||
         !this.#store.has(requesterId) ||
-        this.#mailbox.hasResultFrom(agentId, requestId) ||
+        this.#mailbox.hasTaskResultFrom(agentId, requestId) ||
         this.#mailbox.hasAgentMessageFromTurnTo(agentId, turnId, requesterId, turnRequestIds) ||
         this.#mailbox.heldByTask(agentId, requestId, finishedTaskIds)
       )

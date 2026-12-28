@@ -8268,6 +8268,122 @@ try {
       return { result: result.text };
     });
 
+  for (const work of ["thread", "channel", "event"] as const)
+    for (const end of ["result", "failure", work === "event" ? "cancel" : "own result"] as const)
+      await check(`a request that a teammate accepted waits for its own ${work}: ${end}`, async () => {
+        const name = `${work}${end.replace(" ", "")}`;
+        const lead = await createAgent(`Acceptlead${name}`);
+        const worker = await createAgent(`Acceptworker${name}`);
+        const member = await createAgent(`Acceptmember${name}`);
+        const release = join(root, `accepted-${name}`);
+        const report: FakeTurn = {
+          steps: [],
+          answer: end === "own result" ? "I sent it." : `The build ${name} is ready.`,
+          ...(end === "failure" ? { cutOff: "The model is broken." } : {}),
+          ...(end === "own result"
+            ? {
+                calls: [
+                  {
+                    tool: "send_message",
+                    arguments: { recipientAgentIds: [lead.id], text: "I sent the build myself.", expectsReply: false },
+                  },
+                ],
+              }
+            : {}),
+        };
+        const brief = plan({ steps: [], answer: `Built. ${plan(report)}`, holdUntil: release });
+        const routine = work === "event" ? waitRoutine(worker.id, "Build event") : null;
+        const ownWork: NonNullable<FakeTurn["calls"]>[number] = routine
+          ? { tool: "await_event", arguments: { note: "Wait for the build.", routineId: routine.id } }
+          : work === "thread"
+            ? { tool: "start_task", arguments: { title: "Build", brief } }
+            : {
+                tool: "send_to_channel",
+                arguments: {
+                  channelId: await createWorkerChannel(`Builds ${name}`, "Build", member.id),
+                  recipientAgentIds: [member.id],
+                  text: brief,
+                },
+              };
+        const accepted = {
+          tool: "send_message",
+          arguments: {
+            recipientAgentIds: ["$REQUESTER"],
+            text: `I accept it. ${verdicts({ verdict: "waiting" })} ${plan({
+              steps: [],
+              commands: ["ls builds"],
+              answer: "The build runs. I will report the result.",
+            })}`,
+            replyToMessageId: "$REQUEST",
+            expectsReply: false,
+          },
+        };
+        const incoming = () =>
+          current.service
+            .listQueue(lead.id)
+            .deliveries.filter(({ sender }) => sender.kind === "agent" && sender.agentId === worker.id);
+        const mark = loggedTurns().length;
+        const asked = await send(
+          lead.id,
+          `Get the accepted build. ${plan({
+            steps: [],
+            answer: "I asked for it.",
+            calls: [
+              {
+                tool: "send_message",
+                arguments: {
+                  recipientAgentIds: [worker.id],
+                  text: plan({ steps: [], answer: "It runs.", calls: [ownWork, accepted] }),
+                },
+              },
+            ],
+          })}`,
+        );
+        assert.equal(await settled(asked), "completed");
+        await waitFor("the lead to read the acceptance", () => incoming().some(({ status }) => ended(status)));
+        const leadThread = turnsSince(mark).find(({ text }) => text.includes("Get the accepted build."))?.threadId;
+        assert.ok(!notesIn(mark, leadThread).includes(true), "The lead does not continue.");
+        assert.ok(loggedChecks().at(-1)?.text.includes("they still work on them"), "The check knows about the wait.");
+        if (routine) {
+          await runCauseEffect(current.service.stop());
+          current.database.close();
+          current = openService();
+          await runCauseEffect(current.service.initialize());
+        }
+        const waits = () => current.mailbox.awaitsTeammate(lead.id, null, null);
+        assert.equal(waits(), true, "The request is still open.");
+        if (routine) {
+          const wait = current.service.listWaits(worker.id).waits[0];
+          assert.ok(wait, "The wait is open.");
+          if (end === "cancel") {
+            current.service.cancelWait(worker.id, wait.id);
+            assert.equal(waits(), false, "A cancelled wait ends the hold.");
+            assert.equal(incoming().length, 1, "The lead gets no message for a cancelled wait.");
+            return { results: 0 };
+          }
+          const calls = [{ tool: "close_wait", arguments: { waitId: wait.id } }];
+          current.service.updateRoutine({
+            agentId: worker.id,
+            routineId: routine.id,
+            instruction: `Report the event. ${plan({ ...report, calls })}`,
+          });
+          await runCauseEffect(current.service.testRoutine({ agentId: worker.id, routineId: routine.id }));
+        } else await writeFile(release, "");
+        await waitFor("the end of the wait", () => !waits() && queuesEnded(lead.id, worker.id));
+        const result = incoming()[1]?.text ?? "";
+        if (end === "failure") assert.match(result, /^Status: (?:partial|blocked)\n/);
+        else assert.equal(result, end === "own result" ? "I sent the build myself." : `The build ${name} is ready.`);
+        if (work === "thread") {
+          const taskId = current.service.listTasks(worker.id).tasks[0]?.id;
+          assert.ok(taskId, "The thread is still there.");
+          const later = await send(worker.id, `Only for me. ${plan({ steps: [], answer: "A private text." })}`, taskId);
+          assert.equal(await settled(later), "completed");
+          await waitFor("the later turn", () => queuesEnded(lead.id, worker.id));
+        }
+        assert.equal(incoming().length, 2, "The lead gets the result one time.");
+        return { results: 1 };
+      });
+
   await check("a teammate that sends the result itself ends the wait before its turn ends", async () => {
     const lead = await createAgent("Ownlead");
     const middle = await createAgent("Ownmiddle");

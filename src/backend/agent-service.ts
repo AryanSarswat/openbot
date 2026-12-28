@@ -1657,8 +1657,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.#conversation.requireKnownAgent(agentId);
         },
         isSideThread: (agentId, taskId) => this.#tasks.isSideThread(agentId, taskId),
-        wokenWaitClosed: (agentId, turnId, wakeDeliveryId) => {
-          const answer = this.#turn.wokenWaitClosed(agentId, turnId, wakeDeliveryId);
+        wokenWaitClosed: (agentId, turnId, wakeDeliveryId, requestDeliveryId) => {
+          const answer = this.#turn.wokenWaitClosed(agentId, turnId, wakeDeliveryId, requestDeliveryId);
           if (answer === "answer-due") this.#tools.reopenQuietRoutineRun(turnId);
           return answer;
         },
@@ -2926,6 +2926,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.#drain.scheduleDrain(recipientAgentId);
         }),
       error: (error) => this.#emitError("channel_request_return_failed", error),
+    });
+    mailbox.useOwnWork({
+      open: () => [...this.#channelRequestReturns.openTurns(), ...this.#waits.openRequests()],
+      requestsWokenBy: (deliveryId) => this.#waits.wokenBy(deliveryId).map(({ requestMessageId }) => requestMessageId),
     });
     this.#channelRoutines = new ChannelRoutineScheduler({
       channels: this.channels,

@@ -5,7 +5,7 @@ import { redactText } from "@openbot/logging";
 import { z } from "zod";
 import { type OpenBotToolResponse, openBotToolFailure, openBotToolResult } from "../agent/openbot-tool-result";
 import type { RunWaits } from "../agent-routine-store";
-import type { MailboxStore } from "../mailbox-store";
+import type { MailboxStore, OwnWorkRequest } from "../mailbox-store";
 import type { DynamicToolCallParams } from "../protocol";
 import { AgentWaitError, AgentWaitLimitError, type AgentWaitStore } from "./agent-wait-store";
 
@@ -42,7 +42,12 @@ export interface AgentWaitsHooks {
   hasRoutine(agentId: string): boolean;
   requireKnownAgent(agentId: string): void;
   isSideThread(agentId: string, taskId: string): boolean;
-  wokenWaitClosed(agentId: string, turnId: string, wakeDeliveryId: string): "answer-due" | null;
+  wokenWaitClosed(
+    agentId: string,
+    turnId: string,
+    wakeDeliveryId: string,
+    requestDeliveryId: string,
+  ): "answer-due" | null;
 }
 
 export interface AgentWaitsOptions {
@@ -84,6 +89,14 @@ export class AgentWaits {
           this.#mailbox.getDelivery(requestMessageId) !== null &&
           isChat(this.#mailbox.taskIdForDelivery(requestMessageId)),
       );
+  }
+
+  openRequests(): OwnWorkRequest[] {
+    return this.#store.all().flatMap(({ agentId, routineId, requestMessageId }) => {
+      const turnId = this.#mailbox.getDelivery(requestMessageId)?.delivery.turnId;
+      const canWake = routineId ? this.#hooks.ownsRoutine(agentId, routineId) : this.#hooks.hasRoutine(agentId);
+      return turnId && canWake ? [{ agentId, turnId }] : [];
+    });
   }
 
   servesDeliveries(agentId: string, deliveryIds: readonly string[]): boolean {
@@ -265,13 +278,15 @@ export class AgentWaits {
     const parsed = closeWaitToolSchema.safeParse(params.arguments);
     if (!parsed.success) return openBotToolFailure(z.prettifyError(parsed.error));
     const agentId = this.#waitOwner(parsed.data.agentId, caller);
-    const wakeDeliveryId = this.#store.get(agentId, parsed.data.waitId)?.wakeDeliveryId ?? null;
+    const wait = this.#store.get(agentId, parsed.data.waitId);
     if (!this.#store.delete(agentId, parsed.data.waitId))
       return openBotToolFailure(sourceText("error.backend.agentWaitGone"));
     this.#changed(agentId);
     const answerDue =
-      wakeDeliveryId !== null &&
-      this.#hooks.wokenWaitClosed(caller.agentId, params.turnId, wakeDeliveryId) === "answer-due";
+      wait !== null &&
+      wait.wakeDeliveryId !== null &&
+      this.#hooks.wokenWaitClosed(caller.agentId, params.turnId, wait.wakeDeliveryId, wait.requestMessageId) ===
+        "answer-due";
     return openBotToolResult({
       closed: parsed.data.waitId,
       ...(answerDue ? { status: "shown", note: ANSWER_DUE_NOTE } : {}),
