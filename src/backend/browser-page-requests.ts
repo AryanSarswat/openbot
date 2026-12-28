@@ -2,7 +2,6 @@ const PAGE_WORK: ReadonlySet<string> = new Set(["mainFrame", "subFrame", "xhr"])
 const SENDING_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
 const REQUEST_KEEP_MS = 60_000;
 const FINISHED_PRUNE_SIZE = 256;
-const STEADY_GAP_MS = 500;
 const STEADY_TRAFFIC_MS = 2_000;
 const STEADY_TRAFFIC_EVENTS = 20;
 const STEADY_TRAFFIC_KEEP_EVENTS = 10;
@@ -48,8 +47,9 @@ interface ContentsRequests {
   changedAt: number;
   sentAt: number;
   readonly traffic: TrafficEvent[];
-  trafficSince: number;
+  documentSince: number;
   background: UsualOpenMs | undefined;
+  learnedFor: number;
   actionSettledAt: number;
 }
 
@@ -100,7 +100,7 @@ export class BrowserPageRequests {
   documentChanged(webContentsId: number): void {
     const requests = this.#contents.get(webContentsId);
     if (!requests) return;
-    requests.trafficSince = Date.now();
+    requests.documentSince = Date.now();
     requests.background = undefined;
   }
 
@@ -156,8 +156,9 @@ export class BrowserPageRequests {
       changedAt: 0,
       sentAt: 0,
       traffic: [],
-      trafficSince: 0,
+      documentSince: 0,
       background: undefined,
+      learnedFor: 0,
       actionSettledAt: 0,
     };
     this.#contents.set(webContentsId, created);
@@ -174,7 +175,6 @@ function trafficPattern(url: string, awaited: boolean): string {
 }
 
 function noteTraffic(requests: ContentsRequests, request: OpenRequest, now: number): void {
-  if (now - requests.changedAt >= STEADY_GAP_MS) requests.trafficSince = now;
   requests.changedAt = now;
   const { traffic } = requests;
   traffic.push({ at: now, pattern: request.pattern, openMs: now - request.startedAt });
@@ -188,7 +188,11 @@ function standsOut(background: UsualOpenMs | undefined, pattern: string, openMs:
 }
 
 function steadyBackground(requests: ContentsRequests, actionStartedAt: number, now: number): UsualOpenMs | undefined {
-  const background = backgroundBefore(requests, actionStartedAt) ?? requests.background;
+  if (requests.learnedFor !== actionStartedAt) {
+    requests.learnedFor = actionStartedAt;
+    requests.background = backgroundBefore(requests, actionStartedAt) ?? requests.background;
+  }
+  const { background } = requests;
   const events = requests.traffic.filter(
     (event) => event.at >= now - STEADY_TRAFFIC_MS && background?.has(event.pattern),
   ).length;
@@ -198,7 +202,7 @@ function steadyBackground(requests: ContentsRequests, actionStartedAt: number, n
 
 function backgroundBefore(requests: ContentsRequests, actionStartedAt: number): UsualOpenMs | undefined {
   const from = actionStartedAt - STEADY_TRAFFIC_MS;
-  if (from < Math.max(requests.trafficSince, requests.actionSettledAt)) return undefined;
+  if (from < Math.max(requests.documentSince, requests.actionSettledAt)) return undefined;
   const events = requests.traffic.filter((event) => event.at >= from && event.at < actionStartedAt);
   if (events.length < STEADY_TRAFFIC_EVENTS) return undefined;
   const usual = new Map<string, number>();
