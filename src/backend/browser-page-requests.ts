@@ -5,6 +5,9 @@ const FINISHED_PRUNE_SIZE = 256;
 const STEADY_TRAFFIC_MS = 2_000;
 const STEADY_TRAFFIC_EVENTS = 20;
 const STEADY_TRAFFIC_KEEP_EVENTS = 10;
+const STEADY_SLICE_MS = 500;
+const STEADY_SLICES = 3;
+const STEADY_SLICE_EVENTS = 3;
 const USUAL_OPEN_MARGIN_MS = 100;
 const TRAFFIC_KEEP_MS = 5_000;
 
@@ -200,11 +203,20 @@ function steadyBackground(requests: ContentsRequests, actionStartedAt: number, n
   return requests.background;
 }
 
+function isSpread(events: readonly TrafficEvent[], from: number): boolean {
+  const slices = new Map<number, number>();
+  for (const event of events) {
+    const slice = Math.floor((event.at - from) / STEADY_SLICE_MS);
+    slices.set(slice, (slices.get(slice) ?? 0) + 1);
+  }
+  return [...slices.values()].filter((count) => count >= STEADY_SLICE_EVENTS).length >= STEADY_SLICES;
+}
+
 function backgroundBefore(requests: ContentsRequests, actionStartedAt: number): UsualOpenMs | undefined {
   const from = actionStartedAt - STEADY_TRAFFIC_MS;
   if (from < Math.max(requests.documentSince, requests.actionSettledAt)) return undefined;
   const events = requests.traffic.filter((event) => event.at >= from && event.at < actionStartedAt);
-  if (events.length < STEADY_TRAFFIC_EVENTS) return undefined;
+  if (events.length < STEADY_TRAFFIC_EVENTS || !isSpread(events, from)) return undefined;
   const usual = new Map<string, number>();
   const note = (pattern: string, openMs: number) => usual.set(pattern, Math.max(usual.get(pattern) ?? 0, openMs));
   for (const event of events) note(event.pattern, event.openMs);
