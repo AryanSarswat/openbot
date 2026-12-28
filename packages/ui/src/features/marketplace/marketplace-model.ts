@@ -106,15 +106,15 @@ export function pluginNeedsMac(
   return model.macAppsUnavailable === true && plugin.apps.some((app) => (app.macAutomation?.length ?? 0) > 0);
 }
 
-export function marketplaceAppOfServer(apps: readonly MarketplaceApp[], serverId: string): string {
-  const holder = apps.find(
-    (app) =>
-      app.kind === "plugin" &&
-      Object.values(app.connections).some((connection) =>
-        connection.accounts.some((account) => account.id === serverId),
-      ),
-  );
-  return holder?.id ?? `custom:${serverId}`;
+export function marketplaceAppOfServer(apps: readonly MarketplaceApp[], serverId: string): string | undefined {
+  return apps.find((app) =>
+    app.kind === "custom"
+      ? app.server.id === serverId
+      : app.kind === "plugin" &&
+        Object.values(app.connections).some((connection) =>
+          connection.accounts.some((account) => account.id === serverId),
+        ),
+  )?.id;
 }
 
 export function customServerOff(app: MarketplaceApp): boolean {

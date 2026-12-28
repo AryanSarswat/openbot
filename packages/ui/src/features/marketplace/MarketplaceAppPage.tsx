@@ -769,12 +769,12 @@ export function MarketplaceServerPage(props: {
   const { t } = useText();
   const nav = () => props.scope.nav;
   const close = (saved: McpServerConfig | null) => {
-    if (saved && props.id === null)
+    const under = nav().state.stack.at(-2);
+    const from = props.id !== null && under?.kind === "app" ? under.id : undefined;
+    const holder = saved && (marketplaceAppOfServer(props.scope.model.apps(), saved.id) ?? `custom:${saved.id}`);
+    if (holder && holder !== from && (props.id === null || from))
       nav().set((draft) => {
-        draft.stack = [
-          ...draft.stack.slice(0, -1),
-          { kind: "app", id: marketplaceAppOfServer(props.scope.model.apps(), saved.id) },
-        ];
+        draft.stack = [...draft.stack.slice(0, from ? -2 : -1), { kind: "app", id: holder }];
       });
     else nav().back();
   };
