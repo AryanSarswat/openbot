@@ -1,6 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
+import { statSync } from "node:fs";
+import { basename } from "node:path";
 import { agentProviderName, COMPUTER_USE_MCP_SERVER_NAME } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
@@ -46,7 +48,7 @@ import {
   type RpcMessage,
   type ThreadItem,
 } from "./protocol";
-import { ProviderClientOperationError } from "./provider-client-effects";
+import { CodexAccountHomeError, ProviderClientOperationError } from "./provider-client-effects";
 import {
   PROVIDER_HISTORY_PAGE_SIZE,
   type ProviderHistoryConsumer,
@@ -362,6 +364,16 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
 
   homeDirectory(): string {
     return codexHomeDirectory(codexEnvironment(this.#extraEnv));
+  }
+
+  #requireAccountHome(usedHome: string | null): void {
+    const accountHome = this.#extraEnv?.CODEX_HOME;
+    if (!accountHome || !usedHome || !areDifferentFolders(accountHome, usedHome)) return;
+    logger.warn("The installed Codex does not use the folder of the account.", {
+      command: basename(this.#executable),
+      version: this.cliVersion ?? null,
+    });
+    throw new CodexAccountHomeError({ message: sourceText("error.provider.codexAccountHomeIgnored") });
   }
 
   commandProxyVariables(codexConfig: DynamicRecord | null): Readonly<Record<string, string>> {
@@ -1254,7 +1266,10 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
           }
           resume(
             Effect.try({
-              try: () => decoder(method === "model/list" && isRecord(value) ? this.#readModelList(value) : value),
+              try: () => {
+                if (method === "initialize") this.#requireAccountHome(getString(value, "codexHome"));
+                return decoder(method === "model/list" && isRecord(value) ? this.#readModelList(value) : value);
+              },
               catch: (cause) => new ProviderClientOperationError({ cause }),
             }),
           );
@@ -2477,6 +2492,15 @@ function startCodexProcess(
 
 function endCodexProcess(child: StreamedProcess): Effect.Effect<void> {
   return Effect.suspend(() => (stopUnspawned(child) ? Effect.void : endProcessTree(child).pipe(Effect.orDie)));
+}
+
+function areDifferentFolders(first: string, second: string): boolean {
+  try {
+    const [one, other] = [statSync(first, { bigint: true }), statSync(second, { bigint: true })];
+    return one.ino !== other.ino || one.dev !== other.dev;
+  } catch {
+    return false;
+  }
 }
 
 function codexEnvironment(extraEnv: Readonly<Record<string, string>> | undefined): NodeJS.ProcessEnv {

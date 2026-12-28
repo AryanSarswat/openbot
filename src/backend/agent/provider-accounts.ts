@@ -37,7 +37,7 @@ import { type AgentCliInfo, cliPathEnvironment, cliSpawnTarget } from "./../cli"
 import type { ProcessLaunch } from "../process-launch";
 import { type AccountReadResult, CLAUDE_CLI_API_KEY_ACCOUNT_TYPE } from "./../protocol";
 import { keyCheckFailureText } from "../provider-api-key-checks";
-import { ProviderSignInError } from "../provider-client-effects";
+import { CodexAccountHomeError, ProviderSignInError } from "../provider-client-effects";
 import {
   type BuiltInProviderDriver,
   isKeyAccountSupport,
@@ -63,6 +63,7 @@ import {
 import { captureBrowser, signInPageByOpenBot } from "./browser-capture";
 import { type CliCodeLogin, type CliCodePrompt, pasteCodeLoginSupported, startCliCodeLogin } from "./cli-code-login";
 import { signInCodexAccountWithAppServer } from "./codex-account-login";
+import { initializeLoginClient } from "./codex-login";
 import { lightModelId } from "./model-choice";
 import type { ProviderAccountStore, StoredProviderAccount, StoredProviderAccountPool } from "./provider-account-store";
 import { ProviderProcessFailed, waitForSignInProcess, waitForSuccessfulProcess } from "./provider-status";
@@ -411,6 +412,7 @@ export class ProviderAccounts {
     this.#setState(account.id, { state: "connecting", message: null, refusedLogin: null });
     const signIn = Effect.scoped(
       Effect.gen({ self: this }, function* () {
+        yield* this.#requireOwnHome(account, cli);
         if (code && codeSignIn) {
           const { argv, closeInput, pipedInput, failureText } = codeSignIn.command;
           const env = {
@@ -1603,7 +1605,8 @@ export class ProviderAccounts {
     const command = homeSupport(account.provider)?.signOut;
     const cli = this.#host.cli(account.provider);
     if (!command || !cli || isKeyAccount(account) || this.#ownKey(account)) return;
-    yield* this.#runSignOut(account.provider, cli, command, this.environment(account)).pipe(
+    yield* this.#requireOwnHome(account, cli).pipe(
+      Effect.andThen(this.#runSignOut(account.provider, cli, command, this.environment(account))),
       Effect.catch((error) =>
         Effect.sync(() =>
           logger.warn("A provider account did not sign out.", {
@@ -1614,6 +1617,23 @@ export class ProviderAccounts {
       ),
     );
   });
+
+  #requireOwnHome(account: StoredProviderAccount, cli: AgentCliInfo): Effect.Effect<void, ProviderAccountFailed> {
+    if (account.provider !== "codex" || cli.source === "managed") return Effect.void;
+    return Effect.acquireUseRelease(
+      Effect.try({
+        try: () => this.#host.loginClient(account.provider, cli, this.environment(account)),
+        catch: (cause) => new ProviderAccountFailed({ cause }),
+      }),
+      (client) =>
+        initializeLoginClient(client).pipe(
+          Effect.catch(({ cause }) =>
+            cause instanceof CodexAccountHomeError ? Effect.fail(new ProviderAccountFailed({ cause })) : Effect.void,
+          ),
+        ),
+      (client) => this.#host.stopClient(client),
+    );
+  }
 
   #usesKey(account: StoredProviderAccount): boolean {
     return isKeyAccount(account) || this.#usesKeyLogin(account);
@@ -1670,7 +1690,7 @@ export class ProviderAccounts {
     account: StoredProviderAccount,
     command: NonNullable<ProviderHomeAccountSupport["keySignIn"]>["command"],
     key: string,
-  ): Effect.Effect<void, ProviderProcessFailed> {
+  ): Effect.Effect<void, ProviderProcessFailed | ProviderAccountFailed> {
     const cli = this.#host.cli(account.provider);
     if (!cli)
       return Effect.fail(
@@ -1688,7 +1708,8 @@ export class ProviderAccounts {
       ...this.#host.signInVariables(account.provider),
     };
     return Effect.scoped(
-      Effect.gen(function* () {
+      Effect.gen({ self: this }, function* () {
+        yield* this.#requireOwnHome(account, cli);
         const child = yield* accountProcess(cli.executable, command.argv, () => env, "key");
         child.stdin?.on("error", () => undefined);
         child.stdin?.end(`${key}\n`);
