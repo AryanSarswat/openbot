@@ -50,3 +50,100 @@ export function runKeyOf(provider: RunnerProviderId, agentId: string, args: read
   }
   return null;
 }
+
+type RequestId = string | number;
+
+const TAKEN_MESSAGES = /"user_message_uuids?":(\[[^\]]*\]|"[^"]*")/gu;
+const MESSAGE_ID = /[\w-]{8,}/gu;
+const LIFECYCLE = '{"type":"command_lifecycle"';
+const CLAUDE_REPLY = /^\{"type":"(?:assistant|stream_event)".*"parent_tool_use_id":null/su;
+
+export function steeredMessage(provider: RunnerProviderId, line: string): TurnStart | null {
+  if (provider !== "codex" || !line.includes('"turn/steer"')) return null;
+  const message = parseLine(line);
+  const thread = message?.method === "turn/steer" ? fieldOf(message.params, "threadId") : null;
+  return thread === null ? null : { thread, message: fieldOf(message?.params, "clientUserMessageId") };
+}
+
+export interface TurnChange {
+  readonly kind: "opened" | "ended";
+  readonly thread: string;
+}
+
+export class TurnTracker {
+  readonly #provider: RunnerProviderId;
+  readonly #open = new Set<string>();
+  readonly #starts = new Map<RequestId, string>();
+  readonly #steers = new Set<string>();
+  #waitedForSteers = false;
+
+  constructor(provider: RunnerProviderId) {
+    this.#provider = provider;
+  }
+
+  get open(): boolean {
+    return this.#open.size > 0;
+  }
+
+  input(line: string): TurnStart | null {
+    const start = turnStart(this.#provider, line);
+    if (!start) return null;
+    const opened = !this.#open.has(start.thread);
+    this.#open.add(start.thread);
+    if (this.#provider === "claude") {
+      if (!opened && start.message !== null) this.#steers.add(start.message);
+    } else if (opened) {
+      const id = parseLine(line)?.id;
+      if (isString(id) || typeof id === "number") this.#starts.set(id, start.thread);
+    }
+    return start;
+  }
+
+  output(line: string): TurnChange | null {
+    const ended = this.#provider === "claude" ? this.#claudeEnd(line) : this.#codexEnd(line);
+    if (ended !== null) {
+      this.#open.delete(ended);
+      return { kind: "ended", thread: ended };
+    }
+    if (this.#provider !== "claude" || this.open || !CLAUDE_REPLY.test(line)) return null;
+    this.#open.add(CLAUDE_THREAD);
+    return { kind: "opened", thread: CLAUDE_THREAD };
+  }
+
+  #codexEnd(line: string): string | null {
+    const ended = turnEnd("codex", line);
+    if (ended !== null || this.#starts.size === 0 || line.includes('"method":')) return ended;
+    const answer = parseLine(line);
+    const id = answer?.id;
+    if (!answer || !(isString(id) || typeof id === "number")) return null;
+    const thread = this.#starts.get(id) ?? null;
+    this.#starts.delete(id);
+    return answer.error === undefined ? null : thread;
+  }
+
+  #claudeEnd(line: string): string | null {
+    if (this.#steers.size > 0) this.#takeSteers(line);
+    const ended = turnEnd("claude", line);
+    if (ended === null) return null;
+    if (this.#steers.size > 0 && !this.#waitedForSteers) {
+      this.#waitedForSteers = true;
+      return null;
+    }
+    this.#waitedForSteers = false;
+    this.#steers.clear();
+    return ended;
+  }
+
+  #takeSteers(line: string): void {
+    const taken = [...line.matchAll(TAKEN_MESSAGES)].flatMap(([, ids]) => [...(ids ?? "").matchAll(MESSAGE_ID)]);
+    for (const [id] of taken) this.#take(id);
+    if (!line.startsWith(LIFECYCLE)) return;
+    const command = parseLine(line);
+    const id = fieldOf(command, "command_uuid");
+    if (id !== null && command?.state !== "queued") this.#take(id);
+  }
+
+  #take(id: string): void {
+    if (this.#steers.delete(id)) this.#waitedForSteers = false;
+  }
+}

@@ -120,7 +120,7 @@ export interface BootRecoveryHooks {
     threadId: string,
     deliveryIds: readonly string[],
   ): Effect.Effect<RunOutlook, { readonly cause: unknown }>;
-  runContinues?(deliveryIds: readonly string[]): void;
+  runContinues?(deliveryIds: readonly string[], steeredIds: ReadonlySet<string>): void;
   startedOnRunner?(agent: AgentSummary, threadId: string): boolean;
   questionsClosed(agentId: string, threadId: string, titles: readonly string[]): void;
 }
@@ -446,7 +446,7 @@ export class BootRecovery {
     }
     this.#awaitedRuns.delete(delivery.id);
     if (found !== "continues") return found;
-    this.#hooks.runContinues?.(ids);
+    this.#hooks.runContinues?.(ids, new Set(ids.filter((id) => this.#mailbox.steeredIntoOtherWork(id))));
     yield* this.#mailbox.requeueForRun(ids).pipe(toBootRecoveryFailed);
     for (const id of ids) this.#orphanedDeliveryIds.delete(id);
     recoveryLogger.info("A message continues on its runner after a restart.", { agentId: agent.id });

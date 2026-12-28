@@ -9,7 +9,7 @@ import {
 import { toast } from "@openbot/ui";
 import { RunnerPicker } from "@openbot/ui/features/conversation/RunnerPicker";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 
 const REMOTE_STATE_POLL_MS = 5_000;
 
@@ -63,7 +63,7 @@ export function ChatRunnerPicker(props: {
       serverId === LOCAL_SERVER_ID
         ? undefined
         : window.setInterval(() => {
-            if (!document.hidden && untrack(state)?.runnerId) read();
+            if (!document.hidden) read();
           }, REMOTE_STATE_POLL_MS);
     return () => {
       current = false;
@@ -101,6 +101,13 @@ export function ChatRunnerPicker(props: {
             asked.calls.list(asked.serverId).then(
               (next) => {
                 if (asked.serverId === serverId() && asked.calls === calls()) setRunners(next);
+              },
+              () => undefined,
+            );
+            asked.calls.readChat({ agentId: asked.agentId, taskId: asked.taskId }, asked.serverId).then(
+              (next) => {
+                if (asked.serverId === serverId() && asked.agentId === agentId() && asked.taskId === taskId())
+                  setState(next);
               },
               () => undefined,
             );

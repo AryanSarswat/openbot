@@ -32,7 +32,7 @@ import { endProcessTree } from "../windows-process-tree";
 import { clearOldRecovery } from "./folder-sync";
 import { LineSplitter, ProcessJournal } from "./process-journal";
 import { runnerVariables } from "./runner-environment";
-import { RunnerFailure, RunnerOff, RunnerProcessGone, runnerFailed, runnerIO, runnerSync } from "./runner-failure";
+import { RunnerFailure, RunnerOff, RunnerProcessGone, runnerIO, runnerRefused, runnerSync } from "./runner-failure";
 import { SyncFolder } from "./sync-folder";
 
 const logger = createOpenBotLogger("runner-host");
@@ -141,7 +141,7 @@ export class RunnerHost {
       return { pid: known.child.pid };
     }
     const cli = yield* this.#options.cli(request.provider);
-    if (!cli) return yield* runnerFailed(sourceText("error.runner.providerMissing"));
+    if (!cli) return yield* runnerRefused(sourceText("error.runner.providerMissing"));
     const root = this.#root(request.homeId);
     const cwd = request.cwd === null ? root : join(root, ...request.cwd.split("/"));
     const files = join(root, ".launch", request.processId);
@@ -222,7 +222,7 @@ export class RunnerHost {
   readonly write = Effect.fn("RunnerHost.write")(function* (this: RunnerHost, request: RunnerWriteRequest) {
     const entry = yield* this.#process(request);
     if (request.seq <= entry.lastWrite) return;
-    if (request.seq !== entry.lastWrite + 1) return yield* runnerFailed("A part of the input is missing.");
+    if (request.seq !== entry.lastWrite + 1) return yield* runnerRefused("A part of the input is missing.");
     entry.lastWrite = request.seq;
     const { stdin } = entry.child;
     if (!stdin || stdin.destroyed || entry.exit) return;
@@ -232,7 +232,7 @@ export class RunnerHost {
     for (const line of lines) {
       if (line.length === 0) continue;
       if (!this.#record(entry, () => entry.journal.input(line)))
-        return yield* runnerFailed(sourceText("error.runner.processGone"));
+        return yield* runnerRefused(sourceText("error.runner.processGone"));
       flowing = stdin.write(line);
     }
     if (request.end) stdin.end();

@@ -113,7 +113,7 @@ export type RunnerWriteFileRequest = {
   uploadId: string;
   offset: number;
   data: string;
-  finish: { hash: string; executable: boolean; expected: string | null } | null;
+  finish: { hash: string; executable: boolean | null; expected: string | null } | null;
 };
 export type RunnerRemoveFileRequest = { homeId: string; path: string; expected: string };
 export type RunnerFileChangeAnswer = { applied: boolean };
@@ -365,7 +365,7 @@ export function decodeRunnerWriteFileRequest(value: unknown): RunnerWriteFileReq
     data: bytes(write.data, RUNNER_LIMITS.chunkBytes),
     finish: finish && {
       hash: hash(finish.hash),
-      executable: flag(finish.executable),
+      executable: finish.executable === null ? null : flag(finish.executable),
       expected: finish.expected === null ? null : hash(finish.expected),
     },
   };

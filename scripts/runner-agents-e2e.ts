@@ -53,6 +53,7 @@ const whenReleased = (step, run) => {
         return write({ method: "turn/completed", params: { threadId: params.threadId, turn: { id: turnId, status: "failed", error } } });
       }
       if (step.startsWith("held-")) return whenReleased(step, () => finish(params.threadId, turnId, "Result of " + step));
+      if (step.startsWith("tell-")) return callTool(params.threadId, turnId, "send_message", { recipientAgentIds: [fs.readFileSync(${JSON.stringify(root)} + "/owner", "utf8")], text: "STEP:steered", expectsReply: false });
       if (step.startsWith("files-")) return callTool(params.threadId, turnId, "read_agent", { agentId: fs.readFileSync(${JSON.stringify(root)} + "/owner", "utf8"), path: "plan.md" });
       return setTimeout(() => finish(params.threadId, turnId), 20);
     }`,
@@ -142,8 +143,6 @@ async function newWorld(name: string, beforeCli?: () => Promise<void>) {
 }
 type World = Awaited<ReturnType<typeof newWorld>>;
 
-const idle = (agents: AgentService, agentId: string) => waitForIdle(agents, agentId);
-
 async function createAgent(agents: AgentService, name: string) {
   const agent = await runCauseEffect(
     agents.createAgent({
@@ -154,7 +153,7 @@ async function createAgent(agents: AgentService, name: string) {
       initialMessage: "Hello.",
     }),
   );
-  await idle(agents, agent.id);
+  await waitForIdle(agents, agent.id);
   return agent;
 }
 
@@ -179,7 +178,7 @@ const processOn = (world: World, place: "home" | "runner", step: string) => {
 };
 
 async function choose(agents: AgentService, agentId: string, taskId: string | null, runnerId: string | null) {
-  await idle(agents, agentId);
+  await waitForIdle(agents, agentId);
   await waitFor("the agent to have no work", () =>
     runCauseEffect(agents.chooseRunner({ agentId, taskId, target: "chat", runnerId })).then(
       () => true,
@@ -206,7 +205,7 @@ async function lostProcess(place: "home" | "runner"): Promise<void> {
   await waitFor("both turns", () => world.starts("held-main").length === 1 && world.starts("held-side").length === 1);
   processOn(world, other, "held-side");
   process.kill(processOn(world, place, "held-main"), "SIGKILL");
-  await idle(agents, agent.id);
+  await waitForIdle(agents, agent.id);
   await send(agents, agent.id, "STEP:held-after");
   world.release("held-after");
   await chatSays(agents, agent.id, "Result of held-after");
@@ -265,7 +264,7 @@ async function memberAccess(): Promise<void> {
     return waitFor("the tool result", () => world.results()[before]);
   };
   const member = await read(MEMBER);
-  await idle(agents, reader.id);
+  await waitForIdle(agents, reader.id);
   check(
     "a member gets no files of an agent that they cannot use",
     !member.success && !JSON.stringify(member).includes("plan.md"),
@@ -273,7 +272,7 @@ async function memberAccess(): Promise<void> {
   );
   const person = await read(PERSON);
   check("the owner gets them", person.success && JSON.stringify(person).includes("plan.md"), person);
-  await idle(agents, reader.id);
+  await waitForIdle(agents, reader.id);
   await close();
   await world.close();
 }
@@ -327,10 +326,10 @@ async function runnerChat(): Promise<void> {
   await choose(agents, agent.id, null, RUNNER_ID);
   const requests = (method: string) => world.log().filter((entry) => entry.method === method);
   await send(agents, agent.id, "STEP:none");
-  await idle(agents, agent.id);
+  await waitForIdle(agents, agent.id);
   const sessions = requests("thread/start").length;
   await send(agents, agent.id, "STEP:none");
-  await idle(agents, agent.id);
+  await waitForIdle(agents, agent.id);
   check("a chat on a runner keeps its session", requests("thread/start").length === sessions);
 
   await send(agents, agent.id, "STEP:held-steer");
@@ -344,7 +343,7 @@ async function runnerChat(): Promise<void> {
     requests("turn/steer"),
   );
   world.release("held-steer");
-  await idle(agents, agent.id);
+  await waitForIdle(agents, agent.id);
 
   await endProcess(agents, runnerPid);
   await runCauseEffect(agents.compactAgentContext(agent.id));
@@ -377,7 +376,7 @@ async function signedOutHome(): Promise<void> {
   await send(agents, agent.id, "STEP:held-signed-out");
   await chatSays(agents, agent.id, "Result of held-signed-out");
   check("a runner works when home is signed out", processOn(world, "runner", "held-signed-out") > 0);
-  await idle(agents, agent.id);
+  await waitForIdle(agents, agent.id);
   await endProcess(agents, processOn(world, "runner", "held-signed-out"));
   setLink(link, false);
   await send(agents, agent.id, "STEP:held-offline");
@@ -414,6 +413,18 @@ async function limits(): Promise<void> {
   const remote = await createAgent(agents, "Remote");
   await choose(agents, remote.id, null, RUNNER_ID);
   await withBackup(agents, remote.id);
+  const own = await runCauseEffect(
+    agents.startTask(
+      {
+        agentId: remote.id,
+        text: "STEP:none",
+        model: { provider: "codex", model: "gpt-6-luna", reasoningEffort: "medium" },
+      },
+      PERSON,
+    ),
+  );
+  await taskSays(agents, remote.id, own.id, "Done.");
+  await choose(agents, remote.id, own.id, RUNNER_ID);
   world.set("limit-home");
   await send(agents, local.id, "STEP:limited");
   await waitFor("the limit at home", () => world.starts("limited").length > 0);
@@ -422,7 +433,7 @@ async function limits(): Promise<void> {
   );
   world.release("held-free");
   await send(agents, remote.id, "STEP:none");
-  await idle(agents, remote.id);
+  await waitForIdle(agents, remote.id);
   await send(agents, remote.id, "STEP:held-free");
   await chatSays(agents, remote.id, "Result of held-free");
   processOn(world, "runner", "held-free");
@@ -432,7 +443,17 @@ async function limits(): Promise<void> {
     model === "gpt-6-luna" && world.starts("held-free")[0]?.model === "gpt-6-luna",
     [model, world.starts("held-free")],
   );
-  await idle(agents, remote.id);
+  await waitForIdle(agents, remote.id);
+  world.release("held-own");
+  await send(agents, remote.id, "STEP:held-own", own.id);
+  await taskSays(agents, remote.id, own.id, "Result of held-own");
+  processOn(world, "runner", "held-own");
+  check(
+    "a limit at home does not change the model of a side chat on a runner",
+    world.starts("held-own")[0]?.model === "gpt-6-luna",
+    world.starts("held-own"),
+  );
+  await waitForIdle(agents, remote.id);
 
   world.set("limit-runner");
   long.length = 0;
@@ -454,6 +475,49 @@ async function limits(): Promise<void> {
   check("it runs when the limit ends", world.starts("held-later").length === 2, world.starts("held-later"));
   globalThis.setTimeout = realTimeout;
   await close();
+  await world.close();
+}
+
+async function steeredTeammate(): Promise<void> {
+  const world = await newWorld("agents-steered");
+  const first = await world.openHome();
+  const ada = await createAgent(first.agents, "Ada");
+  const bob = await createAgent(first.agents, "Bob");
+  writeFileSync(join(world.root, "owner"), ada.id);
+  await choose(first.agents, ada.id, null, RUNNER_ID);
+  await send(first.agents, ada.id, "STEP:held-long");
+  await waitFor("the turn", () => world.starts("held-long").length === 1);
+  await send(first.agents, bob.id, "STEP:tell-ada");
+  const steers = () => world.log().filter((entry) => entry.method === "turn/steer").length;
+  const queued = await waitFor("the message of the teammate", () =>
+    first.agents.listQueue(ada.id).deliveries.find((delivery) => delivery.status === "queued"),
+  );
+  const running = await waitFor(
+    "the running turn",
+    () => first.agents.listQueue(ada.id).deliveries.find((delivery) => delivery.status === "running")?.turnId,
+  );
+  await runCauseEffect(
+    first.agents.steerQueuedMessage({ agentId: ada.id, deliveryId: queued.id, expectedTurnId: running }),
+  );
+  await waitFor("the message of the teammate in the turn", () => steers() === 1);
+  await waitFor("the steer to be saved", () =>
+    first.agents
+      .listQueue(ada.id)
+      .deliveries.some((delivery) => delivery.id === queued.id && delivery.status === "running"),
+  );
+  await waitForIdle(first.agents, bob.id);
+  await first.close();
+  setLink(first.link, false);
+  const second = await world.openHome();
+  world.release("held-long");
+  await chatSays(second.agents, ada.id, "Result of held-long");
+  await waitForIdle(second.agents, ada.id);
+  check(
+    "a teammate message in a turn reaches the CLI one time after a restart",
+    world.starts("steered").length === 0 && world.starts("held-long").length === 1 && steers() === 1,
+    [world.starts("steered").length, world.starts("held-long").length, steers()],
+  );
+  await second.close();
   await world.close();
 }
 
@@ -488,6 +552,7 @@ async function failures(): Promise<void> {
 
 const scenarios = {
   limits,
+  steeredTeammate,
   failures,
   runnerChat,
   signedOutHome,

@@ -33,7 +33,8 @@ const OPEN_KEPT_MS = 60_000;
 const CLOSED_KEPT_MS = 5_000;
 const SHOWN_SYNC_FILES = 20;
 const SHARED_FOLDER = "Shared";
-const TRANSFER_FILE = /Shared[\\/]+Transfers[\\/]+([^"\\/\s]+)/gu;
+const TRANSFER_FILE = /Shared[\\/]+Transfers[\\/]+(generated[\\/]+)?([^"\\/\s]+)/gu;
+const GENERATED_FILES = "generated";
 
 export interface RunnerComputer {
   readonly id: string;
@@ -313,9 +314,10 @@ export class RunnerService {
     return Effect.suspend(() => Deferred.await(this.#anyRecovery));
   }
 
-  continueRun(messages: readonly string[]): void {
-    const batch = new Set(messages);
-    for (const message of messages) this.#continued.set(message, batch);
+  continueRun(messages: readonly string[], steered: ReadonlySet<string> = new Set()): void {
+    const arrived = new Set([...this.#waitingRuns.values()].flatMap((run) => run.messages));
+    const batch = new Set(messages.filter((message) => !steered.has(message) || arrived.has(message)));
+    for (const message of batch) this.#continued.set(message, batch);
   }
 
   continuedBatch(message: string): ReadonlySet<string> | null {
@@ -482,7 +484,13 @@ export class RunnerService {
     line: string,
   ) {
     if (!line.includes("Transfers")) return;
-    const transfers = new Set([...line.matchAll(TRANSFER_FILE)].flatMap((match) => match[1] ?? []));
+    const transfers = new Set(
+      [...line.matchAll(TRANSFER_FILE)].flatMap(([, generated, name]) => {
+        if (!name || name.startsWith(".")) return [];
+        if (generated) return [`${GENERATED_FILES}/${name}`];
+        return name === GENERATED_FILES ? [] : [name];
+      }),
+    );
     if (transfers.size === 0) return;
     yield* this.#openRunner(runnerId).pipe(
       Effect.flatMap(({ folder }) =>
@@ -567,7 +575,7 @@ export class RunnerService {
       answer,
       requests,
       paths: new RunnerPaths({ root: this.#openbotRoot, platform: runnerPlatform() }, answer),
-      folder: new RemoteFolder(this.store.homeId, requests),
+      folder: new RemoteFolder(this.store.homeId, requests, answer.platform !== "win32"),
       openedAt: Date.now(),
     };
     this.#open.set(runnerId, opened);

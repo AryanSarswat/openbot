@@ -1,6 +1,6 @@
 import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect, Fiber } from "effect";
-import { turnEnd, turnStart } from "./run-protocol";
+import { TurnTracker } from "./run-protocol";
 
 const LIVE_SYNC_MS = 10_000;
 const LIVE_SYNC_REST_FACTOR = 10;
@@ -48,16 +48,15 @@ interface TurnFilesOptions {
 }
 
 export class TurnFiles {
-  readonly #provider: RunnerProviderId;
+  readonly #tracker: TurnTracker;
   readonly #root: string;
   readonly #turns: OpenTurns;
   readonly #agentId: string;
   readonly #sync: (repositories: SyncedRepositories) => Effect.Effect<void>;
-  readonly #open = new Set<string>();
   #live: Fiber.Fiber<void> | null = null;
 
   constructor(options: TurnFilesOptions) {
-    this.#provider = options.provider;
+    this.#tracker = new TurnTracker(options.provider);
     this.#root = options.root;
     this.#turns = options.turns;
     this.#agentId = options.agentId;
@@ -65,20 +64,19 @@ export class TurnFiles {
   }
 
   beforeInput(line: string): Effect.Effect<void> {
-    const start = turnStart(this.#provider, line);
-    return start ? this.#begin(start.thread, true) : Effect.void;
+    const idle = this.#turns.idle(this.#agentId);
+    return this.#tracker.input(line) ? this.#begin(idle) : Effect.void;
   }
 
   joined(line: string): Effect.Effect<void> {
-    const start = turnStart(this.#provider, line);
-    return start ? this.#begin(start.thread, false) : Effect.void;
+    return this.#tracker.input(line) ? this.#begin(NO_REPOSITORIES) : Effect.void;
   }
 
   beforeOutput(line: string): Effect.Effect<void> {
-    const ended = turnEnd(this.#provider, line);
-    if (ended !== null) {
-      this.#open.delete(ended);
-      if (this.#open.size === 0) this.stop();
+    const change = this.#tracker.output(line);
+    if (change?.kind === "opened") return this.#begin(NO_REPOSITORIES);
+    if (change) {
+      if (!this.#tracker.open) this.stop();
       return this.#sync(this.#turns.idle(this.#agentId));
     }
     const usesFile = TOOL_CALL.test(line) && (FILE_ARGUMENT.test(line) || line.includes(this.#root));
@@ -88,20 +86,17 @@ export class TurnFiles {
   stop(): void {
     const live = this.#live;
     this.#live = null;
-    this.#open.clear();
     this.#turns.remove(this);
     if (live) Effect.runFork(Fiber.interrupt(live));
   }
 
-  #begin(thread: string, mayCopy: boolean): Effect.Effect<void> {
-    const idle = mayCopy ? this.#turns.idle(this.#agentId) : NO_REPOSITORIES;
-    this.#open.add(thread);
+  #begin(repositories: SyncedRepositories): Effect.Effect<void> {
     this.#turns.add(this, this.#agentId);
-    return this.#sync(idle).pipe(Effect.andThen(Effect.sync(() => this.#startLive())));
+    return this.#sync(repositories).pipe(Effect.andThen(Effect.sync(() => this.#startLive())));
   }
 
   #startLive(): void {
-    if (this.#live || this.#open.size === 0) return;
+    if (this.#live || !this.#tracker.open) return;
     this.#live = Effect.runFork(
       Effect.gen({ self: this }, function* () {
         let rest = LIVE_SYNC_MS;

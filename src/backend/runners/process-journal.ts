@@ -6,10 +6,12 @@ import {
   type RunnerProviderId,
   type RunnerStream,
 } from "@openbot/contracts/team-protocol/runner-v1";
-import { turnEnd, turnStart } from "./run-protocol";
+import { steeredMessage, TurnTracker } from "./run-protocol";
 
 const LINE_LIMIT_BYTES = 64 * 1024 * 1024;
 const NEW_LINE = 10;
+const LONG_LINE_BYTES = 65_536;
+const LINE_HEAD_BYTES = 400;
 
 export class LineSplitter {
   #held: Buffer[] = [];
@@ -65,6 +67,7 @@ interface ThreadRun {
 export class ProcessJournal {
   readonly #provider: RunnerProviderId;
   readonly #folder: string;
+  readonly #turns: TurnTracker;
   readonly #threads = new Map<string, ThreadRun>();
   #entries: JournalEntry[] = [];
   #segments: Segment[] = [];
@@ -78,6 +81,7 @@ export class ProcessJournal {
   constructor(folder: string, provider: RunnerProviderId) {
     this.#folder = folder;
     this.#provider = provider;
+    this.#turns = new TurnTracker(provider);
     mkdirSync(folder, { recursive: true, mode: 0o700 });
   }
 
@@ -110,8 +114,11 @@ export class ProcessJournal {
   }
 
   input(line: Buffer): void {
-    const start = turnStart(this.#provider, line.toString("utf8"));
+    const text = line.toString("utf8");
+    const start = this.#turns.input(text);
     if (start) this.#startTurn(start.thread, start.message);
+    const steered = steeredMessage(this.#provider, text);
+    if (steered?.message) this.#threads.get(steered.thread)?.messages.add(steered.message);
     this.#append("stdin", line);
   }
 
@@ -119,9 +126,12 @@ export class ProcessJournal {
     if (this.#closed || line.length === 0) return;
     this.#append(stream, line);
     if (stream !== "stdout") return;
-    const thread = turnEnd(this.#provider, line.subarray(0, 65_536).toString("utf8")) ?? this.#longTurnEnd(line);
-    const run = thread === null ? undefined : this.#threads.get(thread);
-    if (run) run.endSeq = this.last;
+    const change = this.#showsNoTurn(line) ? null : this.#turns.output(line.toString("utf8"));
+    if (!change) return;
+    const run = this.#threads.get(change.thread);
+    if (run) run.endSeq = change.kind === "ended" ? this.last : null;
+    else if (change.kind === "opened")
+      this.#threads.set(change.thread, { messages: new Set(), startSeq: this.last, endSeq: null });
   }
 
   read(after: number, journal: boolean): { output: RunnerOutput[]; more: boolean } {
@@ -151,10 +161,12 @@ export class ProcessJournal {
     rmSync(this.#folder, { recursive: true, force: true });
   }
 
-  #longTurnEnd(line: Buffer): string | null {
-    return line.length > 65_536 && line.subarray(0, 400).includes('"turn/completed"')
-      ? turnEnd(this.#provider, line.toString("utf8"))
-      : null;
+  #showsNoTurn(line: Buffer): boolean {
+    return (
+      this.#provider === "codex" &&
+      line.length > LONG_LINE_BYTES &&
+      !line.subarray(0, LINE_HEAD_BYTES).includes('"turn/completed"')
+    );
   }
 
   #startTurn(thread: string, message: string | null): void {

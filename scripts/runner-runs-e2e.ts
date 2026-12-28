@@ -520,6 +520,78 @@ async function claimFails({ open, gate, openGate, prompts }: World): Promise<voi
   check("the next try finds it", prompts("agent-claim") === 1);
 }
 
+async function claimStops({ open, gate, openGate, prompts, currentHost }: World): Promise<void> {
+  const before = await open();
+  const steps = [{ say: "alive" }, { gate: gate("claim-stop") }, { say: "end" }];
+  const old = await before.start("codex", "agent-claim-stop", "thread-claim-stop");
+  send(old, codexTurn("thread-claim-stop", "m-claim-stop", steps));
+  await old.lines.until("alive");
+  before.crash();
+  const home = await open();
+  await outlook(home, "thread-claim-stop", "m-claim-stop");
+  home.service.continueRun(["m-claim-stop"]);
+  let asked = false;
+  home.link.before = async (path) => {
+    if (!path.endsWith("/process/claim")) return;
+    asked = true;
+    await new Promise(() => undefined);
+  };
+  const stopped = await home.start("codex", "agent-claim-stop", "thread-claim-stop");
+  await until(() => asked);
+  const closed = ended(stopped);
+  stopped.child.kill("SIGKILL");
+  await closed;
+  home.link.before = null;
+  await wait(500);
+  check("a start that stops before the claim leaves the run", currentHost().busy);
+  const next = await home.start("codex", "agent-claim-stop", "thread-claim-stop");
+  send(next, codexTurn("thread-claim-stop", "m-claim-stop", steps));
+  openGate("claim-stop");
+  await next.lines.until("turn/completed");
+  check("the next start continues it", prompts("agent-claim-stop") === 1);
+}
+
+async function claudeSteers({ open, gate, openGate, homeRoot, runnerRoot, currentHost }: World): Promise<void> {
+  const home = await open();
+  const session = randomUUID();
+  const [first, steer] = [randomUUID(), randomUUID()];
+  const started = await home.start("claude", "agent-steer", session);
+  const reply = (ids: string[]) => ({ type: "assistant", user_message_uuids: ids, parent_tool_use_id: null });
+  send(started, claudeTurn(session, first, [{ say: "one" }, { gate: gate("steer-1") }]));
+  await started.lines.until('"one"');
+  const remote = join(runnerRoot, home.store.homeId, "Agents", "agent-steer");
+  const steps = [{ gate: gate("steer-2") }, { raw: reply([steer]) }, { gate: gate("steer-3") }];
+  send(started, claudeTurn(session, steer, steps));
+  await until(() => readFileSync(join(remote, "inputs.log"), "utf8").includes(steer));
+  mkdirSync(join(remote, "repo", ".git"), { recursive: true });
+  writeFileSync(join(remote, "repo", ".git", "HEAD"), "ref: main");
+  const head = join(homeRoot, "Agents", "agent-steer", "repo", ".git", "HEAD");
+  openGate("steer-1");
+  await started.lines.until('"type":"result"');
+  check("a turn with a message that waits stays open", currentHost().busy && !existsSync(head));
+  openGate("steer-2");
+  await started.lines.until('"type":"assistant"');
+  openGate("steer-3");
+  await started.lines.until('"type":"result"');
+  check("it ends after that message", !currentHost().busy && existsSync(head));
+
+  const own = [{ raw: { type: "result" } }, { raw: reply([]) }, { gate: gate("own") }];
+  send(started, claudeTurn(session, randomUUID(), own));
+  await started.lines.until('"type":"assistant"');
+  check("a turn that Claude starts by itself is open", currentHost().busy);
+  openGate("own");
+  await started.lines.until('"type":"result"');
+  check("and it ends", await until(() => !currentHost().busy));
+}
+
+async function refusedTurn({ open, currentHost }: World): Promise<void> {
+  const home = await open();
+  const started = await home.start("codex", "agent-refused", "thread-refused");
+  send(started, codexTurn("thread-refused", "m-refused", [{ refuse: true }]));
+  await started.lines.until("Refused.");
+  check("a turn that Codex refuses is not open", !currentHost().busy);
+}
+
 async function diskFails({ open, runnerRoot, gate }: World): Promise<void> {
   const home = await open();
   const started = await home.start("codex", "agent-disk", "thread-disk");
@@ -560,6 +632,9 @@ async function claudeChats({ open, gate, openGate, homeRoot, runnerRoot }: World
 
 const scenarios = {
   lateStartAnswer,
+  claimStops,
+  claudeSteers,
+  refusedTurn,
   secondRestart,
   claimFails,
   diskFails,

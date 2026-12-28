@@ -45,6 +45,7 @@ const work = async (thread, turn, steps) => {
     if (step.write) writeFileSync(step.write.path, step.write.text);
     if (step.read) send({ read: readFileSync(step.read, "utf8"), path: step.read });
     if (step.big) send({ big: "x".repeat(step.big) });
+    if (step.raw) send(step.raw);
     if (step.crash) process.exit(7);
     if (step.tool) say(thread, "result " + JSON.stringify(await call(thread, step.tool)));
   }
@@ -61,7 +62,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       send({ id: message.id, result: { turn: { id: "turn-" + clientUserMessageId } } });
       void work(threadId, "turn-" + clientUserMessageId, steps);
     };
-    if (steps[0]?.answerAfter) void gate(steps[0].answerAfter).then(begin);
+    if (steps[0]?.refuse) send({ id: message.id, error: { code: -32600, message: "Refused." } });
+    else if (steps[0]?.answerAfter) void gate(steps[0].answerAfter).then(begin);
     else begin();
   } else if (message.method === undefined && answers.has(message.id)) answers.get(message.id)(message.result);
   else if (message.type === "control_request") send({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { pid: process.pid } } });

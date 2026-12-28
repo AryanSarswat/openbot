@@ -28,22 +28,36 @@ export function ServerRunnerSetting(props: {
 }) {
   const { t } = useText();
   const [sharing, setSharing] = createSignal<RunnerSharing | null>(null);
+  const [route, setRoute] = createSignal<RunnerSshRoute | null>(null);
   const shownCalls = createMemo(() => props.calls);
   const shownServer = createMemo(() => props.serverId);
 
   createEffect(
-    () => ({ calls: shownCalls(), serverId: shownServer() }),
-    ({ calls, serverId }) => {
+    () => ({ calls: shownCalls(), serverId: shownServer(), remote: props.remote }),
+    ({ calls, serverId, remote }) => {
       let current = true;
+      const read = () => {
+        calls.getSharing(serverId).then(
+          (next) => {
+            if (current) setSharing(next);
+          },
+          () => undefined,
+        );
+        if (!remote) return;
+        calls.sshRoutes().then(
+          (routes) => {
+            if (current) setRoute(routes.find((candidate) => candidate.serverId === serverId) ?? null);
+          },
+          () => undefined,
+        );
+      };
       setSharing(null);
-      calls.getSharing(serverId).then(
-        (next) => {
-          if (current) setSharing(next);
-        },
-        () => undefined,
-      );
+      setRoute(null);
+      read();
+      const stop = calls.onChanged(read);
       return () => {
         current = false;
+        stop();
       };
     },
   );
@@ -57,30 +71,39 @@ export function ServerRunnerSetting(props: {
   }
 
   return (
-    <Show when={sharing()}>
-      {(current) => (
-        <SettingsSection title={t("server.settings.runnerTitle")}>
-          <ItemGroup class="settings-modal-card">
-            <Item>
-              <ItemContent>
-                <ItemTitle id="server-settings-runner-label">{t("server.settings.runner")}</ItemTitle>
-                <ItemDescription>{t("server.settings.runnerDescription")}</ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                <Switch
-                  checked={current().enabled}
-                  disabled={props.disabled}
-                  onChange={save}
-                  aria-labelledby="server-settings-runner-label"
-                />
-              </ItemActions>
-            </Item>
-            <Show when={props.remote}>
-              <RunnerSshItem calls={props.calls} serverId={props.serverId} disabled={props.disabled} run={props.run} />
-            </Show>
-          </ItemGroup>
-        </SettingsSection>
-      )}
+    <Show when={sharing() !== null || route() !== null}>
+      <SettingsSection title={t("server.settings.runnerTitle")}>
+        <ItemGroup class="settings-modal-card">
+          <Show when={sharing()}>
+            {(current) => (
+              <Item>
+                <ItemContent>
+                  <ItemTitle id="server-settings-runner-label">{t("server.settings.runner")}</ItemTitle>
+                  <ItemDescription>{t("server.settings.runnerDescription")}</ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Switch
+                    checked={current().enabled}
+                    disabled={props.disabled}
+                    onChange={save}
+                    aria-labelledby="server-settings-runner-label"
+                  />
+                </ItemActions>
+              </Item>
+            )}
+          </Show>
+          <Show when={props.remote}>
+            <RunnerSshItem
+              calls={props.calls}
+              serverId={props.serverId}
+              disabled={props.disabled}
+              run={props.run}
+              route={route()}
+              onRoute={setRoute}
+            />
+          </Show>
+        </ItemGroup>
+      </SettingsSection>
     </Show>
   );
 }
@@ -90,36 +113,14 @@ function RunnerSshItem(props: {
   serverId: string;
   disabled: boolean;
   run: (key: string, action: () => Promise<void>) => Promise<boolean>;
+  route: RunnerSshRoute | null;
+  onRoute: (route: RunnerSshRoute | null) => void;
 }) {
   const { t, sourceText } = useText();
-  const [route, setRoute] = createSignal<RunnerSshRoute | null>(null);
   const [address, setAddress] = createSignal("");
-  const shownCalls = createMemo(() => props.calls);
-  const shownServer = createMemo(() => props.serverId);
-
-  createEffect(
-    () => ({ calls: shownCalls(), serverId: shownServer() }),
-    ({ calls, serverId }) => {
-      let current = true;
-      const read = () => {
-        calls.sshRoutes().then(
-          (routes) => {
-            if (current) setRoute(routes.find((candidate) => candidate.serverId === serverId) ?? null);
-          },
-          () => undefined,
-        );
-      };
-      read();
-      const stop = calls.onChanged(read);
-      return () => {
-        current = false;
-        stop();
-      };
-    },
-  );
 
   function status(): string {
-    const current = route();
+    const current = props.route;
     if (!current) return t("server.settings.runnerSshDescription");
     if (current.problem !== null) return sourceText(current.problem);
     return t(current.connected ? "server.settings.runnerSshConnected" : "server.settings.runnerSshConnecting", {
@@ -130,7 +131,7 @@ function RunnerSshItem(props: {
   function connect(): void {
     const { calls, serverId } = props;
     void props.run("runner-ssh", async () => {
-      setRoute(await calls.connectSsh({ serverId, address: address().trim() }));
+      props.onRoute(await calls.connectSsh({ serverId, address: address().trim() }));
       setAddress("");
     });
   }
@@ -139,7 +140,7 @@ function RunnerSshItem(props: {
     const { calls, serverId } = props;
     void props.run("runner-ssh", async () => {
       await calls.disconnectSsh(serverId);
-      setRoute(null);
+      props.onRoute(null);
     });
   }
 
@@ -151,7 +152,7 @@ function RunnerSshItem(props: {
       </ItemContent>
       <ItemActions>
         <Show
-          when={route()}
+          when={props.route}
           fallback={
             <>
               <Input

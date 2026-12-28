@@ -11,6 +11,14 @@ export function runnerFailed(message: string): RunnerFailure {
   return new RunnerFailure({ cause: new Error(message) });
 }
 
+export function runnerRefused(message: string): RunnerFailure {
+  return new RunnerFailure({ cause: new RunnerRefused(message) });
+}
+
+export function isFileError(cause: unknown): boolean {
+  return cause instanceof Error && "syscall" in cause && "path" in cause;
+}
+
 export class RunnerRefused extends Error {}
 
 export class RunnerClosed extends RunnerRefused {}

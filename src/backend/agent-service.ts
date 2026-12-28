@@ -2527,7 +2527,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
                   ? runners.outlook(session.externalSessionId, agent.runnerId ?? null, deliveryIds)
                   : Effect.succeed("none" as const);
               },
-              runContinues: (deliveryIds: readonly string[]) => runners.continueRun(deliveryIds),
+              runContinues: (deliveryIds: readonly string[], steeredIds: ReadonlySet<string>) =>
+                runners.continueRun(deliveryIds, steeredIds),
               startedOnRunner: (agent: AgentSummary, threadId: string) => {
                 const session = store.database.activeProviderSession(threadId, agent.provider);
                 return session !== null && runners.store.sessionRunner(session.externalSessionId) !== null;
@@ -3161,6 +3162,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           noteThreadRun(this.#store.database.connection, lane.threadId, run, messageIds);
         },
         runFailsOver: (agent, taskId, run) => {
+          if (run.runnerId) return false;
           const lane = this.#laneOfTask(taskId);
           return lane?.models.failsOver(agent, lane.key, agentModelChoice(run)) ?? false;
         },
@@ -3438,11 +3440,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         holdForSignIn: (agentId, provider, deliveryIds) => this.#drain.holdForSignIn(agentId, provider, deliveryIds),
         threadAgent: (agent, threadId) => this.#threadAgent(agent, threadId),
         mayFailOver: (agentId, turnId) =>
-          this.#turnFailsOver(agentId, turnId) ??
-          (!isRunnerAccount(
+          !isRunnerAccount(
             (turnId === null ? undefined : this.#drain.accountForTurn(agentId, turnId))?.accountId ?? null,
           ) &&
-            this.#mayFailOver(agentId)),
+          (this.#turnFailsOver(agentId, turnId) ?? this.#mayFailOver(agentId)),
         runsOnBackup: (agentId, model) => this.#runsOnBackup(agentId, model),
         automaticBackupReady: (agentId) => this.#automaticBackupReady(agentId),
         backupReadyAt: (agentId) => this.#backupReadyAt(agentId),
@@ -7223,15 +7224,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   #laneRunAgent(agent: AgentSummary, taskId: string | null, laneId: string | null = taskId): AgentSummary {
     const threadId = taskId !== null ? this.#tasks.threadId(taskId) : laneId === null ? agent.threadId : null;
-    const run = this.#laneModelAgent(agent, taskId);
+    const run = this.#laneModelAgent(agent, taskId, !this.#onRunner(agent, threadId));
     return this.#runners?.placed(run, threadId) ?? run;
   }
 
-  #laneModelAgent(agent: AgentSummary, taskId: string | null): AgentSummary {
+  #onRunner(agent: AgentSummary, threadId: string | null): boolean {
+    return Boolean(this.#runners?.placed(agent, threadId).runnerId);
+  }
+
+  #laneModelAgent(agent: AgentSummary, taskId: string | null, movesToBackup: boolean): AgentSummary {
     const unsavedModel = taskId === null ? null : this.#tasks.unsavedThreadModel(taskId);
-    if (unsavedModel) return this.#threadModels.runAgentOn(agent, unsavedModel, taskId);
+    if (unsavedModel) return this.#threadModels.runAgentOn(agent, unsavedModel, taskId, movesToBackup);
     const lane = this.#laneOfTask(taskId);
-    return lane ? lane.models.runAgent(agent, lane.key) : agent;
+    return lane ? lane.models.runAgent(agent, lane.key, movesToBackup) : agent;
   }
 
   #runsLanesOn(agentId: string, provider: AgentProvider): boolean {
@@ -7244,7 +7249,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!threadId) return this.#runners?.placed(agent, agent.threadId) ?? agent;
     const publicThreadId = this.#conversation.publicThreadId(agent.id, threadId);
     const lane = this.#laneOfThread(threadId) ?? this.#laneOfThread(publicThreadId);
-    const run = lane ? lane.models.lastRunAgent(agent, lane.key, threadId) : agent;
+    const run = lane
+      ? lane.models.lastRunAgent(agent, lane.key, threadId, !this.#onRunner(agent, publicThreadId))
+      : agent;
     return this.#runners?.placed(run, publicThreadId) ?? run;
   }
 
@@ -7269,22 +7276,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   #routineAtLimit(agentId: string, routineId: string): boolean | null {
     const agent = this.#store.get(agentId);
-    const model = agent && this.#routineModels.runAgent(agent, routineId);
-    const threadId = this.#tasks.threadOfRoutine(agentId, routineId)?.threadId ?? null;
-    const run = model && (this.#runners?.placed(model, threadId) ?? model);
+    const run = agent && this.#routineRun(agent, routineId);
     return !run || run === agent ? null : this.#usageLimits.atLimit({ ...runAccountOf(run), model: run.model });
+  }
+
+  #routineRun(agent: AgentSummary, routineId: string): AgentSummary {
+    const threadId = this.#tasks.threadOfRoutine(agent.id, routineId)?.threadId ?? null;
+    const run = this.#routineModels.runAgent(agent, routineId, !this.#onRunner(agent, threadId));
+    return this.#runners?.placed(run, threadId) ?? run;
   }
 
   #routineRunsOn(agentId: string, routineId: string): RoutineRunsOn | null {
     const agent = this.#store.get(agentId);
     if (!agent) return null;
-    const run = this.#routineModels.runAgent(agent, routineId);
-    const choice = agentModelChoice(run);
-    const { provider, model, providerAccountId } = choice;
+    const run = this.#routineRun(agent, routineId);
+    const { provider, model, providerAccountId } = agentModelChoice(run);
+    const account = runAccountOf(run);
     return {
-      ...runAccountOf(run),
+      ...account,
       choice: JSON.stringify([provider, providerAccountId ?? null, model]),
-      limitEndsAt: this.#usageLimits.reachedLimit(usageLimitOf(choice), agentId)?.endsAt ?? null,
+      limitEndsAt: this.#usageLimits.reachedLimit({ ...account, model }, agentId)?.endsAt ?? null,
     };
   }
 

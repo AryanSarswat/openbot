@@ -111,6 +111,10 @@ with the hashes of the last copy (`runner-sync/`):
   changed it, home wins and the runner's files go to its recovery folder.
 - One file that cannot be read or written does not stop the others. OpenBot tries it again at the next copy, and shows a
   problem in the chat when a file does not arrive in two copies. Only a lost link or a refusal stops the copy.
+- A repository with a file that OpenBot does not copy (a link, or a pack over 100 MB) is not copied at all, because a
+  part of it is a broken repository. It counts as a file that did not arrive.
+- The execute permission of a file is copied too. Windows has none, so a file from Windows keeps the permission that it
+  has on the other side.
 - Not copied: `Shared/Data` (SQLite), `Shared/Transfers` (an attachment goes when a prompt names it),
   excluded folders, links, `node_modules`, virtual environments, caches and files over 100 MB.
 

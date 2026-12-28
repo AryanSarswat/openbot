@@ -23,7 +23,14 @@ import {
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
 import { runCauseEffect } from "../../backend/effect-boundary";
-import { RunnerFailure, RunnerOff, RunnerProcessGone } from "../../backend/runners/runner-failure";
+import {
+  isFileError,
+  type RunnerFailure,
+  RunnerOff,
+  RunnerProcessGone,
+  RunnerRefused,
+  runnerRefused,
+} from "../../backend/runners/runner-failure";
 import type { RunnerHost } from "../../backend/runners/runner-process-host";
 import type { FolderListing } from "../../backend/runners/sync-folder";
 import { HttpError } from "./http-error";
@@ -41,13 +48,15 @@ async function run<Answer>(operation: Effect.Effect<Answer, RunnerFailure>): Pro
   } catch (error) {
     if (error instanceof RunnerProcessGone) throw new HttpError(404, error.message);
     if (error instanceof RunnerOff) throw new HttpError(409, error.message);
-    throw new HttpError(400, error instanceof Error ? error.message : sourceText("error.team.requestFailed"));
+    if (error instanceof Error && (error instanceof RunnerRefused || isFileError(error)))
+      throw new HttpError(400, error.message);
+    throw error;
   }
 }
 
 function untilClosed(response: ServerResponse): Effect.Effect<never, RunnerFailure> {
   return Effect.callback((resume) => {
-    const closed = () => resume(Effect.fail(new RunnerFailure({ cause: new Error("The home computer hung up.") })));
+    const closed = () => resume(Effect.fail(runnerRefused("The home computer hung up.")));
     response.once("close", closed);
     return Effect.sync(() => response.off("close", closed));
   });

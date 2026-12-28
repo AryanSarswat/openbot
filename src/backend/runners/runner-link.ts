@@ -86,6 +86,7 @@ export class RemoteFolder implements SyncSide {
   constructor(
     readonly homeId: string,
     readonly requests: RunnerRequests,
+    readonly modes: boolean,
   ) {}
 
   readonly list = Effect.fn("RemoteFolder.list")(function* (this: RemoteFolder, folder: string) {
@@ -99,7 +100,7 @@ export class RemoteFolder implements SyncSide {
         decodeRunnerListFilesAnswer,
         120_000,
       );
-      files.push(...page.files);
+      files.push(...page.files.filter((file) => file.path.startsWith(`${folder}/`)));
       skipped.push(...page.skipped);
       after = page.next;
     } while (after !== null);
@@ -259,6 +260,7 @@ interface RunState {
 export function runnerProcessLaunch(context: RunnerLaunchContext): ProcessLaunch {
   return (options) => {
     let processId = context.attachTo ?? randomUUID();
+    let mayEnd = context.attachTo === null;
     const scope = Scope.makeUnsafe();
     let running: Fiber.Fiber<void, never> | null = null;
     let started = false;
@@ -285,6 +287,7 @@ export function runnerProcessLaunch(context: RunnerLaunchContext): ProcessLaunch
               ),
             );
       if (context.attachTo !== null) context.claimed();
+      mayEnd = true;
       if (!claimed && context.attachTo !== null) processId = randomUUID();
       const run = claimed ?? (yield* startRun(context, options, processId));
       const ids: RunIds = { homeId: context.homeId, processId };
@@ -296,10 +299,10 @@ export function runnerProcessLaunch(context: RunnerLaunchContext): ProcessLaunch
       );
       yield* Effect.raceFirst(receiveOutput(context, ids, child, run), endOf(child));
     }).pipe(
-      Effect.catch((failure) => Effect.sync(() => endLost(context, child, failure, processId))),
+      Effect.catch((failure) => Effect.sync(() => endLost(context, child, failure, mayEnd ? processId : null))),
       Effect.onInterrupt(() =>
         Effect.sync(() => {
-          Effect.runFork(stopRun(context, processId, "SIGKILL").pipe(Effect.ignore));
+          if (mayEnd) Effect.runFork(stopRun(context, processId, "SIGKILL").pipe(Effect.ignore));
           child.end(null, "SIGKILL");
         }),
       ),
@@ -321,13 +324,18 @@ function endOf(child: RemoteProcess): Effect.Effect<void> {
   });
 }
 
-function endLost(context: RunnerLaunchContext, child: RemoteProcess, failure: RunnerFailure, processId: string): void {
+function endLost(
+  context: RunnerLaunchContext,
+  child: RemoteProcess,
+  failure: RunnerFailure,
+  processId: string | null,
+): void {
   if (context.link.detached()) {
     child.end(null, "SIGTERM");
     return;
   }
   logger.warn("Lost a provider process on a runner.", { provider: context.provider });
-  if (!(failure.cause instanceof RunnerRefused))
+  if (processId !== null && !(failure.cause instanceof RunnerRefused))
     Effect.runFork(stopRun(context, processId, "SIGKILL").pipe(Effect.ignore));
   child.fail(asError(failure.cause));
 }

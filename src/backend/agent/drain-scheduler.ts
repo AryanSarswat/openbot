@@ -611,6 +611,13 @@ export class DrainScheduler {
     return null;
   }
 
+  #queuedBeside(deliveryId: string, continued: ReadonlySet<string>): DeliveryContext[] {
+    return [...continued].flatMap((id) => {
+      const item = id === deliveryId ? null : this.#mailbox.getDelivery(id);
+      return item?.delivery.status === "queued" ? [item] : [];
+    });
+  }
+
   #passesTaskLimit(lane: Lane): boolean {
     const pass = this.#taskTurnPasses.get(laneKey(lane));
     if (!pass) return false;
@@ -1335,9 +1342,9 @@ export class DrainScheduler {
           (item) => !retriedIds.has(item.delivery.id) && !this.#mailbox.startsAlone(item.delivery.id),
         );
     const continued = this.#hooks.continuedBatch?.(delivery.id) ?? null;
-    const companions = [...retried, ...waiting]
-      .filter((item) => continued === null || continued.has(item.delivery.id))
-      .sort((left, right) => (left.delivery.position ?? 0) - (right.delivery.position ?? 0));
+    const companions = (
+      continued === null ? [...retried, ...waiting] : this.#queuedBeside(delivery.id, continued)
+    ).sort((left, right) => (left.delivery.position ?? 0) - (right.delivery.position ?? 0));
     let batch = [context, ...companions];
     let confirmedTurnId: string | null = null;
     let transientRoutineId: string | null = null;

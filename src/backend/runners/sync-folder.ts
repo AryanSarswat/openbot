@@ -3,10 +3,11 @@ import { constants } from "node:fs";
 import { chmod, copyFile, lstat, mkdir, open, opendir, rename, rm, rmdir, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isRunnerPath, RUNNER_LIMITS, type RunnerFileEntry } from "@openbot/contracts/team-protocol/runner-v1";
+import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
 import { yieldToEventLoop } from "../effect-boundary";
 import { sha256File } from "../file-hash";
-import { RunnerFailure, RunnerRefused, runnerFailed, runnerIO, toRunnerFailure } from "./runner-failure";
+import { type RunnerFailure, runnerIO, runnerRefused, toRunnerFailure } from "./runner-failure";
 
 const LEFT_OUT_FOLDERS: ReadonlySet<string> = new Set([
   "node_modules",
@@ -36,11 +37,12 @@ export interface FolderListing {
 
 export interface FileFinish {
   readonly hash: string;
-  readonly executable: boolean;
+  readonly executable: boolean | null;
   readonly expected: string | null;
 }
 
 export interface SyncSide {
+  readonly modes: boolean;
   list(folder: string): Effect.Effect<FolderListing, RunnerFailure>;
   read(path: string, offset: number): Effect.Effect<{ data: Buffer; end: boolean }, RunnerFailure>;
   write(
@@ -65,6 +67,7 @@ interface SyncFolderOptions {
 }
 
 export class SyncFolder implements SyncSide {
+  readonly modes = process.platform !== "win32";
   readonly #root: string;
   readonly #recovery: string;
   readonly #leftOut: (path: string) => boolean;
@@ -87,6 +90,7 @@ export class SyncFolder implements SyncSide {
     let seen = 0;
     for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
       const path = current;
+      const inRepository = path.split("/").includes(".git");
       const entries = yield* this.#entries(path).pipe(Effect.orElseSucceed(() => null));
       if (entries === null) {
         skipped.push(path);
@@ -94,7 +98,10 @@ export class SyncFolder implements SyncSide {
       }
       for (const entry of entries) {
         seen += 1;
-        if (seen > SYNC_FILE_LIMIT) return yield* runnerFailed(`${folder} has more than ${SYNC_FILE_LIMIT} files.`);
+        if (seen > SYNC_FILE_LIMIT)
+          return yield* runnerRefused(
+            sourceText("error.runner.tooManyFiles", { folder, limit: String(SYNC_FILE_LIMIT) }),
+          );
         if (seen % YIELD_AFTER_ENTRIES === 0) yield* yieldToEventLoop;
         const child = `${path}/${entry.name}`;
         if (entry.name.endsWith(TEMPORARY_SUFFIX)) {
@@ -104,7 +111,7 @@ export class SyncFolder implements SyncSide {
         if (LEFT_OUT_FILES.has(entry.name) || !isRunnerPath(child)) continue;
         if (!asked && this.#leavesOut(child)) skipped.push(child);
         else if (entry.isDirectory()) {
-          if (LEFT_OUT_FOLDERS.has(entry.name)) skipped.push(child);
+          if (LEFT_OUT_FOLDERS.has(entry.name) && !inRepository) skipped.push(child);
           else pending.push(child);
         } else if (!entry.isFile()) skipped.push(child);
         else {
@@ -158,7 +165,8 @@ export class SyncFolder implements SyncSide {
     return yield* Effect.gen({ self: this }, function* () {
       const received = yield* this.#hashOf(temporary);
       if (received !== finish.hash || (yield* this.#currentHash(target)) !== finish.expected) return false;
-      yield* runnerIO(() => chmod(temporary, finish.executable ? 0o755 : 0o644));
+      const executable = finish.executable ?? (yield* this.#isExecutable(target));
+      yield* runnerIO(() => chmod(temporary, executable ? 0o755 : 0o644));
       yield* runnerIO(() => rename(temporary, target));
       return true;
     }).pipe(Effect.ensuring(runnerIO(() => rm(temporary, { force: true })).pipe(Effect.ignore)));
@@ -216,7 +224,7 @@ export class SyncFolder implements SyncSide {
   readonly #fileEntry = Effect.fn("SyncFolder.fileEntry")(function* (this: SyncFolder, path: string) {
     const target = join(this.#root, ...path.split("/"));
     const info = yield* runnerIO(() => stat(target, { bigint: true }));
-    if (info.size > BigInt(RUNNER_LIMITS.fileBytes)) return yield* runnerFailed(`${path} is too large.`);
+    if (info.size > BigInt(RUNNER_LIMITS.fileBytes)) return yield* runnerRefused(`${path} is too large.`);
     const stamp = `${info.size}:${info.mtimeNs}:${info.ctimeNs}:${info.ino}`;
     const known = this.#hashes.get(path);
     const hash = known?.stamp === stamp ? known.hash : yield* this.#hashOf(target);
@@ -233,6 +241,13 @@ export class SyncFolder implements SyncSide {
     return sha256File(path).pipe(toRunnerFailure);
   }
 
+  #isExecutable(target: string): Effect.Effect<boolean> {
+    return runnerIO(() => stat(target)).pipe(
+      Effect.map(({ mode }) => (mode & 0o100) !== 0),
+      Effect.orElseSucceed(() => false),
+    );
+  }
+
   readonly #currentHash = Effect.fn("SyncFolder.currentHash")(function* (this: SyncFolder, target: string) {
     const info = yield* runnerIO(() => lstat(target)).pipe(Effect.orElseSucceed(() => null));
     if (!info) return null;
@@ -240,15 +255,14 @@ export class SyncFolder implements SyncSide {
   });
 
   readonly #safePath = Effect.fn("SyncFolder.safePath")(function* (this: SyncFolder, path: string) {
-    if (!isRunnerPath(path)) return yield* runnerFailed("The file path is not valid.");
+    if (!isRunnerPath(path)) return yield* runnerRefused("The file path is not valid.");
     let current = this.#root;
     for (const part of path.split("/")) {
       current = join(current, part);
       const place = current;
       const info = yield* runnerIO(() => lstat(place)).pipe(Effect.orElseSucceed(() => null));
       if (!info) break;
-      if (info.isSymbolicLink())
-        return yield* new RunnerFailure({ cause: new RunnerRefused(`${path} goes through a link.`) });
+      if (info.isSymbolicLink()) return yield* runnerRefused(sourceText("error.runner.throughLink", { path }));
     }
     return join(this.#root, ...path.split("/"));
   });

@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -13,9 +14,12 @@ import { join } from "node:path";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect } from "effect";
+import { FolderSync } from "../src/backend/runners/folder-sync";
 import { runnerVariables } from "../src/backend/runners/runner-environment";
-import { RunnerRefused } from "../src/backend/runners/runner-failure";
+import { RunnerFailure, RunnerRefused } from "../src/backend/runners/runner-failure";
+import { RemoteFolder } from "../src/backend/runners/runner-link";
 import { RunnerPaths } from "../src/backend/runners/runner-paths";
+import { SyncFolder } from "../src/backend/runners/sync-folder";
 import { NO_REPOSITORIES } from "../src/backend/runners/turn-files";
 import {
   check,
@@ -192,6 +196,91 @@ check(
 await sync();
 check("the file arrives when it can be written", read(remoteWorkspace, "aa-refused.txt") === "refused");
 
+write(workspace, "tool.sh", "one");
+await sync();
+chmodSync(join(remoteWorkspace, "tool.sh"), 0o755);
+await sync();
+const isExecutable = (base: string) => (statSync(join(base, "tool.sh")).mode & 0o100) !== 0;
+check("a file that becomes executable on the runner is executable at home", isExecutable(workspace));
+write(workspace, "tool.sh", "two");
+await sync();
+check(
+  "it stays executable after a change",
+  read(remoteWorkspace, "tool.sh") === "two" && isExecutable(remoteWorkspace),
+);
+
+const windowsRoot = join(world.root, "windows-home");
+const linuxRoot = join(world.root, "linux-runner");
+write(windowsRoot, "Agents/a/tool.sh", "one");
+write(linuxRoot, "Agents/a/tool.sh", "one");
+chmodSync(join(linuxRoot, "Agents/a/tool.sh"), 0o755);
+const windowsHome = Object.assign(new SyncFolder({ root: windowsRoot, recovery: join(world.root, "kept-1") }), {
+  modes: false,
+});
+const linuxSide = new SyncFolder({ root: linuxRoot, recovery: join(world.root, "kept-2") });
+const windowsSync = new FolderSync({ home: windowsHome, recordsDirectory: join(world.root, "windows-records") });
+const syncWindows = () =>
+  run(
+    windowsSync.sync({
+      runner: { id: "linux", name: "Linux", side: linuxSide },
+      folder: "Agents/a",
+      repositories: true,
+    }),
+  );
+await syncWindows();
+write(windowsRoot, "Agents/a/tool.sh", "two");
+await syncWindows();
+check(
+  "a change on a Windows home keeps a script of the runner executable",
+  read(linuxRoot, "Agents/a/tool.sh") === "two" && isExecutable(join(linuxRoot, "Agents/a")),
+);
+
+write(workspace, "packed/.git/HEAD", "ref: main");
+write(workspace, "packed/.git/refs/heads/venv/fix", "commit");
+write(workspace, "packed/.git/objects/loose", "object");
+await sync();
+check(
+  "a branch with the name of a skipped folder is copied",
+  read(remoteWorkspace, "packed/.git/refs/heads/venv/fix") === "commit",
+);
+rmSync(join(remoteWorkspace, "packed/.git/objects/loose"));
+symlinkSync("/etc/hosts", join(remoteWorkspace, "packed/.git/objects/pack"));
+const packed = await run(service.syncAgent(ada, RUNNER_ID, ALL));
+check(
+  "a repository with a file that cannot be copied stays as it is, and this is reported",
+  read(workspace, "packed/.git/objects/loose") === "object" && packed[0]?.unfinished === 1,
+  packed,
+);
+rmSync(join(remoteWorkspace, "packed"), { recursive: true });
+rmSync(join(workspace, "packed"), { recursive: true });
+await sync();
+
+const strange = new RemoteFolder(
+  "home",
+  {
+    request: (_path: string, _body: unknown, decoder: (value: unknown) => never) =>
+      Effect.sync(() =>
+        decoder({
+          files: ["Agents/agent-bob/new.txt", "Agents/agent-ada/new.txt"].map((path) => ({
+            path,
+            size: 1,
+            hash: "a".repeat(64),
+            executable: false,
+          })),
+          skipped: [],
+          next: null,
+        }),
+      ),
+  },
+  true,
+);
+const listed = await run(strange.list("Agents/agent-ada"));
+check(
+  "home takes only the files of the folder that it asked for",
+  listed.files.map((file) => file.path).join() === "Agents/agent-ada/new.txt",
+  listed.files,
+);
+
 write(remoteWorkspace, "notes.md", "newer on the runner");
 await run(service.fetchAgentFiles(ada, RUNNER_ID, "notes.md"));
 check(
@@ -279,6 +368,35 @@ check(
   JSON.parse(await first.lines.until('"read"')).read === "photo",
 );
 await first.lines.until("turn/completed");
+
+write(homeRoot, "Shared/Transfers/generated/picture-1/one.txt", "one");
+write(homeRoot, "Shared/Transfers/generated/picture-2/two.txt", "two");
+first.child.stdin.write(turn({ read: join(homeRoot, "Shared/Transfers/generated/picture-1/one.txt") }));
+check("a generated file that a message names is on the runner", (await first.lines.until('"read"')).includes("one"));
+await first.lines.until("turn/completed");
+first.child.stdin.write(turn({ say: `See ${join(homeRoot, "Shared/Transfers/generated")}` }));
+await first.lines.until("turn/completed");
+check(
+  "other generated files stay at home",
+  read(remoteRoot, "Shared/Transfers/generated/picture-2/two.txt") === null &&
+    read(remoteRoot, "Shared/Transfers/generated/picture-1/one.txt") === "one",
+);
+
+const readOutput = host.read;
+let unexpected = 0;
+Object.assign(host, {
+  read: (request: Parameters<typeof readOutput>[0]) => {
+    unexpected += 1;
+    return unexpected <= 2
+      ? Effect.fail(new RunnerFailure({ cause: new Error("An unexpected error.") }))
+      : readOutput(request);
+  },
+});
+first.child.stdin.write(turn({ say: "after the error" }));
+await first.lines.until("after the error");
+await first.lines.until("turn/completed");
+Object.assign(host, { read: readOutput });
+check("an unexpected error of the runner does not end the turn", unexpected > 2, unexpected);
 
 link.dropNext = 4;
 first.child.stdin.write(turn({ big: 5_000_000 }));
