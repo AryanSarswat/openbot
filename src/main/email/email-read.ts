@@ -14,6 +14,7 @@ import {
   attachmentsOf,
   bodyParts,
   contentIdOf,
+  htmlAlternatives,
   inlinePartsOf,
   partHtml,
   partText,
@@ -65,14 +66,6 @@ function parsedAttachments(email: Email): EmailAttachment[] {
 interface MessageBody {
   text: string;
   html: string;
-}
-
-function readableBody({ text, html }: MessageBody): MessageBody {
-  if (!startsAsHtmlPage(text)) return { text, html };
-  const words = htmlToText(html);
-  if (words && !startsAsHtmlPage(words)) return { text: "", html };
-  const page = htmlOfPlainPage(text);
-  return page === null ? { text, html } : { text: "", html: page };
 }
 
 function bodyText({ text, html }: MessageBody): string {
@@ -145,7 +138,23 @@ function baseMessage(folderPath: string, fetched: FetchMessageObject, own: ReadO
   };
 }
 
+const readableBody = Effect.fn("EmailRead.readableBody")(function* (
+  sent: MessageBody,
+  structure: MessageStructureObject | undefined,
+  readParts: (parts: readonly TextPart[]) => Effect.Effect<FetchMessageObject | null, EmailError>,
+) {
+  if (!startsAsHtmlPage(sent.text)) return sent;
+  const [first] = bodyParts(structure).text;
+  if (first?.html) return sent;
+  const alternatives = first && sent.html.trim() ? htmlAlternatives(structure, first) : [];
+  const fetched = alternatives.length > 0 ? yield* readParts(alternatives) : null;
+  if (fetched && alternatives.some((part) => partText(fetched, part))) return { text: "", html: sent.html };
+  const page = htmlOfPlainPage(sent.text);
+  return page === null ? sent : { text: "", html: page };
+});
+
 const parseFull = Effect.fn("EmailRead.full")(function* (
+  session: ImapSession,
   folderPath: string,
   fetched: FetchMessageObject,
   raw: Buffer,
@@ -159,7 +168,11 @@ const parseFull = Effect.fn("EmailRead.full")(function* (
   const base = baseMessage(folderPath, fetched, own);
   const fromParsed = email.from && !email.from.group ? person(email.from) : base.from;
   const sent = { text: email.text ?? "", html: email.html ?? "" };
-  const content = isDraftMessage(own, folderPath, fetched) ? sent : readableBody(sent);
+  const content = isDraftMessage(own, folderPath, fetched)
+    ? sent
+    : yield* readableBody(sent, fetched.bodyStructure, (parts) =>
+        fetchParts(session, fetched.uid, [...wantedParts([], parts).values()]),
+      );
   const body = clip(bodyText(content), EMAIL_LIMITS.text);
   const outgoing = isOutgoing(own, folderPath, fromParsed.address);
   const template = outgoing ? templateOf(email) : {};
@@ -237,7 +250,9 @@ const readTextOnly = Effect.fn("EmailRead.textOnly")(function* (
     text: joinParts(parts.text.map((part) => partFetch && partText(partFetch, part))),
     html: joinParts(htmlParts.map((part) => partFetch && partHtml(partFetch, part))),
   };
-  const content = isDraftMessage(own, folderPath, fetched) ? sent : readableBody(sent);
+  const content = isDraftMessage(own, folderPath, fetched)
+    ? sent
+    : yield* readableBody(sent, fetched.bodyStructure, () => Effect.succeed(partFetch));
   const html = mailHtml(content.html);
   const body = clip(bodyText(content), EMAIL_LIMITS.text);
   const whole =
@@ -304,7 +319,7 @@ const readSources = Effect.fn("EmailRead.sources")(function* (
     for (const source of sources) {
       const fetched = meta.get(source.uid);
       if (!fetched || !source.source) continue;
-      const message = yield* parseFull(folderPath, fetched, source.source, own);
+      const message = yield* parseFull(session, folderPath, fetched, source.source, own);
       read.push({ message, messageId: messageIds(fetched.envelope?.messageId)[0] ?? null, at: messageTime(fetched) });
     }
   }
@@ -332,7 +347,7 @@ const readUnknown = Effect.fn("EmailRead.unknown")(function* (
   const rest: FetchMessageObject[] = [];
   for (const item of fetched) {
     if (item.source && wholeSource(item.source))
-      read.push(readOf(item, yield* parseFull(folderPath, item, item.source, own)));
+      read.push(readOf(item, yield* parseFull(session, folderPath, item, item.source, own)));
     else if ((item.size ?? 0) <= FULL_SOURCE_LIMIT) rest.push(item);
     else read.push(readOf(item, yield* readTextOnly(session, folderPath, item, own)));
   }

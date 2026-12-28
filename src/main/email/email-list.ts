@@ -6,7 +6,7 @@ import { htmlOfPlainPage, htmlToText, startsAsHtmlPage } from "../../backend/mai
 import { type BoundedCache, type MessageCacheScope, mailboxKey, messageKey } from "./email-cache";
 import { emailError } from "./email-errors";
 import type { ImapSession } from "./email-imap";
-import { hasAttachments, htmlAlternative, partText, type TextPart, textPart } from "./email-structure";
+import { hasAttachments, htmlAlternatives, partText, type TextPart, textPart } from "./email-structure";
 import { messageIds, parseHeaderBlock, previewText } from "./email-text";
 import type { ListedMessage } from "./email-threads";
 
@@ -216,7 +216,7 @@ const fetchPreviews = Effect.fn("EmailList.previews")(function* (
   for (const { uid, bodyStructure, flags } of messages) {
     const part = parts.get(uid);
     if (part && !part.html && !flags?.has("\\Draft") && startsAsHtmlPage(texts.get(uid) ?? ""))
-      pages.set(uid, htmlAlternative(bodyStructure, part) ?? part);
+      pages.set(uid, htmlAlternatives(bodyStructure, part)[0] ?? part);
   }
   const pageTexts = yield* fetchPartTexts(session, pages, () => HTML_PREVIEW_BYTES);
   for (const [uid, page] of pages) {

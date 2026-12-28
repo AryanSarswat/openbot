@@ -118,12 +118,9 @@ export function bodyParts(structure: MessageStructureObject | undefined): BodyPa
   };
 }
 
-export function htmlAlternative(
-  structure: MessageStructureObject | undefined,
-  { key }: TextPart,
-): TextPart | undefined {
-  if (!structure) return undefined;
-  return bodySections(structure).find(({ plain }) => plain.some((part) => part.key === key))?.html[0];
+export function htmlAlternatives(structure: MessageStructureObject | undefined, { key }: TextPart): TextPart[] {
+  if (!structure) return [];
+  return bodySections(structure).find(({ plain }) => plain.some((part) => part.key === key))?.html ?? [];
 }
 
 export function contentIdOf(value: string | undefined): string {

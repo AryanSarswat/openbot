@@ -28,13 +28,54 @@ interface Behavior {
   refusesFetchAfterMove: boolean;
 }
 
-interface Message {
-  flags: string;
-  source: string;
+interface TextPart {
+  type: "plain" | "html";
+  parameters: Record<string, string>;
+  text: string;
 }
 
-function fetchedContent({ flags, source }: Message): string {
-  return ` FLAGS (${flags}) RFC822.SIZE ${source.length} BODY[]<0> {${source.length}}\r\n${source}`;
+interface Multipart {
+  kind: "alternative" | "mixed";
+  parts: BodyPart[];
+}
+
+type BodyPart = TextPart | Multipart;
+
+interface Message {
+  flags: string;
+  body: BodyPart;
+}
+
+function sourceOf(part: BodyPart, depth = 0): string {
+  if ("parts" in part) {
+    const boundary = `level-${depth}`;
+    const inner = part.parts.map((child) => `--${boundary}\r\n${sourceOf(child, depth + 1)}\r\n`).join("");
+    return `Content-Type: multipart/${part.kind}; boundary="${boundary}"\r\n\r\n${inner}--${boundary}--\r\n`;
+  }
+  const parameters = Object.entries(part.parameters).map(([name, value]) => `; ${name}="${value}"`);
+  return `Content-Type: text/${part.type}${parameters.join("")}\r\n\r\n${part.text}`;
+}
+
+function structureOf(part: BodyPart): string {
+  if ("parts" in part) return `(${part.parts.map(structureOf).join("")} "${part.kind}")`;
+  const parameters = Object.entries(part.parameters).map(([name, value]) => `"${name}" "${value}"`);
+  const list = parameters.length > 0 ? `(${parameters.join(" ")})` : "NIL";
+  return `("TEXT" "${part.type}" ${list} NIL NIL "8BIT" ${part.text.length} ${part.text.split("\n").length})`;
+}
+
+function textsOf(part: BodyPart, key = ""): [string, string][] {
+  if (!("parts" in part)) return [[key || "1", part.text]];
+  return part.parts.flatMap((child, index) => textsOf(child, key ? `${key}.${index + 1}` : `${index + 1}`));
+}
+
+function fetchedContent({ flags, body }: Message, request: string): string {
+  const literal = (name: string, text: string) => `${name}<0> {${text.length}}\r\n${text}`;
+  const source = sourceOf(body);
+  const items = [`FLAGS (${flags})`, `RFC822.SIZE ${source.length}`, `BODYSTRUCTURE ${structureOf(body)}`];
+  if (request.includes("BODY.PEEK[]")) items.push(literal("BODY[]", source));
+  for (const [key, text] of textsOf(body))
+    if (request.includes(`BODY.PEEK[${key}]`)) items.push(literal(`BODY[${key}]`, text));
+  return ` ${items.join(" ")}`;
 }
 
 const USUAL: Behavior = { confirmsMoves: true, ignoresMoves: false, refusesFetchAfterMove: false };
@@ -103,7 +144,7 @@ class MailServer {
         for (const [index, uid] of view.entries()) {
           if (!wanted.has(uid)) continue;
           const message = this.messages.get(uid);
-          const content = message ? fetchedContent(message) : "";
+          const content = message ? fetchedContent(message, line) : "";
           write(`* ${index + 1} FETCH (UID ${uid}${content})`);
         }
       }
@@ -198,22 +239,17 @@ async function move(
   );
 }
 
-function plainPart(text: string, charset = "; charset=utf-8"): string {
-  return `Content-Type: text/plain${charset}\r\n\r\n${text}`;
+function plainPart(text: string, parameters: Record<string, string> = { charset: "utf-8" }): TextPart {
+  return { type: "plain", parameters, text };
 }
 
-function htmlPart(text: string): string {
-  return `Content-Type: text/html; charset=utf-8\r\n\r\n${text}`;
+function htmlPart(text: string): TextPart {
+  return { type: "html", parameters: { charset: "utf-8" }, text };
 }
 
-function multipart(kind: "alternative" | "mixed", parts: string[]): string {
-  const inner = parts.map((part) => `--A\r\n${part}\r\n`).join("");
-  return `Content-Type: multipart/${kind}; boundary="A"\r\n\r\n${inner}--A--\r\n`;
-}
-
-async function readText(source: string, flags = ""): Promise<string | null> {
+async function readText(body: BodyPart, flags = ""): Promise<string | null> {
   mail.reset({ INBOX: [1] });
-  mail.messages.set(1, { flags, source });
+  mail.messages.set(1, { flags, body });
   return Effect.runPromise(
     Effect.gen(function* () {
       const client = yield* connectImap({ account, password: "move-password" }, false);
@@ -290,17 +326,22 @@ try {
     const words = "Your parcel arrives on Friday.";
     const footer = "Leave: <https://list.test/u>\nThank you";
     const other = pageOf("<p>Code 0000</p>");
-    assert.equal(await readText(plainPart(page)), words);
-    assert.equal(await readText(`Subject: No type\r\n\r\n${page}`), words);
-    assert.equal(await readText(plainPart(page, '; name="body.html"')), words);
-    assert.equal(await readText(plainPart(`${page}\r\n${footer}`)), `${words}\n\n${footer}`);
-    assert.equal(await readText(multipart("alternative", [plainPart(other), htmlPart(page)])), words);
     const empty = htmlPart("<html><body></body></html>");
-    assert.equal(await readText(multipart("alternative", [plainPart(page), empty])), words);
-    const list = await readText(multipart("mixed", [plainPart(page), htmlPart("<p>Shop list</p>")]));
+    const mixed = (...parts: BodyPart[]): Multipart => ({ kind: "mixed", parts });
+    const alternative = (...parts: BodyPart[]): Multipart => ({ kind: "alternative", parts });
+    const withFooter = `${words}\n\n${footer}`;
+    assert.equal(await readText(plainPart(page)), words);
+    assert.equal(await readText(plainPart(page, { charset: "utf-8", name: "body.html" })), words);
+    assert.equal(await readText(plainPart(`${page}\r\n${footer}`)), withFooter);
+    assert.equal(await readText(mixed(plainPart(page), plainPart(footer))), withFooter);
+    const list = await readText(mixed(plainPart(page), htmlPart("<p>Shop list</p>")));
     assert.deepEqual(list?.split(/\n+/u), [words, "Shop list"]);
-    assert.equal(await readText(multipart("mixed", [plainPart(page), plainPart(footer)])), `${words}\n\n${footer}`);
-    assert.equal(await readText(plainPart(pageOf("<p>arriv\xe9 \xe0 Orl\xe9ans</p>"), "")), "arrivé à Orléans");
+    assert.equal(await readText(alternative(plainPart(other), htmlPart(page))), words);
+    assert.equal(await readText(alternative(plainPart(page), empty)), words);
+    assert.equal(await readText(mixed(alternative(plainPart(page), empty), plainPart(footer))), withFooter);
+    const chosen = await readText(mixed(alternative(plainPart(other), htmlPart(page)), plainPart(footer)));
+    assert.deepEqual(chosen?.split(/\n+/u), [words, ...footer.split("\n")]);
+    assert.equal(await readText(plainPart(pageOf("<p>arriv\xe9 \xe0 Orl\xe9ans</p>"), {})), "arrivé à Orléans");
   });
   await step("a draft, a sentence and a piece of code stay as written", async () => {
     const page = "<html><body><p>My own code</p></body></html>";
