@@ -540,7 +540,7 @@ export class ProviderAccounts {
                 this.#setSignedOut(account, message);
                 return;
               }
-              this.#setState(account.id, { state: "error", message, checkedAt: 0 });
+              this.#setState(account.id, { state: "error", message });
             }),
       ),
       Effect.as<string | null>(null),
@@ -1872,7 +1872,9 @@ export class ProviderAccounts {
       refusedLogin: patch.refusedLogin !== undefined ? patch.refusedLogin : (current?.refusedLogin ?? null),
       usesApiKey: patch.usesApiKey ?? current?.usesApiKey ?? false,
       checkFailed: patch.checkFailed ?? false,
-      checkedAt: patch.checkedAt ?? (patch.state === "signed-out" ? Date.now() : (current?.checkedAt ?? 0)),
+      checkedAt:
+        patch.checkedAt ??
+        (patch.state === "signed-out" ? Date.now() : patch.state === "error" ? 0 : (current?.checkedAt ?? 0)),
     });
     this.#host.changed();
   }

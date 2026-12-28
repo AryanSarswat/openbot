@@ -532,8 +532,13 @@ try {
   const ownLoginFile = join(codexHome, "auth.json");
   const program = `${fakeCodex}-program`;
   await writeFile(ownLoginFile, JSON.stringify({ email: OWN_LOGIN }));
-  await rename(fakeCodex, program);
-  await writeFile(fakeCodex, `#!/bin/sh\nexport CODEX_HOME='${codexHome}'\nexec '${program}' "$@"\n`, { mode: 0o755 });
+  const addLauncher = async () => {
+    await rename(fakeCodex, program);
+    await writeFile(fakeCodex, `#!/bin/sh\nexport CODEX_HOME='${codexHome}'\nexec '${program}' "$@"\n`, {
+      mode: 0o755,
+    });
+  };
+  await addLauncher();
   await checkAccountsLater();
   await waitFor("the added account to stop", () => row(expired.id)?.message === homeIgnored);
   assert.equal(row(expired.id)?.state, "error");
@@ -568,6 +573,17 @@ try {
   assert.equal(row(expired.id)?.email, EXPIRED_LOGIN);
   assert.equal(row(expired.id)?.message, null);
   pass("The added account connects again with its own login when the launcher is gone", rows());
+
+  await addLauncher();
+  await assert.rejects(runCauseEffect(agents.connectProviderAccountKey("codex", expired.id, "sk-made-up")), {
+    message: homeIgnored,
+  });
+  await waitFor("the refused key change", () => row(expired.id)?.message === homeIgnored);
+  await rename(program, fakeCodex);
+  await runCauseEffect(agents.restartProvider("codex"));
+  await waitFor("the account after a refused key change", () => row(expired.id)?.state === "connected");
+  assert.equal(row(expired.id)?.email, EXPIRED_LOGIN);
+  pass("A refused key change keeps the login, and a refresh reads the account at once", row(expired.id));
 
   const languages: Record<string, string> = {};
   for (const locale of TRANSLATED_LOCALES) {
