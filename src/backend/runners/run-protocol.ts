@@ -33,7 +33,7 @@ export function turnStart(provider: RunnerProviderId, line: string): TurnStart |
   return thread === null ? null : { thread, message: fieldOf(message?.params, "clientUserMessageId") };
 }
 
-export function turnEnd(provider: RunnerProviderId, line: string): string | null {
+function turnEnd(provider: RunnerProviderId, line: string): string | null {
   if (provider === "claude") return line.startsWith('{"type":"result"') ? CLAUDE_THREAD : null;
   if (!line.includes('"turn/completed"')) return null;
   const message = parseLine(line);

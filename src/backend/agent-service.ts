@@ -2074,7 +2074,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         judgeUnfinishedReply: (threadId, turnId, reply, notice) =>
           this.#turn.judgeUnfinishedReply(threadId, turnId, reply, notice),
         openBotAgents: (agentId, turnId) => this.#tools.reachableTeammates(agentId, turnId),
-        mcpServers: (agentId) => this.#mcp.record(this.#mcpServersFor(credentials.mcpServers(), agentId)),
+        mcpServers: (agentId) => {
+          const servers = credentials.mcpServers();
+          if (agentId === undefined && servers === this.#mcp.enabled()) return servers;
+          return this.#mcp.record(this.#mcpServersFor(servers, agentId));
+        },
         reportMcpDrops: (provider, drops) => this.#mcp.reportDrops(provider, drops),
         mcpEndpoint: (config, agentId) => this.#mcp.endpoint(config, agentId).pipe(toMcpOperationError),
         mcpReconnect: (mcpServerId) => this.#mcp.reconnects(mcpServerId),
@@ -4836,7 +4840,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   enabledMcpServers(agentId?: string | null): McpServerConfig[] {
-    return this.#mcpServersFor(this.#mcp.enabled(), agentId);
+    const enabled = this.#mcp.enabled();
+    if (agentId === undefined) return enabled;
+    return this.#mcpServersFor(enabled, agentId);
   }
 
   #mcpServersFor(configs: readonly McpServerConfig[], agentId: string | null | undefined): McpServerConfig[] {
@@ -10234,6 +10240,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.#reader.readFor(agentId, memberId).pipe(toLifecycleFailed("readConversationFor"));
   }
 
+  readConversationHeaderFor(agentId: string) {
+    return this.#reader.readHeaderFor(agentId).pipe(toLifecycleFailed("readConversationHeaderFor"));
+  }
+
   readConversationMetadataFor(agentId: string, memberId: string, options: ConversationMarkerExclusions) {
     return this.#reader
       .readMetadataFor(agentId, memberId, options)
@@ -11552,12 +11562,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     agentId: string,
     input: QueueEditRequest,
     sender?: ConversationMessageSender,
+    shownAttachments?: number,
   ): Effect.Effect<QueueSnapshot, AgentLifecycleFailed> {
     return lifecycleStep("editQueuedMessage", () =>
       this.#mailbox.finishedQueueEditAction(agentId, input.deliveryId, input.editId),
     ).pipe(
       Effect.flatMap((finished) =>
-        this.#queue.edit(agentId, input, sender).pipe(
+        this.#queue.edit(agentId, input, sender, shownAttachments).pipe(
           Effect.tap(() =>
             Effect.sync(() => {
               if (input.action === "save" && !finished) this.#markSender(input.deliveryId, sender);
@@ -11572,8 +11583,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   updateQueuedMessage(
     input: UpdateQueuedMessageInput,
     sender?: ConversationMessageSender,
+    shownAttachments?: number,
   ): Effect.Effect<void, AgentLifecycleFailed> {
-    return this.#queue.update(input, sender).pipe(
+    return this.#queue.update(input, sender, shownAttachments).pipe(
       Effect.tap(() => Effect.sync(() => this.#markSender(input.deliveryId, sender))),
       toLifecycleFailed("updateQueuedMessage"),
     );

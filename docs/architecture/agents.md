@@ -2091,7 +2091,7 @@ last change moved (not for a progress line), or a screen that
 shows them opens. The optional `agent-thread-files-v1` capability
 (`packages/contracts/src/team-protocol/agent-thread-files-v1.ts`, host route `routeAgentThreadFiles` in
 `src/main/team-api/route-agent-threads.ts`) adds `POST /v1/agent-threads/{start-with-files,send-with-files}`:
-a start or a message with up to 10 attachment drafts that the member uploaded with `POST /v1/attachments`,
+a start or a message with up to 50 attachment drafts that the member uploaded with `POST /v1/attachments`,
 and text that can be empty. The answers are the frozen `agent-tasks-v1` task and receipt. The team client
 uses these routes only for a message with files, so a message without files still works on an older host.
 A joined desktop refuses files for a server without the capability with `error.backend.threadRemoteUnsupported`,
@@ -3279,7 +3279,9 @@ others. A `query` searches all models by the words of their id or name and retur
 most. `create_agent` and `update_profile` still accept each catalog model, and an unknown model
 error names the same short list. A provider
 that can hold more than one account also lists its accounts, with the provider's own sign-in
-(`default`) first: the id, the name the user gave it (or null), and the state. It never lists the
+(`default`) first: the id, the name the user gave it (or null), and the state. The `models` of an added
+account are only the ones that the provider's own list does not have; `accountsNote` says this in the answer, and
+`modelsNotRead` marks an account whose list OpenBot has not read yet. It never lists the
 account email, credentials or account folders. The read-only `openbot.read_usage` returns the plan usage
 that the usage rail shows, from the same paced reads (`AgentService.getUsage`): for each account, the
 percent left and the reset time of each window. An account with no reading is `unavailable`, and a
@@ -3292,8 +3294,10 @@ When a person asked for the turn in their own chat with the agent, the reading a
 (`usage-reading` item, `usage-reading-events.ts`): one card for each turn, and a second read in the turn
 updates it. A routine, an agent message and a channel turn post no card. The card has no money amounts and
 no account labels: each client adds the names that it knows. When a member who is not an admin can open the
-chat, the card has only each provider's own sign-in and the accounts that this agent uses. OpenBot checks this
-when it saves the card, not again when a member gets access later.
+chat, the card has only each provider's own sign-in and the accounts that this agent uses. When this rule
+removes accounts, the saved card has `accountsLeftOut` and the card says that some accounts are not shown. It
+gives no count and no names. OpenBot checks this when it saves the card, not again when a member gets access
+later. A client that does not know the field shows the card without the note.
 `update_profile` takes the
 agent's `providerAccountId`, or `providerAccountEmail` when the user names the account by its email:
 OpenBot finds the account with that email on this computer, so the saved emails do not go to the
