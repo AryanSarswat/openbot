@@ -411,6 +411,7 @@ export class ProviderAccounts {
       this.#codeSignIns.add(account.id);
     }
     this.#setState(account.id, { state: "connecting", message: null, refusedLogin: null });
+    let googleUnreachable = false;
     const signIn = Effect.scoped(
       Effect.gen({ self: this }, function* () {
         if (code && codeSignIn) {
@@ -540,6 +541,7 @@ export class ProviderAccounts {
                 return;
               }
               this.#setState(account.id, { state: "error", message });
+              googleUnreachable = isSignInUnreachable(Cause.squash(cause));
             }),
       ),
       Effect.as<string | null>(null),
@@ -556,6 +558,7 @@ export class ProviderAccounts {
           if (code) this.#codeSignIns.delete(account.id);
         }),
       ),
+      Effect.tap(() => (googleUnreachable ? this.#startCheck(account) : Effect.void)),
     );
     const fiber = yield* signIn.pipe(Effect.forkIn(this.#host.scope(), { startImmediately: true }));
     if (fiber.pollUnsafe() === undefined) this.#signIns.set(account.id, fiber);

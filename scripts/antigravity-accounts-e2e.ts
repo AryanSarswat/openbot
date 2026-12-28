@@ -664,6 +664,8 @@ interface ShortFailure {
 interface TokenOutage {
   addedAccountOut: RefusedRow[];
   addedAccountBack: RefusedRow[];
+  afterSignInInOutage: RefusedRow[];
+  signInRecovered: RefusedRow[];
   firstAccountOut: RefusedRow[];
   firstAccountError: string | null;
   addedAgentInOutage: string | null;
@@ -709,7 +711,19 @@ async function tokenOutage(): Promise<TokenOutage> {
   const addedOut = await withRuntime(async (gemini) => {
     const addedAccountOut = await settled(gemini, 1, "error");
     await rm(withoutModels);
-    return { addedAccountOut, addedAccountBack: await settled(gemini, 1, "connected") };
+    const addedAccountBack = await settled(gemini, 1, "connected");
+    await refuse(accounts.home(added), TOKEN_OUTAGE_LOG);
+    await Effect.runPromiseExit(
+      gemini.signInProviderAccountOnHost("antigravity", added.id, () => writeFile(approve, "")),
+    );
+    const afterSignInInOutage = await settled(gemini, 1, "error");
+    await rm(withoutModels);
+    return {
+      addedAccountOut,
+      addedAccountBack,
+      afterSignInInOutage,
+      signInRecovered: await settled(gemini, 1, "connected"),
+    };
   });
   await refuse(firstHome, TOKEN_OUTAGE_LOG);
   const firstOut = await withRuntime(async (gemini) => {
@@ -1681,6 +1695,8 @@ try {
     {
       addedAccountOut: [connected, { state: "error", message: unreachable }],
       addedAccountBack: [connected, connected],
+      afterSignInInOutage: [connected, { state: "error", message: unreachable }],
+      signInRecovered: [connected, connected],
       firstAccountOut: [{ state: "error", message: unreachable }, connected],
       firstAccountError: unreachable,
       addedAgentInOutage: null,

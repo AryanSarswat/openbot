@@ -676,6 +676,7 @@ export class ProviderRuntime implements ProviderPort {
   readonly #signInRechecks = new Map<AgentProvider, { attempts: number; timer: NodeJS.Timeout | null }>();
   readonly #ownSignedOut = new Map<AgentProvider, string | null>();
   readonly #firstAccountRechecks = new Set<AgentProvider>();
+  readonly #openingClients = new Set<AgentClient>();
   readonly #refusedCredentials = new Map<AgentProvider, RefusedCredential>();
   readonly #clientCredentialSettings = new WeakMap<AgentClient, CredentialSettings>();
   readonly #firstSignInFailureRechecked = new Set<AgentProvider>();
@@ -4680,6 +4681,10 @@ export class ProviderRuntime implements ProviderPort {
     ];
     this.#clients.clear();
     this.#confined.clear();
+    yield* Effect.forEach(this.#openingClients, (client) => client.stop().pipe(Effect.ignore), {
+      concurrency: "unbounded",
+      discard: true,
+    });
     yield* Scope.close(this.#scope, Exit.void);
     return clients;
   }, Effect.uninterruptible).bind(this);
@@ -4963,6 +4968,7 @@ export class ProviderRuntime implements ProviderPort {
         (client) =>
           Effect.gen({ self: this }, function* () {
             yield* providerStep(() => {
+              this.#openingClients.add(client);
               this.#bindClient(client);
               client.start();
             });
@@ -5020,7 +5026,10 @@ export class ProviderRuntime implements ProviderPort {
             transferred = true;
             return { client, account };
           }),
-        (client) => (transferred ? Effect.void : client.stop().pipe(Effect.catch(() => Effect.void))),
+        (client) => {
+          this.#openingClients.delete(client);
+          return transferred ? Effect.void : client.stop().pipe(Effect.catch(() => Effect.void));
+        },
       );
     },
     Effect.mapError((failure) => new ProviderOperationFailed({ cause: this.#withExitDetail(failure.cause) })),
