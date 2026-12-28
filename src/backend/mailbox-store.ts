@@ -1990,12 +1990,9 @@ export class MailboxStore {
     return message?.channelRequestTurnId ?? (request && this.#sourceTurnIds().get(request.id)) ?? null;
   }
 
-  #waitTurnAnswersOthers(agentId: string, messageIds: readonly string[], requesterId: string): boolean {
-    const deliveries = messageIds.flatMap((id) =>
-      this.#deliveriesOfMessage(id).filter(({ recipientAgentId }) => recipientAgentId === agentId),
-    );
-    if (!deliveries.some(({ closedWaitRequestIds }) => closedWaitRequestIds)) return false;
-    return deliveries.some((delivery) => {
+  #turnAnswersOthers(agentId: string, messageIds: readonly string[], requesterId: string): boolean {
+    return this.#deliveriesFor(agentId).some((delivery) => {
+      if (!messageIds.includes(delivery.messageId)) return false;
       const message = this.#messageById(delivery.messageId);
       const woken = (delivery.wokenRequestIds ?? []).flatMap((id) => this.#deliveryById(id)?.turnId ?? []);
       return (
@@ -2074,7 +2071,7 @@ export class MailboxStore {
     const requests = messageIds.flatMap((id) => this.#requestsBehindAnswer(agentId, id));
     const earlier = requests.filter(({ id }) => !messageIds.includes(id));
     return this.#releasedResults(agentId, earlier, messageIds).map((result) =>
-      this.#waitTurnAnswersOthers(agentId, messageIds, result.requesterId)
+      this.#turnAnswersOthers(agentId, messageIds, result.requesterId)
         ? { ...result, answersOthers: true as const }
         : result,
     );
@@ -2160,6 +2157,7 @@ export class MailboxStore {
       const failureTold = this.#state.idempotency[failedLaterTurnKey(turnId, requestId)] !== undefined;
       if (failureTold) held.clear();
       if (status !== "completed") continue;
+      if (this.#messageIdsOfTurn(agentId, turnId).some((id) => this.isUserMessage(id))) continue;
       if (this.wroteTo(agentId, turnId, requesterId)) held.clear();
       else held.add(turnId);
     }
@@ -2341,8 +2339,9 @@ export class MailboxStore {
     return asked.some((delivery) => {
       const message = this.#messageById(delivery.messageId);
       if (!message || message.sender.kind === "user" || message.answersPerson) return message !== undefined;
-      const brief =
-        isOwnTaskReport(message) && this.#state.messages.find(({ taskId }) => taskId === message.senderTaskId);
+      const own = message.sender.kind === "agent" && message.sender.agentId === agentId;
+      const briefTaskId = isOwnTaskReport(message) ? message.senderTaskId : message.taskId;
+      const brief = own && briefTaskId && this.#state.messages.find((sent) => sent.taskId === briefTaskId);
       const briefTurnId = brief ? this.#sourceTurnIds().get(brief.id) : undefined;
       const behind = [...this.#turnsAsking(agentId, delivery), ...(briefTurnId ? [briefTurnId] : [])];
       return behind.some((id) => this.turnAnswersPerson(agentId, id, undefined, seen));

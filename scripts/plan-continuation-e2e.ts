@@ -8940,6 +8940,82 @@ try {
     return { turns: 2 };
   });
 
+  for (const work of ["thread closes the wait", "person joins the channel request"] as const)
+    await check(`a result comes back one time and private when a ${work}`, async () => {
+      const joins = work === "person joins the channel request";
+      const tag = joins ? "joins" : "closes";
+      const lead = await createAgent(`Ownworklead${tag}`);
+      const worker = await createAgent(`Ownworkworker${tag}`);
+      const member = await createAgent(`Ownworkmember${tag}`);
+      const hold = join(root, `own-work-${tag}`);
+      const release = `${hold}-channel`;
+      const routine = waitRoutine(worker.id, "Build event");
+      const channelWork: NonNullable<FakeTurn["calls"]>[number] = {
+        tool: "send_to_channel",
+        arguments: {
+          channelId: await createWorkerChannel(`Builds ${tag}`, "Build", member.id),
+          recipientAgentIds: [member.id],
+          text: plan({
+            steps: [],
+            answer: `Built. ${plan({ steps: [], answer: "Private words and build 42." })}`,
+            holdUntil: release,
+          }),
+        },
+      };
+      const threadWork: NonNullable<FakeTurn["calls"]> = [
+        { tool: "await_event", arguments: { note: "Wait for it.", routineId: routine.id } },
+        {
+          tool: "start_task",
+          arguments: {
+            title: "Close",
+            brief: plan({
+              steps: [],
+              answer: "Build 42 is good.",
+              calls: [{ tool: "close_wait", arguments: { waitId: "$WAIT" } }],
+            }),
+          },
+        },
+      ];
+      const work42 = plan({
+        steps: [],
+        answer: "It runs.",
+        calls: joins ? [channelWork, accepts("I accept it.")] : [...threadWork, accepts("I accept it.")],
+        ...(joins ? { takesSteer: true, holdUntil: hold } : {}),
+      });
+      const asked = await send(
+        lead.id,
+        `Get the ${tag} build. ${plan({ steps: [], answer: "I asked.", calls: [asksAgent(worker.id, work42)] })}`,
+      );
+      assert.equal(await settled(asked), "completed");
+      const incoming = () =>
+        current.service
+          .listQueue(lead.id)
+          .deliveries.filter(({ sender }) => sender.kind === "agent" && sender.agentId === worker.id);
+      await waitFor("the acceptance", () => incoming().length > 0);
+      if (joins) {
+        const deliveryId = await send(worker.id, `Only for me. ${plan({ steps: [], answer: "Private words." })}`);
+        const turnId = current.service
+          .listQueue(worker.id)
+          .deliveries.find(({ status }) => status === "running")?.turnId;
+        assert.ok(turnId, "The turn of the request runs.");
+        await runCauseEffect(
+          current.service.steerQueuedMessage({ agentId: worker.id, deliveryId, expectedTurnId: turnId }),
+        );
+        await writeFile(hold, "");
+        await writeFile(release, "");
+      }
+      await waitFor("the result", () => incoming().length > 1);
+      await waitFor("the end of the hold", () => !current.mailbox.awaitsTeammate(lead.id, null, null, true));
+      await waitFor("all turns to end", () => queuesEnded(lead.id, worker.id));
+      const results = incoming()
+        .slice(1)
+        .map(({ text }) => text);
+      assert.equal(results.length, 1, "The lead gets one result.");
+      if (joins) assert.match(results[0] ?? "", /^Status: partial\n(?![\s\S]*Private words)/);
+      else assert.equal(results[0], "Build 42 is good.");
+      return { results: 1 };
+    });
+
   for (const message of [
     "waits, accepted",
     "waits, not accepted",

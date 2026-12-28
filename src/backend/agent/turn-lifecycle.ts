@@ -6867,7 +6867,7 @@ export class TurnLifecycle {
               noResult,
             )),
           );
-        } else if (!continuation && terminal === "completed" && routineDelivery)
+        } else if (!continuation && terminal === "completed")
           yield* this.#relayHandedOnResults(
             agentId,
             turnId,
