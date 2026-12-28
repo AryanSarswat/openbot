@@ -61,15 +61,14 @@ import {
 } from "./workspace-sandbox";
 
 const CHART_GUIDANCE = [
-  "For a trend, ranking, share, measured flow or schedule, draw a fenced chart block. State the finding once; OpenBot includes the table.",
+  "Draw trends, rankings, shares, flows or schedules as fenced chart blocks, KPIs as stats (`value | label | note | good/bad | n1,n2,n3`), and cell trends as `spark: n1,n2,n3` in tables (prefer over html_render).",
   "```chart",
   "type: bar",
   "target: 100 | Goal",
   "week,Orders",
   "W1,82",
   "```",
-  "Use line or area for time, bar to compare (horizontal: true, stacked: true), radar for 3+ metrics: label or YYYY-MM-DD, then up to 8 values. pie or funnel label,value; scatter x,y[,group]; heatmap date,value; sankey from,to,value; gantt task,start,end[,group]; candlestick date,open,high,low,close[,volume]; gauge one row value[,max].",
-  "The openbot-charts skill covers sparklines, mixed charts, ranges, forecasts, markers and Dashboard layouts.",
+  "line/area/bar (horizontal, stacked)/radar: label or YYYY-MM-DD + <=8 values; pie/funnel label,value; scatter x,y[,group]; heatmap date,value; sankey from,to,value; gantt task,start,end[,group]; candlestick date,o,h,l,c[,v]; gauge value[,max]. Pair charts back-to-back (`sync:`), or add `views: true` (tab in col 0). Skill: openbot-charts.",
 ].join("\n");
 
 const BROWSER_APP_RULES =
