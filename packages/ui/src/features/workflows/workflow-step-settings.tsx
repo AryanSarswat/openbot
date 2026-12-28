@@ -71,7 +71,7 @@ function settingLines(
               : (modelOption(catalogs.models, value)?.name ?? value),
         );
       case "effort": {
-        if (!hasEffortSetting(modelOption(catalogs.models, text("model") ?? ""))) return [];
+        if (!hasEffortSetting(modelOption(catalogs.models, text("model") ?? "", text("provider")))) return [];
         const effort = AGENT_REASONING_EFFORTS.find((choice) => choice === value);
         return line(key, t("provider.picker.effort"), effort ? t(REASONING_LABEL[effort]) : value);
       }

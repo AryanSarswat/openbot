@@ -36,8 +36,9 @@ import { Hint, useBoard } from "./workflow-board";
 import { type WorkflowCatalogs, workflowModelProviders } from "./workflow-model";
 import { type WfProvider, wfProviderLogo } from "./workflow-node-parts";
 
-export function modelOption(models: readonly ClientAgentModelOption[], id: AgentModelId) {
-  return models.find((option) => option.id === id);
+export function modelOption(models: readonly ClientAgentModelOption[], id: AgentModelId, provider?: string) {
+  const matches = models.filter((option) => option.id === id);
+  return matches.find((option) => option.provider === provider) ?? matches[0];
 }
 
 const providerName = (catalogs: WorkflowCatalogs, provider: AgentProviderRef) =>

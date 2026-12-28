@@ -40,7 +40,7 @@ export function ConditionNode(props: { id: string }) {
     "",
     oneOf(AGENT_REASONING_EFFORTS),
   );
-  const chosen = () => modelOption(models(), model());
+  const chosen = () => modelOption(models(), model(), provider());
   const tab = createMemo(
     (): WfProvider => provider() || chosen()?.provider || defaultWorkflowModel(board.catalogs())?.provider || "codex",
   );
