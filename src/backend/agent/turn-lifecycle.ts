@@ -718,6 +718,7 @@ export interface TurnHooks {
   modelAnswered(agentId: string, threadId: string, turnId: string): void;
   stoppedMedia(threadId: string, turnId: string): readonly StoppedMediaJob[];
   userStoppedTask(taskId: string, turnId: string): boolean;
+  isStopping(): boolean;
   newChatRequested(agentId: string): boolean;
   hasOpenWait(agentId: string, deliveryIds: readonly string[]): boolean;
   nextTurnWaits(client: AgentClient, externalThreadId: string, turnId: string): boolean;
@@ -1347,6 +1348,22 @@ export class TurnLifecycle {
     if (this.#stopNotes.get(threadId) === sent) this.#stopNotes.delete(threadId);
     const movedFrom = this.#movedWorkThread(threadId);
     if (movedFrom && this.#movedWorkNotes.get(movedFrom) === sent) this.#movedWorkNotes.delete(movedFrom);
+  }
+
+  #leftForRestartRecovery(
+    agentId: string,
+    threadId: string,
+    turnId: string,
+    reported: string,
+    quietStop: boolean,
+  ): boolean {
+    return (
+      reported === "interrupted" &&
+      !quietStop &&
+      !this.#openBotStops.has(turnId) &&
+      this.#hooks.isStopping() &&
+      !this.#hooks.turnStopped(agentId, this.#taskForThread(agentId, threadId), turnId)
+    );
   }
 
   #keepStopNote(agentId: string, threadId: string, turnId: string, status: string): TurnEndReason | null {
@@ -4315,6 +4332,7 @@ export class TurnLifecycle {
         this.#releaseQuietAnswers(turnId);
         if (turn?.handledCommand === true) keepBounded(this.#handledCommandTurns, turnId, true);
         const reported = getString(turn, "status") ?? "completed";
+        if (this.#leftForRestartRecovery(agentId, threadId, turnId, reported, turn?.quietStop === true)) return;
         if (
           reported === "interrupted" &&
           turn?.quietStop === true &&

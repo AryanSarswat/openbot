@@ -1597,6 +1597,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     const input = this.#heardInput(isString(params.model) ? params.model : undefined, params.input);
     const {
       openBotApiReference: _reference,
+      openBotLocalTime: _localTime,
       openBotStopNote: _stopNote,
       userLanguageSample: _languageSample,
       ...wire

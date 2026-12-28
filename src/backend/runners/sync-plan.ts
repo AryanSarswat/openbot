@@ -203,7 +203,7 @@ export function copiesGitObject(step: SyncStep): boolean {
   return !onlyRemoves(step) && isGitObject(path) && !PACK_INDEX.test(path);
 }
 
-function repositoryRank(step: SyncStep): number {
+function repositoryRank(step: SyncStep) {
   const path = pathOf(step);
   if (copiesGitObject(step)) return 0;
   if (isGitObject(path)) return onlyRemoves(step) ? 6 : 1;

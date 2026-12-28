@@ -556,7 +556,13 @@ asks for a ticket before the page opens, so a refusal shows before the user give
 account service refuses the stored credential (`host_unauthorized`), before the page or at a later
 code exchange or refresh, the host registers once and asks for the ticket once more
 ([`google-host.ts`](../../src/main/google-host.ts)). Any other ticket failure keeps the credential,
-writes a log line and gets the "try again later" text. To add a
+writes a log line and gets the "try again later" text. When the registration fails for a cause that
+a retry does not fix, the user gets that cause: a host that its owner removed from the account
+(`host_removed`), a host of another account (`host_owner_mismatch` or the local owner check), or a
+deleted local server. For a removed host on this computer, the Marketplace dialog shows **Connect
+again**: it registers the host again as a user action (`events:connect-again`,
+`host.refreshRegistration()`, the same path as the webhook "Connect again"), then opens the Google
+page. The host is not published. To add a
 Google server, add its URL and scopes to `GOOGLE_MCP_SCOPES` and its scopes to the OAuth consent
 screen of the OpenBot Google Cloud project. `bun run test:mcp-google-broker` checks the sign-in.
 
