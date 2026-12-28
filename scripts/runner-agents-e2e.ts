@@ -456,6 +456,23 @@ async function limits(): Promise<void> {
   );
   await waitForIdle(agents, remote.id);
 
+  const limited = () => agents.getRuntimeSnapshot().usageLimits?.map(({ agentId }) => agentId) ?? [];
+  check(
+    "a limit at home does not show on the agent of a runner",
+    limited().includes(local.id) && !limited().includes(remote.id),
+    limited(),
+  );
+  const foreign = await runCauseEffect(
+    agents.chooseRunner({ agentId: local.id, taskId: own.id, target: "chat", runnerId: null }),
+  ).then(
+    () => "",
+    (error: unknown) => String(error),
+  );
+  check(
+    "a side chat of another agent cannot be read or changed",
+    foreign.includes(sourceText("error.backend.threadNotFound")) && agents.runnerThreadId(local.id, own.id) === null,
+    foreign,
+  );
   world.set("limit-runner");
   long.length = 0;
   await send(agents, remote.id, "STEP:held-later");
@@ -469,6 +486,7 @@ async function limits(): Promise<void> {
     world.starts("held-later").length === 1,
     world.starts("held-later"),
   );
+  check("a limit of a runner shows on its agent", limited().includes(remote.id), limited());
   check(
     "a limit of a runner is not in the state that the clients read",
     isAgentRuntimeSnapshot(agents.getRuntimeSnapshot()) &&

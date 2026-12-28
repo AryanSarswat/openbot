@@ -1,7 +1,6 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { createServer as createNetServer } from "node:net";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { ServerSummary } from "@openbot/contracts/ipc";
@@ -15,19 +14,11 @@ import { RunnerDoor } from "../src/main/runner-door";
 import { runnerComputers, runnerSshServers } from "../src/main/runner-services";
 import { RunnerSsh } from "../src/main/runner-ssh/runner-ssh";
 import { parseSshAddress, type SshLaunch, sshAddress } from "../src/main/runner-ssh/ssh-command";
+import { freePort } from "./free-port";
 import { check, Lines, newLink, RUNNER_ID, report, run, runnerWorld, setLink, until, wait } from "./runner-e2e-world";
 
 const SSHD = "/usr/sbin/sshd";
 const CLAIM = "claim-0123456789abcdef";
-
-function freePort(): Promise<number> {
-  return new Promise((done) => {
-    const server = createNetServer().listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => done(address && typeof address !== "string" ? address.port : 0));
-    });
-  });
-}
 
 const FORCED = `#!/bin/sh
 case "$SSH_ORIGINAL_COMMAND" in
@@ -221,6 +212,7 @@ async function newWorld(name: string) {
     link,
     state,
     ssh,
+    service,
     newRoutes,
     start,
     gate: (gateName: string) => join(world.root, `gate-${gateName}`),
@@ -336,7 +328,7 @@ async function frozen({ ssh, sshd, start, gate, openGate }: World): Promise<void
   check("a frozen SSH connection is replaced in seconds", Date.now() - at < 16_000, Date.now() - at);
 }
 
-async function doors({ ssh, link, state, door, runnerStore, host }: World): Promise<void> {
+async function doors({ ssh, link, state, door, runnerStore, host, service }: World): Promise<void> {
   await run(ssh.connect(RUNNER_ID, "vps"));
   await until(() => ssh.isUp(RUNNER_ID));
   const port = runnerStore.doorPort ?? 0;
@@ -348,7 +340,13 @@ async function doors({ ssh, link, state, door, runnerStore, host }: World): Prom
   const heard: string[] = [];
   const other = createServer((request, response) => {
     heard.push(`${request.method} ${request.headers.authorization ?? ""}`);
-    response.end("{}");
+    if (request.method !== "GET" || runnerStore.doorPort === port) return response.end("{}");
+    fetch(`http://127.0.0.1:${runnerStore.doorPort}${request.url}`)
+      .then((answer) => answer.text())
+      .then(
+        (text) => response.end(text),
+        () => response.end("{}"),
+      );
   });
   await new Promise<void>((done) => other.listen(port, "127.0.0.1", done));
   const moved = new RunnerDoor({ host, store: runnerStore, ownerId: () => "owner" });
@@ -357,7 +355,12 @@ async function doors({ ssh, link, state, door, runnerStore, host }: World): Prom
   const opened = state.doorsOpened;
   ssh.wake();
   check("home sees that another program answers", await until(() => heard.length > 0));
-  await until(() => state.doorsOpened > opened, 15_000);
+  const renewed = await until(async () => {
+    service.runnerChanged(RUNNER_ID);
+    await run(service.states());
+    return state.doorsOpened > opened;
+  }, 15_000);
+  check("home asks for a new door", renewed);
   check(
     "home sends its token to no other program",
     heard.every((line) => line === "GET "),

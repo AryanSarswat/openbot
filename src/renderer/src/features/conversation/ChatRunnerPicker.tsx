@@ -9,9 +9,11 @@ import {
 import { toast } from "@openbot/ui";
 import { RunnerPicker } from "@openbot/ui/features/conversation/RunnerPicker";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js";
 
 const REMOTE_STATE_POLL_MS = 5_000;
+const POLLS_PER_LIST = 6;
+const LIST_AGAIN_MS = 1_000;
 
 export type ChatRunnerCalls = Pick<OpenBotDesktopApi["runners"], "list" | "readChat" | "choose" | "onChanged">;
 
@@ -36,6 +38,8 @@ export function ChatRunnerPicker(props: {
 
   createEffect(chat, ({ calls, serverId, agentId, taskId }) => {
     let current = true;
+    let listTimer: number | undefined;
+    let polls = 0;
     const read = () => {
       calls.readChat({ agentId, taskId }, serverId).then(
         (next) => {
@@ -57,17 +61,24 @@ export function ChatRunnerPicker(props: {
     list();
     const stop = calls.onChanged(() => {
       read();
-      list();
+      listTimer ??= window.setTimeout(() => {
+        listTimer = undefined;
+        list();
+      }, LIST_AGAIN_MS);
     });
     const poll =
       serverId === LOCAL_SERVER_ID
         ? undefined
         : window.setInterval(() => {
-            if (!document.hidden) read();
+            if (document.hidden) return;
+            read();
+            polls += 1;
+            if (polls % POLLS_PER_LIST === 0 && !untrack(runners).some((runner) => runner.enabled)) list();
           }, REMOTE_STATE_POLL_MS);
     return () => {
       current = false;
       window.clearInterval(poll);
+      window.clearTimeout(listTimer);
       stop();
     };
   });

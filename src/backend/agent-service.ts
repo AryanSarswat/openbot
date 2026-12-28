@@ -3061,6 +3061,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         },
         waits: (agentId, accountId) => this.#waitsForAccount(agentId, accountId),
         usesRunner: (agent, limit) => this.#usesRunner(agent, limit),
+        runnerLimit: (agent) => runnerLimitOf(this.#threadAgent(agent, null)),
         paused: (agentId, deliveryIds) => this.#tellRequestersOfLimitWait(agentId, deliveryIds),
         released: (limit) =>
           this.channels.wake().pipe(
@@ -7243,7 +7244,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ) {
     for (const threadId of threadIds) {
       const lane = this.#laneOfThread(threadId);
-      const run = lane ? lane.models.runAgent(agent, lane.key) : agent;
+      const own = lane ? lane.models.runAgent(agent, lane.key, !this.#onRunner(agent, threadId)) : agent;
+      const run = this.#runners?.placed(own, threadId) ?? own;
       const session = this.#store.database.activeProviderSession(threadId, run.provider);
       if (!session) continue;
       const client = this.#conversation.openClientFor(session.externalSessionId);
@@ -9993,7 +9995,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   runnerThreadId(agentId: string, taskId: string | null): string | null {
-    return taskId === null ? (this.#store.get(agentId)?.threadId ?? null) : this.#tasks.threadId(taskId);
+    if (taskId === null) return this.#store.get(agentId)?.threadId ?? null;
+    return this.#tasks.has(agentId, taskId) ? this.#tasks.threadId(taskId) : null;
   }
 
   readonly #runnerThread = Effect.fn("AgentService.runnerThread")(function* (
@@ -10002,7 +10005,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     taskId: string | null,
   ) {
     if (taskId === null) return yield* this.#store.ensureThreadId(agentId).pipe(toLifecycleFailed("choose runner"));
-    const threadId = this.#tasks.threadId(taskId);
+    const threadId = this.runnerThreadId(agentId, taskId);
     if (threadId !== null) return threadId;
     return yield* new AgentLifecycleFailed({
       operation: "choose runner",

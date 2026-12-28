@@ -111,6 +111,7 @@ export class RunnerService {
   readonly #incompleteRepositories = new Map<string, number>();
   readonly #listeners = new Set<() => void>();
   readonly #waitingRuns = new Map<string, WaitingRun>();
+  readonly #claiming = new Set<string>();
   readonly #continued = new Map<string, ReadonlySet<string>>();
   readonly #continuedSessions = new Map<string, readonly string[]>();
   readonly #lostLinks = new Map<string, number>();
@@ -221,6 +222,7 @@ export class RunnerService {
       const sameKey = [...this.#waitingRuns.values()].filter((run) => run.runnerId === runnerId && run.key === key);
       const attachTo = sameKey.find((run) => run.messages.some((message) => this.#continued.has(message))) ?? null;
       for (const run of sameKey) if (run !== attachTo) this.#take(run);
+      if (attachTo) this.#claiming.add(attachTo.processId);
       const files = new TurnFiles({
         provider,
         root: this.#openbotRoot,
@@ -243,7 +245,9 @@ export class RunnerService {
         beforeInput: (line) => files.beforeInput(line).pipe(Effect.andThen(this.#sendTransfers(runnerId, line))),
         beforeOutput: (line) => files.beforeOutput(line),
         claimed: () => {
-          if (attachTo) this.#take(attachTo);
+          if (!attachTo) return;
+          this.#claiming.delete(attachTo.processId);
+          this.#take(attachTo);
         },
         joined: (line) => files.joined(line),
         ended: () => files.stop(),
@@ -542,18 +546,28 @@ export class RunnerService {
     if (workspace === null) return yield* runnerFailed(sourceText("error.runner.fileMissing", { path }));
     const wanted = `${workspace}/${path}`;
     const { files } = yield* this.#home.list(workspace);
-    const found = files.filter((file) => file.path === wanted || file.path.startsWith(`${wanted}/`));
+    const isWanted = (file: { readonly path: string }) => file.path === wanted || file.path.startsWith(`${wanted}/`);
+    const found = files.filter(isWanted);
     if (found.length === 0) return yield* runnerFailed(sourceText("error.runner.fileMissing", { path }));
     const copy = readerRunnerId !== null && readerRunnerId !== owner.runnerId;
-    if (copy && this.#sync.knows(readerRunnerId, workspace))
-      yield* this.syncAgent(owner, readerRunnerId, NO_REPOSITORIES);
-    else if (copy) {
+    let missing = false;
+    if (copy && this.#sync.knows(readerRunnerId, workspace)) {
+      const [synced] = yield* this.syncAgent(owner, readerRunnerId, NO_REPOSITORIES);
+      if (synced && synced.unfinished > 0) {
+        const { folder } = yield* this.#openRunner(readerRunnerId);
+        const there = new Map((yield* folder.list(workspace)).files.map((file) => [file.path, file.hash]));
+        missing = (yield* this.#home.list(workspace)).files
+          .filter(isWanted)
+          .some((file) => there.get(file.path) !== file.hash);
+      }
+    } else if (copy) {
       const { folder } = yield* this.#openRunner(readerRunnerId);
       const there = new Map((yield* folder.list(workspace)).files.map((file) => [file.path, file.hash]));
       for (const file of found)
         if (there.get(file.path) !== file.hash)
-          yield* this.#sync.send(this.#home, folder, file, there.get(file.path) ?? null);
+          missing = !(yield* this.#sync.send(this.#home, folder, file, there.get(file.path) ?? null)) || missing;
     }
+    if (missing) return yield* runnerFailed(sourceText("error.runner.fileNotCopied", { path }));
     return { path: join(owner.workspacePath, ...path.split("/")), files: found.length, copy };
   }).bind(this);
 
@@ -595,7 +609,8 @@ export class RunnerService {
     this.#open.set(runnerId, opened);
     const listed = new Set(answer.runs.map((run) => run.processId));
     for (const run of this.#waitingRuns.values())
-      if (run.runnerId === runnerId && !listed.has(run.processId)) this.#waitingRuns.delete(run.processId);
+      if (run.runnerId === runnerId && !listed.has(run.processId) && !this.#claiming.has(run.processId))
+        this.#waitingRuns.delete(run.processId);
     for (const run of answer.runs)
       if (!this.#waitingRuns.has(run.processId) && !this.#ownRuns.has(run.processId))
         this.#waitingRuns.set(run.processId, { ...run, runnerId });

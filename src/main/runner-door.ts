@@ -26,8 +26,8 @@ function newToken(): string {
   return randomBytes(32).toString("hex");
 }
 
-export function runnerDoorProof(key: string, nonce: string): string {
-  return createHmac("sha256", key).update(nonce).digest("hex");
+export function runnerDoorProof(key: string, port: number, nonce: string): string {
+  return createHmac("sha256", key).update(`${port}\n${nonce}`).digest("hex");
 }
 
 interface RunnerDoorOptions {
@@ -140,7 +140,8 @@ export class RunnerDoor implements RunnerDoors {
         const keys = [this.#keyOf(homeId), this.#trials.get(homeId ?? "")?.key].filter(isString);
         const nonce = url.searchParams.get("nonce") ?? "";
         if (keys.length === 0 || !NONCE.test(nonce)) throw new HttpError(401, sourceText("error.runner.ownerOnly"));
-        json(200, { proofs: keys.map((key) => runnerDoorProof(key, nonce)) });
+        const port = await this.#listen();
+        json(200, { proofs: keys.map((key) => runnerDoorProof(key, port, nonce)) });
         return;
       }
       const header = request.headers[RUNNER_HOME_HEADER];

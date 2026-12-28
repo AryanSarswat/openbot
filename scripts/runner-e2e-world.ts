@@ -156,11 +156,12 @@ export interface Link {
   online: boolean;
   dropNext: number;
   before: ((path: string, body: unknown) => Promise<void>) | null;
+  after: ((path: string) => Promise<void>) | null;
   readonly changed: Set<() => void>;
 }
 
 export function newLink(): Link {
-  return { up: true, online: true, dropNext: 0, before: null, changed: new Set() };
+  return { up: true, online: true, dropNext: 0, before: null, after: null, changed: new Set() };
 }
 
 export function setLink(link: Link, up: boolean): void {
@@ -246,6 +247,7 @@ export async function runnerWorld(
               signal: lost.signal,
             });
             const answer = await response.json();
+            await link.after?.(path);
             if (response.status === 404) throw new RunnerProcessGone("gone");
             if (response.status === 400) throw new RunnerRefused(JSON.stringify(answer));
             if (response.status < 500 && !response.ok) throw new RunnerClosed(JSON.stringify(answer));

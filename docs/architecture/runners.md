@@ -104,7 +104,7 @@ with the hashes of the last copy (`runner-sync/`):
 - One side changed: that side wins. Both changed: the home file keeps its name, and the other becomes
   `name (from <runner>).ext`.
 - A delete at home first copies the file to `runner-recovery/<day>`, for 30 days. When one side has no
-  files at all, OpenBot deletes nothing.
+  files at all, OpenBot deletes nothing and starts a new record, so a copy that stops in the middle also deletes nothing.
 - A `.git` folder moves as one unit and in one direction. The direction is saved before the first file, so a copy that
   stopped in the middle continues the same way. It moves only when no chat of the agent works on that runner (in
   `Shared`: no chat of any agent), and not while it has a lock file. When both sides

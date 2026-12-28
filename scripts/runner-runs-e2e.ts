@@ -553,6 +553,36 @@ async function claimStops({ open, gate, openGate, prompts, currentHost }: World)
   check("the next start continues it", prompts("agent-claim-stop") === 1);
 }
 
+async function claimAnswerLost({ open, gate, openGate, prompts }: World): Promise<void> {
+  const before = await open();
+  const steps = [{ say: "alive" }, { gate: gate("claim-lost") }, { say: "end" }];
+  const old = await before.start("codex", "agent-claim-lost", "thread-claim-lost");
+  send(old, codexTurn("thread-claim-lost", "m-claim-lost", steps));
+  await old.lines.until("alive");
+  before.crash();
+  const home = await open();
+  await outlook(home, "thread-claim-lost", "m-claim-lost");
+  home.service.continueRun(["m-claim-lost"]);
+  let claimed = false;
+  home.link.after = async (path) => {
+    if (!path.endsWith("/process/claim")) return;
+    claimed = true;
+    await new Promise(() => undefined);
+  };
+  const stopped = await home.start("codex", "agent-claim-lost", "thread-claim-lost");
+  await until(() => claimed);
+  const closed = ended(stopped);
+  stopped.child.kill("SIGKILL");
+  await closed;
+  home.link.after = null;
+  home.service.runnerChanged(RUNNER_ID);
+  const next = await home.start("codex", "agent-claim-lost", "thread-claim-lost");
+  send(next, codexTurn("thread-claim-lost", "m-claim-lost", steps));
+  openGate("claim-lost");
+  await next.lines.until("turn/completed");
+  check("a run whose claim answer was lost is found again", prompts("agent-claim-lost") === 1);
+}
+
 async function claudeSteers({ open, gate, openGate, homeRoot, runnerRoot, currentHost }: World): Promise<void> {
   const home = await open();
   const session = randomUUID();
@@ -721,6 +751,7 @@ async function claudeChats({ open, gate, openGate, homeRoot, runnerRoot }: World
 const scenarios = {
   lateStartAnswer,
   claimStops,
+  claimAnswerLost,
   claudeSteers,
   refusedTurn,
   cancelledCall,

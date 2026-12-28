@@ -558,6 +558,45 @@ check(
   arrivedFile,
 );
 
+rmSync(join(remoteWorkspace, "repo"), { recursive: true });
+write(workspace, "repo/.git/objects/home-commit", "commit");
+write(workspace, "repo/.git/HEAD", "ref: home");
+await sync();
+check(
+  "a repository that the runner deleted keeps the new commits of home",
+  read(workspace, "repo/.git/HEAD") === "ref: home" && read(workspace, "repo/.git/objects/home-commit") === "commit",
+);
+
+rmSync(remoteWorkspace, { recursive: true });
+let refilled = 0;
+link.before = async (path) => {
+  if (!path.endsWith("/files/write")) return;
+  refilled += 1;
+  if (refilled > 6) throw new Error("The link is lost.");
+};
+await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
+link.before = null;
+await sync();
+check(
+  "a stopped refill of a wiped runner folder deletes nothing at home",
+  many.every((path) => read(workspace, path) !== null && read(remoteWorkspace, path) !== null),
+  many.filter((path) => read(workspace, path) === null),
+);
+
+write(workspace, "asked.txt", "asked");
+link.before = async (path, body) => {
+  if (path.endsWith("/files/write") && JSON.stringify(body).includes("asked.txt"))
+    throw new RunnerRefused("The file name is not valid.");
+};
+const notCopied = await run(Effect.result(service.fetchAgentFiles(ada, RUNNER_ID, "asked.txt")));
+const others = await run(Effect.result(service.fetchAgentFiles(ada, RUNNER_ID, "notes.md")));
+link.before = null;
+check(
+  "a requested file that did not arrive gives an error, and another file does not",
+  notCopied._tag === "Failure" && others._tag === "Success",
+  [notCopied._tag, others._tag],
+);
+
 role = "admin";
 const refused = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, NO_REPOSITORIES)));
 check("only the owner can use a runner", refused._tag === "Failure");

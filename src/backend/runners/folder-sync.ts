@@ -137,13 +137,15 @@ export class FolderSync {
     const { runner, folder } = request;
     const record = this.#recordPath(runner.id, folder);
     const loaded = yield* readVersionedJsonFile(record, RECORD_FORMAT);
-    const base = loaded.value?.files ?? new Map<string, string>();
-    const unfinished = new Map(loaded.value?.unfinished);
+    const saved = loaded.value;
     const [home, remote] = yield* Effect.all([this.#home.list(folder), runner.side.list(folder)], {
       concurrency: "unbounded",
     });
-    const forgets = unfinished.size > 0 && (home.files.length === 0 || remote.files.length === 0);
-    if (forgets) unfinished.clear();
+    const oneSideEmpty = home.files.length === 0 || remote.files.length === 0;
+    const base: ReadonlyMap<string, string> = oneSideEmpty ? new Map() : (saved?.files ?? new Map());
+    const unfinished = new Map(oneSideEmpty ? [] : saved?.unfinished);
+    const forgets = oneSideEmpty && saved !== null && saved.files.size + saved.unfinished.size > 0;
+    if (forgets) yield* this.#save(loaded.writePath, base, unfinished);
     const modes = this.#home.modes && runner.side.modes;
     const plan = planSync({ home, runner: remote, base, unfinished, repositories: request.repositories, modes });
     const next = new Map(base);

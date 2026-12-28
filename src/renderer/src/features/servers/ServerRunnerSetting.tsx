@@ -131,7 +131,9 @@ function RunnerSshItem(props: {
   function connect(): void {
     const { calls, serverId } = props;
     void props.run("runner-ssh", async () => {
-      props.onRoute(await calls.connectSsh({ serverId, address: address().trim() }));
+      const route = await calls.connectSsh({ serverId, address: address().trim() });
+      if (serverId !== props.serverId) return;
+      props.onRoute(route);
       setAddress("");
     });
   }
@@ -140,7 +142,7 @@ function RunnerSshItem(props: {
     const { calls, serverId } = props;
     void props.run("runner-ssh", async () => {
       await calls.disconnectSsh(serverId);
-      props.onRoute(null);
+      if (serverId === props.serverId) props.onRoute(null);
     });
   }
 

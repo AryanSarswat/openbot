@@ -169,8 +169,8 @@ export function planSync(input: SyncPlanInput): SyncPlan {
 
   function repositoryDirection(paths: readonly string[], different: readonly string[]): RepositoryDirection {
     const runnerChanged = changed(runner, different);
-    const bothSides = paths.some((path) => home.has(path)) && paths.some((path) => runner.has(path));
-    if (runnerChanged && changed(home, different) && bothSides) return "keep-home";
+    const atHome = paths.some((path) => home.has(path));
+    if (runnerChanged && changed(home, different) && atHome) return "keep-home";
     return runnerChanged ? "to-home" : "to-runner";
   }
 

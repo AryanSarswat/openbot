@@ -943,7 +943,7 @@ export class BootRecovery {
           continue;
         const current = session.externalSessionId === active?.externalSessionId;
         const client = current
-          ? this.#providers.historyClientForAgent(agent)
+          ? this.#providers.historyClientForAgent(this.#hooks.threadAgent(agent, publicThreadId))
           : this.#providers.clientFor(session.provider);
         if (!client || this.#unreadableHistory.has(historyKeyOf(session))) continue;
         if (!current && session.provider === "codex") {

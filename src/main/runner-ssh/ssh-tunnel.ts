@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { connect, createServer } from "node:net";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import type { RunnerDoorAnswer } from "@openbot/contracts/team-protocol/runner-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
 import { Deferred, Effect, Fiber, Schema } from "effect";
@@ -75,7 +76,7 @@ function accepts(port: number): Promise<boolean> {
   });
 }
 
-async function sayHello(port: number, homeId: string, token: string): Promise<Hello> {
+async function sayHello(port: number, homeId: string, door: RunnerDoorAnswer): Promise<Hello> {
   const nonce = randomBytes(16).toString("hex");
   try {
     const response = await fetch(`http://127.0.0.1:${port}${RUNNER_HELLO_PATH}?home=${homeId}&nonce=${nonce}`, {
@@ -84,7 +85,7 @@ async function sayHello(port: number, homeId: string, token: string): Promise<He
     });
     const answer = await response.json().catch(() => null);
     const proofs = isDynamicRecord(answer) && Array.isArray(answer.proofs) ? answer.proofs.filter(isString) : [];
-    const expected = Buffer.from(runnerDoorProof(runnerDoorKey(token), nonce));
+    const expected = Buffer.from(runnerDoorProof(runnerDoorKey(door.token), door.port, nonce));
     const known = proofs.map((proof) => Buffer.from(proof));
     return known.some((proof) => proof.length === expected.length && timingSafeEqual(proof, expected))
       ? "ready"
@@ -221,7 +222,7 @@ export class SshTunnel {
       });
     });
     const serve = Effect.gen({ self: this }, function* () {
-      const hello = Effect.promise(() => sayHello(port, homeId, door.token));
+      const hello = Effect.promise(() => sayHello(port, homeId, door));
       const forwardBy = Date.now() + FORWARD_LIMIT_MS;
       while (!(yield* Effect.promise(() => accepts(port))) && Date.now() < forwardBy)
         yield* Effect.sleep(READY_POLL_MS);

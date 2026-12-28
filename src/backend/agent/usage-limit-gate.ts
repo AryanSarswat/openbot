@@ -59,6 +59,7 @@ const RETURN_READ_TIMEOUT_MS = 10_000;
 
 export interface UsageLimitHooks {
   usesRunner?(agent: AgentSummary, limit: UsageLimitKey): boolean;
+  runnerLimit?(agent: AgentSummary): UsageLimitKey | undefined;
   emit(event: AgentEvent): void;
   emitRuntimeSnapshot(): void;
   scheduleDrain(agentId: string): void;
@@ -104,6 +105,10 @@ export function runAccountOf(agent: {
 }): RunAccount {
   if (agent.runnerId) return { provider: agent.provider, accountId: `${RUNNER_ACCOUNT}${agent.runnerId}` };
   return { provider: agent.provider, accountId: accountOf(agent) };
+}
+
+function homeLimitOf(agent: AgentSummary): UsageLimitKey {
+  return { provider: agent.provider, accountId: accountOf(agent), model: agent.model };
 }
 
 export function runnerLimitOf(agent: AgentSummary | null | undefined): UsageLimitKey | undefined {
@@ -226,7 +231,7 @@ export class UsageLimitGate {
 
   #ownLimit(agentId: string): UsageLimitKey | undefined {
     const agent = this.#agent(agentId);
-    return agent && { provider: agent.provider, accountId: accountOf(agent), model: agent.model };
+    return agent && homeLimitOf(agent);
   }
 
   chosen(agentId: string, limit: UsageLimitKey): void {
@@ -737,7 +742,8 @@ export class UsageLimitGate {
 
   limitedAgents(): NonNullable<AgentRuntimeSnapshot["usageLimits"]> {
     return this.#store.list().flatMap((agent) => {
-      const limit = this.#limits.get(limitKey(agent.provider, accountOf(agent), agent.model));
+      const { provider, accountId, model } = this.#hooks.runnerLimit?.(agent) ?? homeLimitOf(agent);
+      const limit = this.#limits.get(limitKey(provider, accountId, model));
       return limit ? [{ agentId: agent.id, resetsAt: limit.resetsAt }] : [];
     });
   }
@@ -1007,8 +1013,10 @@ export class UsageLimitGate {
   announceHeld(agentId: string): void {
     const agent = this.#agent(agentId);
     if (!agent) return;
-    const limit = this.#limits.get(limitKey(agent.provider, accountOf(agent), agent.model));
-    if (limit?.unannounced) this.#announce(agentId, limit);
+    const limit = [this.#hooks.runnerLimit?.(agent), homeLimitOf(agent)]
+      .map((own) => own && this.#limits.get(limitKey(own.provider, own.accountId, own.model)))
+      .find((held) => held?.unannounced);
+    if (limit) this.#announce(agentId, limit);
   }
 
   #agent(agentId: string) {
