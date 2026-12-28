@@ -34,6 +34,19 @@ prebuilt AAR of an Expo module and ignores a patch to its Kotlin source, so
 A patch to the native code of another Expo module needs the same entry. iOS also links precompiled
 Expo modules by default, so a patch to Expo Swift code needs `expo.autolinking.ios.buildFromSource`.
 
+React Native 0.88.2 is patched in `patches/react-native@0.88.2.patch` so
+`ReactCommon/react/utils/SimpleThreadSafeCache.h` measures text without its lock. On iOS 27 a removed
+search field leaves an observer that makes a text measurement on the JavaScript thread wait for the
+main thread. With the lock held, the main thread then waited for the JavaScript thread, and the app
+stopped until the user closed it
+([react/react-native#59613](https://github.com/react/react-native/issues/59613)). The prebuilt React
+Native ignores the patch, so `ios.buildReactNativeFromSource` of `expo-build-properties` in `app.json`
+builds React Native and the precompiled Expo modules from source, and an iOS build takes longer. The
+log of `pod install` must say `[ReactNativeCore] Building from source: true`. Remove the patch and the
+setting when React Native has a release with
+[#60891](https://github.com/react/react-native/pull/60891) or
+[#59614](https://github.com/react/react-native/pull/59614).
+
 @react-native-masked-view/masked-view 0.3.2 is patched in
 `patches/@react-native-masked-view%2Fmasked-view@0.3.2.patch` to change only its TypeScript types. They
 extend `NativeMethods`, which React Native 0.87 removed from its types, so `MaskedView` was not a
@@ -59,9 +72,11 @@ handler once, without a fixed delay.
 Focus is read from the route's live `isFocused()` state; nested navigators do not always emit
 an initial `focus` event, so a first tap must not depend on receiving one.
 
-Keyboard Controller 1.22.7 is the version that Expo SDK 58 pins for Expo Go. Custom development clients and
-standalone apps must be rebuilt after adding this native dependency; a JavaScript reload alone
-cannot add it to an existing binary. All channels use the fingerprint runtime policy, so these
+Expo SDK 58 pins Keyboard Controller 1.22.7 for Expo Go. The app uses 1.22.8, because 1.22.7 can connect
+an iPhone text field to another field, so that the field takes one letter and then stops. Do not go
+back to 1.22.7. `expo.install.exclude` keeps `expo install --fix` from doing that. Custom development
+clients and standalone apps must be rebuilt after adding this native dependency; a JavaScript reload
+alone cannot add it to an existing binary. All channels use the fingerprint runtime policy, so these
 updates cannot target older app-version `1.0.0` binaries without Keyboard Controller. Build and
 distribute a binary with the new fingerprint before publishing compatible OTA updates. See
 [over-the-air updates](#over-the-air-updates).
@@ -448,6 +463,14 @@ start, and iOS suspends the app soon after the intent returns.
   listens. GPT live voice is not used here: its session starts on the web view connection, which
   iOS pauses in the background. The call's server moves to the native transport, as for each call
   in the background.
+- When the phone has no reply voice that is ready, a voice shortcut and the waveform button of the
+  widget open the app. The app starts GPT live voice when it is on and available, and else opens
+  Settings > Voice. When JavaScript runs, it decides (the answer `no-voice`). When it does not run,
+  the intent reads `voiceReady` in `shortcuts.json` before it starts the Live Activity and the
+  microphone. The app writes `voiceReady` when it knows the voice settings
+  (`src/features/shortcuts/use-background-voice-ready.ts`). Without the value, the intent starts the
+  call in the background. When iOS cannot open the app, the shortcut gives an error that names
+  Settings > Voice.
 - When iOS starts the app for an intent, it gives the app a window scene, so React Native starts.
   But the main thread waits until that first `perform` returns, so React Native cannot start
   before. After `perform`, an `AudioRecordingIntent` gives the app 3 seconds to start a Live
@@ -1321,6 +1344,11 @@ other files stay for the next store version. See
    The workflow also reads the repository variable `CLOUDFLARE_ACCOUNT_ID`.
 4. The release workflows make the `mobile-build/` tags. No tag rule may stop GitHub Actions from
    making them.
+5. `release-mobile.yml` makes the branch `mobile-release-source/<run ID>` on the release commit before
+   the builds. The workflow token cannot make a tag or a release on a commit with a version of a
+   workflow file that no branch has (403, `Resource not accessible by integration`), and `main` can
+   lose that version at any time. Delete the branch only when the run needs no rerun and its Android
+   APK is public or its version is skipped.
 
 The signing key pair comes from `expo-updates codesigning:generate`. The certificate
 `certs/certificate.pem` is public and in each binary; it is valid until November 2046. The private

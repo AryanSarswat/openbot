@@ -15,6 +15,7 @@ import { AGENT_ACCESS_CAPABILITY } from "./agent-access-v1";
 import { AGENT_ACTIVE_QUEUES_CAPABILITY } from "./agent-active-queues-v1";
 import { AGENT_ADMIN_CAPABILITY } from "./agent-admin-v1";
 import { AGENT_ARCHIVED_THREADS_CAPABILITY } from "./agent-archived-threads-v1";
+import { AGENT_AUTO_CONTINUE_CAPABILITY } from "./agent-auto-continue-v1";
 import { AGENT_BACKGROUND_WORK_CAPABILITY, AGENT_BACKGROUND_WORK_STOP_CAPABILITY } from "./agent-background-work-v1";
 import { AGENT_BACKUP_HOLD_CAPABILITY } from "./agent-backup-hold-v1";
 import {
@@ -1369,6 +1370,7 @@ const TEAM_CAPABILITY_REGISTRY = [
   [PROVIDER_ACCOUNT_SPEEDS_CAPABILITY, V10],
   [CHANNEL_STOPPED_WORK_CAPABILITY, V10],
   [ROUTINES_ONCE_TIMEZONE_CAPABILITY, V10],
+  [AGENT_AUTO_CONTINUE_CAPABILITY, V10],
   [AGENT_BACKUP_HOLD_CAPABILITY, V10],
   [GEMINI_LIVE_VOICE_EARLY_ANSWERS_CAPABILITY, V10],
 ] as const satisfies readonly (readonly [string, TeamCapabilityPlacement])[];
@@ -1382,9 +1384,13 @@ const TEAM_CAPABILITY_PLACEMENTS: ReadonlyMap<string, TeamCapabilityPlacement> =
 
 export type TeamCurrentCapability = (typeof TEAM_CURRENT_CAPABILITIES)[number];
 
-export const TEAM_CLIENT_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([SYNC_ONLY_RELOAD_CAPABILITY]);
+export const TEAM_CLIENT_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
+  SYNC_ONLY_RELOAD_CAPABILITY,
+  GEMINI_LIVE_VOICE_EARLY_ANSWERS_CAPABILITY,
+]);
 export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
   OUTLOOK_MCP_CAPABILITY,
+  AGENT_AUTO_CONTINUE_CAPABILITY,
   RUNNER_CAPABILITY,
 ]);
 const TEAM_NAMES_ONLY_THE_HOST_READS: ReadonlySet<string> = new Set<string>([STOPPED_NOTICE_TURN_CAPABILITY]);
@@ -1392,7 +1398,7 @@ export const TEAM_HOST_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CUR
   (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability) && !TEAM_NAMES_ONLY_THE_HOST_READS.has(capability),
 );
 const TEAM_CLIENT_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CURRENT_CAPABILITIES.filter(
-  (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability) && !TEAM_HOST_ONLY_CAPABILITIES.has(capability),
+  (capability) => !TEAM_HOST_ONLY_CAPABILITIES.has(capability) && capability !== SYNC_ONLY_RELOAD_CAPABILITY,
 );
 
 const TEAM_CURRENT_CAPABILITY_SET = new Set<string>(TEAM_CURRENT_CAPABILITIES);

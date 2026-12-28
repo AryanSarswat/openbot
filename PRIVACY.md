@@ -1055,13 +1055,13 @@ maintenance run can keep them until a later successful run. The task logs only a
 counts. It does not log account IDs, email addresses, IP addresses, tokens, or ticket values.
 
 Once a day, OpenBot makes an encrypted copy of the account service databases (accounts, memberships,
-servers, billing and credit records) and keeps it on an OpenBot server at
-[Hetzner](https://www.hetzner.com) in Germany, outside Cloudflare, to restore the service after a loss
-of data. The copy is encrypted before it leaves the computer that makes it, and that server does not
-have the key. The copy has no sign-in sessions, sign-in codes, chats or files. Each copy is deleted
-after 14 days at most. Data that you delete, and the data of a deleted account, stays in the older
-copies until then. If OpenBot must restore a copy, it deletes again the accounts that were deleted
-after that copy was made.
+servers, billing and credit records) and keeps it in two places outside Cloudflare, to restore the
+service after a loss of data: on an OpenBot server at [Hetzner](https://www.hetzner.com) in Germany,
+and at [Backblaze B2](https://www.backblaze.com) in the EU (the Netherlands). The copy is encrypted
+before it leaves the computer that makes it, and neither place has the key. The copy has no sign-in
+sessions, sign-in codes, chats or files. Each copy is deleted after 14 days at most. Data that you
+delete, and the data of a deleted account, stays in the older copies until then. If OpenBot must
+restore a copy, it deletes again the accounts that were deleted after that copy was made.
 
 Replacing or deleting an account avatar or host logo removes the previous R2 object on a best-effort
 basis. Account/device sessions and logical remote sessions deliberately have no time-based expiration.
@@ -1277,6 +1277,9 @@ sent to the agent as a message. The phone then reads the agent's reply aloud wit
   or an analytics event. Remove key in **Settings → Voice** deletes it.
 
 The chosen voice settings are kept on the phone. OpenBot does not store the reply audio.
+On iOS, the voice settings, these API keys and the voice server are in the keychain with access after
+the first unlock since the phone started, so a conversation in CarPlay can start while the phone is
+locked.
 
 **Only my voice** (in **Settings → Voice**) is off until you set it up. When you press Download, the
 phone downloads the pinned CAM++ speaker model (3D-Speaker, through
@@ -1868,7 +1871,11 @@ no review reads are deleted after 30 days. Turning the setting off deletes all r
   start. When an agent has a key folder from 0.69 or earlier, or from a save without a Vault, each key
   for that agent only is also readable in that folder, `agent-api-keys/<agentId>/<NAME>`: a link to the
   Vault file, or, where Windows does not allow links, a copy of the key that is readable only by the user
-  and follows the same rules. API keys are redacted from logs, exports and diagnostics. A password that the
+  and follows the same rules. API keys are redacted from logs, exports and diagnostics. The password of a
+  login is redacted there only after OpenBot fills it, or types it in a page and saves it, and until
+  OpenBot stops. The checks before you publish an agent or a game look for the password of every saved
+  login. A saved value of fewer than 4 characters is not redacted. A saved
+  value of 4 to 7 digits is redacted only next to a word such as "PIN" or "password". A password that the
   user types into the secure sign-in card goes to the Vault only while Save to Vault is checked. On a
   joined server, the box starts checked, any member can save, and the password goes to that server's
   Vault, not to the Vault of the computer where it was typed. All agents of that server can then sign
@@ -2167,7 +2174,8 @@ Network traffic can also occur when:
   `code`, `token` or `X-Amz-Signature`;
 - a chat shows content from another web site. "Load remote content in chats" is on by default, and
   a server on a version before 0.81.0, which does not have the setting, counts as on. The
-  server owner or an admin can turn it off for everyone on the server. When the setting is on, the
+  server owner or an admin can turn it off for everyone on the server. While a device has no connection
+  to the server, it uses the last setting that it received since the app started. When the setting is on, the
   device that shows the chat loads these pictures, the site icon of each link (`/favicon.ico` on
   the link's site), diagram pictures, and the content that pages load, from the addresses in the
   message, as a browser does. While the setting is off, the app makes no such request until a user

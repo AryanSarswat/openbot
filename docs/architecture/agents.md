@@ -2373,6 +2373,13 @@ the main chat (#40604). This rule is only for the finish check: `AgentWaits.#req
 where a wake goes. The check gets the note and the request of each open wait, so work that no wait covers
 continues.
 
+The user can turn all of this off for one agent: "Continue unfinished work" in the agent settings, Advanced
+(`autoContinue`, on by default, #13789). `#continuesAlone` in `turn-lifecycle.ts` reads it when a turn ends. When it
+is off, a completed turn starts no finish check, plan step, named next step, routine run turn or second turn after an
+acknowledgement, and the chat shows no line about open steps. Recovery stays on: a turn that a lost connection, a
+provider exit or a failed compaction ended still continues once. A joined server reads and changes the value with
+`agent-auto-continue-v1`.
+
 A run of an agent routine in its background thread also continues, but only on proof (#15210). When the run ends
 with an answer and its own plan has open steps, OpenBot asks the finish check. Only a "continue" verdict with a gap
 starts one more turn (`considerRoutineRun`), at most 3 times (`ROUTINE_RUN_LIMIT`). Each other verdict, no verdict, or
@@ -2652,6 +2659,13 @@ because a short network loss can look like a missing sign-in. The switch is a pr
 agent goes back when the provider is available again. The phone notice for a sign-in wait
 (`ProviderSignInWaits`) goes out only when no ready backup takes the message. Channel work and external chats do not start
 this move. A wait for a provider restart starts no move: the restart ends by itself.
+
+When Google refuses Gemini because of the network location of the computer (`isGeminiLocationRefusal`), the
+turn has the cause `provider_unavailable` (#43351). The next backup takes over, also after started work, and the
+note gives the location as the reason. The hold is for that agent and model, for 10 minutes, so each Gemini
+backup in the order is tried one time. With no ready backup, the refusal is not handled as temporary: a channel
+lead keeps the provider's text and not `error.backend.channelLeadBusy`, the note to a teammate that asked
+does not tell it to send the request again, and the failure kind of a scheduled routine is `other`.
 
 A task report of the agent's own task (`senderTaskId`, sent by the agent to itself) can also end with
 no text and no step (#19076). The task tab and the report row in the main chat already show the
