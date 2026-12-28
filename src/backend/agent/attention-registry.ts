@@ -159,8 +159,8 @@ import {
   denialNote,
   detachedPromptResult,
   dynamicPromptResult,
-  editedPreviewQuestions,
   expiredPromptResult,
+  fullCardQuestions,
   healthAnswered,
   healthPromptResult,
   lateAnswerText,
@@ -1745,7 +1745,7 @@ export class AttentionRegistry {
             ? vaultLateAnswerText(pending.uiBlock.spec.title ?? "", savedItem ? savedItem.item.name : null)
             : pending.uiBlock
               ? [
-                  lateAnswerText(editedPreviewQuestions(pending.questions, pending.uiBlock.spec, preview), answers),
+                  lateAnswerText(fullCardQuestions(pending.questions, pending.uiBlock.spec, preview), answers),
                   done ? pending.uiBlock.confirmed?.lateNote?.() : "",
                 ]
                   .filter(Boolean)
@@ -4658,7 +4658,7 @@ export class AttentionRegistry {
         turnId,
         author: "assistant",
         source: "assistant",
-        text: questionPromptText(questions, null),
+        text: questionPromptText(fullCardQuestions(questions, uiBlock?.spec), null),
         createdAt: new Date().toISOString(),
         status: "completed",
         itemType: "question_prompt",
@@ -4719,7 +4719,10 @@ export class AttentionRegistry {
       message.uiBlock.spec = edited.spec;
       message.questionPrompt.questions = editedQuestions;
     }
-    message.text = questionPromptText(message.questionPrompt.questions, resolution);
+    message.text = questionPromptText(
+      fullCardQuestions(message.questionPrompt.questions, message.uiBlock?.spec),
+      resolution,
+    );
     if (message.uiBlock && pending.uiBlock?.archiveThreads)
       message.uiBlock.archiveThreads = pending.uiBlock.archiveThreads;
     if (uiBlockState && message.uiBlock) updateUiBlockState(message.uiBlock, uiBlockState, vaultSaved);
