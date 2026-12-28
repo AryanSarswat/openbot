@@ -71,6 +71,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "清除繪圖和回覆",
   "agent.screenAsk.live.queue": "將請求加入佇列",
   "agent.screenAsk.live.approve": "確認",
+  "agent.screenAsk.live.welcome":
+    "Glide 會聽到你的聲音、看到你的螢幕，並可以點選和輸入。你的請求和螢幕截圖會發送給你的 AI 供應商。",
   "agent.screenAsk.live.approveByVoice": "請說「好」或「不要」",
   "agent.screenAsk.live.displayConfirm": "允許 {server} 上的 {agent} 檢視並控制螢幕「{display}」嗎？",
   "agent.screenAsk.live.displayDetail":

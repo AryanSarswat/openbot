@@ -592,12 +592,13 @@
 .screen-assistant-consent {
   display: flex;
   flex-direction: column;
-  gap: var(--openbot-space-3);
-  padding: var(--openbot-space-3) var(--openbot-space-4);
+  gap: var(--openbot-space-2);
+  padding: var(--openbot-space-2) var(--openbot-space-4);
   border-top: 1px solid var(--openbot-border-strong);
 }
 
-.screen-assistant-consent strong {
+.screen-assistant-consent > :is(p, strong) {
+  margin: 0;
   overflow: auto;
   user-select: text;
   line-height: var(--openbot-leading-sm);

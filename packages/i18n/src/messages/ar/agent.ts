@@ -73,6 +73,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "مسح الرسوم والرد",
   "agent.screenAsk.live.queue": "إضافة الطلب إلى قائمة الانتظار",
   "agent.screenAsk.live.approve": "تأكيد",
+  "agent.screenAsk.live.welcome":
+    "يسمعك Glide ويرى شاشتك ويمكنه النقر والكتابة. تُرسل طلباتك وصور الشاشة إلى مزوّد الذكاء الاصطناعي لديك.",
   "agent.screenAsk.live.approveByVoice": "قل «نعم» أو «لا»",
   "agent.screenAsk.live.displayConfirm": "هل تسمح لـ {agent} على {server} برؤية الشاشة «{display}» والتحكم فيها؟",
   "agent.screenAsk.live.displayDetail":

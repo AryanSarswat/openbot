@@ -77,6 +77,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "Çizimleri ve yanıtı temizle",
   "agent.screenAsk.live.queue": "İsteği sıraya ekle",
   "agent.screenAsk.live.approve": "Onayla",
+  "agent.screenAsk.live.welcome":
+    "Glide sizi duyar, ekranınızı görür, tıklayabilir ve yazabilir. İstekleriniz ve ekran görüntüleri yapay zekâ sağlayıcınıza gider.",
   "agent.screenAsk.live.approveByVoice": "“Evet” veya “Hayır” deyin",
   "agent.screenAsk.live.displayConfirm": "{server} üzerindeki {agent}, “{display}” ekranını görsün ve denetlesin mi?",
   "agent.screenAsk.live.displayDetail":

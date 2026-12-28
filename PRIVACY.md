@@ -3098,6 +3098,8 @@ The host of the chat stores the attachment. The agent’s provider can receive i
 the picture comes from your computer and the selected area goes to that server.
 
 When you open **Glide** directly, the microphone and screen control are on by default.
+The first time, Glide tells you what it hears, sees and sends. The microphone and screen control
+start only after you select **Start Glide**.
 In **Settings > Glide**, select the input mode and choose whether to share the screen.
 These settings and the push-to-talk key stay on this computer. The push-to-talk key works
 while Glide has focus. Glide records while you hold the key or the microphone button.

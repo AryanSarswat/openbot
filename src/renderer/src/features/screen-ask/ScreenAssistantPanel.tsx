@@ -28,7 +28,7 @@ import {
 import { currentDevicePlatform } from "../../send-shortcut-preference";
 import { createVoiceConversation } from "../conversation/stores/voice-conversation-store";
 import { useVoiceTalkKey } from "../conversation/voice-talk-key";
-import { changeGlidePreferences, glidePreferences } from "./glide-preference";
+import { changeGlidePreferences, glidePreferences, markGlideWelcomeSeen, needsGlideWelcome } from "./glide-preference";
 import { ScreenAssistantDrip } from "./ScreenAssistantDrip";
 import { screenAskPort } from "./screen-ask-port";
 import {
@@ -54,6 +54,7 @@ export function ScreenAssistantPanel(props: {
   const port = screenAskPort();
   const consentFades = createScrollFades();
   const [view, setView] = createSignal<ScreenAssistantView | null>(null);
+  const [welcome, setWelcome] = createSignal(needsGlideWelcome());
   const [state, setState] = createStore({
     sharing: false,
     confirming: false,
@@ -115,7 +116,8 @@ export function ScreenAssistantPanel(props: {
       (message && errorMessage(new Error(message), t("error.computerUse.assistantFailed")))
     );
   };
-  const expanded = () => Boolean(confirmation() || error());
+  const welcoming = () => props.shown && welcome();
+  const expanded = () => Boolean(confirmation() || error() || welcoming());
   const context = () =>
     [t("agent.screenAsk.live.title"), props.workspace.serverName, view()?.model].filter(Boolean).join(" · ");
   const listening = () => !voice.muted() && (voice.phase() === "listening" || voice.talking());
@@ -136,7 +138,7 @@ export function ScreenAssistantPanel(props: {
   const active = createMemo(() => busy() || state.dispatching > 0);
   const settledWork = createSettledWork(active);
   const folded = createMemo(() => settledWork() && !inputVisible() && !expanded() && !state.confirming);
-  const opening = () => !state.started && props.workspace.glide.input === "open";
+  const opening = () => !welcome() && !state.started && props.workspace.glide.input === "open";
   const starting = createMemo(
     () => !push() && (opening() || (live() && (state.confirming || voice.phase() === "starting"))),
   );
@@ -167,6 +169,7 @@ export function ScreenAssistantPanel(props: {
   const talkPressed = () => (push() ? pressed(!voice.muted()) : undefined);
   const pressed = (value: boolean): "true" | "false" => (value ? "true" : "false");
   const status = () => {
+    if (welcome()) return t("agent.screenAsk.live.title");
     if (state.confirming) return t("common.connecting");
     if (confirmation()) return view()?.title || t("chat.marker.status.needsAttention");
     if (busy() || state.dispatching) return view()?.title || t("conversation.tasks.section.working");
@@ -300,7 +303,7 @@ export function ScreenAssistantPanel(props: {
     if (changeMode(next)) changeGlidePreferences({ input: next });
   }
   function changeMode(next: VoiceTalkMode) {
-    if (ended || state.typing || state.confirming || next === mode()) return false;
+    if (ended || welcome() || state.typing || state.confirming || next === mode()) return false;
     cancelTalking();
     setMode(next);
     voice.setTalkMode(next);
@@ -312,7 +315,16 @@ export function ScreenAssistantPanel(props: {
     return true;
   }
   function canTalk() {
-    return !ended && props.shown && !props.closing && push() && !state.typing && !state.confirming && !state.stopping;
+    return (
+      !ended &&
+      props.shown &&
+      !props.closing &&
+      !welcome() &&
+      push() &&
+      !state.typing &&
+      !state.confirming &&
+      !state.stopping
+    );
   }
   function startTalking(source: TalkSource) {
     if (!canTalk() || voice.talking()) return;
@@ -372,7 +384,11 @@ export function ScreenAssistantPanel(props: {
   createEffect(
     () => glidePreferences().input,
     (next, previous) => {
-      if (previous !== undefined && (next === "open" || next === "push")) untrack(() => changeMode(next));
+      if (previous === undefined) return;
+      untrack(() => {
+        if (welcome()) close();
+        else if (next === "open" || next === "push") changeMode(next);
+      });
     },
   );
   createEffect(
@@ -395,7 +411,7 @@ export function ScreenAssistantPanel(props: {
     });
   }
   createEffect(
-    () => props.shown && props.workspace.glide,
+    () => props.shown && !welcome() && props.workspace.glide,
     (glide) => {
       if (!glide || ended) return;
       setState((next) => {
@@ -413,6 +429,10 @@ export function ScreenAssistantPanel(props: {
       });
     },
   );
+  function acceptWelcome() {
+    markGlideWelcomeSeen();
+    setWelcome(false);
+  }
   function panelSize(): ScreenAskPanelSize {
     if (inputVisible()) return expanded() ? "typing-expanded" : "typing";
     return !expanded();
@@ -508,7 +528,7 @@ export function ScreenAssistantPanel(props: {
             data-transcribing={transcribing() || starting() ? "" : undefined}
             data-attending={attending() && confirmation() ? "" : undefined}
             data-thinking={thinking() ? "" : undefined}
-            disabled={state.confirming}
+            disabled={state.confirming || welcome()}
             onClick={() => {
               if (state.typing) talkInstead();
               else if (!push()) microphoneToggle();
@@ -579,9 +599,11 @@ export function ScreenAssistantPanel(props: {
                 tools = element;
               }}
             >
-              <div class="screen-assistant-voice-modes" inert={state.typing}>
-                <TalkModePicker talkMode={mode()} onTalkModeChange={chooseMode} />
-              </div>
+              <Show when={!welcome()}>
+                <div class="screen-assistant-voice-modes" inert={state.typing}>
+                  <TalkModePicker talkMode={mode()} onTalkModeChange={chooseMode} />
+                </div>
+              </Show>
               <Show when={view()?.reply || view()?.marks.length}>
                 <Button
                   size="icon-sm"
@@ -639,6 +661,18 @@ export function ScreenAssistantPanel(props: {
               </div>
             </section>
           )}
+        </Show>
+        <Show when={welcoming()}>
+          <section class="screen-assistant-consent">
+            <p ref={consentFades.bind} class={consentFades.classes()} onScroll={consentFades.measure}>
+              {t("agent.screenAsk.live.welcome")}
+            </p>
+            <div>
+              <Button size="sm" onClick={acceptWelcome}>
+                {t("agent.screenAsk.live.start")}
+              </Button>
+            </div>
+          </section>
         </Show>
         <Show when={!confirmation() && error()}>
           {(message) => (

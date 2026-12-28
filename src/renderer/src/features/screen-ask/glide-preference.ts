@@ -3,6 +3,7 @@ import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { createSignal } from "solid-js";
 
 const STORAGE_KEY = "openbot:glide-preferences";
+const WELCOME_KEY = "openbot:glide-welcome";
 const GLIDE_KEYS = [
   "input",
   "screen",
@@ -61,5 +62,19 @@ export function changeGlidePreferences(patch: Partial<GlidePreferences>): void {
   setPreferences({ ...DEFAULT_GLIDE_PREFERENCES, ...choices });
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(choices));
+  } catch {}
+}
+
+export function needsGlideWelcome(): boolean {
+  try {
+    return window.localStorage.getItem(WELCOME_KEY) !== "seen";
+  } catch {
+    return true;
+  }
+}
+
+export function markGlideWelcomeSeen(): void {
+  try {
+    window.localStorage.setItem(WELCOME_KEY, "seen");
   } catch {}
 }

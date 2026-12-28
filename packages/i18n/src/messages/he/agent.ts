@@ -75,6 +75,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "ניקוי הציורים והתשובה",
   "agent.screenAsk.live.queue": "הוספת בקשה לתור",
   "agent.screenAsk.live.approve": "אישור",
+  "agent.screenAsk.live.welcome":
+    "Glide שומע אותך, רואה את המסך ויכול ללחוץ ולהקליד. הבקשות ותמונות המסך נשלחות לספק ה־AI שלך.",
   "agent.screenAsk.live.approveByVoice": "אפשר לומר „כן” או „לא”",
   "agent.screenAsk.live.displayConfirm": "לאפשר ל־{agent} בשרת {server} לראות את המסך „{display}” ולשלוט בו?",
   "agent.screenAsk.live.displayDetail":

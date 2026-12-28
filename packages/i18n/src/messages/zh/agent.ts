@@ -70,6 +70,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "清除绘图和回复",
   "agent.screenAsk.live.queue": "将请求加入队列",
   "agent.screenAsk.live.approve": "确认",
+  "agent.screenAsk.live.welcome":
+    "Glide 会听到你的声音、看到你的屏幕，并可以点击和输入。你的请求和屏幕截图会发送给你的 AI 提供商。",
   "agent.screenAsk.live.approveByVoice": "请说“好”或“不要”",
   "agent.screenAsk.live.displayConfirm": "允许 {server} 上的 {agent} 查看并控制屏幕“{display}”吗？",
   "agent.screenAsk.live.displayDetail":

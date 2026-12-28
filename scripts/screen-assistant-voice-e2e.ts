@@ -34,6 +34,7 @@ interface GlideVoice {
   respond: (queued: number | null) => void;
   reopen: (input?: GlideInput, screen?: boolean) => void;
   sharing: () => boolean;
+  forget: () => void;
   dismiss: () => void;
   work: (title: string) => void;
   ask: (text: string) => void;
@@ -67,8 +68,10 @@ try {
   const frame = await openTestFrame(page, { ...surface, width: 336, height: 81 });
   await frame.evaluate(
     async ({ voiceSettings, speechSettings, preferences }) => {
+      let welcomed = true;
       const readStorage = Storage.prototype.getItem;
       Storage.prototype.getItem = function (key) {
+        if (key === "openbot:glide-welcome") return welcomed ? "seen" : null;
         if (key === "openbot:glide-talk-key") return JSON.stringify({ code: "KeyG" });
         if (key === "openbot:glide-preferences")
           return JSON.stringify({
@@ -82,7 +85,8 @@ try {
       let saved: string | undefined;
       const writeStorage = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
-        if (key === "openbot:glide-preferences") saved = value;
+        if (key === "openbot:glide-welcome") welcomed = value === "seen";
+        else if (key === "openbot:glide-preferences") saved = value;
         else writeStorage.call(this, key, value);
       };
       const api = window.parent.openbot;
@@ -207,6 +211,9 @@ try {
             reply: null,
           }),
         sharing: () => sharing,
+        forget: () => {
+          welcomed = false;
+        },
         reopen: (input, screen = false) => {
           sharing = false;
           window.frameElement?.setAttribute("height", "81");
@@ -937,6 +944,42 @@ try {
   await ready();
   await close();
   checks.push("A failed check turns off the microphone. The next session listens again.");
+  const start = frame.getByRole("button", { name: "Start Glide", exact: true });
+  const idle = async () => {
+    assert.equal(await frame.evaluate(() => window.glideVoice.tracks()), 0);
+    assert.equal(await frame.evaluate(() => window.glideVoice.sharing()), false);
+  };
+  await frame.evaluate(() => {
+    window.glideVoice.forget();
+    window.glideVoice.reopen("open", true);
+  });
+  await start.waitFor({ timeout: 3000 });
+  await frame.waitForFunction(() => {
+    const text = document.querySelector(".screen-assistant-consent > p");
+    return text && text.clientHeight > 0 && text.scrollHeight <= text.clientHeight;
+  });
+  assert.equal(await frame.getByRole("status").innerText(), "Glide");
+  await start.hover();
+  await picture("welcome.png");
+  await frame.evaluate(() => window.glideVoice.hold(true));
+  await frame.evaluate(() => window.glideVoice.hold(false));
+  await idle();
+  await start.press("Escape");
+  await toolbar.waitFor({ state: "detached", timeout: 2000 });
+  await frame.evaluate(() => window.glideVoice.reopen("open", true));
+  await start.waitFor({ timeout: 3000 });
+  await idle();
+  await start.click();
+  await ready();
+  assert.equal(await frame.evaluate(() => window.glideVoice.sharing()), true);
+  await start.waitFor({ state: "detached" });
+  await close();
+  await frame.evaluate(() => window.glideVoice.reopen("open"));
+  await ready();
+  assert.equal(await start.count(), 0);
+  await close();
+  checks.push("The first start turns on no microphone and no screen access before the user selects Start Glide.");
+  checks.push("Escape keeps the first-start screen for the next time. Start Glide removes it.");
   assert.equal(await frame.evaluate(() => window.glideVoice.blocked()), 0);
   assert.deepEqual(failures, []);
   passed = true;

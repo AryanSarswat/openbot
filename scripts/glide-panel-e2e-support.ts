@@ -128,7 +128,10 @@ export async function openTestGlide(page: Page, provider?: string) {
   const model = settings.model;
   if (provider && !models.some((option) => option.id === model && option.provider === provider))
     throw new Error("Select the requested provider's model in Settings > Glide.");
-  await page.evaluate((serverId) => window.openbot.screenAsk.openMode({ serverId }), serverId);
+  await page.evaluate((serverId) => {
+    window.localStorage.setItem("openbot:glide-welcome", "seen");
+    return window.openbot.screenAsk.openMode({ serverId });
+  }, serverId);
   return { model, models };
 }
 

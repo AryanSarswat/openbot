@@ -82,6 +82,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "Hapus gambar dan balasan",
   "agent.screenAsk.live.queue": "Masukkan permintaan ke antrean",
   "agent.screenAsk.live.approve": "Konfirmasi",
+  "agent.screenAsk.live.welcome":
+    "Glide mendengar Anda, melihat layar Anda, serta dapat mengeklik dan mengetik. Permintaan dan gambar layar dikirim ke penyedia AI Anda.",
   "agent.screenAsk.live.approveByVoice": "Ucapkan “Ya” atau “Tidak”",
   "agent.screenAsk.live.displayConfirm": "Izinkan {agent} di {server} melihat dan mengendalikan “{display}”?",
   "agent.screenAsk.live.displayDetail":

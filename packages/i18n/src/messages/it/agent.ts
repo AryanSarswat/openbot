@@ -79,6 +79,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "Cancella i disegni e la risposta",
   "agent.screenAsk.live.queue": "Aggiungi alla coda",
   "agent.screenAsk.live.approve": "Conferma",
+  "agent.screenAsk.live.welcome":
+    "Glide ti sente, vede lo schermo e può fare clic e scrivere. Le richieste e le immagini dello schermo vengono inviate al tuo fornitore di IA.",
   "agent.screenAsk.live.approveByVoice": "Di’ «Sì» o «No»",
   "agent.screenAsk.live.displayConfirm":
     "Consentire a {agent} su {server} di vedere e controllare lo schermo «{display}»?",

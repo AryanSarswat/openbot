@@ -71,6 +71,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "ลบภาพวาดและคำตอบ",
   "agent.screenAsk.live.queue": "เพิ่มคำขอลงในคิว",
   "agent.screenAsk.live.approve": "ยืนยัน",
+  "agent.screenAsk.live.welcome":
+    "Glide จะได้ยินเสียงคุณ เห็นหน้าจอ และคลิกหรือพิมพ์ได้ คำขอและภาพหน้าจอจะถูกส่งไปยังผู้ให้บริการ AI ของคุณ",
   "agent.screenAsk.live.approveByVoice": "พูดว่า “ใช่” หรือ “ไม่”",
   "agent.screenAsk.live.displayConfirm": "อนุญาตให้ {agent} บน {server} ดูและควบคุมหน้าจอ “{display}” หรือไม่",
   "agent.screenAsk.live.displayDetail":

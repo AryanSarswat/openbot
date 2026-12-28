@@ -75,6 +75,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "描画と回答を消去",
   "agent.screenAsk.live.queue": "リクエストをキューに追加",
   "agent.screenAsk.live.approve": "確認",
+  "agent.screenAsk.live.welcome":
+    "Glide は声を聞き、画面を見て、クリックや入力ができます。依頼と画面の画像は、お使いの AI プロバイダーに送られます。",
   "agent.screenAsk.live.approveByVoice": "「はい」か「いいえ」と話してください",
   "agent.screenAsk.live.displayConfirm": "{server} の {agent} に画面「{display}」の表示と操作を許可しますか？",
   "agent.screenAsk.live.displayDetail":

@@ -75,6 +75,8 @@ export const messages = defineMessages("agent", {
   "agent.screenAsk.live.clear": "Clear drawings and reply",
   "agent.screenAsk.live.queue": "Queue request",
   "agent.screenAsk.live.approve": "Confirm",
+  "agent.screenAsk.live.welcome":
+    "Glide hears you, sees your screen, and can click and type. Your requests and screen pictures go to your AI provider.",
   "agent.screenAsk.live.approveByVoice": "Say “Yes” or “No”",
   "agent.screenAsk.live.displayConfirm": "Let {agent} on {server} see and control “{display}”?",
   "agent.screenAsk.live.displayDetail":

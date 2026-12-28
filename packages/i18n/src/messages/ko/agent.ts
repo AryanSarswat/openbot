@@ -76,6 +76,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "그림과 답변 지우기",
   "agent.screenAsk.live.queue": "요청을 대기열에 추가",
   "agent.screenAsk.live.approve": "확인",
+  "agent.screenAsk.live.welcome":
+    "Glide는 음성을 듣고, 화면을 보고, 클릭하고 입력할 수 있습니다. 요청과 화면 이미지는 사용 중인 AI 제공업체로 전송됩니다.",
   "agent.screenAsk.live.approveByVoice": "“네” 또는 “아니요”라고 말하세요",
   "agent.screenAsk.live.displayConfirm": "{server}의 {agent}에게 ‘{display}’ 화면을 보고 제어하도록 허용할까요?",
   "agent.screenAsk.live.displayDetail":

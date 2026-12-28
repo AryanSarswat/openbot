@@ -79,6 +79,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "Tekeningen en antwoord wissen",
   "agent.screenAsk.live.queue": "In de wachtrij zetten",
   "agent.screenAsk.live.approve": "Bevestigen",
+  "agent.screenAsk.live.welcome":
+    "Glide hoort je, ziet je scherm en kan klikken en typen. Je verzoeken en schermafbeeldingen gaan naar je AI-provider.",
   "agent.screenAsk.live.approveByVoice": "Zeg ‘Ja’ of ‘Nee’",
   "agent.screenAsk.live.displayConfirm": "Mag {agent} op {server} het scherm ‘{display}’ zien en bedienen?",
   "agent.screenAsk.live.displayDetail":

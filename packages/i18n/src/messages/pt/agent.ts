@@ -76,6 +76,8 @@ export const messages = {
   "agent.screenAsk.live.clear": "Limpar desenhos e resposta",
   "agent.screenAsk.live.queue": "Adicionar à fila",
   "agent.screenAsk.live.approve": "Confirmar",
+  "agent.screenAsk.live.welcome":
+    "O Glide ouve você, vê sua tela e pode clicar e digitar. Seus pedidos e as imagens da tela vão para o seu provedor de IA.",
   "agent.screenAsk.live.approveByVoice": "Diga “Sim” ou “Não”",
   "agent.screenAsk.live.displayConfirm": "Permitir que {agent} em {server} veja e controle a tela “{display}”?",
   "agent.screenAsk.live.displayDetail":
