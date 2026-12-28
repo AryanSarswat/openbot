@@ -18,6 +18,7 @@ const workAfterSteer = process.env.FAKE_WORK_AFTER_STEER === "1";
 const steersPerTurn = Number(process.env.FAKE_STEERS_PER_TURN ?? "1");
 const heldReply = process.env.FAKE_HELD_REPLY === "1";
 const steerAt = process.env.FAKE_STEER_AT;
+const retriesAnswer = process.env.FAKE_RETRY_ANSWER === "1";
 const open = new Map<string, AcpRequest>();
 const steered = new Map<string, number>();
 let count = 0;
@@ -31,6 +32,13 @@ function answerSteer(peer: AcpPeer, sessionId: string, steer: string): void {
   steered.set(sessionId, index);
   if (index === 1 && !steerAt) sayInMessage(peer, sessionId, "msg-ready", heldReply ? "</think>Ready." : "dy.");
   setTimeout(() => {
+    if (retriesAnswer) {
+      sayInMessage(peer, sessionId, "msg-cut", "answer: swi");
+      peer.update(sessionId, {
+        sessionUpdate: "session_info_update",
+        _meta: { "opencode/retry": { attempt: 2, error: { message: "Provider overloaded" } } },
+      });
+    }
     sayInMessage(peer, sessionId, `msg-answer-${index}`, `answer: ${steer}`);
     if (index < steersPerTurn) return;
     const prompt = open.get(sessionId);

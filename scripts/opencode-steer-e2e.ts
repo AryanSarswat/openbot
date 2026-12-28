@@ -167,7 +167,7 @@ async function steerDuringReply(
   fromUser = true,
 ) {
   const started = new Map<string, number>();
-  const completed: { id: string; text: string; phase: string | null }[] = [];
+  const completed: { id: string; text: string; phase: string | null; endedAt: number }[] = [];
   const methods = new Set<string>();
   let events = 0;
   let listener: ((notification: AppServerNotification) => void) | undefined;
@@ -193,7 +193,7 @@ async function steerDuringReply(
       if (id && getString(item, "type") === "agentMessage") {
         if (notification.method === "item/started" && !started.has(id)) started.set(id, events);
         if (notification.method === "item/completed")
-          completed.push({ id, text: getString(item, "text") ?? "", phase: getString(item, "phase") });
+          completed.push({ id, text: getString(item, "text") ?? "", phase: getString(item, "phase"), endedAt: events });
       }
       for (const check of waiting) check();
       if (notification.method === "turn/completed") {
@@ -229,9 +229,9 @@ async function steerDuringReply(
     await steer(client, thread, turnId, [{ type: "text", text: message, text_elements: [] }], fromUser);
   }
   const status = await done;
-  const replies = completed.map((reply) => {
+  const replies = completed.map(({ endedAt, ...reply }) => {
     const at = started.get(reply.id) ?? Number.POSITIVE_INFINITY;
-    return { ...reply, steersBefore: steerTimes.filter((time) => time < at).length, startedAt: at };
+    return { ...reply, steersBefore: steerTimes.filter((time) => time < at).length, startedAt: Math.min(at, endedAt) };
   });
   return { status, replies, turnId, steerTimes };
 }
@@ -253,7 +253,7 @@ function shownInChat({ turnId, replies, steerTimes }: SteeredTurn, acpNotes = fa
         steered: true,
       }),
     ),
-    ...replies.map(
+    ...[...new Map(replies.map((reply) => [reply.id, reply])).values()].map(
       (reply): ConversationMessage => ({
         id: reply.id,
         turnId,
@@ -357,11 +357,12 @@ try {
   report.workAfterSteer = workAfterSteer;
 
   const reply = "answer: switch the branch";
-  const chatOf = async (name: string, steerAt: string | null, fromUser: boolean) => {
+  const chatOf = async (name: string, steerAt: string | null, fromUser: boolean, retriesAnswer = false) => {
     const opened = await open(`chat-${name}`, {
       FAKE_REPLY_IDS: "1",
       FAKE_WORK_AFTER_STEER: "1",
       ...(steerAt ? { FAKE_STEER_AT: steerAt } : {}),
+      ...(retriesAnswer ? { FAKE_RETRY_ANSWER: "1" } : {}),
     });
     const chatThread = await startThread(opened.client, { cwd: root });
     const turn = await steerDuringReply(
@@ -374,9 +375,10 @@ try {
     );
     return shownInChat(turn);
   };
-  const [tool, thinking, teammate] = await Promise.all([
+  const [tool, thinking, retried, teammate] = await Promise.all([
     chatOf("tool", "tool", true),
     chatOf("thinking", "thinking", true),
+    chatOf("retried", "tool", true, true),
     chatOf("teammate", null, false),
   ]);
   const chatAfterSteer = {
@@ -384,6 +386,7 @@ try {
     writingWithNotes: shownInChat(workAfterSteer, true),
     tool,
     thinking,
+    retried,
     teammate,
   };
   report.chatAfterSteer = chatAfterSteer;
@@ -391,6 +394,7 @@ try {
   const onlyReply = { phone: withReply, phoneOutsideSteps: [reply], desktop: withReply };
   assert.deepEqual(chatAfterSteer.writing, onlyReply, "The chat shows the reply to the steer once.");
   assert.deepEqual(tool, onlyReply, "The first note after the running tool is the reply.");
+  assert.deepEqual(retried, onlyReply, "A reply that the model writes again shows once, without its cut attempt.");
   assert.deepEqual(thinking, onlyReply, "The note of the step that was open at the steer is not the reply.");
   const withNotes = ["ask", "Ready.", "steer 0", reply, "done"];
   assert.deepEqual(chatAfterSteer.writingWithNotes, {

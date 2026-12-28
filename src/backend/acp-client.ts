@@ -573,6 +573,7 @@ interface AcpTurn {
   readonly stepTools: Set<string>;
   stepOpenedAt: number | null;
   nextNoteAnswersSteer: boolean;
+  openNoteAnswersSteer: boolean;
   nextStepAnswersSteer: boolean;
   replyStreaming: boolean;
   steerCut: "none" | "pending" | "closed";
@@ -4293,6 +4294,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       stepTools: new Set(),
       stepOpenedAt: Date.now(),
       nextNoteAnswersSteer: false,
+      openNoteAnswersSteer: false,
       nextStepAnswersSteer: false,
       replyStreaming: false,
       steerCut: "none",
@@ -6457,7 +6459,11 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       }
       if (messageId && (text || !turn.textMessageId)) turn.textMessageId = messageId;
       if (text && !turn.text) {
-        if (turn.nextNoteAnswersSteer) turn.itemId = acpSteerReplyItemId(turn.id, turn.messages.length);
+        if (turn.nextNoteAnswersSteer) {
+          turn.itemId = acpSteerReplyItemId(turn.id, turn.messages.length);
+          turn.nextNoteAnswersSteer = false;
+          turn.openNoteAnswersSteer = true;
+        }
         if (turn.nextStepAnswersSteer) turn.steeredReplyId ??= messageId;
       }
       trackSdkFailure(
@@ -6762,11 +6768,20 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     if (!turn.attemptText) return;
     turn.attemptText = false;
     this.#completeThought(thread, turn);
+    if (turn.openNoteAnswersSteer) this.#moveCutSteerReplyToSteps(thread, turn);
     const cutItemId = turn.itemId;
     this.#completeMessage(thread, turn, "commentary");
     if (turn.messages.some((item) => item.id === cutItemId)) turn.retriedAttemptItemId = cutItemId;
     else this.#showRetryNote(thread, turn);
     turn.repeatedTexts.delete("commentary");
+  }
+
+  #moveCutSteerReplyToSteps(thread: AcpThread, turn: AcpTurn): void {
+    const item = { id: turn.itemId, type: "agentMessage", phase: "commentary", text: "" } satisfies ThreadItem;
+    this.emit("notification", { method: "item/completed", params: { threadId: thread.id, turnId: turn.id, item } });
+    turn.itemId = `${turn.id}:assistant:${turn.messages.length}`;
+    turn.openNoteAnswersSteer = false;
+    turn.nextNoteAnswersSteer = true;
   }
 
   #completeWaitText(thread: AcpThread, turn: AcpTurn): void {
@@ -6914,8 +6929,11 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   }
 
   #endMessage(turn: AcpTurn): void {
-    if (turn.text.trim() && turn.itemId === acpSteerReplyItemId(turn.id, turn.messages.length - 1))
-      turn.nextNoteAnswersSteer = false;
+    if (turn.openNoteAnswersSteer) {
+      const ended = turn.messages.at(-1);
+      if (ended?.id !== turn.itemId || !ended.text?.trim()) turn.nextNoteAnswersSteer = true;
+      turn.openNoteAnswersSteer = false;
+    }
     this.#clearMessage(turn);
     turn.answerPaused = false;
     turn.itemId = `${turn.id}:assistant:${turn.messages.length}`;

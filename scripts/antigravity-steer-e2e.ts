@@ -382,10 +382,28 @@ try {
       .filter((item) => item.text === "The release needs one more day.")
       .map((item) => isProgressBubbleItemId(item.id ?? undefined, "antigravity"));
   }
+  const { items: twoReplies, stop: stopTwoReplies } = collectCompletedItems(client, thread);
+  const askedTwice = await startTurn(client, thread, log, "explain");
+  const firstReply = new Promise<void>((shown) => {
+    const listener = (notification: AppServerNotification) => {
+      if (getString(notification.params, "delta") !== "The plan is ready.") return;
+      client.off("notification", listener);
+      shown();
+    };
+    client.on("notification", listener);
+  });
+  assert.equal(await steer(client, thread, askedTwice.id, "first question", false, true), askedTwice.id);
+  await firstReply;
+  assert.equal(await steer(client, thread, askedTwice.id, "answer first", false, true), askedTwice.id);
+  assert.equal((await askedTwice.done).status, "completed");
+  stopTwoReplies();
+  shownReplies.secondOfTwo = twoReplies
+    .filter((item) => item.text === "The release needs one more day.")
+    .map((item) => isProgressBubbleItemId(item.id ?? undefined, "antigravity"));
   report.replyBeforeWork = shownReplies;
   assert.deepEqual(
     shownReplies,
-    { user: [true], teammate: [false] },
+    { user: [true], teammate: [false], secondOfTwo: [true] },
     "The chat shows a reply that comes before more work only when a user sent the message.",
   );
 
