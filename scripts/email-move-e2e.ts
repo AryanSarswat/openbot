@@ -332,8 +332,14 @@ try {
     const withFooter = `${words}\n\n${footer}`;
     assert.equal(await readText(plainPart(page)), words);
     assert.equal(await readText(plainPart(page, { charset: "utf-8", name: "body.html" })), words);
+    const named = plainPart(other, { charset: "utf-8", name: "body.html" });
+    assert.equal(await readText(alternative(named, htmlPart(page))), words);
     assert.equal(await readText(plainPart(`${page}\r\n${footer}`)), withFooter);
     assert.equal(await readText(mixed(plainPart(page), plainPart(footer))), withFooter);
+    assert.equal(
+      await readText(mixed(plainPart(page), plainPart(footer), plainPart(footer))),
+      `${withFooter}\n${footer}`,
+    );
     const list = await readText(mixed(plainPart(page), htmlPart("<p>Shop list</p>")));
     assert.deepEqual(list?.split(/\n+/u), [words, "Shop list"]);
     assert.equal(await readText(alternative(plainPart(other), htmlPart(page))), words);
@@ -355,6 +361,7 @@ try {
       "<!DOCTYPE html> is missing in the <head> of our page.",
       "<me@host.test> wrote this.",
       `See this:\n${page}`,
+      `<head>\n<script src="a.js"></script>\nThis does not work. This does:\n${page}`,
     ])
       assert.equal(await readText(plainPart(text)), text);
   });

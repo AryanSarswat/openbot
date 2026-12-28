@@ -559,10 +559,11 @@ their client sees.
 - Some senders put an HTML page in the `text/plain` part, or give no content type. The plain text is
   a page (`htmlOfPlainPage` in `src/backend/mail-text.ts`) when it starts with `<!doctype html`,
   `<html`, `<head` or `<body` (after spaces, comments and an XML declaration), has the next tag
-  directly after that, has a closing `</html>` or `</body>`, and gives words. The host then reads
-  the message as an HTML mail: `text` has the words of the page, and the text after the page stays
-  as written. When the `text/html` part of the same `multipart/alternative` has words, the host uses
-  the HTML of the message instead, also when the page is not closed. A sentence or a piece of code that is not a full page does not change. The list
+  directly after that, has a closing `</html>` or `</body>`, does not open again before that, and
+  gives words. The host then reads the message as an HTML mail: `text` has the words of the page, and
+  the text after the page stays as written. When the `text/html` part of each
+  `multipart/alternative` has words, the host uses the HTML of the message instead, also when the
+  page is not closed. A sentence or a piece of code that is not a full page does not change. The list
   preview uses the same rule on the first 16 KB. A draft keeps its text, because the composer edits
   it.
 - Desktop, web and mobile clean the HTML again with `packages/brand/src/email-html.ts`. This removes

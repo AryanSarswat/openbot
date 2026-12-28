@@ -12,12 +12,14 @@ import { messageParents, messageTime, person } from "./email-list";
 import type { EmailError } from "./email-operations";
 import {
   attachmentsOf,
+  type BodySection,
   bodyParts,
   contentIdOf,
-  htmlAlternatives,
   inlinePartsOf,
+  parsedSections,
   partHtml,
   partText,
+  readSections,
   type TextPart,
 } from "./email-structure";
 import { clip, mailHtml, messageIds, parseHeaderBlock } from "./email-text";
@@ -140,15 +142,18 @@ function baseMessage(folderPath: string, fetched: FetchMessageObject, own: ReadO
 
 const readableBody = Effect.fn("EmailRead.readableBody")(function* (
   sent: MessageBody,
-  structure: MessageStructureObject | undefined,
+  sections: readonly BodySection[],
   readParts: (parts: readonly TextPart[]) => Effect.Effect<FetchMessageObject | null, EmailError>,
 ) {
   if (!startsAsHtmlPage(sent.text)) return sent;
-  const [first] = bodyParts(structure).text;
-  if (first?.html) return sent;
-  const alternatives = first && sent.html.trim() ? htmlAlternatives(structure, first) : [];
-  const fetched = alternatives.length > 0 ? yield* readParts(alternatives) : null;
-  if (fetched && alternatives.some((part) => partText(fetched, part))) return { text: "", html: sent.html };
+  const [first] = sections;
+  if (first?.plain.length === 0) return sent;
+  if (first && first.html.length > 0 && sent.html.trim()) {
+    const alternatives = sections.filter(({ plain, html }) => plain.length > 0 && html.length > 0);
+    const fetched = yield* readParts(alternatives.flatMap(({ html }) => html));
+    const saysAll = alternatives.every(({ html }) => html.some((part) => fetched && partText(fetched, part)));
+    if (saysAll) return { text: "", html: sent.html };
+  }
   const page = htmlOfPlainPage(sent.text);
   return page === null ? sent : { text: "", html: page };
 });
@@ -170,7 +175,7 @@ const parseFull = Effect.fn("EmailRead.full")(function* (
   const sent = { text: email.text ?? "", html: email.html ?? "" };
   const content = isDraftMessage(own, folderPath, fetched)
     ? sent
-    : yield* readableBody(sent, fetched.bodyStructure, (parts) =>
+    : yield* readableBody(sent, parsedSections(fetched.bodyStructure), (parts) =>
         fetchParts(session, fetched.uid, [...wantedParts([], parts).values()]),
       );
   const body = clip(bodyText(content), EMAIL_LIMITS.text);
@@ -252,7 +257,7 @@ const readTextOnly = Effect.fn("EmailRead.textOnly")(function* (
   };
   const content = isDraftMessage(own, folderPath, fetched)
     ? sent
-    : yield* readableBody(sent, fetched.bodyStructure, () => Effect.succeed(partFetch));
+    : yield* readableBody(sent, readSections(fetched.bodyStructure), () => Effect.succeed(partFetch));
   const html = mailHtml(content.html);
   const body = clip(bodyText(content), EMAIL_LIMITS.text);
   const whole =

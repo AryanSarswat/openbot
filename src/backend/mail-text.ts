@@ -28,22 +28,39 @@ export function plainAsHtml(text: string): string {
 
 const XML_DECLARATION = /^<\?xml\b[^>]*>\s*/iu;
 const PAGE_START = /^<(?:!doctype\s+html|html|head|body)(?=[\s>])[^>]*>\s*<\/?[a-z]/iu;
-const PAGE_END = /<\/(?:html|body)\s*>/giu;
+const MAX_PAGES = 20;
+const PAGE_OPENING = /^(?:<!doctype\s+html(?=[\s>])[^>]*>\s*)?(?:<html(?=[\s>])[^>]*>)?/iu;
+const NEXT_OPENING = /<(?:!doctype\s+html|html)(?=[\s>])/iu;
+const HTML_CLOSING = /<\/html\s*>/iu;
+const BODY_CLOSING = /<\/body\s*>/iu;
+
+function pageSource(text: string): string {
+  const start = text.trimStart().replace(XML_DECLARATION, "");
+  return start.startsWith("<") ? withoutComments(start).trimStart() : "";
+}
 
 export function startsAsHtmlPage(text: string): boolean {
-  const start = text.trimStart().replace(XML_DECLARATION, "");
-  return start.startsWith("<") && PAGE_START.test(withoutComments(start).trimStart());
+  return PAGE_START.test(pageSource(text));
+}
+
+function firstPage(text: string): string | null {
+  if (!startsAsHtmlPage(text)) return null;
+  const closing = HTML_CLOSING.exec(text) ?? BODY_CLOSING.exec(text);
+  if (!closing) return null;
+  const page = text.slice(0, closing.index + closing[0].length);
+  const opensAgain = NEXT_OPENING.test(pageSource(page).replace(PAGE_OPENING, ""));
+  return opensAgain || !htmlToText(page) ? null : page;
 }
 
 export function htmlOfPlainPage(text: string): string | null {
-  if (!startsAsHtmlPage(text)) return null;
-  const last = [...text.matchAll(PAGE_END)].at(-1);
-  if (!last) return null;
-  const end = last.index + last[0].length;
-  const page = text.slice(0, end);
-  if (!htmlToText(page)) return null;
-  const rest = text.slice(end).trim();
-  return rest ? page + plainAsHtml(rest) : page;
+  const pages: string[] = [];
+  let rest = text;
+  for (let page = firstPage(rest); page !== null && pages.length < MAX_PAGES; page = firstPage(rest)) {
+    pages.push(page);
+    rest = rest.slice(page.length).trim();
+  }
+  if (pages.length === 0) return null;
+  return [...pages, ...(rest ? [plainAsHtml(rest)] : [])].join("\n");
 }
 
 export function collapseBlankLines(text: string): string {

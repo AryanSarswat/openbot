@@ -20,6 +20,10 @@ function fileName(node: MessageStructureObject): string {
   return node.dispositionParameters?.filename ?? node.parameters?.name ?? "";
 }
 
+function isAttached(node: MessageStructureObject): boolean {
+  return node.disposition?.toLowerCase() === "attachment";
+}
+
 function isAttachmentNode(node: MessageStructureObject): boolean {
   const disposition = node.disposition?.toLowerCase();
   if (disposition === "attachment") return true;
@@ -71,7 +75,7 @@ export function textPart(structure: MessageStructureObject | undefined): TextPar
 
 const MAX_BODY_PARTS = 100;
 
-interface BodySection {
+export interface BodySection {
   plain: TextPart[];
   html: TextPart[];
 }
@@ -82,12 +86,15 @@ export interface BodyParts {
   complete: boolean;
 }
 
-function bodySections(structure: MessageStructureObject): BodySection[] {
+function bodySections(
+  structure: MessageStructureObject,
+  isLeftOut: (node: MessageStructureObject) => boolean = isAttachmentNode,
+): BodySection[] {
   const sections = new Map<MessageStructureObject, BodySection>();
   const collect = (node: MessageStructureObject, alternative: MessageStructureObject | null): void => {
     const type = node.type.toLowerCase();
     if (type === "message/rfc822") return;
-    if ((type === "text/plain" || type === "text/html") && !isAttachmentNode(node)) {
+    if ((type === "text/plain" || type === "text/html") && !isLeftOut(node)) {
       const owner = alternative ?? node;
       const section = sections.get(owner) ?? { plain: [], html: [] };
       sections.set(owner, section);
@@ -116,6 +123,14 @@ export function bodyParts(structure: MessageStructureObject | undefined): BodyPa
     html: html.slice(0, MAX_BODY_PARTS),
     complete: text.length <= MAX_BODY_PARTS && html.length <= MAX_BODY_PARTS && !holdsForwardedBody(structure),
   };
+}
+
+export function readSections(structure: MessageStructureObject | undefined): BodySection[] {
+  return structure ? bodySections(structure) : [];
+}
+
+export function parsedSections(structure: MessageStructureObject | undefined): BodySection[] {
+  return structure ? bodySections(structure, isAttached) : [];
 }
 
 export function htmlAlternatives(structure: MessageStructureObject | undefined, { key }: TextPart): TextPart[] {
