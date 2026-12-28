@@ -64,6 +64,10 @@ const server = createServer((request, response) => {
     response.writeHead(303, { Location: "/slow-save" }).end();
     return;
   }
+  if (url.pathname === "/notes") {
+    setTimeout(() => response.end("Note saved"), request.method === "POST" ? 700 : 0);
+    return;
+  }
   if (url.pathname === "/slow-save") {
     setTimeout(() => response.end("Saved"), 500);
     return;
@@ -593,11 +597,13 @@ async function main(): Promise<void> {
         }
         await click(role("button", { name: "Save", exact: true }));
         const saved = await evaluate("document.querySelector('#result').textContent");
+        await click(role("button", { name: "Save note", exact: true }));
+        const noted = await evaluate("document.querySelector('#result').textContent");
         await click(role("link", { name: "Orders", exact: true }));
         const opened = await evaluate("document.querySelector('#result').textContent");
         await click(role("button", { name: "Save and reload", exact: true }));
         const reloaded = await evaluate("document.querySelector('#result').textContent");
-        return { fastest: Math.min(...times), saved, opened, reloaded };`,
+        return { fastest: Math.min(...times), saved, noted, opened, reloaded };`,
     });
 
     phase("challenge");
@@ -715,11 +721,17 @@ async function main(): Promise<void> {
     const traffic = await trafficRun;
     assert.equal(traffic.outcome.status, "completed", traffic.outcome.error);
     const { fastest, ...shown } = z
-      .object({ fastest: z.number(), saved: z.string(), opened: z.string(), reloaded: z.string() })
+      .object({
+        fastest: z.number(),
+        saved: z.string(),
+        noted: z.string(),
+        opened: z.string(),
+        reloaded: z.string(),
+      })
       .parse(traffic.outcome.value);
     measurements.steadyTrafficEvaluateMs = fastest;
     assert(fastest < 700, `An evaluate waited for the requests that the page always sends: ${fastest} ms.`);
-    assert.deepEqual(shown, { saved: "Saved", opened: "Saved", reloaded: "Saved again" });
+    assert.deepEqual(shown, { saved: "Saved", noted: "Note saved", opened: "Saved", reloaded: "Saved again" });
     await close(trafficTab.id);
     recordCases("steady-traffic-does-not-hold-actions", "steady-traffic-keeps-saved-and-opened-data");
 
@@ -1170,12 +1182,13 @@ const PAGES: Record<string, string> = {
   "/late-rows": `<!doctype html><meta charset="utf-8"><title>Orders</title>
     <main>Starting</main><script defer src="/late-rows.js"></script>`,
   "/steady-traffic": `<!doctype html><meta charset="utf-8"><title>Traffic</title>
-    <button type="button" onclick="save()">Save</button><a href="/quiet-orders">Orders</a><p id="result"></p>
+    <button type="button" onclick="save('/save-redirect')">Save</button>
+    <button type="button" onclick="fetch('/notes').then(() => save('/notes'))">Save note</button><a href="/quiet-orders">Orders</a><p id="result"></p>
     <script>
       let sent = 0;
       setInterval(() => fetch("/form?tick=" + ++sent).catch(() => {}), 60);
-      const save = () =>
-        fetch("/save-redirect", { method: "POST" })
+      const save = (address) =>
+        fetch(address, { method: "POST" })
           .then((response) => response.text())
           .then((text) => (document.querySelector("#result").textContent = text));
     </script>`,

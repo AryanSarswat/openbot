@@ -106,10 +106,10 @@ export class BrowserPageRequests {
     let pendingAwaited = 0;
     for (const request of requests.open.values()) {
       if (request.startedAt < since) continue;
+      if (request.awaited) pendingAwaited += 1;
       const finishedAt = requests.finished.get(request.url);
       if (finishedAt !== undefined && finishedAt >= since && finishedAt <= request.startedAt) continue;
       pending += 1;
-      if (request.awaited) pendingAwaited += 1;
     }
     return {
       pending,
