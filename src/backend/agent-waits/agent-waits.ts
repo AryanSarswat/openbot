@@ -186,10 +186,8 @@ export class AgentWaits {
   markWoken(agentId: string, waitIds: readonly string[], deliveryId: string): void {
     if (waitIds.length === 0) return;
     this.#store.markWoken(agentId, waitIds, deliveryId);
-    this.#mailbox.noteWaitRequests(
-      deliveryId,
-      this.#store.wokenBy(deliveryId).map(({ requestMessageId }) => requestMessageId),
-    );
+    const requestIds = this.#store.wokenBy(deliveryId).map(({ requestMessageId }) => requestMessageId);
+    this.#mailbox.noteWaitRequests(deliveryId, "wokenRequestIds", requestIds);
     this.#changed(agentId);
   }
 

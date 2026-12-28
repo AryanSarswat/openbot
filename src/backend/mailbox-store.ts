@@ -176,6 +176,7 @@ interface StoredMessage {
   senderTaskId?: string;
   senderChannelId?: string;
   heldRequestIds?: string[];
+  answersPerson?: true;
   id: string;
   sender:
     | { kind: "user" }
@@ -268,7 +269,8 @@ interface StoredDelivery extends UsageLimitState {
   turnStarts?: DeliveryTurnStarts;
   waitReminders?: string[];
   waitClosed?: true;
-  waitRequestIds?: string[];
+  wokenRequestIds?: string[];
+  closedWaitRequestIds?: string[];
   planWaits?: true;
   unreadReply?: true | undefined;
   retriedTurn?: RetriedTurn | undefined;
@@ -435,6 +437,7 @@ interface EnqueueInput {
   senderTaskId?: string;
   senderChannelId?: string;
   heldRequestIds?: readonly string[];
+  answersPerson?: boolean;
   sender: StoredMessage["sender"];
   senderMember?: ConversationMessageSender;
   requesterIds?: readonly string[];
@@ -1143,6 +1146,7 @@ export class MailboxStore {
         ...((input.taskId || input.senderTaskId) && input.heldRequestIds?.length
           ? { heldRequestIds: [...input.heldRequestIds] }
           : {}),
+        ...(input.answersPerson ? { answersPerson: true as const } : {}),
         id: messageId,
         sender: storedSender(input.sender),
         ...(input.sender.kind === "user" && input.senderMember ? { senderMember: input.senderMember } : {}),
@@ -1885,15 +1889,28 @@ export class MailboxStore {
     });
   }
 
-  awaitsTeammate(agentId: string, taskId: string | null, turnIds: ReadonlySet<string> | null): boolean {
+  awaitsTeammate(
+    agentId: string,
+    taskId: string | null,
+    turnIds: ReadonlySet<string> | null,
+    countsOwnWork = false,
+  ): boolean {
     const messages = this.#messagesById();
     const sourceTurnIds = this.#sourceTurnIds();
-    const handedOn = this.#handedOnCheck();
+    const handedOn = this.#handedOnCheck(countsOwnWork);
     return this.#state.deliveries.some(
       (delivery) =>
         this.#awaitsTeammateDelivery(agentId, taskId, delivery, messages, handedOn) &&
         (turnIds === null || turnIds.has(sourceTurnIds.get(delivery.messageId) ?? "")),
     );
+  }
+
+  awaitsAcceptedRequest(agentId: string, taskId: string | null, deliveryIds: readonly string[]): boolean {
+    const turnIds = deliveryIds.flatMap((id) => {
+      const delivery = this.#deliveryById(id);
+      return (delivery && this.#turnAsking(agentId, delivery)) ?? [];
+    });
+    return turnIds.length > 0 && this.awaitsTeammate(agentId, taskId, new Set(turnIds), true);
   }
 
   answerQueuedFor(agentId: string, turnIds: ReadonlySet<string>): boolean {
@@ -1907,7 +1924,7 @@ export class MailboxStore {
 
   teammateStillWorks(agentId: string, taskId: string | null): boolean {
     const messages = this.#messagesById();
-    const handedOn = this.#handedOnCheck();
+    const handedOn = this.#handedOnCheck(false);
     return this.#state.deliveries.some(
       (delivery) =>
         delivery.status !== "queued" &&
@@ -1961,7 +1978,7 @@ export class MailboxStore {
 
   #turnsAsking(agentId: string, delivery: StoredDelivery): string[] {
     const asking = this.#turnAsking(agentId, delivery);
-    const waitTurnIds = (delivery.waitRequestIds ?? []).flatMap((id) => this.#deliveryById(id)?.turnId ?? []);
+    const waitTurnIds = (delivery.closedWaitRequestIds ?? []).flatMap((id) => this.#deliveryById(id)?.turnId ?? []);
     return asking === null ? waitTurnIds : [asking, ...waitTurnIds];
   }
 
@@ -1975,13 +1992,14 @@ export class MailboxStore {
     const deliveries = messageIds.flatMap((id) =>
       this.#deliveriesOfMessage(id).filter(({ recipientAgentId }) => recipientAgentId === agentId),
     );
-    if (!deliveries.some(({ waitRequestIds }) => waitRequestIds)) return false;
+    if (!deliveries.some(({ closedWaitRequestIds }) => closedWaitRequestIds)) return false;
     return deliveries.some((delivery) => {
       const message = this.#messageById(delivery.messageId);
+      const wokenTurnIds = (delivery.wokenRequestIds ?? []).flatMap((id) => this.#deliveryById(id)?.turnId ?? []);
       return (
         message?.sender.kind === "user" ||
         (message && isRequestTo(message, agentId) && message.sender.agentId !== requesterId) ||
-        this.#turnsAsking(agentId, delivery).some(
+        [...this.#turnsAsking(agentId, delivery), ...wokenTurnIds].some(
           (turnId) => this.#userRequestsOfTurn(agentId, turnId, undefined).length > 0,
         )
       );
@@ -1995,7 +2013,7 @@ export class MailboxStore {
 
   #requestsBehindAnswer(agentId: string, messageId: string): AgentRequest[] {
     const reply = this.#messageById(messageId);
-    const endsWait = this.#deliveriesOfMessage(messageId).some(({ waitRequestIds }) => waitRequestIds);
+    const endsWait = this.#deliveriesOfMessage(messageId).some(({ closedWaitRequestIds }) => closedWaitRequestIds);
     return reply && (isAnswer(reply) || endsWait) ? this.#requestsBehindReply(agentId, messageId) : [];
   }
 
@@ -2011,7 +2029,7 @@ export class MailboxStore {
     );
   }
 
-  #handedOnKeys(): ReadonlySet<string> {
+  #handedOnKeys(countsOwnWork: boolean): ReadonlySet<string> {
     const keys = new Set<string>();
     const hold = (agentId: string, requests: readonly AgentRequest[]) => {
       for (const request of requests) {
@@ -2037,7 +2055,7 @@ export class MailboxStore {
       if (isRequestTo(message, recipientAgentId) && !this.hasResultFrom(recipientAgentId, messageId))
         hold(message.sender.agentId, this.#requestsBehindRequest(message, recipientAgentId));
     }
-    for (const { agentId, turnId } of this.#openOwnWork())
+    for (const { agentId, turnId } of countsOwnWork ? this.#openOwnWork() : [])
       hold(
         agentId,
         this.#requestsOfTurn(agentId, turnId).filter(({ id }) => !this.#wroteResultLater(agentId, id)),
@@ -2045,10 +2063,10 @@ export class MailboxStore {
     return keys;
   }
 
-  #handedOnCheck(): HandedOnCheck {
+  #handedOnCheck(countsOwnWork: boolean): HandedOnCheck {
     let keys: ReadonlySet<string> | undefined;
     return ({ recipientAgentId, messageId }) => {
-      keys ??= this.#handedOnKeys();
+      keys ??= this.#handedOnKeys(countsOwnWork);
       return keys.has(`${recipientAgentId}:${messageId}`);
     };
   }
@@ -2078,7 +2096,7 @@ export class MailboxStore {
 
   #releasedResults(agentId: string, requests: readonly AgentRequest[]): HandedOnResult[] {
     if (requests.length === 0) return [];
-    const handedOn = this.#handedOnCheck();
+    const handedOn = this.#handedOnCheck(true);
     const waiting = new Set(
       this.#openOwnWork()
         .filter((work) => work.agentId === agentId)
@@ -2199,34 +2217,37 @@ export class MailboxStore {
     return [...ids];
   }
 
-  openTeammateRequestIds(agentId: string, turnId: string): string[] {
-    return this.teammateRequestIdsOfTurn(agentId, turnId).filter((id) => !this.hasResultFrom(agentId, id));
-  }
-
-  teammateRequestIdsOfTurn(agentId: string, turnId: string): string[] {
-    return this.#requestIdsOfTurn(
+  openTeammateRequestIds(agentId: string, turnId: string, includesAnswered = false): string[] {
+    return this.#openRequestIdsOfTurn(
       agentId,
       turnId,
       (delivery) => delivery.replyToMessageId === null || this.followsUpOwnAnswer(delivery),
+      includesAnswered,
     );
   }
 
   openRequestIdsWithFollowUps(agentId: string, turnId: string): string[] {
-    return this.#requestIdsOfTurn(
+    return this.#openRequestIdsOfTurn(
       agentId,
       turnId,
       ({ messageId, sender, replyToMessageId }) =>
         replyToMessageId === null || (sender.kind === "agent" && this.chainOriginAgentId(messageId) === sender.agentId),
-    ).filter((id) => !this.hasResultFrom(agentId, id));
+    );
   }
 
-  #requestIdsOfTurn(agentId: string, turnId: string, isRequest: (delivery: QueueDelivery) => boolean): string[] {
+  #openRequestIdsOfTurn(
+    agentId: string,
+    turnId: string,
+    isRequest: (delivery: QueueDelivery) => boolean,
+    includesAnswered = false,
+  ): string[] {
     return this.findDeliveriesByTurn(agentId, turnId).flatMap(({ delivery, channelId }) =>
       delivery.sender.kind === "agent" &&
       delivery.sender.agentId !== agentId &&
       channelId === undefined &&
       isRequest(delivery) &&
-      this.expectsReply(delivery.messageId)
+      this.expectsReply(delivery.messageId) &&
+      (includesAnswered || !this.hasResultFrom(agentId, delivery.messageId))
         ? [delivery.messageId]
         : [],
     );
@@ -2238,6 +2259,26 @@ export class MailboxStore {
       if (heldTaskId(message) === taskId && message.sender.kind === "agent" && message.sender.agentId === agentId)
         for (const id of message.heldRequestIds ?? []) ids.add(id);
     return [...ids];
+  }
+
+  turnAnswersPerson(agentId: string, turnId: string): boolean {
+    return this.#deliveriesOfTurn(agentId, turnId).some((delivery) => this.isUserMessage(delivery.messageId));
+  }
+
+  isReportForPerson(messageId: string): boolean {
+    return this.#messageById(messageId)?.answersPerson === true;
+  }
+
+  lastReportForRequest(agentId: string, requestId: string): string | null {
+    const report = this.#state.messages.findLast(
+      (message) =>
+        isOwnTaskReport(message) &&
+        message.sender.kind === "agent" &&
+        message.sender.agentId === agentId &&
+        message.heldRequestIds?.includes(requestId) &&
+        !message.answersPerson,
+    );
+    return report?.text ?? null;
   }
 
   openRequestsHeldByTask(agentId: string, taskId: string): string[] {
@@ -2347,8 +2388,6 @@ export class MailboxStore {
   }
 
   #laterReplyIds(agentId: string, requestId: string): string[] {
-    const replyIds = this.#replyIdsFrom(agentId, requestId);
-    if (replyIds.length === 0) return [];
     const requestTurnIds = new Set(
       this.#deliveriesOfMessage(requestId)
         .filter(({ recipientAgentId }) => recipientAgentId === agentId)
@@ -2359,7 +2398,7 @@ export class MailboxStore {
         ]),
     );
     const sourceTurnIds = this.#sourceTurnIds();
-    return replyIds.filter((id) => !requestTurnIds.has(sourceTurnIds.get(id) ?? null));
+    return this.#replyIdsFrom(agentId, requestId).filter((id) => !requestTurnIds.has(sourceTurnIds.get(id) ?? null));
   }
 
   #answeredKeys(): ReadonlySet<string> {
@@ -4277,7 +4316,7 @@ export class MailboxStore {
     const noteKey = (requestId: string) =>
       `${FAILED_REQUEST_KEY_PREFIX}${turnId?.replaceAll(":", "-") ?? `start-${teammateId}`}-${requestId}`;
     const answered: string[] = [];
-    if (handedOnRequestId === undefined && (isAnswer(request) || delivery.waitRequestIds)) {
+    if (handedOnRequestId === undefined && (isAnswer(request) || delivery.closedWaitRequestIds)) {
       const handedOn = this.handedOnResults(teammateId, [request.id]).filter(
         ({ requestId, requesterId: askingId }) =>
           this.#state.idempotency[noteKey(requestId)] === undefined &&
@@ -5504,14 +5543,17 @@ export class MailboxStore {
   noteClosedWaitRequest(agentId: string, turnId: string, requestDeliveryId: string): void {
     const [delivery] = this.#deliveriesOfTurn(agentId, turnId);
     if (delivery && this.#deliveryById(requestDeliveryId)?.turnId !== delivery.turnId)
-      this.noteWaitRequests(delivery.id, [requestDeliveryId]);
+      this.noteWaitRequests(delivery.id, "closedWaitRequestIds", [requestDeliveryId]);
   }
 
-  noteWaitRequests(deliveryId: string, requestDeliveryIds: readonly string[]): void {
+  noteWaitRequests(
+    deliveryId: string,
+    kind: "wokenRequestIds" | "closedWaitRequestIds",
+    requestDeliveryIds: readonly string[],
+  ): void {
     const delivery = this.#deliveryById(deliveryId);
-    const added = requestDeliveryIds.filter((id) => !delivery?.waitRequestIds?.includes(id));
-    if (!delivery || added.length === 0) return;
-    delivery.waitRequestIds = [...(delivery.waitRequestIds ?? []), ...added];
+    if (!delivery || requestDeliveryIds.length === 0) return;
+    delivery[kind] = [...new Set([...(delivery[kind] ?? []), ...requestDeliveryIds])];
     this.#changes.deliveryIds.add(delivery.id);
     this.#persist("delivery.updated");
   }
@@ -6174,7 +6216,8 @@ export class MailboxStore {
       turnStarts: _turnStarts,
       waitReminders: _waitReminders,
       waitClosed: _waitClosed,
-      waitRequestIds: _waitRequestIds,
+      wokenRequestIds: _wokenRequestIds,
+      closedWaitRequestIds: _closedWaitRequestIds,
       planWaits: _planWaits,
       unreadReply: _unreadReply,
       retriedTurn: _retriedTurn,
@@ -6956,6 +6999,7 @@ function isStoredMessage(value: unknown): value is StoredMessage {
     (value.channelRequestTurnId === undefined || isString(value.channelRequestTurnId)) &&
     (value.heldRequestIds === undefined ||
       (Array.isArray(value.heldRequestIds) && value.heldRequestIds.every(isString))) &&
+    (value.answersPerson === undefined || value.answersPerson === true) &&
     isString(value.id) &&
     isRecord(value.sender) &&
     (value.sender.kind === "user" ||
@@ -7032,8 +7076,10 @@ function isStoredDelivery(value: unknown): value is StoredDelivery {
     (value.waitReminders === undefined ||
       (Array.isArray(value.waitReminders) && value.waitReminders.every(isString))) &&
     (value.waitClosed === undefined || value.waitClosed === true) &&
-    (value.waitRequestIds === undefined ||
-      (Array.isArray(value.waitRequestIds) && value.waitRequestIds.every(isString))) &&
+    (value.wokenRequestIds === undefined ||
+      (Array.isArray(value.wokenRequestIds) && value.wokenRequestIds.every(isString))) &&
+    (value.closedWaitRequestIds === undefined ||
+      (Array.isArray(value.closedWaitRequestIds) && value.closedWaitRequestIds.every(isString))) &&
     (value.planWaits === undefined || value.planWaits === true) &&
     (value.unreadReply === undefined || value.unreadReply === true) &&
     (value.retriedTurn === undefined || isRetriedTurn(value.retriedTurn)) &&
