@@ -208,10 +208,15 @@ export class BootRecovery {
     }
   }
 
-  orphanDeliveriesOfAgent(agentId: string, runnerId: string | null, lowMemoryStop: string | null = null): void {
+  orphanDeliveriesOfAgent(
+    agentId: string,
+    ranOn: (agent: AgentSummary) => boolean,
+    lowMemoryStop: string | null = null,
+  ): void {
+    const saved = this.#store.get(agentId);
     for (const { delivery } of this.#mailbox.unresolvedDeliveries()) {
       if (delivery.recipientAgentId !== agentId) continue;
-      if ((this.#runAgentOf(delivery)?.runnerId ?? null) === runnerId)
+      if (!saved || ranOn(this.#hooks.threadAgent(saved, this.#hooks.deliveryThreadId(delivery.id))))
         this.#orphanForProviderExit(delivery.id, lowMemoryStop);
     }
   }

@@ -1526,6 +1526,10 @@ export class TurnLifecycle {
     return this.#runningTurns.get(turnId)?.threadId;
   }
 
+  runsTurnsOf(client: AgentClient): boolean {
+    return [...this.#runningTurns.values()].some((turn) => turn.client === client);
+  }
+
   turnClient(turnId: string): AgentClient | undefined {
     return this.#runningTurns.get(turnId)?.client;
   }

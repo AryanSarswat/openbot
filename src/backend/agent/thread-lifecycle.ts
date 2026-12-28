@@ -58,7 +58,6 @@ import {
   type CodexMcpServer,
   type CodexOwnServers,
   type CodexOwnTransports,
-  codexDeferredMcpServers,
   codexDirectMcpNamespaces,
   codexDisabledServers,
   codexMcpServerKey,
@@ -73,6 +72,7 @@ import {
   mcpFingerprintValues,
   openCodeMcpServers,
   providerMcpServerName,
+  searchableMcpServers,
   toMcpShapeFailed,
   usableMcpServers,
 } from "../mcp-provider-shapes";
@@ -917,13 +917,11 @@ export class ThreadLifecycle {
       );
       if (Result.isSuccess(handoff)) this.#pendingHandoffs.set(session.externalSessionId, handoff.success);
       else if (!missingSessionFile(handoff.failure.cause)) return yield* handoff.failure;
-      const replaceSession = (
-        reason: "configuration-change" | "held-session",
-        holder: AgentClient | undefined = client,
-      ) =>
+      const replaceSession = (reason: "configuration-change" | "held-session") =>
         Effect.gen({ self: this }, function* () {
           const replacement = yield* this.startProviderThread(currentAgent, client, publicThreadId, reason);
-          yield* this.#releaseProviderSession(session.externalSessionId, holder);
+          yield* this.#releaseFromOtherClient(session.externalSessionId, client);
+          yield* this.#releaseProviderSession(session.externalSessionId, client);
           yield* threadStep(() => {
             this.#forgetSession(session.externalSessionId);
             this.#hooks.logRecovery(currentAgent.id, client.provider, "replaced");
@@ -932,8 +930,7 @@ export class ThreadLifecycle {
         });
       if ((this.#hooks.sessionRunner?.(session.externalSessionId) ?? null) !== (currentAgent.runnerId ?? null)) {
         this.#compaction.forgetThread(session.externalSessionId);
-        const holder = this.#conversation.openClientFor(session.externalSessionId);
-        return yield* replaceSession("configuration-change", holder ?? client);
+        return yield* replaceSession("configuration-change");
       }
       if (
         this.#hooks.continuesSession?.(session.externalSessionId) !== true &&
@@ -950,6 +947,7 @@ export class ThreadLifecycle {
         client.mustResume?.(session.externalSessionId) ||
         this.#turnContextChanged(client, session.externalSessionId, turnContext)
       ) {
+        yield* this.#releaseFromOtherClient(session.externalSessionId, client);
         const resumed = yield* Effect.result(this.resumeThread(currentAgent, client, session.externalSessionId));
         if (Result.isFailure(resumed)) {
           if (replacesHeldSession && isCodexThreadInUse(resumed.failure.cause))
@@ -977,6 +975,13 @@ export class ThreadLifecycle {
     }
     return yield* this.startProviderThread(currentAgent, client, publicThreadId);
   }, Effect.uninterruptible).bind(this);
+
+  #releaseFromOtherClient(externalThreadId: string, client: AgentClient): Effect.Effect<void> {
+    const holder = this.#conversation.openClientFor(externalThreadId);
+    if (!holder || holder === client || !holder.running) return Effect.void;
+    this.#conversation.unloadThread(externalThreadId);
+    return this.#releaseProviderSession(externalThreadId, holder, true);
+  }
 
   #canDropEffort(client: AgentClient, externalThreadId: string, model: string): Effect.Effect<boolean> {
     if (!client.keepsEffort?.(externalThreadId, model) || !client.archiveEndsWork) return Effect.succeed(false);
@@ -2065,17 +2070,26 @@ export class ThreadLifecycle {
       higgsfieldApp: mcpServers.some(isHiggsfieldServer),
       deferredMcpServers:
         client.provider === "codex"
-          ? codexDeferredMcpServers(mcpServers).map((config) => config.name)
+          ? searchableMcpServers(mcpServers).map((config) => config.name)
           : client.provider === "opencode"
             ? openCodeMcpServers(mcpServers).map((config) => config.name)
-            : mcpToolsByToolCall
-              ? mcpServers
-                  .filter((config) => mcpFallbackRunsServer(config, agent))
-                  .map(
-                    (config) =>
-                      client.sessionMcpServerName?.(config, agent.workspacePath) ?? providerMcpServerName(config.name),
-                  )
-              : [],
+            : client.provider === "grok"
+              ? [
+                  ...new Set(
+                    searchableMcpServers(mcpServers).map(
+                      (config) => client.sessionMcpServerName?.(config, agent.workspacePath) ?? config.name,
+                    ),
+                  ),
+                ]
+              : mcpToolsByToolCall
+                ? mcpServers
+                    .filter((config) => mcpFallbackRunsServer(config, agent))
+                    .map(
+                      (config) =>
+                        client.sessionMcpServerName?.(config, agent.workspacePath) ??
+                        providerMcpServerName(config.name),
+                    )
+                : [],
       mcpToolsByToolCall,
       catalogAsMcpTools: client.catalogAsMcpTools?.(agent.model) === true,
       openCodeExecute: client.openCodeExecute?.(agent.model) === true,
