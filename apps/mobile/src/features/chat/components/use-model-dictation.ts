@@ -1,5 +1,5 @@
 import { concatBytes } from "@openbot/contracts/bytes";
-import { isRepeatLoop } from "@openbot/contracts/transcript-repeat";
+import { withoutRepeatLoop } from "@openbot/contracts/transcript-repeat";
 import { sourceText } from "@openbot/i18n/source";
 import { base64ToBytes } from "@openbot/team-client/base64";
 import { referenceFrom } from "@openbot/user-errors";
@@ -391,9 +391,9 @@ export function useModelDictation({
           current.engine === "groq"
         )
           return;
-        const repeats = WHISPER_ENGINES.includes(current.engine) && isRepeatLoop(text);
-        if (repeats && !final) return;
-        current.transcript = applyDictationResult(current.transcript, { isFinal: final, text: repeats ? "" : text });
+        const heard = WHISPER_ENGINES.includes(current.engine) ? withoutRepeatLoop(text) : text;
+        if (heard !== text && !final) return;
+        current.transcript = applyDictationResult(current.transcript, { isFinal: final, text: heard });
         showText(current, spokenText(current.transcript), current.engine === "speech" ? settled : settled === true);
       }),
       module.addListener("onCaptureEnd", ({ error }) => {
