@@ -860,6 +860,7 @@ interface RunningTurn {
   acted: boolean;
   ranStep?: boolean;
   promptBlock?: string;
+  stopHookBlocked?: boolean;
   carriedHistory: boolean;
   workedBesidesReaction: boolean;
   workedBesidesStepList: boolean;
@@ -4220,7 +4221,10 @@ export class TurnLifecycle {
         if (run?.status !== "blocked") return;
         if (run.eventName === "stop") {
           const blockedTurnId = getString(params, "turnId");
-          if (blockedTurnId) this.#noteRetriedAnswers(agentId, threadId, blockedTurnId);
+          const blockedTurn = blockedTurnId ? this.#runningTurns.get(blockedTurnId) : undefined;
+          if (!blockedTurnId || !blockedTurn) return;
+          blockedTurn.stopHookBlocked = true;
+          this.#noteRetriedAnswers(agentId, threadId, blockedTurnId);
           return;
         }
         if (run.eventName !== "userPromptSubmit") return;
@@ -8101,7 +8105,9 @@ export class TurnLifecycle {
     else this.#failedAttempts.delete(item.id);
     const replacedAnswerIds = getArray(item, "replacedAnswerIds").filter(isString);
     if (replacedAnswerIds.length > 0) this.#retriedAnswers.set(turnId, new Set(replacedAnswerIds));
-    if (completed && isReplyAnswer(message)) this.#dropRetriedAnswers(agentId, snapshot, turnId, item.id);
+    const keepsBlockedAnswer = held && running?.stopHookBlocked === true;
+    if (completed && isReplyAnswer(message) && !keepsBlockedAnswer)
+      this.#dropRetriedAnswers(agentId, snapshot, turnId, item.id);
     if (held) return;
     this.#conversation.emitConversation(snapshot);
   });

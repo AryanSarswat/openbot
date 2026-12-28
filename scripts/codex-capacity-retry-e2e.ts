@@ -111,6 +111,7 @@ mkdirSync(home, { recursive: true });
 
 const { AgentService } = await import("../src/backend/agent-service");
 const { AgentStore } = await import("../src/backend/agent-store");
+const { ROUTINE_NO_UPDATE_MARKER } = await import("../src/backend/agent/routine-quiet-runs");
 const { runCauseEffect } = await import("../src/backend/effect-boundary");
 const { MailboxStore } = await import("../src/backend/mailbox-store");
 const { OpenBotDatabase } = await import("../src/backend/openbot-database");
@@ -188,7 +189,7 @@ const control = () => JSON.parse(fs.readFileSync(process.env.OPENBOT_FAKE_CODEX_
       const wait = setInterval(() => {
         if (control().release !== true) return;
         clearInterval(wait);
-        finish(threadId, turnId);
+        finish(threadId, turnId, stopHook?.newAnswer || undefined);
       }, 20);
       return;
     }`,
@@ -211,8 +212,7 @@ interface CaseReport {
 
 interface StopHookReport {
   name: string;
-  answers: string[];
-  savedAnswers: string[];
+  answers: string[][];
   passed: boolean;
 }
 
@@ -605,12 +605,35 @@ try {
   }
 
   const stopHooks = [
-    { name: "blocked, new answer", stopHook: { status: "blocked", newAnswer: true }, answers: ["Done."] },
-    { name: "blocked, no new answer", stopHook: { status: "blocked", newAnswer: false }, answers: ["Draft."] },
-    { name: "allowed, new answer", stopHook: { status: "completed", newAnswer: true }, answers: ["Draft.", "Done."] },
+    {
+      name: "blocked, new answer",
+      stopHook: { status: "blocked", newAnswer: "Done." },
+      routine: false,
+      answers: ["Done."],
+    },
+    {
+      name: "blocked, no new answer",
+      stopHook: { status: "blocked", newAnswer: null },
+      routine: false,
+      answers: ["Draft."],
+    },
+    {
+      name: "allowed, new answer",
+      stopHook: { status: "completed", newAnswer: "Done." },
+      routine: false,
+      answers: ["Draft.", "Done."],
+    },
+    {
+      name: "blocked routine report, then only the no-update marker",
+      stopHook: { status: "blocked", newAnswer: ROUTINE_NO_UPDATE_MARKER },
+      routine: true,
+      answers: ["Draft."],
+    },
   ];
   for (const [index, entry] of stopHooks.entries()) {
-    await writeFile(controlPath, JSON.stringify({ retries: [], release: true, stopHook: entry.stopHook }));
+    const setStopHook = (stopHook: typeof entry.stopHook | null) =>
+      writeFile(controlPath, JSON.stringify({ retries: [], release: true, stopHook }));
+    await setStopHook(entry.routine ? null : entry.stopHook);
     const agent = await runCauseEffect(
       agents.createAgent({
         name: `Stop hook ${index + 1}`,
@@ -620,22 +643,50 @@ try {
         initialMessage: "First message.",
       }),
     );
-    await waitFor("the hook turn to end", () =>
-      agents.listQueue(agent.id).deliveries.find((item) => item.status === "completed" || item.status === "failed"),
+    let turnId = await waitFor(
+      "the hook turn to end",
+      () => agents.listQueue(agent.id).deliveries.find((item) => item.status === "completed")?.turnId,
     );
-    const shown = await runCauseEffect(agents.readConversation(agent.id));
-    const saved = shown.threadId === null ? null : database.readConversation(agent.id, shown.threadId);
-    const answers = (messages: typeof shown.messages) =>
-      messages.filter((item) => item.itemType === "final_answer").map((item) => item.text);
+    if (entry.routine) {
+      await setStopHook(entry.stopHook);
+      const routine = agents.createRoutine({
+        agentId: agent.id,
+        name: "Report",
+        instruction: "Report the state.",
+        active: true,
+        timezone: "UTC",
+        schedule: { kind: "daily", time: "09:00" },
+        runIn: "chat",
+        missedPolicy: "run-once",
+      });
+      database.connection
+        .prepare("UPDATE projection_routine_triggers SET next_run_at = ? WHERE routine_id = ?")
+        .run(new Date(Date.now() - 1_000).toISOString(), routine.id);
+      agents.armRoutines();
+      const run = await waitFor("the routine run to end", () =>
+        agents
+          .listRoutineRuns({ agentId: agent.id, routineId: routine.id })
+          .find((item) => item.status !== "queued" && item.status !== "running"),
+      );
+      turnId = mailbox.getDelivery(run.deliveryId ?? "")?.delivery.turnId ?? "missing";
+    }
+    const thread = database.connection
+      .prepare("SELECT thread_id FROM projection_thread_messages WHERE turn_id = ?")
+      .get(turnId);
+    const saved = database.readConversation(agent.id, getString(thread, "thread_id"));
+    const chats = entry.routine ? [saved] : [saved, await runCauseEffect(agents.readConversation(agent.id))];
     const result: StopHookReport = {
       name: entry.name,
-      answers: answers(shown.messages),
-      savedAnswers: answers(saved?.messages ?? []),
+      answers: chats.map(({ messages }) =>
+        messages
+          .filter((item) => item.turnId === turnId && item.author === "assistant" && item.itemType !== "commentary")
+          .map((item) => item.text),
+      ),
       passed: false,
     };
     report.stopHooks.push(result);
-    assert.deepEqual(result.answers, entry.answers, `${entry.name}: the chat shows the wrong answers`);
-    assert.deepEqual(result.savedAnswers, entry.answers, `${entry.name}: the saved chat has the wrong answers`);
+    for (const answers of result.answers)
+      assert.deepEqual(answers, entry.answers, `${entry.name}: the chat has the wrong answers`);
     result.passed = true;
   }
   report.passed = true;
