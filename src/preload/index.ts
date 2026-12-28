@@ -463,6 +463,17 @@ import {
   decodeRoutineResultOptions,
 } from "./routine-result-decoding";
 import {
+  decodeChatRunner,
+  decodeChosenRunner,
+  decodeRunnerSharing,
+  decodeRunnerSshProgress,
+  decodeRunnerSshRoute,
+  decodeRunnerSshRoutes,
+  decodeRunnerSshServer,
+  decodeRunnerSummaries,
+  decodeSavedRunnerSharing,
+} from "./runner-decoding";
+import {
   decodeScreenAskReplies,
   decodeScreenAskSnapshot,
   decodeScreenAskTarget,
@@ -1396,6 +1407,20 @@ const openbotApi: OpenBotDesktopApi = {
     cancel: decodeLinkAccountStatus,
     disconnect: decodeLinkAccountStatus,
     changed: decodeLinkAccountStatus,
+  }),
+  runners: bridgeGroup(IPC_ENDPOINTS.runners, {
+    list: decodeRunnerSummaries,
+    readChat: decodeChatRunner,
+    choose: decodeChosenRunner,
+    getSharing: decodeRunnerSharing,
+    setSharing: decodeSavedRunnerSharing,
+    changed: decodeVoid,
+    sshRoutes: decodeRunnerSshRoutes,
+    connectSsh: decodeRunnerSshRoute,
+    disconnectSsh: decodeVoid,
+    addOverSsh: decodeRunnerSshServer,
+    cancelAddOverSsh: decodeVoid,
+    sshProgress: decodeRunnerSshProgress,
   }),
   nearWallet: bridgeGroup(IPC_ENDPOINTS.nearWallet, {
     status: decodeNearWalletStatus,

@@ -90,7 +90,18 @@ export interface UsageLimitKey {
 
 export type RunAccount = Pick<UsageLimitKey, "provider" | "accountId">;
 
-export function runAccountOf(agent: { provider: AgentProvider; providerAccountId?: string | undefined }): RunAccount {
+const RUNNER_ACCOUNT = "runner:";
+
+export function isRunnerAccount(accountId: string | null): boolean {
+  return accountId?.startsWith(RUNNER_ACCOUNT) === true;
+}
+
+export function runAccountOf(agent: {
+  provider: AgentProvider;
+  providerAccountId?: string | undefined;
+  runnerId?: string | undefined;
+}): RunAccount {
+  if (agent.runnerId) return { provider: agent.provider, accountId: `${RUNNER_ACCOUNT}${agent.runnerId}` };
   return { provider: agent.provider, accountId: accountOf(agent) };
 }
 

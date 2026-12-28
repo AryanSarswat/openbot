@@ -1,0 +1,127 @@
+# Runners
+
+A **runner** is a second computer of the same owner that runs the provider CLI for the agents of a
+**home** computer. The home keeps `openbot.db`: chats, memories, routines and channels. So all agents
+use one knowledge base, on each computer that they run on. A runner is a normal OpenBot server with
+"Use as a runner" on. Only the owner can turn it on and use it.
+
+```text
+home (desktop app)                         runner (any OpenBot server of the owner)
+AgentService, openbot.db                   RunnerHost
+RunnerService ── SSH tunnel, else WebRTC ► provider CLI, shell, git
+OpenBot tools (MCP over stdio of the CLI)  its own provider sign-in
+```
+
+## Choose the computer
+
+`RunnerStore` (`openbot-runners-v1.json` in the user data) holds the switch of this computer, the
+default runner of each agent, the choice of each chat, and the runner of each provider session.
+There is no database migration. `RunnerService.placed` puts `runnerId` on the agent of a run;
+`runnerId` is never in `agent_json`. Channels, routines and new threads use the default of the agent.
+A change is refused while the agent works. The next turn starts a new provider session with
+the usual history handoff, because a CLI session stays on the computer that made it.
+
+An offline runner fails the message with a clear error. OpenBot never runs it elsewhere.
+
+## Start and stream the CLI
+
+`ProviderRuntime` keeps one client for each agent and runner. Its `ProcessLaunch` is
+`runnerProcessLaunch` (`src/backend/runners/runner-link.ts`): it starts the CLI with
+`/v1/runner/process/start`, reads output with a long poll, and writes input with sequence numbers.
+Each part of the input and output has a sequence number, so nothing is lost or doubled.
+
+- The runner selects its own executable. The home sends only the provider ID and arguments.
+- The runner uses its own sign-in. `runnerVariables` sends only a short list of CLI settings, and never a
+  name that looks like a token, a key, a folder or an address.
+- Files that the CLI gets by path from the home, such as Claude settings, go as text and are deleted at the exit.
+- `RunnerPaths` changes the OpenBot root in each JSON line, in both directions.
+- Connected apps (MCP servers) are not sent, because they hold tokens. The agent uses them at home with
+  `openbot.tool_call`. The browser and Computer Use also stay at home.
+
+Claude and Codex are supported. Each other provider gives an error that names the two.
+
+## A run outlives the link and the home
+
+The runner owns the run. `ProcessJournal` writes each input and output line of a CLI to
+`.launch/<process>/journal` on the runner (mode 0700). It keeps the start of the process and each turn
+that the home did not read to its end, and deletes the rest. The folder goes when the process ends.
+
+- **Lost link:** the home tries again for 24 hours, at once when the runner comes back, and shows
+  that the work continues there. The stall checks of the clients wait. A stop ends at home after 5
+  seconds, and the runner gets it later.
+- **Home quits, crashes or sleeps:** the CLI keeps running. A process with an open or unread turn
+  stays for 24 hours without a reader, an idle one for 10 minutes. When the agent calls an OpenBot
+  tool, it waits for the home.
+- **Home starts again:** `/v1/runner/open` lists the runs of an older home run. `BootRecovery` asks
+  `RunnerService.outlook` for each unfinished message:
+  - `waits`: the runner is offline. The message stays open and is checked again every 5 seconds.
+  - `continues`: the message goes back to the queue and is sent again with the same ID. `RunAttach`
+    knows that ID from the journal. It does not send the message to the CLI, but answers from the
+    journal and then follows the live output. So the CLI never gets a message twice.
+  - `ended`: the process is gone, or the chat moved to another computer. The usual recovery applies.
+- **Tool calls:** a call that the runner had sent to the old home, with no answer, gets an "uncertain
+  result" error, because it can have taken effect. A call that was not sent goes to the new home.
+- **Unwanted runs:** about each minute, the home ends the runs that no message waits for.
+
+Channel messages do not continue after a restart of the home. They use the usual recovery.
+
+## SSH
+
+The home can reach a runner over SSH, in addition to WebRTC. SSH does not need Signal, TURN or the
+account service, so it is the better way to a VPS. `RunnerComputers.request` selects the way for each
+attempt: the tunnel when it is up, else WebRTC. Processes and sequence numbers do not depend on the
+way, so a run moves between them in the middle of a turn.
+
+- **Door** (`src/main/runner-door.ts`): a listener on `127.0.0.1` of the runner that serves only the
+  runner routes. The owner gets its port and a token over the Team API (`/v1/runner/door`). The runner
+  keeps only the hash of the token. A door ends when the runner is off or has another owner.
+- **Tunnel** (`src/main/runner-ssh/ssh-tunnel.ts`): the `ssh` program of the computer with
+  `LocalForward`, keepalive and `ExitOnForwardFailure`. It checks the door each 10 seconds and when the
+  computer wakes, and opens again after 1 to 60 seconds. The door proves that it knows the token before
+  the home sends it, because another program can use the port. The remote command is `cat`, so `ssh`
+  ends when the home app dies.
+- **Sign-in**: the SSH keys, agent and settings of the user, with `BatchMode`. OpenBot asks for no
+  password and accepts no host key. The errors say what to do in a terminal.
+- **Install** (`ssh-install.ts`): "New server on another computer" can run
+  `scripts/install-server.sh` over SSH, as root or with `sudo -n`. The one-time server claim goes in the
+  input, never in an argument. OpenBot then finds the new server, turns on "Use as a runner" and connects.
+  A computer that is already a server of the account is only connected.
+
+`openbot-runner-ssh-v1.json` keeps the address and the encrypted token of each server. SSH is on the
+desktop app only, because it uses the SSH keys of that computer.
+
+## Copy the files
+
+`FolderSync` copies `Agents/<id>` of the agent and `Shared` before each turn, about each 10 seconds
+during it, before a tool call that names a file, and at its end. It compares both sides
+with the hashes of the last copy (`runner-sync/`):
+
+- One side changed: that side wins. Both changed: the home file keeps its name, and the other becomes
+  `name (from <runner>).ext`.
+- A delete at home first copies the file to `runner-recovery/<day>`, for 30 days. When one side has no
+  files at all, OpenBot deletes nothing.
+- A `.git` folder moves as one unit, only between turns, and not while it has a lock file. When both sides
+  changed it, home wins and the runner's files go to its recovery folder.
+- Not copied: `Shared/Data` (SQLite), `Shared/Transfers` (an attachment goes when a prompt names it),
+  excluded folders, links, `node_modules`, virtual environments, caches and files over 100 MB.
+
+An agent gets a file of another agent with `openbot.read_agent` and `path`. Only a Full access agent can.
+
+## Wire
+
+`runner-v1` (`packages/contracts/src/team-protocol/runner-v1.ts`, `runner-choices-v1.ts`) is one
+host-only capability for the process, file, choice and switch routes. The protocol 10 list was full,
+so the host no longer sends `stopped-notice-turn-v1`; no client in the support window reads it.
+
+## Limits
+
+- The home must be a desktop app: a headless server has no connection to other servers.
+- The phone app has no picker yet. A chat with a runner works from the phone.
+- A home and a runner that is hosted by OpenBot use the same routes; the runner must not sleep.
+
+- OpenBot installs itself over SSH only on Linux with systemd. Another computer needs OpenBot first; then
+  connect SSH in its server settings.
+- A runner that restarts ends its runs. The message is then sent again one time.
+
+`bun run test:runner` runs three scripts with real processes: the file copy and the link, the runs that
+outlive the home, and SSH with a real `sshd` on the loopback address.

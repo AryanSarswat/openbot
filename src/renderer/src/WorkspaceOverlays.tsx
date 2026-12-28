@@ -477,6 +477,7 @@ function InstallServer() {
       servers={servers()}
       createClaim={() => appPort().hostedServers.createServerClaim()}
       retryConnection={(serverId) => serversPort().servers.retryConnection(serverId)}
+      runners={window.openbot.runners}
       onSetUpWithAgent={setUpWithAgent()}
       onOpenServer={select}
       onClose={() => setInstallServerOpen(false)}
@@ -1209,6 +1210,7 @@ function ServerSettings() {
                 }
               : undefined
           }
+          runner={server().kind === "local" || server().role === "owner" ? window.openbot.runners : undefined}
           vault={vault()}
           crm={desktopCrmHost(server().id)}
           email={desktopEmailHost(server().id)}

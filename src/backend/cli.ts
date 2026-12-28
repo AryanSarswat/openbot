@@ -46,6 +46,7 @@ interface ResolvedCli {
 
 export interface AgentCliInfo extends ResolvedCli {
   source?: "system" | "managed";
+  onRunner?: true;
 }
 
 export interface CodexCliInfo extends AgentCliInfo {

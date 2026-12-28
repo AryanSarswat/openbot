@@ -208,8 +208,9 @@ export const readAgentToolSchema = z
       .trim()
       .min(1)
       .max(INPUT_LIMITS.identifier)
-      .describe("Stable id from list_agents. Omit it to read your own agent.")
+      .describe("From list_agents. Omit for you.")
       .optional(),
+    path: z.string().optional(),
   })
   .strict();
 

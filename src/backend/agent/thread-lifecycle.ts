@@ -309,9 +309,22 @@ const CODEX_DIRECT_ONLY_NAMESPACES = [...visibleDynamicTools("codex").map((names
 
 const CAPTURE_READ_TIMEOUT_MS = 10_000;
 
+function cliMcpServers(client: AgentClient, configs: readonly McpServerConfig[]): readonly McpServerConfig[] {
+  return client.onRunner ? [] : configs;
+}
+
+function onRunnerOf(agent: AgentSummary, placed: AgentSummary): AgentSummary {
+  const { runnerId: _previous, ...rest } = agent;
+  return placed.runnerId ? { ...rest, runnerId: placed.runnerId } : rest;
+}
+
 export interface ThreadLifecycleHooks {
   isRoutineThread(threadId: string): boolean;
   threadAgent(agent: AgentSummary, threadId: string): AgentSummary;
+  sessionRunner?(externalThreadId: string): string | null;
+  sessionStarted?(externalThreadId: string, runnerId: string | null): void;
+  runnerInstructions?(runnerId: string): string;
+  continuesSession?(externalThreadId: string): boolean;
   isArchivedThread(threadId: string): boolean;
   shortRoutineCache(agentId: string): boolean;
   logRecovery(agentId: string, provider: AgentProvider, outcome: "resumed" | "replaced"): void;
@@ -882,7 +895,7 @@ export class ThreadLifecycle {
       executionThreadId ?? (yield* this.#store.ensureThreadId(agent.id).pipe(toThreadOperationFailed));
     if (executionThreadId) this.#conversation.registerExecutionThread(agent.id, executionThreadId);
     const { currentAgent, session } = yield* threadStep(() => ({
-      currentAgent: this.#savedAgentOn(agent.id, publicThreadId) ?? agent,
+      currentAgent: onRunnerOf(this.#savedAgentOn(agent.id, publicThreadId) ?? agent, agent),
       session: this.#store.database.activeProviderSession(publicThreadId, agent.provider),
     }));
     if (session) {
@@ -902,7 +915,14 @@ export class ThreadLifecycle {
           });
           return replacement;
         });
-      if (!(yield* this.#hasCurrentSessionSetup(currentAgent, client, session.externalSessionId)))
+      if ((this.#hooks.sessionRunner?.(session.externalSessionId) ?? null) !== (currentAgent.runnerId ?? null)) {
+        this.#compaction.forgetThread(session.externalSessionId);
+        return yield* replaceSession("configuration-change");
+      }
+      if (
+        this.#hooks.continuesSession?.(session.externalSessionId) !== true &&
+        !(yield* this.#hasCurrentSessionSetup(currentAgent, client, session.externalSessionId))
+      )
         return yield* replaceSession("configuration-change");
       const turnContext = yield* this.#turnContextKey(currentAgent, client);
       if (yield* this.#canDropEffort(client, session.externalSessionId, currentAgent.model)) {
@@ -1287,10 +1307,11 @@ export class ThreadLifecycle {
     yield* checkAgentFolders(agent);
     const mcpServers = this.#agentMcpServers(agent, publicThreadId);
     const toolRuntimes = this.#toolRuntimes();
-    const own = yield* this.codexOwnServersEffect(client, mcpServers, toolRuntimes);
-    const environment = this.#agentEnvironment(agent.id);
+    const cliServers = cliMcpServers(client, mcpServers);
+    const own = yield* this.codexOwnServersEffect(client, cliServers, toolRuntimes);
+    const environment = client.onRunner ? {} : this.#agentEnvironment(agent.id);
     const section = this.#sectionTeammates(agent.id);
-    const proxy = client.provider === "codex" ? yield* this.#proxyFingerprint(mcpServers) : null;
+    const proxy = client.provider === "codex" ? yield* this.#proxyFingerprint(cliServers) : null;
     const instructionsFile = yield* this.#instructionsFile(agent, client);
     const { sharedRoot, ...workspace } = yield* providerWorkspace(
       agent,
@@ -1301,7 +1322,7 @@ export class ThreadLifecycle {
     const config = yield* this.codexConfigEffect(
       agent,
       client,
-      mcpServers,
+      cliServers,
       own,
       toolRuntimes,
       environment,
@@ -1338,7 +1359,7 @@ export class ThreadLifecycle {
       serviceName: "openbot",
       dynamicTools: visibleDynamicTools(client.provider),
     };
-    return { agent, mcpServers, toolRuntimes, own, environment, proxy, instructionsFile, params };
+    return { agent, mcpServers: cliServers, toolRuntimes, own, environment, proxy, instructionsFile, params };
   });
 
   readonly #startProviderThread = Effect.fn("ThreadLifecycle.prepareProviderThread")(function* (
@@ -2045,7 +2066,7 @@ export class ThreadLifecycle {
       instructionsFileName: instructionsFile.fileName,
       instructionsFile: instructionsFile.file,
     };
-    const { instructions, agentContext } = developerInstructionParts(
+    const { instructions: ownInstructions, agentContext } = developerInstructionParts(
       agent,
       sharedRoot,
       memories,
@@ -2053,6 +2074,8 @@ export class ThreadLifecycle {
       this.#store.agentDefaults(),
       options,
     );
+    const runner = client.onRunner && agent.runnerId ? this.#hooks.runnerInstructions?.(agent.runnerId) : undefined;
+    const instructions = runner ? `${ownInstructions}\n\n${runner}` : ownInstructions;
     return client.turnContext === true
       ? {
           developerInstructions: instructions,
@@ -2177,14 +2200,14 @@ export class ThreadLifecycle {
       ...(yield* this.codexConfigEffect(
         agent,
         client,
-        configs,
-        yield* this.codexOwnServersEffect(client, configs, toolRuntimes),
+        cliMcpServers(client, configs),
+        yield* this.codexOwnServersEffect(client, cliMcpServers(client, configs), toolRuntimes),
         toolRuntimes,
-        this.#agentEnvironment(agent.id),
+        client.onRunner ? {} : this.#agentEnvironment(agent.id),
         workspace.runtimeWorkspaceRoots,
       )),
     };
-    return { mcpServers: configs, params };
+    return { mcpServers: cliMcpServers(client, configs), params };
   }).bind(this);
 
   readonly resumeThread = Effect.fn("ThreadLifecycle.resumeThread")(function* (
@@ -2547,6 +2570,7 @@ export class ThreadLifecycle {
     publicThreadId: string,
     externalSessionId: string,
   ): ProviderSession {
+    this.#hooks.sessionStarted?.(externalSessionId, client.onRunner ? (agent.runnerId ?? null) : null);
     return publicThreadId === agent.threadId
       ? this.#store.bindProviderSession(agent.id, client.provider, externalSessionId)
       : this.#store.database.bindProviderSession({

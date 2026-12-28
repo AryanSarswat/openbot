@@ -133,6 +133,12 @@ adding a module or moving ownership between workspaces.
   removes that widget. Decided by the developer on 2026-12-15.
   Android also keeps the choice of each placed widget (server ID and widget ID) in the app storage.
   Sign-out, server removal and widget removal delete it.
+  A runner (`src/backend/runners/`) keeps a copy of the workspace of each agent that runs on it and of the
+  `Shared` folder, without `Shared/Data` and `Shared/Transfers`, in `~/OpenBot/Runner/<home ID>`. A runner is
+  another computer of the same owner, and the files go over the encrypted host connection. The home
+  computer stays the source of truth. It also keeps the messages and output of a
+  running provider process in `.launch/` there, so the work continues while the home is away; they are
+  deleted when the process ends. Decided by the developer on 2026-12-28.
 - Cloudflare holds accounts, avatars, host configuration, memberships, invitations, and logical
   sessions; it does not hold chats, files, or commands. It also holds the signed JavaScript bundles
   of mobile over-the-air updates (`apps/mobile-updates`), which are public code and have no user data.

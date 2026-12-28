@@ -965,6 +965,27 @@ export const messages = {
   "server.computer.approve.allow": "Kabul et",
   "server.computer.approve.always": "Bu ajana her zaman izin ver",
   "server.settings.computerName": "Bilgisayar adı",
+  "server.settings.runnerTitle": "Runner",
+  "server.settings.runner": "Runner olarak kullan",
+  "server.settings.runnerDescription":
+    "Diğer bilgisayarlarınız aracılarını bu bilgisayarda çalıştırabilir. Aracılar bu bilgisayarın dosyalarını ve AI oturumlarını kullanır.",
   "server.settings.computerNameDescription":
     "Ajanlar bu bilgisayar için bu adı kullanır. Paylaştığınız tüm sunucular aynı adı görür. Sistem adını kullanmak için boş bırakın.",
+  "server.install.sshAddress": "SSH adresi",
+  "server.install.sshPlaceholder": "root@203.0.113.7",
+  "server.install.sshHint":
+    "OpenBot, SSH anahtarınızla bir Linux sunucusuna kendini kurar. Veya orada bu komutu çalıştırın:",
+  "server.install.sshInstall": "SSH ile kur",
+  "server.install.sshFailed": "OpenBot, SSH ile kurulamadı.",
+  "server.install.sshChecking": "Sunucu denetleniyor…",
+  "server.install.sshInstalling": "OpenBot kuruluyor…",
+  "server.install.sshWaiting": "Sunucunun bağlanması bekleniyor…",
+  "server.install.sshConnecting": "SSH ile bağlanılıyor…",
+  "server.settings.runnerSsh": "SSH bağlantısı",
+  "server.settings.runnerSshDescription":
+    "OpenBot olağan yolla bağlanamadığında da aracılar bu bilgisayara SSH ile ulaşır.",
+  "server.settings.runnerSshConnected": "{address} adresine bağlı",
+  "server.settings.runnerSshConnecting": "{address} adresine bağlanılıyor…",
+  "server.settings.runnerSshConnect": "Bağlan",
+  "server.settings.runnerSshRemove": "Kaldır",
 } as const satisfies PartialTranslation<typeof source>;

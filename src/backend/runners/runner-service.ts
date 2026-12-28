@@ -1,0 +1,528 @@
+import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
+import { type AgentProviderId, type AgentSummary, agentProviderName } from "@openbot/contracts/ipc";
+import { isOneOf } from "@openbot/contracts/runtime-values";
+import {
+  decodeRunnerOpenAnswer,
+  RUNNER_PROVIDERS,
+  RUNNER_ROUTES,
+  type RunnerOpenAnswer,
+  type RunnerProviderId,
+  type RunnerRun,
+} from "@openbot/contracts/team-protocol/runner-v1";
+import { sourceText } from "@openbot/i18n/source";
+import { createOpenBotLogger } from "@openbot/logging";
+import { Deferred, Effect, Result } from "effect";
+import type { AgentCliInfo } from "../cli";
+import { isPathInside } from "../path-containment";
+import type { ProcessLaunch, ProcessLaunchOptions } from "../process-launch";
+import { clearOldRecovery, FolderSync, type SyncProgress, type SyncResult } from "./folder-sync";
+import { runKeyOf } from "./run-protocol";
+import { type RunnerFailure, RunnerProcessGone, RunnerRefused, runnerFailed, runnerIO } from "./runner-failure";
+import { RemoteFolder, type RunnerLink, type RunnerRequests, runnerProcessLaunch, stopRun } from "./runner-link";
+import { RunnerPaths } from "./runner-paths";
+import { runnerPlatform } from "./runner-process-host";
+import type { RunnerStore } from "./runner-store";
+import { SyncFolder } from "./sync-folder";
+import { TurnFiles } from "./turn-files";
+
+const logger = createOpenBotLogger("runner-service");
+
+const OPEN_KEPT_MS = 60_000;
+const SHOWN_SYNC_FILES = 20;
+const SHARED_FOLDER = "Shared";
+const TRANSFER_FILE = /Shared[\\/]+Transfers[\\/]+([^"\\/\s]+)/gu;
+
+export interface RunnerComputer {
+  readonly id: string;
+  readonly name: string;
+  readonly online: boolean;
+  readonly supported: boolean;
+}
+
+export interface RunnerComputers {
+  list(): readonly RunnerComputer[];
+  request<Answer>(
+    runnerId: string,
+    path: string,
+    body: unknown,
+    decode: (value: unknown) => Answer,
+    timeoutMs?: number,
+  ): Effect.Effect<Answer, RunnerFailure>;
+  onChanged?(listener: () => void): () => void;
+  ready?(): boolean;
+}
+
+export type RunOutlook = "none" | "waits" | "continues" | "ended";
+
+interface WaitingRun extends RunnerRun {
+  readonly runnerId: string;
+}
+
+interface OpenRunner {
+  readonly computer: RunnerComputer;
+  readonly answer: RunnerOpenAnswer;
+  readonly paths: RunnerPaths;
+  readonly requests: RunnerRequests;
+  readonly folder: RemoteFolder;
+  readonly openedAt: number;
+}
+
+export interface RunnerLaunch {
+  readonly cli: AgentCliInfo;
+  readonly launchProcess: ProcessLaunch;
+  readonly configDirectory: string;
+}
+
+export interface RunnerState extends RunnerComputer {
+  readonly enabled: boolean;
+  readonly providers: readonly RunnerProviderId[];
+}
+
+interface RunnerServiceOptions {
+  readonly store: RunnerStore;
+  readonly computers: RunnerComputers;
+  readonly openbotRoot: string;
+  readonly userDataPath: string;
+  readonly excludedFolders: () => readonly string[];
+  readonly homeName: () => string;
+}
+
+export function runsOnRunners(provider: AgentProviderId): provider is RunnerProviderId {
+  return isOneOf(RUNNER_PROVIDERS, provider);
+}
+
+export class RunnerService {
+  readonly store: RunnerStore;
+  readonly #computers: RunnerComputers;
+  readonly #openbotRoot: string;
+  readonly #userDataPath: string;
+  readonly #homeName: () => string;
+  readonly #home: SyncFolder;
+  readonly #sync: FolderSync;
+  readonly #homeRun = randomUUID();
+  readonly #open = new Map<string, OpenRunner>();
+  readonly #syncing = new Map<string, SyncProgress>();
+  readonly #syncProblems = new Map<string, string>();
+  readonly #listeners = new Set<() => void>();
+  readonly #waitingRuns = new Map<string, WaitingRun>();
+  readonly #continued = new Map<string, ReadonlySet<string>>();
+  readonly #lostLinks = new Map<string, number>();
+  readonly #recoveries = new Map<string, Deferred.Deferred<void>>();
+  readonly #ownRuns = new Set<string>();
+  readonly #left = new Set<string>();
+  #toCheck: Set<string> | null = null;
+  #anyRecovery = Deferred.makeUnsafe<void>();
+  readonly #online = new Set<string>();
+  #detached = false;
+
+  constructor(options: RunnerServiceOptions) {
+    this.store = options.store;
+    this.#computers = options.computers;
+    this.#openbotRoot = options.openbotRoot;
+    this.#userDataPath = options.userDataPath;
+    this.#homeName = options.homeName;
+    this.#home = new SyncFolder({
+      root: options.openbotRoot,
+      recovery: this.#recovery,
+      leftOut: (path) => {
+        const target = join(options.openbotRoot, ...path.split("/"));
+        return options.excludedFolders().some((folder) => isPathInside(folder, target));
+      },
+    });
+    this.#sync = new FolderSync({ home: this.#home, recordsDirectory: join(options.userDataPath, "runner-sync") });
+    this.#computers.onChanged?.(() => {
+      for (const { id, online } of this.#computers.list()) {
+        if (!online) this.#online.delete(id);
+        else if (!this.#online.has(id)) {
+          this.#online.add(id);
+          this.#recovered(id);
+          const waiting = this.#anyRecovery;
+          this.#anyRecovery = Deferred.makeUnsafe<void>();
+          Deferred.doneUnsafe(waiting, Effect.void);
+        }
+      }
+    });
+  }
+
+  get #recovery(): string {
+    return join(this.#userDataPath, "runner-recovery");
+  }
+
+  placed(agent: AgentSummary, threadId: string | null): AgentSummary {
+    const runnerId = this.store.runnerFor(agent.id, threadId);
+    if ((agent.runnerId ?? null) === runnerId) return agent;
+    const { runnerId: _previous, ...rest } = agent;
+    return runnerId === null ? rest : { ...rest, runnerId };
+  }
+
+  homeName(): string {
+    return this.#homeName();
+  }
+
+  name(runnerId: string): string | null {
+    return this.#computers.list().find((computer) => computer.id === runnerId)?.name ?? null;
+  }
+
+  readonly states = Effect.fn("RunnerService.states")(function* (this: RunnerService) {
+    return yield* Effect.forEach(
+      this.#computers.list(),
+      (computer) => {
+        if (!computer.online || !computer.supported)
+          return Effect.succeed<RunnerState>({ ...computer, enabled: false, providers: [] });
+        return this.#openRunner(computer.id, true).pipe(
+          Effect.map(
+            ({ answer }): RunnerState => ({
+              ...computer,
+              enabled: answer.enabled,
+              providers: answer.providers.map(({ id }) => id),
+            }),
+          ),
+          Effect.orElseSucceed((): RunnerState => ({ ...computer, online: false, enabled: false, providers: [] })),
+        );
+      },
+      { concurrency: "unbounded" },
+    );
+  }).bind(this);
+
+  readonly launch = Effect.fn("RunnerService.launch")(function* (
+    this: RunnerService,
+    runnerId: string,
+    provider: AgentProviderId,
+    agent: Pick<AgentSummary, "id" | "workspacePath">,
+  ) {
+    const providerName = agentProviderName(provider);
+    if (!runsOnRunners(provider))
+      return yield* runnerFailed(sourceText("error.runner.providerUnsupported", { provider: providerName }));
+    const opened = yield* this.#openRunner(runnerId);
+    const offered = opened.answer.providers.find(({ id }) => id === provider);
+    if (!offered)
+      return yield* runnerFailed(
+        sourceText("error.runner.providerSignIn", { provider: providerName, name: opened.computer.name }),
+      );
+    const configDirectory = join(this.#userDataPath, "runner-state", runnerId);
+    yield* runnerIO(() => mkdir(configDirectory, { recursive: true, mode: 0o700 }));
+    const launch = (options: ProcessLaunchOptions) => {
+      const key = runKeyOf(provider, agent.id, options.args);
+      const sameKey = [...this.#waitingRuns.values()].filter((run) => run.runnerId === runnerId && run.key === key);
+      const attachTo = sameKey.find((run) => run.messages.some((message) => this.#continued.has(message))) ?? null;
+      for (const run of sameKey) {
+        this.#waitingRuns.delete(run.processId);
+        this.#ownRuns.add(run.processId);
+      }
+      const files = new TurnFiles(this.#openbotRoot, (repositories) => this.#syncTurn(agent, runnerId, repositories));
+      return runnerProcessLaunch({
+        homeId: this.store.homeId,
+        homeRun: this.#homeRun,
+        key,
+        attachTo: attachTo?.processId ?? null,
+        replaces: sameKey.flatMap((run) => (run === attachTo ? [] : [run.processId])),
+        link: this.#link(runnerId),
+        provider,
+        requests: opened.requests,
+        paths: opened.paths,
+        homeRoot: this.#openbotRoot,
+        launchFileFolder: this.#userDataPath,
+        beforeInput: (line) => files.beforeInput(line).pipe(Effect.andThen(this.#sendTransfers(runnerId, line))),
+        beforeOutput: (line) => files.beforeOutput(line),
+        joined: () => files.joined(),
+        ended: () => files.stop(),
+      })(options);
+    };
+    return {
+      cli: { executable: `openbot-runner-${provider}`, version: offered.version, onRunner: true },
+      launchProcess: Object.assign(launch, {
+        remote: true as const,
+        outputDelayed: () => this.linkLost(runnerId),
+        continuesPrompt: (messageId: string) => this.#continued.has(messageId),
+      }),
+      configDirectory,
+    } satisfies RunnerLaunch;
+  }).bind(this);
+
+  detach(): void {
+    this.#detached = true;
+    for (const runnerId of this.#recoveries.keys()) this.#recovered(runnerId);
+  }
+
+  linkLost(runnerId: string): boolean {
+    return (this.#lostLinks.get(runnerId) ?? 0) > 0;
+  }
+
+  readonly outlook = Effect.fn("RunnerService.outlook")(function* (
+    this: RunnerService,
+    sessionId: string,
+    placedOn: string | null,
+    messages: readonly string[],
+  ) {
+    const runnerId = this.store.sessionRunner(sessionId);
+    if (runnerId === null) return "none" as const;
+    if (placedOn !== runnerId) {
+      this.leaveRuns(messages);
+      return "ended" as const;
+    }
+    const computer = this.#computers.list().find((candidate) => candidate.id === runnerId);
+    if (!computer) return this.#computers.ready?.() === false ? ("waits" as const) : ("ended" as const);
+    const opened = yield* Effect.result(this.#openRunner(runnerId, true));
+    if (Result.isFailure(opened))
+      return opened.failure.cause instanceof RunnerRefused ? ("ended" as const) : ("waits" as const);
+    const run = [...this.#waitingRuns.values()].find(
+      (candidate) =>
+        candidate.runnerId === runnerId && candidate.messages.some((message) => messages.includes(message)),
+    );
+    return run ? ("continues" as const) : ("ended" as const);
+  }).bind(this);
+
+  leaveRuns(messages: readonly string[]): void {
+    if (messages.length === 0) return;
+    for (const message of messages) this.#left.add(message);
+    this.#toCheck = new Set(this.store.sessionRunners());
+    this.endUnwantedRuns(() => true);
+  }
+
+  anyRecovered(): Effect.Effect<void> {
+    return Effect.suspend(() => Deferred.await(this.#anyRecovery));
+  }
+
+  continueRun(messages: readonly string[]): void {
+    const batch = new Set(messages);
+    for (const message of messages) this.#continued.set(message, batch);
+  }
+
+  continuedBatch(message: string): ReadonlySet<string> | null {
+    return this.#continued.get(message) ?? null;
+  }
+
+  continuesSession(sessionId: string): boolean {
+    return [...this.#waitingRuns.values()].some(
+      (run) =>
+        (run.key === `claude:${sessionId}` || run.provider === "codex") &&
+        run.messages.some((message) => this.#continued.has(message)),
+    );
+  }
+
+  endUnwantedRuns(wanted: (message: string) => boolean): void {
+    this.#toCheck ??= new Set(this.store.sessionRunners());
+    const online = this.#computers.list().filter((computer) => computer.online && computer.supported);
+    for (const { id } of online)
+      if (this.#toCheck.delete(id))
+        Effect.runFork(
+          this.#openRunner(id, true).pipe(
+            Effect.tap(() => Effect.sync(() => this.#endUnwanted(wanted))),
+            Effect.catch(() => Effect.sync(() => this.#toCheck?.add(id))),
+          ),
+        );
+    this.#endUnwanted(wanted);
+  }
+
+  #endUnwanted(wanted: (message: string) => boolean): void {
+    for (const run of [...this.#waitingRuns.values()])
+      if (!run.messages.some((message) => wanted(message) && !this.#left.has(message))) this.#endWaiting(run);
+    for (const message of [...this.#continued.keys()]) if (!wanted(message)) this.#continued.delete(message);
+  }
+
+  #endWaiting(run: WaitingRun): void {
+    this.#waitingRuns.delete(run.processId);
+    this.#ownRuns.add(run.processId);
+    const requests = this.#open.get(run.runnerId)?.requests;
+    if (!requests) return;
+    logger.info("Ended a provider process on a runner that no message waits for.", { provider: run.provider });
+    Effect.runFork(
+      stopRun({ homeId: this.store.homeId, requests, link: this.#link(run.runnerId) }, run.processId, "SIGKILL").pipe(
+        Effect.ignore,
+      ),
+    );
+  }
+
+  #link(runnerId: string): RunnerLink {
+    return {
+      detached: () => this.#detached,
+      changed: (lost) => {
+        this.#lostLinks.set(runnerId, Math.max(0, (this.#lostLinks.get(runnerId) ?? 0) + (lost ? 1 : -1)));
+        for (const listener of this.#listeners) listener();
+      },
+      recovered: Effect.suspend(() => {
+        const waiting = this.#recoveries.get(runnerId) ?? Deferred.makeUnsafe<void>();
+        this.#recoveries.set(runnerId, waiting);
+        return Deferred.await(waiting);
+      }),
+    };
+  }
+
+  #recovered(runnerId: string): void {
+    const waiting = this.#recoveries.get(runnerId);
+    this.#recoveries.delete(runnerId);
+    if (waiting) Deferred.doneUnsafe(waiting, Effect.void);
+  }
+
+  readonly syncAgent = Effect.fn("RunnerService.syncAgent")(function* (
+    this: RunnerService,
+    agent: Pick<AgentSummary, "id" | "workspacePath">,
+    runnerId: string,
+    repositories: boolean,
+    progress?: (progress: SyncProgress) => void,
+  ) {
+    const { computer, folder } = yield* this.#openRunner(runnerId);
+    const workspace = this.#folderOf(agent.workspacePath);
+    if (workspace === null) return [];
+    const runner = { id: runnerId, name: computer.name, side: folder };
+    yield* runnerIO(() => mkdir(join(this.#openbotRoot, SHARED_FOLDER), { recursive: true }));
+    const results: SyncResult[] = [];
+    for (const place of [workspace, SHARED_FOLDER])
+      results.push(yield* this.#sync.sync({ runner, folder: place, repositories, ...(progress ? { progress } : {}) }));
+    return results;
+  }).bind(this);
+
+  readonly clearRecovery = Effect.suspend(() => clearOldRecovery(this.#recovery, Date.now()));
+
+  readonly #syncTurn = Effect.fn("RunnerService.syncTurn")(function* (
+    this: RunnerService,
+    agent: Pick<AgentSummary, "id" | "workspacePath">,
+    runnerId: string,
+    repositories: boolean,
+  ) {
+    const synced = yield* Effect.result(
+      this.syncAgent(agent, runnerId, repositories, (progress) => this.#showSync(agent.id, runnerId, progress)),
+    );
+    this.#showSync(agent.id, runnerId, null);
+    if (Result.isSuccess(synced)) {
+      this.#syncProblems.delete(`${agent.id}\n${runnerId}`);
+      return;
+    }
+    const { cause } = synced.failure;
+    const problem = cause instanceof Error ? cause.message : String(cause);
+    if (this.#syncProblems.get(`${agent.id}\n${runnerId}`) === problem) return;
+    logger.warn("The files of an agent did not synchronize with its runner.", { agentId: agent.id, error: cause });
+    this.#syncProblems.set(`${agent.id}\n${runnerId}`, problem);
+  });
+
+  #showSync(agentId: string, runnerId: string, progress: SyncProgress | null): void {
+    const key = `${agentId}\n${runnerId}`;
+    const shown = progress !== null && progress.done < progress.total && progress.total >= SHOWN_SYNC_FILES;
+    if (!shown && !this.#syncing.delete(key)) return;
+    if (shown && progress) this.#syncing.set(key, progress);
+    for (const listener of this.#listeners) listener();
+  }
+
+  syncOf(agentId: string, runnerId: string): { progress: SyncProgress | null; problem: string | null } {
+    const key = `${agentId}\n${runnerId}`;
+    return { progress: this.#syncing.get(key) ?? null, problem: this.#syncProblems.get(key) ?? null };
+  }
+
+  onChanged(listener: () => void): () => void {
+    const stop = this.store.onChanged(listener);
+    this.#listeners.add(listener);
+    return () => {
+      stop();
+      this.#listeners.delete(listener);
+    };
+  }
+
+  readonly #sendTransfers = Effect.fn("RunnerService.sendTransfers")(function* (
+    this: RunnerService,
+    runnerId: string,
+    line: string,
+  ) {
+    if (!line.includes("Transfers")) return;
+    const transfers = new Set([...line.matchAll(TRANSFER_FILE)].flatMap((match) => match[1] ?? []));
+    if (transfers.size === 0) return;
+    yield* this.#openRunner(runnerId).pipe(
+      Effect.flatMap(({ folder }) =>
+        Effect.forEach(transfers, (transfer) => this.sendFolder(folder, `${SHARED_FOLDER}/Transfers/${transfer}`), {
+          discard: true,
+        }),
+      ),
+      Effect.catch((failure) =>
+        Effect.sync(() => logger.warn("An attachment did not reach the runner.", { error: failure.cause })),
+      ),
+    );
+  });
+
+  readonly sendFolder = Effect.fn("RunnerService.sendFolder")(function* (
+    this: RunnerService,
+    folder: RemoteFolder,
+    path: string,
+  ) {
+    const [here, there] = yield* Effect.all([this.#home.list(path), folder.list(path)], { concurrency: "unbounded" });
+    const sent = new Map(there.files.map((file) => [file.path, file.hash]));
+    for (const file of here.files)
+      if (sent.get(file.path) !== file.hash)
+        yield* this.#sync.send(this.#home, folder, file, sent.get(file.path) ?? null);
+  }).bind(this);
+
+  readonly fetchAgentFiles = Effect.fn("RunnerService.fetchAgentFiles")(function* (
+    this: RunnerService,
+    owner: Pick<AgentSummary, "id" | "workspacePath" | "runnerId">,
+    readerRunnerId: string | null,
+    path: string,
+  ) {
+    if (owner.runnerId && owner.runnerId !== readerRunnerId)
+      yield* this.syncAgent(owner, owner.runnerId, false).pipe(Effect.ignore);
+    const workspace = this.#folderOf(owner.workspacePath);
+    if (workspace === null) return yield* runnerFailed(sourceText("error.runner.fileMissing", { path }));
+    const wanted = `${workspace}/${path}`;
+    const { files } = yield* this.#home.list(workspace);
+    const found = files.filter((file) => file.path === wanted || file.path.startsWith(`${wanted}/`));
+    if (found.length === 0) return yield* runnerFailed(sourceText("error.runner.fileMissing", { path }));
+    const copy = readerRunnerId !== null && readerRunnerId !== owner.runnerId;
+    if (copy) {
+      const { folder } = yield* this.#openRunner(readerRunnerId);
+      const there = new Map((yield* folder.list(workspace)).files.map((file) => [file.path, file.hash]));
+      for (const file of found)
+        if (there.get(file.path) !== file.hash)
+          yield* this.#sync.send(this.#home, folder, file, there.get(file.path) ?? null);
+    }
+    return { path: join(owner.workspacePath, ...path.split("/")), files: found.length, copy };
+  }).bind(this);
+
+  #folderOf(path: string): string | null {
+    if (!isPathInside(this.#openbotRoot, path)) return null;
+    const folder = relative(this.#openbotRoot, path).split(sep).join("/");
+    return folder === "" ? null : folder;
+  }
+
+  readonly #openRunner = Effect.fn("RunnerService.openRunner")(function* (
+    this: RunnerService,
+    runnerId: string,
+    mayBeOff = false,
+  ) {
+    const computer = this.#computers.list().find((candidate) => candidate.id === runnerId);
+    if (!computer) return yield* runnerFailed(sourceText("error.runner.removed"));
+    if (!computer.online) return yield* runnerFailed(sourceText("error.runner.offline", { name: computer.name }));
+    if (!computer.supported)
+      return yield* runnerFailed(sourceText("error.runner.unsupported", { name: computer.name }));
+    const known = this.#open.get(runnerId);
+    if (known?.answer.enabled && Date.now() - known.openedAt < OPEN_KEPT_MS) return known;
+    const requests: RunnerRequests = {
+      request: (path, body, decode, timeoutMs) =>
+        this.#computers.request(runnerId, path, body, decode, timeoutMs).pipe(
+          Effect.tapError(({ cause }) =>
+            Effect.sync(() => {
+              if (cause instanceof RunnerRefused && !(cause instanceof RunnerProcessGone)) this.#open.delete(runnerId);
+            }),
+          ),
+        ),
+    };
+    const answer = yield* requests.request(
+      RUNNER_ROUTES.open,
+      { homeId: this.store.homeId, homeRun: this.#homeRun },
+      decodeRunnerOpenAnswer,
+      60_000,
+    );
+    if (!answer.enabled && !mayBeOff) return yield* runnerFailed(sourceText("error.runner.off"));
+    const opened: OpenRunner = {
+      computer,
+      answer,
+      requests,
+      paths: new RunnerPaths({ root: this.#openbotRoot, platform: runnerPlatform() }, answer),
+      folder: new RemoteFolder(this.store.homeId, requests),
+      openedAt: Date.now(),
+    };
+    this.#open.set(runnerId, opened);
+    for (const run of answer.runs)
+      if (!this.#waitingRuns.has(run.processId) && !this.#ownRuns.has(run.processId))
+        this.#waitingRuns.set(run.processId, { ...run, runnerId });
+    return opened;
+  });
+}

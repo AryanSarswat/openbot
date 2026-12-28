@@ -1,0 +1,439 @@
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { createServer as createNetServer } from "node:net";
+import { userInfo } from "node:os";
+import { join } from "node:path";
+import type { ServerSummary } from "@openbot/contracts/ipc";
+import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import { RUNNER_ROUTES } from "@openbot/contracts/team-protocol/runner-v1";
+import { Effect, Result } from "effect";
+import type { RunnerFailure } from "../src/backend/runners/runner-failure";
+import { RunnerService } from "../src/backend/runners/runner-service";
+import { RemoteWorkflowError } from "../src/main/remote-service-effects";
+import { RunnerDoor } from "../src/main/runner-door";
+import { runnerComputers, runnerSshServers } from "../src/main/runner-services";
+import { RunnerSsh } from "../src/main/runner-ssh/runner-ssh";
+import { parseSshAddress, type SshLaunch, sshAddress } from "../src/main/runner-ssh/ssh-command";
+import { check, Lines, newLink, RUNNER_ID, report, run, runnerWorld, setLink } from "./runner-e2e-world";
+
+const SSHD = "/usr/sbin/sshd";
+const CLAIM = "claim-0123456789abcdef";
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+async function until(test: () => boolean, timeoutMs = 10_000): Promise<boolean> {
+  for (const ends = Date.now() + timeoutMs; Date.now() < ends; await wait(30)) if (test()) return true;
+  return test();
+}
+
+function freePort(): Promise<number> {
+  return new Promise((done) => {
+    const server = createNetServer().listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => done(address && typeof address !== "string" ? address.port : 0));
+    });
+  });
+}
+
+const FORCED = `#!/bin/sh
+case "$SSH_ORIGINAL_COMMAND" in
+  cat) exec cat ;;
+  "sh -s") cat >/dev/null; echo "openbot-probe $(command cat "$STATE/probe")" ;;
+  *"bash -s"*) printf '%s\\n' "$SSH_ORIGINAL_COMMAND" > "$STATE/install-command"; cat > "$STATE/install-input"
+    if [ -f "$STATE/install-fails" ]; then echo "The disk is full." >&2; exit 1; fi
+    echo "Downloading OpenBot 9.9.9..."; touch "$STATE/installed" ;;
+  *) echo "unexpected command" >&2; exit 1 ;;
+esac
+`;
+
+async function startSshd(root: string) {
+  const dir = join(root, "sshd");
+  mkdirSync(dir, { mode: 0o700 });
+  const file = (name: string) => join(dir, name);
+  for (const key of ["host", "client", "stranger"])
+    execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", file(key)]);
+  const port = await freePort();
+  writeFileSync(file("forced.sh"), FORCED.replaceAll("$STATE", dir));
+  chmodSync(file("forced.sh"), 0o755);
+  writeFileSync(file("probe"), "linux root none no");
+  writeFileSync(file("authorized_keys"), readFileSync(file("client.pub")));
+  writeFileSync(
+    file("sshd_config"),
+    [
+      `Port ${port}`,
+      "ListenAddress 127.0.0.1",
+      `HostKey ${file("host")}`,
+      `AuthorizedKeysFile ${file("authorized_keys")}`,
+      `PidFile ${file("sshd.pid")}`,
+      `ForceCommand ${file("forced.sh")}`,
+      "StrictModes no",
+      "UsePAM no",
+      "PasswordAuthentication no",
+      "KbdInteractiveAuthentication no",
+    ].join("\n"),
+  );
+  const [type, key] = readFileSync(file("host.pub"), "utf8").split(" ");
+  writeFileSync(file("known_hosts"), `[127.0.0.1]:${port} ${type} ${key}\n`);
+  writeFileSync(file("empty_hosts"), "");
+  const host = (name: string, identity: string, known: string) =>
+    [
+      `Host ${name}`,
+      "  HostName 127.0.0.1",
+      `  Port ${port}`,
+      `  User ${userInfo().username}`,
+      `  IdentityFile ${file(identity)}`,
+      `  UserKnownHostsFile ${file(known)}`,
+      "  GlobalKnownHostsFile /dev/null",
+      "  StrictHostKeyChecking yes",
+      "  IdentitiesOnly yes",
+      "  IdentityAgent none",
+    ].join("\n");
+  writeFileSync(
+    file("ssh_config"),
+    [
+      host("vps", "client", "known_hosts"),
+      host("stranger", "stranger", "known_hosts"),
+      host("unknown", "client", "empty_hosts"),
+    ].join("\n"),
+  );
+  const start = () => spawn(SSHD, ["-D", "-e", "-f", file("sshd_config")], { stdio: ["ignore", "ignore", "pipe"] });
+  let daemon = start();
+  const children = new Set<ChildProcess>();
+  const launch: SshLaunch = (args) => {
+    const child = spawn("ssh", ["-F", file("ssh_config"), ...args], { stdio: ["pipe", "pipe", "pipe"] });
+    children.add(child);
+    child.once("exit", () => children.delete(child));
+    return child;
+  };
+  await wait(300);
+  return {
+    file,
+    launch,
+    children,
+    stop: () => daemon.kill("SIGTERM"),
+    restart: () => {
+      daemon = start();
+    },
+  };
+}
+
+async function newWorld(name: string) {
+  const world = await runnerWorld(name, { enabled: () => true, role: () => "owner" });
+  const sshd = await startSshd(world.root);
+  const link = newLink();
+  const { store, computers } = await world.home(link);
+  const state = { registered: true, doorsOpened: 0, claims: 0 };
+  const summary: ServerSummary = {
+    id: RUNNER_ID,
+    name: "Office VPS",
+    kind: "remote",
+    state: "online",
+    role: "owner",
+    notificationsMuted: false,
+    notificationsMutedUntil: null,
+    notificationLevel: "all",
+    apiUrl: null,
+    remoteDesktopAvailable: false,
+    logoUrl: null,
+    active: false,
+  };
+  const servers: Parameters<typeof runnerSshServers>[0] = () => ({
+    list: () => (state.registered ? [{ ...summary, state: link.online ? "online" : "offline" }] : []),
+    supportsCapability: () => link.online,
+    requestDirectoryRefresh: () => {
+      if (existsSync(sshd.file("installed"))) state.registered = true;
+    },
+    request: (serverId, path, decoder, init) => {
+      if (path === RUNNER_ROUTES.door) state.doorsOpened += 1;
+      if (path === "/v1/runner/sharing/set") return Effect.sync(() => decoder({ enabled: true }));
+      return computers
+        .request(serverId, path, init?.body, decoder, init?.timeoutMs)
+        .pipe(Effect.mapError(({ cause }) => new RemoteWorkflowError({ cause })));
+    },
+  });
+  const newRoutes = async () => {
+    const routes = new RunnerSsh({
+      path: join(world.homeData, "openbot-runner-ssh-v1.json"),
+      cipher: {
+        canPersist: () => true,
+        encrypt: (value) => Buffer.from(Buffer.from(value).toString("hex")),
+        decrypt: (value) => Buffer.from(value.toString(), "hex").toString(),
+      },
+      homeId: () => store.homeId,
+      launch: sshd.launch,
+      ...runnerSshServers(servers),
+      createClaim: () =>
+        Effect.sync(() => {
+          state.claims += 1;
+          return CLAIM;
+        }),
+      installScript: () => Effect.succeed("echo install\n"),
+    });
+    await run(routes.initialize());
+    return routes;
+  };
+  const ssh = await newRoutes();
+  const service = new RunnerService({
+    store,
+    computers: runnerComputers({
+      servers,
+      ssh: () => ssh,
+      onChanged: (listener) => {
+        link.changed.add(listener);
+        const stop = ssh.onChanged(listener);
+        return () => {
+          stop();
+          link.changed.delete(listener);
+        };
+      },
+    }),
+    openbotRoot: world.homeRoot,
+    userDataPath: world.homeData,
+    excludedFolders: () => [],
+    homeName: () => "MacBook",
+  });
+  const start = async () => {
+    const workspacePath = join(world.homeRoot, "Agents", "agent-ada");
+    mkdirSync(workspacePath, { recursive: true });
+    const launched = await run(service.launch(RUNNER_ID, "codex", { id: "agent-ada", workspacePath }));
+    const child = launched.launchProcess({
+      command: launched.cli.executable,
+      args: ["app-server"],
+      cwd: workspacePath,
+      env: {},
+    });
+    const lines = new Lines(child);
+    const turn = (message: string, steps: DynamicRecord[]) =>
+      child.stdin.write(
+        `${JSON.stringify({ id: 1, method: "turn/start", params: { threadId: "T", clientUserMessageId: message, steps } })}\n`,
+      );
+    return { child, lines, turn };
+  };
+  return {
+    ...world,
+    sshd,
+    link,
+    state,
+    ssh,
+    newRoutes,
+    start,
+    gate: (gateName: string) => join(world.root, `gate-${gateName}`),
+    openGate: (gateName: string) => writeFileSync(join(world.root, `gate-${gateName}`), ""),
+    end: async () => {
+      await run(ssh.dispose());
+      sshd.stop();
+      await world.close();
+    },
+  };
+}
+type World = Awaited<ReturnType<typeof newWorld>>;
+
+const problemOf = async (effect: Effect.Effect<object | string | null, RunnerFailure>): Promise<string> => {
+  const result = await run(Effect.result(effect));
+  if (Result.isSuccess(result)) return "";
+  const { cause } = result.failure;
+  return cause instanceof Error ? cause.message : String(cause);
+};
+
+async function addresses(): Promise<void> {
+  const round = (text: string) => {
+    const target = parseSshAddress(text);
+    return target ? sshAddress(target) : null;
+  };
+  check("a user, host and port are read", round("root@203.0.113.7:2222") === "root@203.0.113.7:2222");
+  check("an alias and a typed ssh command are read", round("vps") === "vps" && round("ssh root@vps") === "root@vps");
+  check("an IPv6 address is read", round("root@[2001:db8::1]:22") === "root@[2001:db8::1]:22");
+  const refused = ["-oProxyCommand=x", "root@-oProxyCommand=x", "a b", "root@", "x;y", "$(x)", "h:99999", "-l@h", ""];
+  check(
+    "an address that ssh can read as an option is refused",
+    refused.every((text) => round(text) === null),
+  );
+}
+
+async function problems({ ssh }: World): Promise<void> {
+  const [stranger, unknown, nowhere] = await Promise.all([
+    problemOf(ssh.connect(RUNNER_ID, "stranger")),
+    problemOf(ssh.connect(RUNNER_ID, "unknown")),
+    problemOf(ssh.connect(RUNNER_ID, "root@127.0.0.1:1")),
+  ]);
+  check("a refused key has a clear problem", stranger.includes("did not accept your SSH key"), stranger);
+  check("an unknown host key has a clear problem", unknown.includes("does not know the SSH key"), unknown);
+  check("a computer with no SSH has a clear problem", nowhere.includes("does not answer over SSH"), nowhere);
+  check("a failed connection is not saved", ssh.list().length === 0);
+}
+
+async function overSsh({ ssh, link, state, sshd, start, gate, openGate, newRoutes, homeData }: World): Promise<void> {
+  const route = await run(ssh.connect(RUNNER_ID, "vps"));
+  check("a server connects over SSH", route !== null && (await until(() => ssh.isUp(RUNNER_ID))));
+  setLink(link, false);
+  const agent = await start();
+  agent.turn("m1", [{ say: "over ssh" }, { gate: gate("a") }, { say: "after the drop" }]);
+  await agent.lines.until("over ssh");
+  check("an agent runs over SSH while the other connection is offline", true);
+  for (const child of sshd.children) child.kill("SIGKILL");
+  check("a dead SSH connection is seen at once", await until(() => !ssh.isUp(RUNNER_ID), 2_000));
+  openGate("a");
+  const at = Date.now();
+  await agent.lines.until("turn/completed", 20_000);
+  check("the turn continues when SSH is back", Date.now() - at < 8_000, Date.now() - at);
+  check("the text arrives once", agent.lines.count("over ssh") === 0 && agent.lines.count("after the drop") === 1);
+
+  const saved = readFileSync(join(homeData, "openbot-runner-ssh-v1.json"), "utf8");
+  check("the saved file holds no readable token", !/token/u.test(saved) && saved.includes("vps"));
+  const opened = state.doorsOpened;
+  setLink(link, true);
+  const again = await newRoutes();
+  again.serversChanged();
+  check("a restart of home opens SSH again", await until(() => again.isUp(RUNNER_ID)));
+  check("a restart of home keeps its token", state.doorsOpened === opened);
+  state.registered = false;
+  again.serversChanged();
+  await wait(100);
+  check("SSH closes when the server is no longer in the account", again.list().length === 0);
+  await run(again.dispose());
+}
+
+async function fallback({ ssh, link, sshd, start, gate, openGate }: World): Promise<void> {
+  await run(ssh.connect(RUNNER_ID, "vps"));
+  await until(() => ssh.isUp(RUNNER_ID));
+  const agent = await start();
+  agent.turn("m1", [{ say: "alive" }, { gate: gate("b") }, { say: "end" }]);
+  await agent.lines.until("alive");
+  sshd.stop();
+  for (const child of sshd.children) child.kill("SIGKILL");
+  await until(() => !ssh.isUp(RUNNER_ID));
+  openGate("b");
+  const at = Date.now();
+  await agent.lines.until("turn/completed", 10_000);
+  check("the turn continues over the other connection when SSH is gone", Date.now() - at < 2_000, Date.now() - at);
+  check("the problem of SSH shows", await until(() => ssh.list()[0]?.problem !== null, 5_000), ssh.list());
+  sshd.restart();
+  ssh.wake();
+  check("SSH opens again when the computer is back", await until(() => ssh.isUp(RUNNER_ID), 15_000));
+  setLink(link, false);
+  agent.turn("m2", [{ say: "over ssh again" }]);
+  await agent.lines.until("over ssh again");
+  check("the agent moves back to SSH", true);
+}
+
+async function frozen({ ssh, sshd, start, gate, openGate }: World): Promise<void> {
+  await run(ssh.connect(RUNNER_ID, "vps"));
+  await until(() => ssh.isUp(RUNNER_ID));
+  const agent = await start();
+  agent.turn("m1", [{ say: "alive" }, { gate: gate("c") }, { say: "end" }]);
+  await agent.lines.until("alive");
+  for (const child of sshd.children) child.kill("SIGSTOP");
+  openGate("c");
+  const at = Date.now();
+  ssh.wake();
+  await agent.lines.until("turn/completed", 30_000);
+  check("a frozen SSH connection is replaced in seconds", Date.now() - at < 16_000, Date.now() - at);
+}
+
+async function doors({ ssh, link, state, door, runnerStore, host }: World): Promise<void> {
+  await run(ssh.connect(RUNNER_ID, "vps"));
+  await until(() => ssh.isUp(RUNNER_ID));
+  const port = runnerStore.doorPort ?? 0;
+  const ask = (headers: Record<string, string>) =>
+    fetch(`http://127.0.0.1:${port}${RUNNER_ROUTES.open}`, { method: "POST", headers, body: "{}" });
+  check("the door refuses a request with no token", (await ask({})).status === 401);
+  const wrong = await ask({ authorization: "Bearer x", "x-openbot-home": "nobody" });
+  check("the door refuses a wrong token", wrong.status === 401);
+  check("the door serves runner routes only", (await fetch(`http://127.0.0.1:${port}/v1/agents`)).status === 401);
+
+  door.close();
+  const heard: string[] = [];
+  const other = createServer((request, response) => {
+    heard.push(`${request.method} ${request.headers.authorization ?? ""}`);
+    response.end("{}");
+  });
+  await new Promise<void>((done) => other.listen(port, "127.0.0.1", done));
+  const moved = new RunnerDoor({ host, store: runnerStore, ownerId: () => "owner" });
+  await moved.restore();
+  check("a runner whose port is taken uses another port", runnerStore.doorPort !== port);
+  const opened = state.doorsOpened;
+  ssh.wake();
+  check("home sees that another program answers", await until(() => heard.length > 0));
+  await until(() => state.doorsOpened > opened, 15_000);
+  check(
+    "home sends its token to no other program",
+    heard.every((line) => line === "GET "),
+    heard,
+  );
+  other.close();
+  moved.close();
+
+  let owner = "owner";
+  const sold = new RunnerDoor({ host, store: runnerStore, ownerId: () => owner });
+  const { port: soldPort, token } = await sold.open("home-1");
+  const hello = () =>
+    fetch(`http://127.0.0.1:${soldPort}/hello?home=home-1&nonce=${"a".repeat(32)}`).then(({ status }) => status);
+  check("a home with a door is known", (await hello()) === 200 && token.length === 64);
+  owner = "somebody else";
+  check("a door ends when the server has another owner", (await hello()) === 401);
+  owner = "owner";
+  await run(runnerStore.setEnabled(false));
+  check("a door ends when the runner is off", (await hello()) === 401);
+  sold.close();
+  setLink(link, false);
+}
+
+async function install({ ssh, sshd, state, homeData }: World): Promise<void> {
+  state.registered = false;
+  const stages: string[] = [];
+  ssh.onProgress(({ stage, detail }) => stages.push(`${stage}${detail ? ` ${detail}` : ""}`));
+  writeFileSync(sshd.file("probe"), "linux none none no");
+  const sudo = await problemOf(ssh.add("vps", ""));
+  check("a user with no sudo gets a clear problem", sudo.includes("sudo with no password"), sudo);
+  writeFileSync(sshd.file("probe"), "other root none no");
+  const system = await problemOf(ssh.add("vps", ""));
+  check("a computer that is not Linux gets a clear problem", system.includes("Linux with systemd"), system);
+  writeFileSync(sshd.file("probe"), "linux sudo none no");
+  writeFileSync(sshd.file("install-fails"), "");
+  const disk = await problemOf(ssh.add("vps", ""));
+  check("the problem of the installer shows", disk.includes("The disk is full."), disk);
+  execFileSync("rm", [sshd.file("install-fails")]);
+  stages.length = 0;
+  const serverId = await run(ssh.add("vps", "Build $(box) 'one'"));
+  const command = readFileSync(sshd.file("install-command"), "utf8").trim();
+  check("the new server is found and connected", serverId === RUNNER_ID && (await until(() => ssh.isUp(serverId))));
+  check("the install command is safe", command === "sudo -n bash -s -- --name 'Build box one'", command);
+  check(
+    "the claim goes in the input only",
+    readFileSync(sshd.file("install-input"), "utf8") === `OPENBOT_CLAIM=${CLAIM}\necho install\n` &&
+      !command.includes(CLAIM),
+  );
+  check(
+    "the steps show",
+    stages.join("|") === "checking|installing|installing Downloading OpenBot 9.9.9...|waiting|connecting",
+    stages,
+  );
+  check("the claim is not saved", !readFileSync(join(homeData, "openbot-runner-ssh-v1.json"), "utf8").includes(CLAIM));
+
+  writeFileSync(sshd.file("probe"), "linux root installed yes");
+  const claims = state.claims;
+  await run(ssh.disconnect(RUNNER_ID));
+  check("SSH can be removed", ssh.list().length === 0);
+  check("a server of the account is not installed again", (await run(ssh.add("vps", ""))) === RUNNER_ID);
+  check("a server of the account needs no claim", state.claims === claims);
+}
+
+if (!existsSync(SSHD)) {
+  process.stdout.write("This check needs an OpenSSH server.\n");
+  process.exit(1);
+}
+await addresses();
+const scenarios = { problems, overSsh, fallback, frozen, doors, install };
+const chosen = process.argv[2];
+await Promise.all(
+  Object.entries(scenarios)
+    .filter(([name]) => chosen === undefined || name === chosen)
+    .map(async ([name, scenario]) => {
+      const world = await newWorld(`ssh-${name}`);
+      await scenario(world).catch((error: unknown) => check(`${name} finishes`, false, String(error)));
+      const { children } = world.sshd;
+      await world.end();
+      for (const child of children) child.kill("SIGCONT");
+      check(`${name}: no SSH process stays`, await until(() => children.size === 0, 5_000), children.size);
+    }),
+);
+report("ssh");

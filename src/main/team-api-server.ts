@@ -500,6 +500,7 @@ import {
   ROUTINE_THREAD_TURN_CAPABILITY,
   routineThreadTurnForPeer,
 } from "@openbot/contracts/team-protocol/routine-thread-turn-v1";
+import { RUNNER_CAPABILITY } from "@openbot/contracts/team-protocol/runner-v1";
 import { SERVER_AUDIT_CAPABILITY } from "@openbot/contracts/team-protocol/server-audit-v1";
 import { SERVER_SAFE_MODE_CAPABILITY } from "@openbot/contracts/team-protocol/server-safe-mode-v1";
 import { SETTING_LINK_MARKERS_CAPABILITY } from "@openbot/contracts/team-protocol/setting-link-markers-v1";
@@ -853,6 +854,8 @@ import { routeRoutineResults } from "./team-api/route-routine-results";
 import { routeRoutineRunCommand } from "./team-api/route-routine-run-command";
 import { routeRoutineRunPlace } from "./team-api/route-routine-run-place";
 import { routeRoutinesOnce } from "./team-api/route-routines-once";
+import { routeRunner } from "./team-api/route-runner";
+import { routeRunnerChoices } from "./team-api/route-runner-choices";
 import { routeServerAudit } from "./team-api/route-server-audit";
 import { routeServerRecap } from "./team-api/route-server-recap";
 import { routeSharedTables } from "./team-api/route-shared-tables";
@@ -2274,6 +2277,9 @@ export class TeamApiServer {
       if ((await routeVoiceTranscription(context, this.#options.voiceTranscription)) === "handled") return;
       if ((await routeClientBrowser(context, this.#options.clientBrowser)) === "handled") return;
       if ((await routeClientComputer(context, this.#options.clientComputer)) === "handled") return;
+      if ((await routeRunner(context, this.#options.runner, this.#options.runnerDoors)) === "handled") return;
+      const runnerRoutes = { choices: this.#options.runnerChoices, sharing: this.#options.runnerSharing };
+      if ((await routeRunnerChoices(context, runnerRoutes)) === "handled") return;
       if ((await routeRoutineFlows(context, this.#options.routineFlows, this.#options.agents, hidden)) === "handled")
         return;
       if ((await routeWorkflows(context, this.#options.workflows, this.#options.agents, hidden)) === "handled") return;
@@ -4318,6 +4324,7 @@ export class TeamApiServer {
         if (capability === CLIENT_BROWSER_CAPABILITY) return this.#options.clientBrowser !== undefined;
         if (capability === CLIENT_COMPUTER_CAPABILITY || capability === CLIENT_COMPUTER_USE_CAPABILITY)
           return this.#options.clientComputer !== undefined;
+        if (capability === RUNNER_CAPABILITY) return this.#options.runner !== undefined;
         if (capability === MCP_ACCOUNTS_CAPABILITY)
           return this.#options.mcpServers !== undefined && this.#options.mcpSignIns !== undefined;
         if (capability === MCP_SIGN_IN_CAPABILITY)

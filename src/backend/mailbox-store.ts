@@ -5384,6 +5384,14 @@ export class MailboxStore {
     return true;
   }, Effect.uninterruptible).bind(this);
 
+  requeueForRun(deliveryId: string): Effect.Effect<void, StoredStateFailure> {
+    return this.#updateDeliveryEffect(deliveryId, ["starting", "running"], {
+      status: "queued",
+      turnId: null,
+      error: null,
+    }).pipe(Effect.asVoid);
+  }
+
   requeueForPlan = Effect.fn("MailboxStore.requeueForPlan")(function* (
     this: MailboxStore,
     deliveryId: string,

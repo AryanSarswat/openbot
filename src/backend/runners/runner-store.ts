@@ -1,0 +1,222 @@
+import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
+import { type DynamicRecord, isBoolean, isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
+import { Effect, Semaphore } from "effect";
+import { writeJsonFileAtomically } from "../atomic-json-file";
+import { storedIO, toStoredStateFailure } from "../stored-state-effects";
+import { readVersionedJsonFile, type VersionedJsonFormat } from "../versioned-json-store";
+
+export const RUNNERS_FILE = "openbot-runners-v1.json";
+const SESSIONS_KEPT = 5_000;
+export const THIS_COMPUTER = "home";
+
+interface RunnerRecords {
+  homeId: string;
+  enabled: boolean;
+  agents: Map<string, string>;
+  threads: Map<string, string>;
+  sessions: Map<string, string>;
+  doorPort: number | null;
+  doors: Map<string, RunnerDoorKey>;
+}
+
+export interface RunnerDoorKey {
+  readonly key: string;
+  readonly ownerId: string;
+}
+
+const RUNNERS_FORMAT: VersionedJsonFormat<RunnerRecords> = {
+  current: 1,
+  releases: { 1: decodeRecords },
+  keepLastGood: true,
+};
+
+function decodeRecords(file: DynamicRecord): RunnerRecords {
+  if (!isString(file.homeId) || !isBoolean(file.enabled)) throw new Error("Invalid runner settings.");
+  return {
+    homeId: file.homeId,
+    enabled: file.enabled,
+    agents: decodeChoices(file.agents),
+    threads: decodeChoices(file.threads),
+    sessions: decodeChoices(file.sessions),
+    doorPort: isNumber(file.doorPort) ? file.doorPort : null,
+    doors: decodeDoors(file.doors),
+  };
+}
+
+function decodeDoors(value: unknown): Map<string, RunnerDoorKey> {
+  return new Map(
+    Object.entries(isDynamicRecord(value) ? value : {}).flatMap(([homeId, door]) =>
+      isDynamicRecord(door) && isString(door.key) && isString(door.ownerId)
+        ? [[homeId, { key: door.key, ownerId: door.ownerId }]]
+        : [],
+    ),
+  );
+}
+
+function decodeChoices(value: unknown): Map<string, string> {
+  if (!isDynamicRecord(value)) throw new Error("Invalid runner settings.");
+  return new Map(
+    Object.entries(value).map(([key, choice]) => {
+      if (!isString(choice)) throw new Error("Invalid runner settings.");
+      return [key, choice];
+    }),
+  );
+}
+
+export class RunnerStore {
+  readonly #path: string;
+  #writePath: string;
+  #records: RunnerRecords = {
+    homeId: randomUUID(),
+    enabled: false,
+    agents: new Map(),
+    threads: new Map(),
+    sessions: new Map(),
+    doorPort: null,
+    doors: new Map(),
+  };
+  readonly #writes = Semaphore.makeUnsafe(1);
+  readonly #listeners = new Set<() => void>();
+
+  constructor(path: string) {
+    this.#path = path;
+    this.#writePath = path;
+  }
+
+  readonly initialize = Effect.fn("RunnerStore.initialize")(function* (this: RunnerStore) {
+    yield* storedIO(() => mkdir(dirname(this.#path), { recursive: true, mode: 0o700 }));
+    const loaded = yield* readVersionedJsonFile(this.#path, RUNNERS_FORMAT);
+    this.#writePath = loaded.writePath;
+    if (loaded.value) this.#records = loaded.value;
+    else yield* this.#save();
+  }).bind(this);
+
+  get homeId(): string {
+    return this.#records.homeId;
+  }
+
+  get enabled(): boolean {
+    return this.#records.enabled;
+  }
+
+  setEnabled(enabled: boolean) {
+    this.#records.enabled = enabled;
+    if (!enabled) this.#records.doors.clear();
+    return this.#changed();
+  }
+
+  get doorPort(): number | null {
+    return this.#records.doorPort;
+  }
+
+  get hasDoors(): boolean {
+    return this.#records.doors.size > 0;
+  }
+
+  door(homeId: string): RunnerDoorKey | null {
+    return this.#records.doors.get(homeId) ?? null;
+  }
+
+  setDoor(homeId: string, door: RunnerDoorKey) {
+    this.#records.doors.set(homeId, door);
+    return this.#save();
+  }
+
+  setDoorPort(port: number) {
+    if (this.#records.doorPort === port) return Effect.void;
+    this.#records.doorPort = port;
+    return this.#save();
+  }
+
+  agentRunner(agentId: string): string | null {
+    return this.#records.agents.get(agentId) ?? null;
+  }
+
+  threadChoice(threadId: string): string | null {
+    return this.#records.threads.get(threadId) ?? null;
+  }
+
+  runnerFor(agentId: string, threadId: string | null): string | null {
+    const own = threadId === null ? null : this.threadChoice(threadId);
+    return own === THIS_COMPUTER ? null : (own ?? this.agentRunner(agentId));
+  }
+
+  usedRunners(): ReadonlySet<string> {
+    return new Set([...this.#records.agents.values(), ...this.#records.threads.values()]);
+  }
+
+  setAgent(agentId: string, runnerId: string | null) {
+    if (runnerId === null) this.#records.agents.delete(agentId);
+    else this.#records.agents.set(agentId, runnerId);
+    return this.#changed();
+  }
+
+  setThread(threadId: string, runnerId: string | null) {
+    if (runnerId === null) this.#records.threads.delete(threadId);
+    else this.#records.threads.set(threadId, runnerId);
+    return this.#changed();
+  }
+
+  forgetAgent(agentId: string, threadIds: readonly string[]) {
+    let known = this.#records.agents.delete(agentId);
+    for (const threadId of threadIds) known = this.#records.threads.delete(threadId) || known;
+    return known ? this.#changed() : Effect.void;
+  }
+
+  sessionRunner(sessionId: string): string | null {
+    return this.#records.sessions.get(sessionId) ?? null;
+  }
+
+  sessionRunners(): ReadonlySet<string> {
+    return new Set(this.#records.sessions.values());
+  }
+
+  rememberSession(sessionId: string, runnerId: string | null) {
+    const { sessions } = this.#records;
+    if ((sessions.get(sessionId) ?? null) === runnerId) return Effect.void;
+    sessions.delete(sessionId);
+    if (runnerId !== null) sessions.set(sessionId, runnerId);
+    for (const oldest of sessions.keys()) {
+      if (sessions.size <= SESSIONS_KEPT) break;
+      sessions.delete(oldest);
+    }
+    return this.#save();
+  }
+
+  onChanged(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #changed() {
+    return this.#save().pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          for (const listener of this.#listeners) listener();
+        }),
+      ),
+    );
+  }
+
+  #save() {
+    return this.#writes
+      .withPermit(
+        Effect.suspend(() => {
+          const { homeId, enabled, agents, threads, sessions, doorPort, doors } = this.#records;
+          return writeJsonFileAtomically(this.#writePath, {
+            version: 1,
+            homeId,
+            enabled,
+            agents: Object.fromEntries(agents),
+            threads: Object.fromEntries(threads),
+            sessions: Object.fromEntries(sessions),
+            doorPort,
+            doors: Object.fromEntries(doors),
+          });
+        }),
+      )
+      .pipe(toStoredStateFailure);
+  }
+}

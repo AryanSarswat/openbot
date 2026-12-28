@@ -240,6 +240,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   readonly imageInput = (): boolean => true;
   readonly modelAddressVariable?: string;
   readonly cliVersion?: string;
+  readonly onRunner: boolean;
   readonly #turnContext: TurnContext;
   readonly #executable: string;
   readonly #requestTimeoutMs: number;
@@ -308,6 +309,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   ) {
     super();
     this.#launchProcess = launchProcess;
+    this.onRunner = launchProcess?.remote === true;
     this.#windowsProxyExceptions = windowsProxyExceptions;
     if (cliVersion) this.cliVersion = cliVersion;
     this.#turnContext = turnContext;
@@ -1475,6 +1477,8 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     if (method !== "turn/start") return params;
     if (isString(params.model)) this.#turnModels.set(params.threadId, params.model);
     const blocks = this.#turnContext.take(params.threadId, params);
+    if (isString(params.clientUserMessageId) && this.#launchProcess?.continuesPrompt?.(params.clientUserMessageId))
+      this.#turnContext.resend(params.threadId);
     const input = this.#heardInput(isString(params.model) ? params.model : undefined, params.input);
     const {
       openBotApiReference: _reference,
@@ -2024,6 +2028,8 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     const probes: Fiber.Fiber<void>[] = [];
     const asleep = now - check.at - CODEX_STALL_CHECK_MS;
     check.at = now;
+    if (this.#launchProcess?.outputDelayed?.())
+      for (const clock of this.#turnClocks.values()) clock.lastActivityAt = now;
     for (const [key, clock] of this.#turnClocks) {
       if (asleep > CODEX_STALL_CHECK_MS) clock.lastActivityAt = Math.min(now, clock.lastActivityAt + asleep);
       const silentFor = now - clock.lastActivityAt;

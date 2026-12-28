@@ -1,0 +1,16 @@
+### Added
+
+- Agents can now run on another of your computers. Turn on "Use as a runner" in the server settings of
+  a VPS, a PC or a laptop that you own, then select the computer in the message field of a chat. Claude
+  or ChatGPT then works on that computer, with its own shell and AI sign-in. "Use for all chats"
+  makes it the default for the agent. Both computers need this version of OpenBot.
+- Work on another computer continues when your computer sleeps, loses its connection or closes OpenBot.
+  When OpenBot is back, the chat shows what the agent did and follows it to the end. When the agent needs
+  a memory or another OpenBot tool, it waits for your computer.
+- OpenBot can install itself on your VPS over SSH. Select "New server on another computer", write an address
+  such as `root@203.0.113.7`, and select "Install over SSH". It uses your SSH key. Agents then reach
+  the VPS over SSH, and over the usual connection when SSH does not answer. For a server that you
+  already have, connect SSH in its server settings.
+- Memories, chats and channels stay on one computer, so all agents share the same knowledge. The
+  files of the agent and the shared folder are copied between the two computers, with no need for
+  Git. When a file changed on both, OpenBot keeps both versions. Deleted files stay recoverable for 30 days.

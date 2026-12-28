@@ -611,7 +611,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   {
     name: "list_agents",
     description:
-      "List local agents: name, title, description (300 chars; read_agent: all), status, queuedMessages, queued{Thread,Channel}Messages, queuedBecause, turnStartedAt, waitingFor (user), waitingForAgents, lastActivityAt, openWaits. No changed files.",
+      "List local agents: name, title, description (300 chars), status, queuedMessages, queued{Thread,Channel}Messages, queuedBecause, turnStartedAt, waitingFor (user), waitingForAgents, lastActivityAt, openWaits. No changed files.",
     shape: {},
   },
   {
@@ -641,7 +641,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   {
     name: "read_agent",
     description:
-      "Read the setup of one local OpenBot agent, or your own when you omit agentId: profile, provider, model, reasoning effort, account, backup models, the model it returns to after a usage limit or a provider error, access, permissions, Computer Use, notifications, browser profile, installed skills, routines, and the MCP servers it gets. Read-only. Call it before you change another agent.",
+      "Read the setup of a local agent, or yours without agentId: profile, provider, model, effort, account, backup models, model to return to after a limit or error, access, permissions, Computer Use, notifications, browser profile, skills, routines and MCP servers. With path, get that file or folder of its workspace, also from another computer. Read-only. Call it before you change another agent.",
     shape: readAgentToolSchema.shape,
   },
   {
@@ -671,7 +671,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   {
     name: "add_agent_folders",
     description:
-      "Let a local agent, or yourself, change files in more folders on the computer that runs OpenBot, when the user asks. The owner approves them on a card. For a new agent, use folders of create_agent.",
+      "Let a local agent, or yourself, change files in more folders on the OpenBot computer, when the user asks. The owner approves a card. For a new agent, use folders of create_agent.",
     shape: addAgentFoldersToolSchema.shape,
   },
   {

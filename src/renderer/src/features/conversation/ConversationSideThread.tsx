@@ -21,6 +21,7 @@ import { usePlatform } from "../../platform";
 import { deviceQuoteShortcut, deviceSendShortcut } from "../../send-shortcut-preference";
 import { remoteAgentError } from "../agents/agent-error-text";
 import { useRemoteChatContent } from "../servers/remote-chat-content";
+import { ChatRunnerPicker } from "./ChatRunnerPicker";
 import { useThreadVisualReplyCard } from "./ChatVisualReply";
 import { answerShownApproval, useCardPaymentApproval } from "./card-payment-approval";
 import { shownVisualReply } from "./chat-visual-url";
@@ -98,6 +99,7 @@ export function ConversationSideThread(props: {
   } = useConversationViewScope();
   const remoteChatContent = useRemoteChatContent();
   const backdropAction = useMessageBackdropAction(conversationRuntime(view));
+  const runnerCalls = () => conversationRuntime(view).runners;
   const agent = () => (props.teammate ? props.teammate.agent : (view.agent ?? thread()?.agent));
   const threads = () => (props.teammate ? props.teammate.threads : view.threads);
   const forOwnThread = <Value,>(value: () => Value): Value | undefined => (props.teammate ? undefined : value());
@@ -435,7 +437,21 @@ export function ConversationSideThread(props: {
             }}
             modelPicker={
               <Show when={current().thread.model}>
-                {(model) => <SideThreadModelPicker agent={current().agent} threadModel={model()} />}
+                {(model) => (
+                  <>
+                    <SideThreadModelPicker agent={current().agent} threadModel={model()} />
+                    <Show when={runnerCalls()}>
+                      {(calls) => (
+                        <ChatRunnerPicker
+                          calls={calls()}
+                          serverId={view.server?.id ?? LOCAL_SERVER_ID}
+                          agent={current().agent}
+                          taskId={current().thread.task.id}
+                        />
+                      )}
+                    </Show>
+                  </>
+                )}
               </Show>
             }
             context={contextUsageView(current().thread.contextState)}

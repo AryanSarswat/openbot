@@ -216,6 +216,7 @@
     "./features/conversation/PendingSendStatus": "./src/features/conversation/PendingSendStatus.tsx",
     "./features/conversation/PinnedMessages": "./src/features/conversation/PinnedMessages.tsx",
     "./features/conversation/QueuePanel": "./src/features/conversation/QueuePanel.tsx",
+    "./features/conversation/RunnerPicker": "./src/features/conversation/RunnerPicker.tsx",
     "./features/conversation/ReplyQuote": "./src/features/conversation/ReplyQuote.tsx",
     "./features/conversation/RichMessageText": "./src/features/conversation/RichMessageText.tsx",
     "./features/conversation/RoutineModelField": "./src/features/conversation/RoutineModelField.tsx",

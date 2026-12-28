@@ -982,6 +982,27 @@ export const messages = {
   "server.computer.approve.allow": "Erlauben",
   "server.computer.approve.always": "Diesem Agenten immer erlauben",
   "server.settings.computerName": "Computername",
+  "server.settings.runnerTitle": "Runner",
+  "server.settings.runner": "Als Runner verwenden",
+  "server.settings.runnerDescription":
+    "Deine anderen Computer können ihre Agenten auf diesem ausführen. Die Agenten nutzen die Dateien und KI-Anmeldungen dieses Computers.",
   "server.settings.computerNameDescription":
     "Agenten verwenden diesen Namen für diesen Computer. Alle Server, mit denen du ihn teilst, sehen denselben Namen. Lass das Feld leer, um den Systemnamen zu verwenden.",
+  "server.install.sshAddress": "SSH-Adresse",
+  "server.install.sshPlaceholder": "root@203.0.113.7",
+  "server.install.sshHint":
+    "OpenBot installiert sich mit deinem SSH-Schlüssel auf einem Linux-Server. Oder führe dort diesen Befehl aus:",
+  "server.install.sshInstall": "Über SSH installieren",
+  "server.install.sshFailed": "OpenBot konnte sich nicht über SSH installieren.",
+  "server.install.sshChecking": "Server wird geprüft …",
+  "server.install.sshInstalling": "OpenBot wird installiert …",
+  "server.install.sshWaiting": "Warten, bis sich der Server verbindet …",
+  "server.install.sshConnecting": "Verbinden über SSH …",
+  "server.settings.runnerSsh": "SSH-Verbindung",
+  "server.settings.runnerSshDescription":
+    "Agenten erreichen diesen Computer über SSH, auch wenn OpenBot ihn nicht auf dem üblichen Weg erreicht.",
+  "server.settings.runnerSshConnected": "Verbunden mit {address}",
+  "server.settings.runnerSshConnecting": "Verbinden mit {address} …",
+  "server.settings.runnerSshConnect": "Verbinden",
+  "server.settings.runnerSshRemove": "Entfernen",
 } as const satisfies PartialTranslation<typeof source>;

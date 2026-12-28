@@ -43,7 +43,12 @@ export interface LaunchedProcess extends StreamedProcess {
   releaseOutput?(): void;
 }
 
-export type ProcessLaunch = (options: ProcessLaunchOptions) => LaunchedProcess;
+export interface ProcessLaunch {
+  (options: ProcessLaunchOptions): LaunchedProcess;
+  readonly remote?: true;
+  outputDelayed?(): boolean;
+  continuesPrompt?(messageId: string): boolean;
+}
 
 export const PROCESS_OUTPUT_DRAIN_MS = 250;
 

@@ -1,0 +1,78 @@
+import {
+  type ChatRunner,
+  HOME_COMPUTER,
+  type OpenBotDesktopApi,
+  type RunnerSshRoute,
+  type RunnerSummary,
+} from "@openbot/contracts/ipc";
+
+const RUNNERS: readonly RunnerSummary[] = [
+  {
+    id: "server-office",
+    name: "Office PC",
+    online: true,
+    supported: true,
+    enabled: true,
+    providers: ["claude", "codex"],
+  },
+  { id: "server-vps", name: "Build VPS", online: false, supported: true, enabled: false, providers: [] },
+];
+
+export function createMockRunners(): OpenBotDesktopApi["runners"] {
+  const sshRoutes = new Map<string, RunnerSshRoute>();
+  const agents = new Map<string, string>();
+  const chats = new Map<string, string>();
+  const listeners = new Set<() => void>();
+  let enabled = false;
+  const key = (agentId: string, taskId: string | null) => JSON.stringify([agentId, taskId]);
+  const read = (agentId: string, taskId: string | null): ChatRunner => {
+    const own = chats.get(key(agentId, taskId)) ?? null;
+    const agentRunnerId = agents.get(agentId) ?? null;
+    const chosen = own ?? agentRunnerId;
+    const runnerId = chosen === HOME_COMPUTER ? null : chosen;
+    return {
+      own,
+      agentRunnerId,
+      runnerId,
+      runnerName: RUNNERS.find((runner) => runner.id === runnerId)?.name ?? null,
+      homeName: "MacBook Pro",
+      sync: null,
+      problem: null,
+    };
+  };
+  return {
+    list: async () => structuredClone([...RUNNERS]),
+    readChat: async ({ agentId, taskId }) => read(agentId, taskId),
+    choose: async ({ agentId, taskId, target, runnerId }) => {
+      const choices = target === "agent" ? agents : chats;
+      const choiceKey = target === "agent" ? agentId : key(agentId, taskId);
+      if (runnerId === null) choices.delete(choiceKey);
+      else choices.set(choiceKey, runnerId);
+      for (const listener of listeners) listener();
+      return read(agentId, taskId);
+    },
+    getSharing: async () => ({ enabled }),
+    setSharing: async (sharing) => {
+      enabled = sharing.enabled;
+      return { enabled };
+    },
+    sshRoutes: async () => structuredClone([...sshRoutes.values()]),
+    connectSsh: async ({ serverId, address }) => {
+      const route: RunnerSshRoute = { serverId, address, connected: true, problem: null };
+      sshRoutes.set(serverId, route);
+      return structuredClone(route);
+    },
+    disconnectSsh: async (serverId) => {
+      sshRoutes.delete(serverId);
+    },
+    addOverSsh: async () => {
+      throw new Error("The preview cannot open SSH.");
+    },
+    cancelAddOverSsh: async () => undefined,
+    onSshProgress: () => () => undefined,
+    onChanged: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}

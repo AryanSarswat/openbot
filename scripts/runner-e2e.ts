@@ -1,0 +1,276 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { DynamicRecord } from "@openbot/contracts/runtime-values";
+import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
+import { Effect } from "effect";
+import { runnerVariables } from "../src/backend/runners/runner-environment";
+import { RunnerPaths } from "../src/backend/runners/runner-paths";
+import {
+  check,
+  Lines,
+  newLink,
+  RUNNER_ID,
+  type RunnerRole,
+  report,
+  run,
+  runnerWorld,
+  setLink,
+} from "./runner-e2e-world";
+
+const SECRET = "sk-home-secret-value";
+let enabled = true;
+let role: RunnerRole = "owner";
+const world = await runnerWorld("files", { enabled: () => enabled, role: () => role });
+const { homeRoot, homeData, runnerRoot, host } = world;
+const link = newLink();
+const excluded = join(homeRoot, "Agents", "agent-ada", "private");
+const { store, service, computers } = await world.home(link, [excluded]);
+const workspace = join(homeRoot, "Agents", "agent-ada");
+const ada = { id: "agent-ada", workspacePath: workspace };
+const remoteRoot = join(runnerRoot, store.homeId);
+const remoteWorkspace = join(remoteRoot, "Agents", "agent-ada");
+const write = (base: string, path: string, text: string) => {
+  mkdirSync(join(base, path, ".."), { recursive: true });
+  writeFileSync(join(base, path), text);
+};
+const read = (base: string, path: string) =>
+  existsSync(join(base, path)) ? readFileSync(join(base, path), "utf8") : null;
+const sync = (repositories = true) => run(service.syncAgent(ada, RUNNER_ID, repositories));
+const recovered = (folder: string): string[] =>
+  existsSync(folder) ? readdirSync(folder, { recursive: true }).map(String) : [];
+
+write(workspace, "notes.md", "one");
+write(workspace, "deep/folder/plan.txt", "plan");
+write(workspace, "node_modules/pkg/index.js", "skip");
+write(workspace, "private/salary.txt", "secret");
+write(homeRoot, "Shared/brief.txt", "brief");
+write(homeRoot, "Shared/Data/agent-data.db", "sqlite");
+write(homeRoot, "Shared/Transfers/transfer-1/photo.txt", "photo");
+write(homeRoot, "Agents/agent-bob/bob.txt", "bob");
+symlinkSync("/etc", join(workspace, "etc-link"));
+
+await sync();
+check("the workspace and Shared reach the runner", read(remoteWorkspace, "deep/folder/plan.txt") === "plan");
+check("Shared files reach the runner", read(remoteRoot, "Shared/brief.txt") === "brief");
+check("the shared database stays at home", read(remoteRoot, "Shared/Data/agent-data.db") === null);
+check("excluded folders stay at home", read(remoteWorkspace, "private/salary.txt") === null);
+check(
+  "node_modules and links stay at home",
+  !existsSync(join(remoteWorkspace, "node_modules")) && !existsSync(join(remoteWorkspace, "etc-link")),
+);
+check("the workspace of another agent stays at home", !existsSync(join(remoteRoot, "Agents", "agent-bob")));
+
+write(remoteWorkspace, "report.docx", "from runner");
+write(remoteWorkspace, "notes.md", "two");
+await sync();
+check(
+  "new and changed runner files come home",
+  read(workspace, "report.docx") === "from runner" && read(workspace, "notes.md") === "two",
+);
+
+write(workspace, "notes.md", "home edit");
+write(remoteWorkspace, "notes.md", "runner edit");
+await sync();
+check(
+  "a conflict keeps both versions on both sides",
+  read(workspace, "notes.md") === "home edit" &&
+    read(workspace, "notes (from Office PC).md") === "runner edit" &&
+    read(remoteWorkspace, "notes.md") === "home edit",
+  readdirSync(workspace),
+);
+
+rmSync(join(remoteWorkspace, "report.docx"));
+await sync();
+check(
+  "a file deleted on the runner goes to recovery at home",
+  read(workspace, "report.docx") === null &&
+    recovered(join(homeData, "runner-recovery")).some((path) => path.endsWith("report.docx")),
+);
+
+rmSync(remoteWorkspace, { recursive: true });
+await sync();
+check(
+  "a wiped runner folder deletes nothing at home",
+  read(workspace, "deep/folder/plan.txt") === "plan" && read(remoteWorkspace, "deep/folder/plan.txt") === "plan",
+);
+
+write(workspace, "repo/.git/HEAD", "ref: main");
+write(workspace, "repo/.git/index", "a");
+await sync();
+write(remoteWorkspace, "repo/.git/index", "b");
+await sync(false);
+check("a repository waits for the end of the turn", read(workspace, "repo/.git/index") === "a");
+write(remoteWorkspace, "repo/.git/index.lock", "");
+await sync();
+check("a locked repository is not copied", read(workspace, "repo/.git/index") === "a");
+rmSync(join(remoteWorkspace, "repo/.git/index.lock"));
+await sync();
+check("a repository change comes home as a unit", read(workspace, "repo/.git/index") === "b");
+
+const large = Buffer.alloc(3 * 1024 * 1024, "z").toString();
+write(workspace, "large.txt", large);
+await sync();
+check("a file of several pieces is the same", read(remoteWorkspace, "large.txt") === large);
+
+process.env.OPENAI_API_KEY = SECRET;
+const launch = await run(service.launch(RUNNER_ID, "codex", ada));
+const settingsFile = join(homeData, "settings.json");
+writeFileSync(settingsFile, JSON.stringify({ allow: [`${workspace}/**`] }));
+const start = () => {
+  const child = launch.launchProcess({
+    command: launch.cli.executable,
+    args: ["app-server", "--settings", settingsFile],
+    cwd: workspace,
+    env: { ...process.env, CLAUDE_CODE_OAUTH_TOKEN: SECRET, CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" },
+  });
+  return { child, lines: new Lines(child) };
+};
+const first = start();
+const hello = JSON.parse(await first.lines.until('"hello"'));
+check("the process runs in the runner workspace, shown with the home path", hello.cwd === workspace, hello.cwd);
+check(
+  "home secrets do not reach the runner",
+  !JSON.stringify(hello.env).includes(SECRET) || hello.env.OPENAI_API_KEY === SECRET,
+);
+check(
+  "the sent variables hold no token",
+  !("CLAUDE_CODE_OAUTH_TOKEN" in hello.env) && hello.env.CLAUDE_CODE_ENABLE_TODO_TOOLS === "1",
+);
+check(
+  "a settings file reaches the runner with runner paths",
+  JSON.parse(hello.settings).allow[0] === `${workspace}/**`,
+  hello.settings,
+);
+check("a process with no turn does not hold updates of the runner", !host.busy);
+check("no local PID is shown for a remote process", first.child.pid === undefined);
+
+const turn = (...steps: DynamicRecord[]) =>
+  `${JSON.stringify({ id: 1, method: "turn/start", params: { threadId: "T1", clientUserMessageId: "m", steps } })}\n`;
+write(workspace, "fresh.txt", "fresh");
+first.child.stdin.write(
+  turn({ read: join(workspace, "fresh.txt") }, { write: { path: join(workspace, "answer.txt"), text: "42" } }),
+);
+const got = JSON.parse(await first.lines.until('"read"'));
+check(
+  "a home file is on the runner before the turn",
+  got.read === "fresh" && got.path === join(workspace, "fresh.txt"),
+  got,
+);
+await first.lines.until("turn/completed");
+check("a result is at home when the turn completes", read(workspace, "answer.txt") === "42");
+
+first.child.stdin.write(turn({ read: join(homeRoot, "Shared/Transfers/transfer-1/photo.txt") }));
+check(
+  "an attachment that the prompt names is on the runner",
+  JSON.parse(await first.lines.until('"read"')).read === "photo",
+);
+await first.lines.until("turn/completed");
+
+link.dropNext = 4;
+first.child.stdin.write(turn({ big: 5_000_000 }));
+const big = JSON.parse(await first.lines.until('"big"', 60_000));
+check("a lost link continues with no missing output", big.big.length === 5_000_000, big.big.length);
+await first.lines.until("turn/completed");
+
+const ended = new Promise<number | null>((done) => first.child.once("exit", done));
+first.child.stdin.write(turn({ crash: true }));
+check("the exit code comes home", (await ended) === 7);
+
+const second = start();
+await second.lines.until('"hello"');
+const killed = new Promise<void>((done) => second.child.once("close", () => done()));
+second.child.kill("SIGKILL");
+await killed;
+check("a stop ends the runner process", !host.busy);
+
+role = "admin";
+const refused = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, false)));
+check("only the owner can use a runner", refused._tag === "Failure");
+role = "owner";
+enabled = false;
+const third = await run(
+  Effect.result(
+    computers.request(
+      RUNNER_ID,
+      "/v1/runner/files/list",
+      { homeId: store.homeId, folder: "Shared", after: null },
+      (value) => value,
+    ),
+  ),
+);
+check("a runner that is off refuses", third._tag === "Failure");
+const offStart = Date.now();
+const whileOff = start();
+const offError = await new Promise<string>((done) => whileOff.child.once("error", (error) => done(error.message)));
+check(
+  "a start on a runner that is off fails at once",
+  offError.includes("The runner is off") && Date.now() - offStart < 3_000,
+  offError,
+);
+enabled = true;
+const folderRead = await run(
+  Effect.result(
+    computers.request(
+      RUNNER_ID,
+      "/v1/runner/files/read",
+      { homeId: store.homeId, path: "Agents", offset: 0 },
+      (value) => value,
+    ),
+  ),
+);
+check("a folder is not readable as a file", folderRead._tag === "Failure");
+let badPath = false;
+try {
+  RUNNER_CODECS.get("/v1/runner/files/read")?.request({ homeId: store.homeId, path: "../../etc/passwd", offset: 0 });
+} catch {
+  badPath = true;
+}
+check("a path outside the folder is refused", badPath);
+symlinkSync("/etc", join(remoteWorkspace, "link"));
+const linked = await run(
+  Effect.result(
+    computers.request(
+      RUNNER_ID,
+      "/v1/runner/files/read",
+      { homeId: store.homeId, path: "Agents/agent-ada/link/hosts", offset: 0 },
+      (value) => value,
+    ),
+  ),
+);
+check("a path through a link is refused", linked._tag === "Failure");
+setLink(link, false);
+const offline = await run(Effect.result(service.launch(RUNNER_ID, "codex", ada)));
+check(
+  "an offline runner gives a clear error",
+  offline._tag === "Failure" && String(offline.failure.cause).includes("Office PC is offline"),
+);
+
+const windows = new RunnerPaths(
+  { root: "/Users/ada/OpenBot", platform: "darwin" },
+  { root: "C:\\Users\\ada\\OpenBot\\Runner\\h1", platform: "win32" },
+);
+const sent = windows.lineToRunner(
+  JSON.stringify({ cwd: "/Users/ada/OpenBot/Agents/a", other: "/Users/ada/OpenBot2/x" }),
+);
+check(
+  "paths change to a Windows runner",
+  JSON.parse(sent).cwd === "C:/Users/ada/OpenBot/Runner/h1/Agents/a" &&
+    JSON.parse(sent).other === "/Users/ada/OpenBot2/x",
+  sent,
+);
+const back = windows.lineToHome(JSON.stringify({ path: "C:\\Users\\ada\\OpenBot\\Runner\\h1\\Agents\\a\\b.txt" }));
+check("paths change back from a Windows runner", JSON.parse(back).path === "/Users/ada/OpenBot/Agents/a/b.txt", back);
+check(
+  "secrets and folders are not in the sent variables",
+  Object.keys(
+    runnerVariables({
+      ANTHROPIC_API_KEY: "x",
+      CLAUDE_CONFIG_DIR: "/x",
+      CLAUDE_CODE_OAUTH_TOKEN: "x",
+      DISABLE_AUTOUPDATER: "1",
+    }),
+  ).join() === "DISABLE_AUTOUPDATER",
+);
+
+await world.close();
+report("files");

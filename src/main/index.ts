@@ -603,6 +603,8 @@ const {
   forwardGitHubConnectorStatus,
   forwardLinkAccountStatus,
   forwardNearWalletStatus,
+  forwardRunnersChanged,
+  forwardRunnerSshProgress,
   forwardOnePasswordConnectorStatus,
   forwardBitwardenConnectorStatus,
   forwardPasswordManagerStatus,
@@ -945,6 +947,9 @@ async function registerIpcHandlers({
   githubConnector,
   linkAccount,
   nearWallet,
+  runnerChoices,
+  runnerSharing,
+  runnerSsh,
   onePasswordConnector,
   bitwardenConnector,
   passwordManagers,
@@ -1060,6 +1065,7 @@ async function registerIpcHandlers({
     memoryIpcHandlers,
     messagingIpcHandlers,
     nearWalletIpcHandlers,
+    runnerIpcHandlers,
     notificationIpcHandlers,
     onePasswordConnectorIpcHandlers,
     passwordManagersIpcHandlers,
@@ -1228,6 +1234,7 @@ async function registerIpcHandlers({
     ...hostedSiteIpcHandlers({ hostedSites, remoteServers }),
     ...githubConnectorIpcHandlers({ githubConnector, remoteServers, openExternal: openLink }),
     ...linkAccountIpcHandlers({ linkAccount }),
+    ...runnerIpcHandlers({ choices: runnerChoices, sharing: runnerSharing, ssh: runnerSsh, remoteServers }),
     ...nearWalletIpcHandlers({
       nearWallet,
       remoteServers,
@@ -2211,6 +2218,9 @@ if (!hasSingleInstanceLock) {
         built.githubConnector.onChanged(forwardGitHubConnectorStatus);
         built.linkAccount.onChanged(forwardLinkAccountStatus);
         built.nearWallet.onChanged(forwardNearWalletStatus);
+        built.onRunnersChanged(forwardRunnersChanged);
+        built.runnerSsh?.onChanged(forwardRunnersChanged);
+        built.runnerSsh?.onProgress(forwardRunnerSshProgress);
         built.onePasswordConnector.onChanged(forwardOnePasswordConnectorStatus);
         built.bitwardenConnector.onChanged(forwardBitwardenConnectorStatus);
         built.passwordManagers.onChanged(forwardPasswordManagerStatus);

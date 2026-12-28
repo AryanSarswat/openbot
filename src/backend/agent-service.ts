@@ -192,6 +192,7 @@ import {
   type BusyMessageMode,
   browserElementNotes,
   browserHttpSignInPrompts,
+  type ChooseRunnerInput,
   COMPUTER_USE_MCP_SERVER_ID,
   COMPUTER_USE_MCP_SERVER_NAME,
   CONTEXT_RESET_ITEM_TYPE,
@@ -478,6 +479,7 @@ import {
   toRoutineOperationFailed,
 } from "./agent/routine-scheduler";
 import { localTimezone } from "./agent/routine-tools";
+import { runnerInstructions } from "./agent/runner-files-tool";
 import { buildRuntimeSnapshot } from "./agent/runtime-snapshot";
 import type { ScreenCaptureHost } from "./agent/screen-capture";
 import { SessionSettings } from "./agent/session-settings";
@@ -517,6 +519,7 @@ import { sideSessionUsageObserver, workflowUsageObserver } from "./agent/usage-c
 import {
   BACKUP_WAIT_RETURN_CAUSE,
   type HigherBackupCheck,
+  isRunnerAccount,
   type RunAccount,
   returnsAfterProviderError,
   runAccountKey,
@@ -569,7 +572,7 @@ import { type ChannelImageFile, ChannelImages } from "./channel-images";
 import { ChannelRequestReturns } from "./channel-request-returns";
 import { ChannelRoutineScheduler } from "./channel-routine-scheduler";
 import { ChannelLeadCannotRoute, ChannelService, channelLeadFailureText, channelResultId } from "./channel-service";
-import type { BundledProviderExecutables } from "./cli";
+import type { AgentCliInfo, BundledProviderExecutables } from "./cli";
 import { coalescedPasses } from "./coalesced-passes";
 import {
   type ConversationSearchBudget,
@@ -642,6 +645,7 @@ import {
   routineHoldUntilStart,
 } from "./routine-store";
 import { type RoutineDueSource, RoutineTimer } from "./routine-timer";
+import type { RunnerService } from "./runners/runner-service";
 import type { SidebarLayoutStore } from "./sidebar-layout-store";
 import { isCompactCommand } from "./slash-command";
 import { startInOwnTurn } from "./start-gate";
@@ -665,6 +669,8 @@ import {
   resolveWorkspaceFile,
 } from "./workspace-paths";
 
+const RUNNER_CHECK_MS = 5_000;
+const RUNNER_CLEANUP_CHECKS = 12;
 const logger = createOpenBotLogger("agent-service");
 const WORKFLOW_BUILDER_NAME = "Workflow builder";
 const WORKFLOW_BUILDER_INSTRUCTIONS = `# Workflow builder
@@ -724,6 +730,7 @@ export interface AgentActivity {
 
 export interface AgentServiceOptions {
   meet?: AgentMeetOptions;
+  runners?: RunnerService;
   store: AgentStore;
   mailbox: MailboxStore;
   browser: AgentBrowserHost;
@@ -993,6 +1000,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   readonly #tasks: AgentTasks;
   readonly #routineModels: RoutineModels;
   readonly #threadModels: ThreadModels;
+  readonly #runners: RunnerService | undefined;
   readonly #history: AgentHistoryTransfer;
   readonly #messageDeletion: MessageDeletion;
   readonly #retentionOptions: AgentRetentionOptions | undefined;
@@ -1358,6 +1366,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         },
       },
     });
+    const { runners } = options;
+    this.#runners = runners;
     this.#threadModels = new ThreadModels({
       database: store.database,
       hooks: {
@@ -2405,6 +2415,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       hooks: {
         isRoutineThread: (threadId) => this.#tasks.isRoutineThreadId(threadId),
         threadAgent: (agent, threadId) => this.#threadAgent(agent, threadId),
+        continuesSession: (sessionId) => this.#runners?.continuesSession(sessionId) === true,
+        sessionRunner: (sessionId) => this.#runners?.store.sessionRunner(sessionId) ?? null,
+        sessionStarted: (sessionId, runnerId) => {
+          const runners = this.#runners;
+          if (runners)
+            Effect.runFork(
+              runners.store.rememberSession(sessionId, runnerId).pipe(Effect.ignore, Effect.forkIn(this.#scope)),
+            );
+        },
+        runnerInstructions: (runnerId) =>
+          runnerInstructions(this.#runners?.name(runnerId) ?? runnerId, this.#runners?.homeName() ?? "OpenBot"),
         isArchivedThread: (threadId) => this.#tasks.isArchivedThread(threadId),
         shortRoutineCache: (agentId) => this.#routines.runsTooFarApartForLongCache(agentId),
         logRecovery: (agentId, provider, outcome) =>
@@ -2457,6 +2478,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         },
         quietRunDelivery: (deliveryId) => this.#routines.quietRunForDelivery(deliveryId),
         noUpdateCallTextEndsRun: (deliveryId) => this.#routines.noUpdateCallTextEndsRun(deliveryId),
+        ...(runners
+          ? {
+              runOutlook: (agent: AgentSummary, threadId: string, deliveryIds: readonly string[]) => {
+                const session = store.database.activeProviderSession(threadId, agent.provider);
+                return session
+                  ? runners.outlook(session.externalSessionId, agent.runnerId ?? null, deliveryIds)
+                  : Effect.succeed("none" as const);
+              },
+              runContinues: (deliveryIds: readonly string[]) => runners.continueRun(deliveryIds),
+              startedOnRunner: (agent: AgentSummary, threadId: string) => {
+                const session = store.database.activeProviderSession(threadId, agent.provider);
+                return session !== null && runners.store.sessionRunner(session.externalSessionId) !== null;
+              },
+            }
+          : {}),
         retriesAfterRestart: (deliveryId) => this.#routines.retriesAfterRestart(deliveryId),
         openRoutineRun: (deliveryId) => {
           const run = this.#routines.runForDelivery(deliveryId);
@@ -2952,7 +2988,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         emitRuntimeSnapshot: () => this.#emitRuntimeSnapshot(),
         scheduleDrain: (agentId) => this.#drain.scheduleDrain(agentId),
         readUsage: (provider, model, accountId) =>
-          this.#providers.usage({ provider, model, ...(accountId ? { accountId } : {}) }).pipe(toUsageReadFailed),
+          isRunnerAccount(accountId)
+            ? Effect.succeed(null)
+            : this.#providers.usage({ provider, model, ...(accountId ? { accountId } : {}) }).pipe(toUsageReadFailed),
         held: (agentIds) => {
           const waiting = agentIds.filter((agentId) => this.#waitsAtLimit(agentId));
           return Effect.sync(() => {
@@ -3065,7 +3103,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.channels.requeueForLimit(deliveryId, continueWork, backupWait),
         blockedBackups: (agentId) => this.#retryBlockedBackups(agentId, null),
         mayFailOver: (agentId) => this.#mayFailOver(agentId),
-        runAgent: (agent, taskId) => this.#laneRunAgent(agent, taskId),
+        runAgent: (agent, taskId, laneId) => this.#laneRunAgent(agent, taskId, laneId),
+        continuedBatch: (deliveryId) => this.#runners?.continuedBatch(deliveryId) ?? null,
         runStarted: (agent, taskId, run, messageIds) => {
           const lane = this.#laneOfTask(taskId);
           if (!lane) return;
@@ -3488,6 +3527,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             yield* this.#providers
               .stopAgentProcess(agentId)
               .pipe(Effect.mapError((failure) => new AgentRemovalFailed({ cause: failure.cause })));
+            const threadId = this.#store.get(agentId)?.threadId;
+            if (this.#runners)
+              yield* this.#runners.store
+                .forgetAgent(agentId, threadId ? [threadId] : [])
+                .pipe(Effect.mapError((failure) => new AgentRemovalFailed({ cause: failure.cause })));
             if (process.platform !== "win32") return false;
             const providers = yield* Effect.try({
               try: () => this.#sharedProcessesToRelease(agentId),
@@ -3742,6 +3786,23 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         steerAgentMessage: (recipientAgentId, deliveryId) =>
           this.#steerAgentMessage(recipientAgentId, deliveryId, true),
         providerWait: (agentId, deliveryId) => this.#providerWait(agentId, deliveryId),
+        threadAgent: (agent, threadId) => this.#threadAgent(agent, threadId),
+        agentComputers: () => {
+          const names = this.#store.list().flatMap((agent): [string, string][] => {
+            const runnerId = this.#runners?.store.runnerFor(agent.id, agent.threadId);
+            const name = runnerId ? this.#runners?.name(runnerId) : null;
+            return name ? [[agent.id, name]] : [];
+          });
+          return new Map(names);
+        },
+        ...(runners
+          ? {
+              agentFiles: {
+                fetch: (owner: AgentSummary, reader: AgentSummary, path: string) =>
+                  runners.fetchAgentFiles(runners.placed(owner, owner.threadId), reader.runnerId ?? null, path),
+              },
+            }
+          : {}),
         threadQueue: (agentId) => this.#threadQueue(agentId),
         personWaits: (agentId, deliveryId) => this.#personWaits(agentId, deliveryId),
         searchWeb: (agentId, query) =>
@@ -7080,7 +7141,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       : { models: this.#routineModels, key: task.routineId, threadId: task.threadId };
   }
 
-  #laneRunAgent(agent: AgentSummary, taskId: string | null): AgentSummary {
+  #laneRunAgent(agent: AgentSummary, taskId: string | null, laneId: string | null = taskId): AgentSummary {
+    const threadId = taskId !== null ? this.#tasks.threadId(taskId) : laneId === null ? agent.threadId : null;
+    const run = this.#laneModelAgent(agent, taskId);
+    return this.#runners?.placed(run, threadId) ?? run;
+  }
+
+  #laneModelAgent(agent: AgentSummary, taskId: string | null): AgentSummary {
     const unsavedModel = taskId === null ? null : this.#tasks.unsavedThreadModel(taskId);
     if (unsavedModel) return this.#threadModels.runAgentOn(agent, unsavedModel, taskId);
     const lane = this.#laneOfTask(taskId);
@@ -7095,9 +7162,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   #threadAgent(agent: AgentSummary, threadId: string | null | undefined): AgentSummary {
     if (!threadId) return agent;
-    const lane =
-      this.#laneOfThread(threadId) ?? this.#laneOfThread(this.#conversation.publicThreadId(agent.id, threadId));
-    return lane ? lane.models.lastRunAgent(agent, lane.key, threadId) : agent;
+    const publicThreadId = this.#conversation.publicThreadId(agent.id, threadId);
+    const lane = this.#laneOfThread(threadId) ?? this.#laneOfThread(publicThreadId);
+    const run = lane ? lane.models.lastRunAgent(agent, lane.key, threadId) : agent;
+    return this.#runners?.placed(run, publicThreadId) ?? run;
   }
 
   #routineRunAccount(agent: AgentSummary, choice: AgentModelChoice): AgentModelChoice {
@@ -7129,6 +7197,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   #hasSignIn(provider: AgentProvider, accountId: string | null): boolean {
+    if (isRunnerAccount(accountId)) return true;
     if (accountId !== null) return this.#providers.hasProviderAccount(provider, accountId);
     return (
       this.#providers.status().providers?.some(({ id, state }) => id === provider && state === "available") === true
@@ -8979,6 +9048,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (options.rosterLoaded) yield* options.rosterLoaded;
     if (options.beforeProviderStart) yield* options.beforeProviderStart;
     if (this.#stopping) return;
+    Effect.runFork(this.#watchRunnerRuns().pipe(Effect.forkIn(this.#scope)));
     const starting = yield* this.#providers
       .start()
       .pipe(toLifecycleFailed("start providers"), Effect.forkIn(this.#scope, { startImmediately: true }));
@@ -9568,6 +9638,88 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       .pipe(toLifecycleFailed("updateProviderCli"));
   }
 
+  private endUnwantedRuns(): void {
+    this.#runners?.endUnwantedRuns((deliveryId) => {
+      const status = this.#mailbox.getDelivery(deliveryId)?.delivery.status;
+      return status === "queued" || status === "starting" || status === "running";
+    });
+  }
+
+  awaitsRunner(agentId: string): boolean {
+    return this.#boot.lanesAwaitingRunner().some((lane) => lane.agentId === agentId);
+  }
+
+  readonly #watchRunnerRuns = Effect.fn("AgentService.watchRunnerRuns")(function* (this: AgentService) {
+    const runners = this.#runners;
+    if (!runners) return;
+    this.#boot.noteRunnerWork();
+    for (let checks = 1; ; checks += 1) {
+      yield* Effect.raceFirst(Effect.sleep(RUNNER_CHECK_MS), runners.anyRecovered());
+      if (this.#stopping) return;
+      for (const lane of this.#boot.lanesAwaitingRunner()) {
+        yield* this.#boot
+          .reconcileUnresolvedDeliveries({ lane })
+          .pipe(
+            Effect.catch((failure) =>
+              Effect.sync(() => this.#emitError("delivery_reconcile_failed", failure.cause, lane.agentId)),
+            ),
+          );
+        if (!this.#boot.hasUnfinishedRecovery(lane)) this.#drain.scheduleDrain(lane.agentId);
+      }
+      if (checks % RUNNER_CLEANUP_CHECKS === 0) this.endUnwantedRuns();
+    }
+  });
+
+  readonly chooseRunner = Effect.fn("AgentService.chooseRunner")(function* (
+    this: AgentService,
+    { agentId, taskId, target, runnerId }: ChooseRunnerInput,
+  ) {
+    const runners = this.#runners;
+    const agent = this.#store.get(agentId);
+    if (!runners || !agent)
+      return yield* new AgentLifecycleFailed({
+        operation: "choose runner",
+        cause: new Error(sourceText("error.runner.choicesUnsupported")),
+      });
+    if (this.#runsTurn(agentId))
+      return yield* new AgentLifecycleFailed({
+        operation: "choose runner",
+        cause: new Error(sourceText("error.runner.chatBusy")),
+      });
+    if (target === "agent") yield* runners.store.setAgent(agentId, runnerId).pipe(toLifecycleFailed("choose runner"));
+    else {
+      const threadId = yield* this.#runnerThread(agentId, taskId);
+      yield* runners.store.setThread(threadId, runnerId).pipe(toLifecycleFailed("choose runner"));
+    }
+    this.#drain.scheduleDrain(agentId);
+  }).bind(this);
+
+  ensureRunnerProvider(provider: AgentProvider): Effect.Effect<unknown, { readonly cause: unknown }> {
+    return this.#providers.ensureProvider(provider);
+  }
+
+  runnerThreadId(agentId: string, taskId: string | null): string | null {
+    return taskId === null ? (this.#store.get(agentId)?.threadId ?? null) : this.#tasks.threadId(taskId);
+  }
+
+  readonly #runnerThread = Effect.fn("AgentService.runnerThread")(function* (
+    this: AgentService,
+    agentId: string,
+    taskId: string | null,
+  ) {
+    if (taskId === null) return yield* this.#store.ensureThreadId(agentId).pipe(toLifecycleFailed("choose runner"));
+    const threadId = this.#tasks.threadId(taskId);
+    if (threadId !== null) return threadId;
+    return yield* new AgentLifecycleFailed({
+      operation: "choose runner",
+      cause: new Error(sourceText("error.backend.threadNotFound")),
+    });
+  });
+
+  runnerCli(provider: AgentProvider): AgentCliInfo | null {
+    return this.#providers.runnerCli(provider);
+  }
+
   runningExecutables(): string[] {
     return this.#providers.runningExecutables();
   }
@@ -9777,6 +9929,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   readonly stop = Effect.fn("AgentService.stop")(function* (this: AgentService) {
     this.#stopping = true;
+    this.#runners?.detach();
     yield* this.stopMeet();
     yield* this.#memoryReview.dispose();
     const channelStop = yield* Effect.forkChild(this.channels.stop().pipe(toLifecycleFailed("stop channels")), {
@@ -10327,7 +10480,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   #providerWait(agentId: string, deliveryId: string): ProviderWait | null {
     const agent = this.#store.get(agentId);
     if (!agent) return null;
-    const run = this.#laneRunAgent(agent, this.#mailbox.taskIdForDelivery(deliveryId));
+    const run = this.#deliveryRunAgent(agent, deliveryId);
     const provider = run.provider;
     const laneId = this.#mailbox.laneIdForDelivery(deliveryId);
     switch (this.#drain.laneHold(agentId, laneId)) {
@@ -10358,6 +10511,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return reached && { reason: "usage-limit", provider: run.provider, endsAt: reached.endsAt };
   }
 
+  #deliveryRunAgent(agent: AgentSummary, deliveryId: string): AgentSummary {
+    return this.#laneRunAgent(
+      agent,
+      this.#mailbox.taskIdForDelivery(deliveryId),
+      this.#mailbox.laneIdForDelivery(deliveryId),
+    );
+  }
+
   #waitsAtSameLimit(agentId: string, taskId: string | null, limited: AgentSummary): boolean {
     const agent = this.#store.get(agentId);
     if (!agent) return true;
@@ -10374,7 +10535,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       for (const deliveryId of deliveryIds) {
         const agent = this.#store.get(agentId);
         if (!agent) return;
-        const run = this.#laneRunAgent(agent, this.#mailbox.taskIdForDelivery(deliveryId));
+        const run = this.#deliveryRunAgent(agent, deliveryId);
         const wait = this.#usageLimitWait(run, deliveryId);
         if (!wait) continue;
         const requesterIds = yield* this.#mailbox.tellRequestersOfLimitWait(
@@ -10414,7 +10575,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const agent = this.#store.get(agentId);
     return (
       agent !== undefined &&
-      this.#laneRunAgent(agent, this.#mailbox.taskIdForDelivery(deliveryId)) === agent &&
+      this.#deliveryRunAgent(agent, deliveryId) === agent &&
       Boolean(this.#usageLimitMove(agentId))
     );
   }
@@ -11366,8 +11527,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         cause: new Error(sourceText("error.agent.unknown", { id: input.agentId })),
       });
     const agent = yield* this.#store.getOrCreate(input.agentId).pipe(toLifecycleFailed("load message agent"));
-    const provider = this.#laneRunAgent(agent, input.taskId ?? null).provider;
-    if (!this.#providers.wakesAfterIdleStop(provider))
+    const { provider, runnerId } = this.#laneRunAgent(agent, input.taskId ?? null);
+    if (!runnerId && !this.#providers.wakesAfterIdleStop(provider))
       yield* this.#providers.ensureProvider(provider).pipe(
         Effect.catchIf(
           (failure) =>

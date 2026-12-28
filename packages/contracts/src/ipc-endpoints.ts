@@ -700,6 +700,16 @@ import type {
   UpdateRoutineInput,
 } from "./ipc-routines";
 import type {
+  ChatRunner,
+  ChooseRunnerInput,
+  ConnectRunnerSshInput,
+  RunnerChat,
+  RunnerSharing,
+  RunnerSshProgress,
+  RunnerSshRoute,
+  RunnerSummary,
+} from "./ipc-runners";
+import type {
   ScreenAskChat,
   ScreenAskDraft,
   ScreenAskReplies,
@@ -1765,6 +1775,20 @@ export const IPC_ENDPOINTS = {
     disconnect: scopedQuery<NearWalletStatus>()("near-wallet:disconnect"),
     changed: event<NearWalletStatus>()("near-wallet:changed"),
   },
+  runners: {
+    list: scopedQuery<RunnerSummary[]>()("runners:list"),
+    readChat: scopedRequest<RunnerChat, ChatRunner | null>()("runners:read-chat"),
+    choose: scopedRequest<ChooseRunnerInput, ChatRunner>()("runners:choose"),
+    getSharing: scopedQuery<RunnerSharing | null, "required">()("runners:get-sharing"),
+    setSharing: scopedRequest<RunnerSharing, RunnerSharing, "required">()("runners:set-sharing"),
+    changed: event<undefined>()("runners:changed"),
+    sshRoutes: request<undefined, RunnerSshRoute[]>()("runners:ssh-routes"),
+    connectSsh: request<ConnectRunnerSshInput, RunnerSshRoute>()("runners:connect-ssh"),
+    disconnectSsh: request<string, void>()("runners:disconnect-ssh"),
+    addOverSsh: request<string, string>()("runners:add-over-ssh"),
+    cancelAddOverSsh: request<undefined, void>()("runners:cancel-add-over-ssh"),
+    sshProgress: event<RunnerSshProgress>()("runners:ssh-progress"),
+  },
   vault: {
     list: request<undefined, VaultState>()("vault:list"),
     save: request<VaultSaveInput, VaultState>()("vault:save"),
@@ -2701,6 +2725,7 @@ export const IPC_GROUP_PATHS = {
   passwordManagers: "passwordManagers",
   linkAccount: "linkAccount",
   nearWallet: "nearWallet",
+  runners: "runners",
   vault: "vault",
   hostedSites: "hostedSites",
   routineFeed: "routineFeed",

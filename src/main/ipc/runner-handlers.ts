@@ -1,0 +1,115 @@
+import type { ChooseRunnerInput, ConnectRunnerSshInput, RunnerChat, RunnerSharing } from "@openbot/contracts/ipc";
+import { isBoolean, isString } from "@openbot/contracts/runtime-values";
+import {
+  decodeChatRunner,
+  decodeChatRunnerReply,
+  decodeChooseRunner,
+  decodeRunnerChat,
+  decodeRunnerList,
+  decodeRunnerSharing,
+  RUNNER_CHOICES_ROUTES,
+  RUNNER_SHARING_ROUTES,
+} from "@openbot/contracts/team-protocol/runner-choices-v1";
+import { RUNNER_CAPABILITY } from "@openbot/contracts/team-protocol/runner-v1";
+import { sourceText } from "@openbot/i18n/source";
+import { runCauseEffect } from "../../backend/effect-boundary";
+import type { ResponseDecoder } from "../remote-host-decoding";
+import type { RemoteServerManager } from "../remote-server-manager";
+import type { RunnerSsh } from "../runner-ssh/runner-ssh";
+import type { TeamApiRunnerChoices, TeamApiRunnerSharing } from "../team-api/route-runner-choices";
+import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
+import { scopedHandler, scopedQueryHandler } from "./scoped-handler";
+import { isObject } from "./validation";
+
+export interface RunnerIpcDependencies {
+  choices: TeamApiRunnerChoices | null;
+  sharing: TeamApiRunnerSharing;
+  ssh: Pick<RunnerSsh, "add" | "cancelAdd" | "connect" | "disconnect" | "list"> | null;
+  remoteServers: Pick<RemoteServerManager, "request" | "supportsCapability">;
+}
+
+function parseSharing(value: unknown): RunnerSharing {
+  if (!isObject(value) || !isBoolean(value.enabled)) throw new Error("Invalid runner setting.");
+  return { enabled: value.enabled };
+}
+
+const SSH_TEXT_LIMIT = 400;
+
+function parseSshText(value: unknown): string {
+  if (!isString(value) || value.length === 0 || value.length > SSH_TEXT_LIMIT)
+    throw new Error(sourceText("error.runner.sshAddress"));
+  return value;
+}
+
+function parseSshInput(value: unknown): ConnectRunnerSshInput {
+  if (!isObject(value)) throw new Error(sourceText("error.runner.sshAddress"));
+  return { serverId: parseSshText(value.serverId), address: parseSshText(value.address) };
+}
+
+export function runnerIpcHandlers({
+  choices,
+  sharing,
+  ssh,
+  remoteServers,
+}: RunnerIpcDependencies): Pick<IpcGroupHandlers, "runners"> {
+  function sshRunners() {
+    if (!ssh) throw new Error(sourceText("error.runner.choicesUnsupported"));
+    return ssh;
+  }
+
+  function post<T>(serverId: string, path: string, decoder: ResponseDecoder<T>, body: unknown): Promise<T> {
+    return runCauseEffect(remoteServers.request(serverId, path, decoder, { method: "POST", body }));
+  }
+  const serves = (serverId: string) => remoteServers.supportsCapability(serverId, RUNNER_CAPABILITY);
+  return {
+    runners: {
+      list: scopedQueryHandler({
+        local: () => choices?.list() ?? [],
+        remote: async (serverId) =>
+          serves(serverId) ? (await post(serverId, RUNNER_CHOICES_ROUTES.list, decodeRunnerList, {})).runners : [],
+      }),
+      readChat: scopedHandler<RunnerChat, Awaited<ReturnType<TeamApiRunnerChoices["choose"]>> | null>(
+        decodeRunnerChat,
+        {
+          local: (chat) => choices?.read(chat) ?? null,
+          remote: async (chat, serverId) =>
+            serves(serverId)
+              ? (await post(serverId, RUNNER_CHOICES_ROUTES.read, decodeChatRunnerReply, chat)).chat
+              : null,
+        },
+      ),
+      choose: scopedHandler<ChooseRunnerInput, Awaited<ReturnType<TeamApiRunnerChoices["choose"]>>>(
+        decodeChooseRunner,
+        {
+          local: (input) => {
+            if (!choices) throw new Error(sourceText("error.runner.choicesUnsupported"));
+            return choices.choose(input);
+          },
+          remote: (input, serverId) => {
+            if (!serves(serverId)) throw new Error(sourceText("error.runner.choicesUnsupported"));
+            return post(serverId, RUNNER_CHOICES_ROUTES.choose, decodeChatRunner, input);
+          },
+        },
+      ),
+      getSharing: scopedQueryHandler<RunnerSharing | null>({
+        local: () => sharing.read(),
+        remote: (serverId) =>
+          remoteServers.supportsCapability(serverId, RUNNER_CAPABILITY)
+            ? post(serverId, RUNNER_SHARING_ROUTES.read, decodeRunnerSharing, {})
+            : null,
+      }),
+      setSharing: scopedHandler(parseSharing, {
+        local: (input) => sharing.set(input),
+        remote: (input, serverId) => post(serverId, RUNNER_SHARING_ROUTES.set, decodeRunnerSharing, input),
+      }),
+      sshRoutes: handler(() => ssh?.list() ?? []),
+      connectSsh: payloadHandler(parseSshInput, async ({ serverId, address }) => {
+        const route = await runCauseEffect(sshRunners().connect(serverId, address));
+        return route ?? { serverId, address, connected: false, problem: null };
+      }),
+      disconnectSsh: payloadHandler(parseSshText, (serverId) => runCauseEffect(sshRunners().disconnect(serverId))),
+      addOverSsh: payloadHandler(parseSshText, (address) => runCauseEffect(sshRunners().add(address, ""))),
+      cancelAddOverSsh: handler(() => ssh?.cancelAdd()),
+    },
+  };
+}

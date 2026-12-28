@@ -1,6 +1,8 @@
 import { AppLogo } from "@openbot/brand";
 import { installServerCommand, type ServerClaim } from "@openbot/contracts/hosted-servers";
-import { Button, Check, CircleAlert, Dialog, Heading, IconButton, LoaderCircle, Text, X } from "@openbot/ui";
+import type { RunnerSshProgress, RunnerSshStage } from "@openbot/contracts/ipc";
+import type { AppTextKey } from "@openbot/i18n";
+import { Button, Check, CircleAlert, Dialog, Heading, IconButton, Input, LoaderCircle, Text, X } from "@openbot/ui";
 import { createSignal, Match, onCleanup, onSettled, Show, Switch } from "solid-js";
 import { useText } from "../../text";
 import { CodeBlock } from "../conversation/CodeBlock";
@@ -8,7 +10,22 @@ import { CopyStateIcons } from "../conversation/CopyStateIcons";
 
 export type InstallServerStep = "making" | "waiting" | "starting" | "connected" | "expired" | "failed";
 
+export interface InstallServerOverSsh {
+  progress: RunnerSshProgress | null;
+  error: unknown;
+  install: (address: string) => void;
+  cancel: () => void;
+}
+
+const SSH_STAGE_TEXT: Readonly<Record<RunnerSshStage, AppTextKey>> = {
+  checking: "server.install.sshChecking",
+  installing: "server.install.sshInstalling",
+  waiting: "server.install.sshWaiting",
+  connecting: "server.install.sshConnecting",
+};
+
 export interface InstallServerDialogProps {
+  ssh?: InstallServerOverSsh | undefined;
   step: InstallServerStep;
   claim: ServerClaim | null;
   serverName: string | null;
@@ -63,7 +80,10 @@ export function InstallServerDialog(props: InstallServerDialogProps) {
                   <Text tone="muted">{t("server.install.description")}</Text>
                 </header>
 
+                <Show when={props.step !== "connected" && props.ssh}>{(ssh) => <InstallOverSsh ssh={ssh()} />}</Show>
+
                 <Switch>
+                  <Match when={props.ssh?.progress && props.step !== "connected"}>{null}</Match>
                   <Match when={props.step === "making"}>
                     <div class="install-server-placeholder" role="status">
                       <LoaderCircle class="install-server-spin" aria-hidden="true" />
@@ -150,6 +170,72 @@ export function InstallServerDialog(props: InstallServerDialogProps) {
         </Dialog.Overlay>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+function InstallOverSsh(props: { ssh: InstallServerOverSsh }) {
+  const { t, errorMessage } = useText();
+  const [address, setAddress] = createSignal("");
+  const busy = () => props.ssh.progress !== null;
+  const failed = () => props.ssh.error !== null && !busy();
+  const stage = () => t(SSH_STAGE_TEXT[props.ssh.progress?.stage ?? "checking"]);
+  const install = (event: SubmitEvent) => {
+    event.preventDefault();
+    if (!busy() && address().trim() !== "") props.ssh.install(address().trim());
+  };
+  return (
+    <form class="install-server-block" onSubmit={install}>
+      <div class="install-server-code-row">
+        <Input
+          aria-label={t("server.install.sshAddress")}
+          placeholder={t("server.install.sshPlaceholder")}
+          value={address()}
+          disabled={busy()}
+          autocomplete="off"
+          spellcheck={false}
+          onInput={(event) => setAddress(event.currentTarget.value)}
+        />
+        <Show
+          when={busy()}
+          fallback={
+            <Button type="submit" disabled={address().trim() === ""}>
+              {t("server.install.sshInstall")}
+            </Button>
+          }
+        >
+          <Button type="button" variant="secondary" onClick={props.ssh.cancel}>
+            {t("common.cancel")}
+          </Button>
+        </Show>
+      </div>
+      <div class="install-server-status" aria-live="polite">
+        <Show
+          when={busy()}
+          fallback={
+            <Show
+              when={failed()}
+              fallback={
+                <Text variant="caption" tone="muted">
+                  {t("server.install.sshHint")}
+                </Text>
+              }
+            >
+              <Text tone="danger">{errorMessage(props.ssh.error, t("server.install.sshFailed"))}</Text>
+            </Show>
+          }
+        >
+          <LoaderCircle class="install-server-spin" aria-hidden="true" />
+          <Text>{stage()}</Text>
+        </Show>
+      </div>
+      <Show when={props.ssh.progress?.detail}>
+        {(detail) => (
+          <Text variant="caption" tone="muted">
+            {detail()}
+          </Text>
+        )}
+      </Show>
+    </form>
   );
 }
 

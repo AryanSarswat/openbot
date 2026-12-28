@@ -1,0 +1,398 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { Writable } from "node:stream";
+import { isOneOf } from "@openbot/contracts/runtime-values";
+import {
+  RUNNER_LIMITS,
+  RUNNER_PLATFORMS,
+  type RunnerClaimAnswer,
+  type RunnerClaimRequest,
+  type RunnerExit,
+  type RunnerOpenAnswer,
+  type RunnerOpenRequest,
+  type RunnerPlatform,
+  type RunnerProvider,
+  type RunnerProviderId,
+  type RunnerReadAnswer,
+  type RunnerReadRequest,
+  type RunnerRun,
+  type RunnerStartRequest,
+  type RunnerStopRequest,
+  type RunnerWriteRequest,
+} from "@openbot/contracts/team-protocol/runner-v1";
+import { sourceText } from "@openbot/i18n/source";
+import { createOpenBotLogger } from "@openbot/logging";
+import { Effect, Semaphore } from "effect";
+import { type AgentCliInfo, cliPathEnvironment, cliSpawnTarget } from "../cli";
+import { limitProcessOutputDrain } from "../process-launch";
+import { endProcessGroupOnExit, PROVIDER_PROCESS_GROUP, withParentDeathSignal } from "../provider-process-group";
+import { endProcessTree } from "../windows-process-tree";
+import { clearOldRecovery } from "./folder-sync";
+import { LineSplitter, ProcessJournal } from "./process-journal";
+import { runnerVariables } from "./runner-environment";
+import { RunnerFailure, RunnerOff, RunnerProcessGone, runnerFailed, runnerIO, runnerSync } from "./runner-failure";
+import { SyncFolder } from "./sync-folder";
+
+const logger = createOpenBotLogger("runner-host");
+
+export const LAUNCH_FILE_ARGUMENT = "openbot-runner-file:";
+const UNSEEN_OUTPUT_BYTES = 512 * 1024 * 1024;
+const UNREAD_IDLE_MS = 10 * 60_000;
+const UNREAD_RUN_MS = 24 * 60 * 60_000;
+const ENDED_PROCESS_MS = 2 * 60_000;
+const UNREAD_CHECK_MS = 30_000;
+
+interface RunnerProcess {
+  readonly homeId: string;
+  readonly provider: RunnerProviderId;
+  readonly key: string | null;
+  readonly child: ChildProcess;
+  readonly files: string;
+  readonly journal: ProcessJournal;
+  homeRun: string;
+  input: LineSplitter;
+  lastWrite: number;
+  exit: RunnerExit | null;
+  readAt: number;
+  readonly waiters: Set<() => void>;
+}
+
+export interface RunnerHostOptions {
+  readonly root: string;
+  readonly enabled: () => boolean;
+  readonly cli: (provider: RunnerProviderId) => Effect.Effect<AgentCliInfo | null>;
+  readonly environment?: (provider: RunnerProviderId) => Readonly<Record<string, string>>;
+}
+
+export function runnerPlatform(): RunnerPlatform {
+  return isOneOf(RUNNER_PLATFORMS, process.platform) ? process.platform : "linux";
+}
+
+export class RunnerHost {
+  readonly #options: RunnerHostOptions;
+  readonly #processes = new Map<string, RunnerProcess>();
+  readonly #folders = new Map<string, SyncFolder>();
+  readonly #homeRuns = new Map<string, string>();
+  readonly #starts = Semaphore.makeUnsafe(1);
+  readonly #unreadCheck: ReturnType<typeof setInterval>;
+
+  constructor(options: RunnerHostOptions) {
+    this.#options = options;
+    this.#unreadCheck = setInterval(() => this.#endUnread(Date.now()), UNREAD_CHECK_MS);
+    this.#unreadCheck.unref();
+  }
+
+  get busy(): boolean {
+    return [...this.#processes.values()].some((entry) => entry.exit === null && entry.journal.turnOpen);
+  }
+
+  readonly open = Effect.fn("RunnerHost.open")(function* (this: RunnerHost, { homeId, homeRun }: RunnerOpenRequest) {
+    if (this.#homeRuns.get(homeId) !== homeRun) {
+      this.#homeRuns.set(homeId, homeRun);
+      if (![...this.#processes.values()].some((entry) => entry.homeId === homeId))
+        yield* runnerIO(() => rm(join(this.#root(homeId), ".launch"), { recursive: true, force: true }));
+      yield* this.#endProcesses((entry) => entry.homeId === homeId && !keptForHome(entry));
+    }
+    const enabled = this.#options.enabled();
+    const root = this.#root(homeId);
+    const providers: RunnerProvider[] = [];
+    if (enabled) {
+      yield* runnerIO(async () => {
+        await mkdir(join(root, "Agents"), { recursive: true, mode: 0o700 });
+        await mkdir(join(root, "Shared"), { recursive: true, mode: 0o700 });
+      });
+      yield* clearOldRecovery(this.#recovery(homeId), Date.now());
+      for (const id of ["claude", "codex"] as const) {
+        const cli = yield* this.#options.cli(id);
+        if (cli) providers.push({ id, version: cli.version });
+      }
+    }
+    return {
+      enabled,
+      platform: runnerPlatform(),
+      root,
+      providers,
+      runs: this.#runsFor(homeId, homeRun),
+    } satisfies RunnerOpenAnswer;
+  }).bind(this);
+
+  start(request: RunnerStartRequest): Effect.Effect<{ pid: number }, RunnerFailure> {
+    return this.#starts.withPermit(this.#start(request));
+  }
+
+  readonly #start = Effect.fn("RunnerHost.start")(function* (this: RunnerHost, request: RunnerStartRequest) {
+    yield* this.#requireEnabled();
+    const known = this.#processes.get(request.processId);
+    if (known) {
+      if (known.homeId !== request.homeId || known.child.pid === undefined) return yield* gone();
+      return { pid: known.child.pid };
+    }
+    const cli = yield* this.#options.cli(request.provider);
+    if (!cli) return yield* runnerFailed(sourceText("error.runner.providerMissing"));
+    const root = this.#root(request.homeId);
+    const cwd = request.cwd === null ? root : join(root, ...request.cwd.split("/"));
+    const files = join(root, ".launch", request.processId);
+    yield* runnerIO(() => mkdir(cwd, { recursive: true, mode: 0o700 }));
+    yield* runnerIO(() => mkdir(files, { recursive: true, mode: 0o700 }));
+    for (const file of request.files)
+      yield* runnerIO(() => writeFile(join(files, `${file.token}.json`), file.text, { mode: 0o600 }));
+    const args = request.args.map((argument) =>
+      argument.startsWith(LAUNCH_FILE_ARGUMENT)
+        ? join(files, `${argument.slice(LAUNCH_FILE_ARGUMENT.length)}.json`)
+        : argument,
+    );
+    const child = yield* runnerSync(() =>
+      startProcess(cli, args, cwd, {
+        ...runnerVariables(request.env),
+        ...this.#options.environment?.(request.provider),
+      }),
+    );
+    const entry: RunnerProcess = {
+      homeId: request.homeId,
+      child,
+      files,
+      provider: request.provider,
+      key: request.key,
+      homeRun: this.#homeRuns.get(request.homeId) ?? "",
+      journal: new ProcessJournal(join(root, ".launch", request.processId, "journal"), request.provider),
+      input: new LineSplitter(),
+      lastWrite: 0,
+      exit: null,
+      readAt: Date.now(),
+      waiters: new Set(),
+    };
+    const pid = yield* Effect.callback<number, RunnerFailure>((resume) => {
+      child.once("spawn", () => resume(Effect.succeed(child.pid ?? 0)));
+      child.once("error", (cause) => resume(Effect.fail(new RunnerFailure({ cause }))));
+      this.#follow(request.processId, entry);
+    }).pipe(Effect.onError(() => runnerIO(() => rm(files, { recursive: true, force: true })).pipe(Effect.ignore)));
+    this.#processes.set(request.processId, entry);
+    logger.info("Started a provider process for a home computer.", { provider: request.provider, pid });
+    return { pid };
+  }, Effect.uninterruptible);
+
+  readonly claim = Effect.fn("RunnerHost.claim")(function* (this: RunnerHost, request: RunnerClaimRequest) {
+    const entry = yield* this.#process(request);
+    entry.homeRun = request.homeRun;
+    entry.readAt = Date.now();
+    entry.input = new LineSplitter();
+    const { sent, last } = entry.journal;
+    return { lastWrite: entry.lastWrite, seen: sent, last } satisfies RunnerClaimAnswer;
+  }).bind(this);
+
+  readonly read = Effect.fn("RunnerHost.read")(function* (this: RunnerHost, request: RunnerReadRequest) {
+    const entry = yield* this.#process(request);
+    entry.readAt = Date.now();
+    let page = entry.journal.read(request.after, request.journal);
+    if (entry.journal.unseenBytes < UNSEEN_OUTPUT_BYTES) {
+      entry.child.stdout?.resume();
+      entry.child.stderr?.resume();
+    }
+    if (page.output.length === 0 && entry.exit === null && request.waitMs > 0) {
+      yield* waitForOutput(entry, request.waitMs);
+      page = entry.journal.read(request.after, request.journal);
+    }
+    entry.readAt = Date.now();
+    return { output: page.output, exit: page.more ? null : entry.exit } satisfies RunnerReadAnswer;
+  }).bind(this);
+
+  readonly write = Effect.fn("RunnerHost.write")(function* (this: RunnerHost, request: RunnerWriteRequest) {
+    const entry = yield* this.#process(request);
+    if (request.seq <= entry.lastWrite) return;
+    if (request.seq !== entry.lastWrite + 1) return yield* runnerFailed("A part of the input is missing.");
+    entry.lastWrite = request.seq;
+    const { stdin } = entry.child;
+    if (!stdin || stdin.destroyed || entry.exit) return;
+    const lines = entry.input.push(Buffer.from(request.data, "base64"));
+    if (request.end) lines.push(entry.input.rest());
+    let flowing = true;
+    for (const line of lines) {
+      if (line.length === 0) continue;
+      entry.journal.input(line);
+      flowing = stdin.write(line);
+    }
+    if (request.end) stdin.end();
+    else if (!flowing) yield* waitForDrain(stdin);
+  }).bind(this);
+
+  readonly stop = Effect.fn("RunnerHost.stop")(function* (this: RunnerHost, request: RunnerStopRequest) {
+    const entry = yield* this.#process(request);
+    if (request.signal === "SIGINT") {
+      yield* runnerSync(() => entry.child.kill("SIGINT"));
+      return;
+    }
+    yield* endProcessTree(entry.child).pipe(Effect.mapError((cause) => new RunnerFailure({ cause })));
+  }).bind(this);
+
+  folder(homeId: string): Effect.Effect<SyncFolder, RunnerFailure> {
+    return this.#requireEnabled().pipe(
+      Effect.map(() => {
+        const known = this.#folders.get(homeId);
+        if (known) return known;
+        const folder = new SyncFolder({ root: this.#root(homeId), recovery: this.#recovery(homeId) });
+        this.#folders.set(homeId, folder);
+        return folder;
+      }),
+    );
+  }
+
+  readonly endAll = Effect.fn("RunnerHost.endAll")(function* (this: RunnerHost) {
+    yield* this.#endProcesses(() => true);
+  }).bind(this);
+
+  #endProcesses(ends: (entry: RunnerProcess) => boolean): Effect.Effect<void> {
+    return Effect.forEach(
+      [...this.#processes.values()].filter(ends),
+      ({ child }) => endProcessTree(child).pipe(Effect.ignore),
+      { concurrency: "unbounded", discard: true },
+    );
+  }
+
+  readonly dispose = Effect.fn("RunnerHost.dispose")(function* (this: RunnerHost) {
+    clearInterval(this.#unreadCheck);
+    yield* this.endAll();
+  }).bind(this);
+
+  #root(homeId: string): string {
+    return join(this.#options.root, homeId);
+  }
+
+  #recovery(homeId: string): string {
+    return join(this.#options.root, ".recovery", homeId);
+  }
+
+  #requireEnabled(): Effect.Effect<void, RunnerFailure> {
+    return this.#options.enabled()
+      ? Effect.void
+      : Effect.fail(new RunnerFailure({ cause: new RunnerOff(sourceText("error.runner.off")) }));
+  }
+
+  #process(request: { homeId: string; processId: string }): Effect.Effect<RunnerProcess, RunnerFailure> {
+    const entry = this.#processes.get(request.processId);
+    return entry?.homeId === request.homeId ? Effect.succeed(entry) : gone();
+  }
+
+  #runsFor(homeId: string, homeRun: string): RunnerRun[] {
+    return [...this.#processes]
+      .flatMap(([processId, { key, provider, journal, ...entry }]) =>
+        entry.homeId === homeId && entry.homeRun !== homeRun && entry.exit === null && key !== null
+          ? [{ processId, provider, key, messages: journal.messages() }]
+          : [],
+      )
+      .slice(0, RUNNER_LIMITS.runs);
+  }
+
+  #follow(processId: string, entry: RunnerProcess): void {
+    const { child, journal } = entry;
+    const splitters = { stdout: new LineSplitter(), stderr: new LineSplitter() };
+    const hold = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
+      const lines = splitters[stream].push(chunk);
+      for (const line of lines) journal.output(stream, line);
+      if (journal.unseenBytes >= UNSEEN_OUTPUT_BYTES) {
+        child.stdout?.pause();
+        child.stderr?.pause();
+      }
+      if (lines.length > 0) wake(entry);
+    };
+    child.stdout?.on("data", hold("stdout"));
+    child.stderr?.on("data", hold("stderr"));
+    child.stdin?.on("error", () => undefined);
+    child.stdout?.on("error", () => undefined);
+    child.stderr?.on("error", () => undefined);
+    child.on("error", () => undefined);
+    child.once("close", (code, signal) => {
+      journal.output("stdout", splitters.stdout.rest());
+      journal.output("stderr", splitters.stderr.rest());
+      entry.exit = { code, signal };
+      wake(entry);
+      this.#forgetLater(processId, entry);
+    });
+  }
+
+  #forgetLater(processId: string, entry: RunnerProcess): void {
+    const timer = setInterval(() => {
+      const keptMs = entry.journal.unseenTurn ? UNREAD_RUN_MS : ENDED_PROCESS_MS;
+      if (Date.now() - entry.readAt >= keptMs) this.#forget(processId, entry, timer);
+    }, UNREAD_CHECK_MS);
+    timer.unref();
+  }
+
+  #forget(processId: string, entry: RunnerProcess, timer: ReturnType<typeof setInterval>): void {
+    clearInterval(timer);
+    entry.journal.close();
+    this.#processes.delete(processId);
+    Effect.runFork(runnerIO(() => rm(entry.files, { recursive: true, force: true })).pipe(Effect.ignore));
+  }
+
+  #endUnread(now: number): void {
+    for (const entry of this.#processes.values()) {
+      if (entry.exit !== null) continue;
+      if (now - entry.readAt < (entry.journal.unseenTurn ? UNREAD_RUN_MS : UNREAD_IDLE_MS)) continue;
+      logger.warn("Ended a provider process that its home computer no longer reads.");
+      Effect.runFork(endProcessTree(entry.child).pipe(Effect.ignore));
+    }
+  }
+}
+
+function keptForHome(entry: RunnerProcess): boolean {
+  return entry.key !== null && entry.journal.messages().length > 0;
+}
+
+function gone(): Effect.Effect<never, RunnerFailure> {
+  return Effect.fail(new RunnerFailure({ cause: new RunnerProcessGone(sourceText("error.runner.processGone")) }));
+}
+
+function wake(entry: RunnerProcess): void {
+  for (const waiter of [...entry.waiters]) waiter();
+}
+
+function waitForDrain(stdin: Writable): Effect.Effect<void> {
+  return Effect.callback<void>((resume) => {
+    const done = () => {
+      stdin.off("drain", done);
+      stdin.off("close", done);
+      resume(Effect.void);
+    };
+    stdin.on("drain", done);
+    stdin.on("close", done);
+    return Effect.sync(done);
+  });
+}
+
+function waitForOutput(entry: RunnerProcess, waitMs: number): Effect.Effect<void> {
+  return Effect.callback<void>((resume) => {
+    const done = () => {
+      clearTimeout(timer);
+      entry.waiters.delete(done);
+      resume(Effect.void);
+    };
+    const timer = setTimeout(done, waitMs);
+    entry.waiters.add(done);
+    return Effect.sync(done);
+  });
+}
+
+function startProcess(
+  cli: AgentCliInfo,
+  args: readonly string[],
+  cwd: string,
+  own: Readonly<Record<string, string>>,
+): ChildProcess {
+  const env = { ...process.env, ...cliPathEnvironment(cli), ...own };
+  env.HOME ??= homedir();
+  const target = cliSpawnTarget(cli.executable, args);
+  const launch = withParentDeathSignal(target.command, target.args, { cwd, env });
+  const child = spawn(launch.command, launch.args, {
+    cwd,
+    env,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+    windowsVerbatimArguments: target.windowsVerbatimArguments,
+    detached: PROVIDER_PROCESS_GROUP,
+  });
+  endProcessGroupOnExit(child);
+  limitProcessOutputDrain(child);
+  return child;
+}

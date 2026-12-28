@@ -177,7 +177,8 @@ export interface DrainHooks extends TurnInputHooks {
   requeueChannelDelivery(deliveryId: string, continueWork?: boolean, backupWait?: boolean): Effect.Effect<boolean>;
   blockedBackups(agentId: string): BlockedBackups | null;
   mayFailOver(agentId: string): boolean;
-  runAgent(agent: AgentSummary, taskId: string | null): AgentSummary;
+  runAgent(agent: AgentSummary, taskId: string | null, laneId: string | null): AgentSummary;
+  continuedBatch?(deliveryId: string): ReadonlySet<string> | null;
   runStarted(agent: AgentSummary, taskId: string, run: AgentSummary, messageIds: readonly string[]): void;
   runFailsOver(agent: AgentSummary, taskId: string, run: AgentSummary): boolean;
   followUsageLimit(agentId: string, returnOnly?: boolean): boolean;
@@ -521,12 +522,12 @@ export class DrainScheduler {
 
   #runAgent(lane: Lane): AgentSummary | undefined {
     const agent = this.#store.get(lane.agentId);
-    return agent && this.#hooks.runAgent(agent, laneTaskId(lane));
+    return agent && this.#hooks.runAgent(agent, laneTaskId(lane), lane.taskId);
   }
 
   #ownRun(lane: Lane): AgentSummary | null {
     const agent = this.#store.get(lane.agentId);
-    const run = agent && this.#hooks.runAgent(agent, laneTaskId(lane));
+    const run = agent && this.#hooks.runAgent(agent, laneTaskId(lane), lane.taskId);
     return run && run !== agent ? run : null;
   }
 
@@ -732,6 +733,7 @@ export class DrainScheduler {
 
   #signInMissing(agent: AgentSummary, delivery: DeliveryContext["delivery"] | undefined): boolean {
     const provider = agent.provider;
+    if (agent.runnerId) return false;
     if (this.#providers.signInRequired(provider)) return true;
     return (
       delivery !== undefined &&
@@ -1323,9 +1325,10 @@ export class DrainScheduler {
       : [...replies, ...laterMessages].filter(
           (item) => !retriedIds.has(item.delivery.id) && !this.#mailbox.startsAlone(item.delivery.id),
         );
-    const companions = [...retried, ...waiting].sort(
-      (left, right) => (left.delivery.position ?? 0) - (right.delivery.position ?? 0),
-    );
+    const continued = this.#hooks.continuedBatch?.(delivery.id) ?? null;
+    const companions = [...retried, ...waiting]
+      .filter((item) => continued === null || continued.has(item.delivery.id))
+      .sort((left, right) => (left.delivery.position ?? 0) - (right.delivery.position ?? 0));
     let batch = [context, ...companions];
     let confirmedTurnId: string | null = null;
     let transientRoutineId: string | null = null;
@@ -1377,7 +1380,7 @@ export class DrainScheduler {
         this.#mailboxSync.emitQueue(delivery.recipientAgentId);
       }
       const savedAgent = yield* this.#store.getOrCreate(delivery.recipientAgentId).pipe(toDeliveryStartFailed);
-      const agent = this.#hooks.runAgent(savedAgent, laneTaskId(lane));
+      const agent = this.#hooks.runAgent(savedAgent, laneTaskId(lane), lane.taskId);
       if (agent !== savedAgent) ownRun = agent;
       yield* checkAgentFolders(agent);
       requestedModel = agent.model;

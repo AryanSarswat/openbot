@@ -1103,6 +1103,26 @@ export const messages = defineMessages("server", {
   "server.computer.approve.allow": "Allow",
   "server.computer.approve.always": "Always allow this agent",
   "server.settings.computerName": "Computer name",
+  "server.settings.runnerTitle": "Runner",
+  "server.settings.runner": "Use as a runner",
+  "server.settings.runnerDescription":
+    "Your other computers can run their agents on this one. The agents use the files and the AI sign-ins of this computer.",
   "server.settings.computerNameDescription":
     "Agents use this name for this computer. All servers that you share it with see the same name. Leave it empty to use the system name.",
+  "server.install.sshAddress": "SSH address",
+  "server.install.sshPlaceholder": "root@203.0.113.7",
+  "server.install.sshHint": "OpenBot installs itself on a Linux server with your SSH key. Or run this command there:",
+  "server.install.sshInstall": "Install over SSH",
+  "server.install.sshFailed": "OpenBot could not install itself over SSH.",
+  "server.install.sshChecking": "Checking the server…",
+  "server.install.sshInstalling": "Installing OpenBot…",
+  "server.install.sshWaiting": "Waiting for the server to connect…",
+  "server.install.sshConnecting": "Connecting over SSH…",
+  "server.settings.runnerSsh": "SSH connection",
+  "server.settings.runnerSshDescription":
+    "Agents reach this computer over SSH, also when OpenBot cannot connect to it in the usual way.",
+  "server.settings.runnerSshConnected": "Connected to {address}",
+  "server.settings.runnerSshConnecting": "Connecting to {address}…",
+  "server.settings.runnerSshConnect": "Connect",
+  "server.settings.runnerSshRemove": "Remove",
 });

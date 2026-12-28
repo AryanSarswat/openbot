@@ -1,0 +1,378 @@
+import type { RunnerSshProgress, RunnerSshRoute } from "@openbot/contracts/ipc";
+import { type DynamicRecord, isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
+import { decodeRunnerSharing, RUNNER_SHARING_ROUTES } from "@openbot/contracts/team-protocol/runner-choices-v1";
+import { decodeRunnerDoorAnswer, RUNNER_ROUTES } from "@openbot/contracts/team-protocol/runner-v1";
+import { sourceText } from "@openbot/i18n/source";
+import { createOpenBotLogger, toLogValue } from "@openbot/logging";
+import { Effect, Fiber, Result, Semaphore } from "effect";
+import { writeJsonFileAtomically } from "../../backend/atomic-json-file";
+import { type RunnerFailure, toRunnerFailure } from "../../backend/runners/runner-failure";
+import { readVersionedJsonFile, type VersionedJsonFormat } from "../../backend/versioned-json-store";
+import type { SecretStorageCipher } from "../secret-storage-cipher";
+import { launchSsh, parseSshAddress, type SshLaunch, type SshTarget, sshAddress, sshFailed } from "./ssh-command";
+import { installOpenBot, probeComputer } from "./ssh-install";
+import { type SshDoor, SshTunnel } from "./ssh-tunnel";
+
+export const RUNNER_SSH_FILE = "openbot-runner-ssh-v1.json";
+
+const logger = createOpenBotLogger("runner-ssh");
+const TRIAL_MS = 30_000;
+const TRIAL_READY_MS = 6_000;
+const TRIAL_POLL_MS = 100;
+const ONLINE_LIMIT_MS = 4 * 60_000;
+const ONLINE_POLL_MS = 3_000;
+
+interface SavedRoute {
+  readonly address: string;
+  readonly door: string;
+}
+
+const ROUTES_FORMAT: VersionedJsonFormat<Map<string, SavedRoute>> = {
+  current: 1,
+  releases: { 1: decodeRoutes },
+  keepLastGood: true,
+};
+
+function decodeRoutes(file: DynamicRecord): Map<string, SavedRoute> {
+  if (!isDynamicRecord(file.routes)) throw new Error("Invalid SSH settings.");
+  return new Map(
+    Object.entries(file.routes).flatMap(([serverId, route]) =>
+      isDynamicRecord(route) && isString(route.address) && isString(route.door)
+        ? [[serverId, { address: route.address, door: route.door }]]
+        : [],
+    ),
+  );
+}
+
+export interface RunnerSshServer {
+  readonly id: string;
+  readonly online: boolean;
+  readonly supported: boolean;
+}
+
+export interface RunnerSshOptions {
+  readonly path: string;
+  readonly cipher: SecretStorageCipher;
+  readonly homeId: () => string;
+  readonly launch?: SshLaunch;
+  readonly servers: () => readonly RunnerSshServer[];
+  readonly request: <Answer>(
+    serverId: string,
+    path: string,
+    body: unknown,
+    decode: (value: unknown) => Answer,
+  ) => Effect.Effect<Answer, RunnerFailure>;
+  readonly refreshServers: () => void;
+  readonly createClaim: () => Effect.Effect<string, RunnerFailure>;
+  readonly installScript: () => Effect.Effect<string, RunnerFailure>;
+}
+
+interface Route {
+  readonly tunnel: SshTunnel;
+  door: SshDoor;
+}
+
+export class RunnerSsh {
+  readonly #options: RunnerSshOptions;
+  readonly #launch: SshLaunch;
+  readonly #routes = new Map<string, Route>();
+  readonly #listeners = new Set<() => void>();
+  readonly #progressListeners = new Set<(progress: RunnerSshProgress) => void>();
+  readonly #writes = Semaphore.makeUnsafe(1);
+  readonly #adds = Semaphore.makeUnsafe(1);
+  #saved = new Map<string, SavedRoute>();
+  #writePath: string;
+  #adding: Fiber.Fiber<string, RunnerFailure> | null = null;
+
+  constructor(options: RunnerSshOptions) {
+    this.#options = options;
+    this.#launch = options.launch ?? launchSsh;
+    this.#writePath = options.path;
+  }
+
+  readonly initialize = Effect.fn("RunnerSsh.initialize")(function* (this: RunnerSsh) {
+    const loaded = yield* readVersionedJsonFile(this.#options.path, ROUTES_FORMAT);
+    this.#writePath = loaded.writePath;
+    if (loaded.value) this.#saved = loaded.value;
+  }).bind(this);
+
+  serversChanged(): void {
+    const owned = new Set(this.#options.servers().map(({ id }) => id));
+    for (const [serverId, route] of this.#routes)
+      if (!owned.has(serverId)) {
+        this.#routes.delete(serverId);
+        Effect.runFork(route.tunnel.stop());
+      }
+    for (const [serverId, saved] of this.#saved) {
+      if (!owned.has(serverId) || this.#routes.has(serverId)) continue;
+      const door = this.#readDoor(saved);
+      const target = parseSshAddress(saved.address);
+      if (door && target) this.#keep(serverId, target, door);
+    }
+  }
+
+  wake(): void {
+    for (const { tunnel } of this.#routes.values()) tunnel.wake();
+  }
+
+  isUp(serverId: string): boolean {
+    return this.#routes.get(serverId)?.tunnel.up === true;
+  }
+
+  tunnel(serverId: string): SshTunnel | null {
+    const tunnel = this.#routes.get(serverId)?.tunnel;
+    return tunnel?.up ? tunnel : null;
+  }
+
+  list(): RunnerSshRoute[] {
+    return [...this.#routes].map(([serverId, { tunnel }]) => ({
+      serverId,
+      address: sshAddress(tunnel.target),
+      connected: tunnel.up,
+      problem: tunnel.problem,
+    }));
+  }
+
+  onChanged(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  onProgress(listener: (progress: RunnerSshProgress) => void): () => void {
+    this.#progressListeners.add(listener);
+    return () => this.#progressListeners.delete(listener);
+  }
+
+  readonly connect = Effect.fn("RunnerSsh.connect")(function* (this: RunnerSsh, serverId: string, address: string) {
+    const target = yield* readTarget(address);
+    const door = yield* this.#openDoor(serverId);
+    yield* this.#try(target, door);
+    yield* this.#replace(serverId, target, door);
+    return this.list().find((route) => route.serverId === serverId) ?? null;
+  }).bind(this);
+
+  readonly disconnect = Effect.fn("RunnerSsh.disconnect")(function* (this: RunnerSsh, serverId: string) {
+    const route = this.#routes.get(serverId);
+    this.#routes.delete(serverId);
+    this.#saved.delete(serverId);
+    if (route) yield* route.tunnel.stop();
+    yield* this.#save();
+    this.#changed();
+  }).bind(this);
+
+  add(address: string, name: string): Effect.Effect<string, RunnerFailure> {
+    return this.#adds.withPermit(
+      Effect.gen({ self: this }, function* () {
+        const adding = Effect.runFork(this.#add(address, name));
+        this.#adding = adding;
+        return yield* Fiber.join(adding).pipe(Effect.onInterrupt(() => Fiber.interrupt(adding)));
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            this.#adding = null;
+          }),
+        ),
+      ),
+    );
+  }
+
+  cancelAdd(): void {
+    if (this.#adding) Effect.runFork(Fiber.interrupt(this.#adding));
+  }
+
+  readonly dispose = Effect.fn("RunnerSsh.dispose")(function* (this: RunnerSsh) {
+    this.cancelAdd();
+    yield* Effect.forEach([...this.#routes.values()], ({ tunnel }) => tunnel.stop(), {
+      concurrency: "unbounded",
+      discard: true,
+    });
+    this.#routes.clear();
+  }).bind(this);
+
+  readonly #add = Effect.fn("RunnerSsh.add")(function* (this: RunnerSsh, address: string, name: string) {
+    const target = yield* readTarget(address);
+    this.#progress("checking");
+    const computer = yield* probeComputer(this.#launch, target);
+    let onlineBy = Date.now();
+    const known = new Set(this.#options.servers().map(({ id }) => id));
+    if (!computer.signedIn && (computer.system === "linux" || !computer.installed)) {
+      this.#progress("installing");
+      yield* installOpenBot({
+        launch: this.#launch,
+        target,
+        computer,
+        name: name || target.host,
+        script: yield* this.#options.installScript(),
+        claim: yield* this.#options.createClaim(),
+        onLine: (line) => this.#progress("installing", line.slice(0, 200)),
+      });
+      onlineBy = Date.now() + ONLINE_LIMIT_MS;
+    }
+    this.#progress("waiting");
+    const tried = new Set<string>();
+    for (;;) {
+      this.#options.refreshServers();
+      const found = yield* this.#identify(target, known, tried);
+      if (found) {
+        this.#progress("connecting");
+        yield* this.#options.request(found.serverId, RUNNER_SHARING_ROUTES.set, { enabled: true }, decodeRunnerSharing);
+        yield* this.#replace(found.serverId, target, found.door);
+        return found.serverId;
+      }
+      if (Date.now() >= onlineBy)
+        return yield* sshFailed(
+          sourceText(computer.signedIn ? "error.runner.sshOtherAccount" : "error.runner.sshNotOnline", {
+            address: sshAddress(target),
+          }),
+        );
+      yield* Effect.sleep(ONLINE_POLL_MS);
+    }
+  });
+
+  readonly #identify = Effect.fn("RunnerSsh.identify")(function* (
+    this: RunnerSsh,
+    target: SshTarget,
+    known: ReadonlySet<string>,
+    tried: Set<string>,
+  ) {
+    for (const { id, online, supported } of this.#options.servers()) {
+      if (!online || !supported || tried.has(id)) continue;
+      const route = this.#routes.get(id);
+      const door = route ? Result.succeed(route.door) : yield* Effect.result(this.#openDoor(id));
+      if (Result.isFailure(door)) continue;
+      if (known.has(id)) tried.add(id);
+      const answered = yield* Effect.result(this.#try(target, door.success));
+      if (Result.isSuccess(answered)) return { serverId: id, door: door.success };
+    }
+    return null;
+  });
+
+  #openDoor(serverId: string): Effect.Effect<SshDoor, RunnerFailure> {
+    return this.#options.request(
+      serverId,
+      RUNNER_ROUTES.door,
+      { homeId: this.#options.homeId() },
+      decodeRunnerDoorAnswer,
+    );
+  }
+
+  readonly #try = Effect.fn("RunnerSsh.try")(function* (this: RunnerSsh, target: SshTarget, door: SshDoor) {
+    const tunnel = new SshTunnel({
+      target,
+      homeId: this.#options.homeId(),
+      launch: this.#launch,
+      door: () => door,
+      doorRefused: () => Effect.succeed(false),
+      changed: () => undefined,
+      readyLimitMs: TRIAL_READY_MS,
+    });
+    yield* Effect.acquireUseRelease(
+      Effect.sync(() => tunnel.start()),
+      () =>
+        Effect.gen(function* () {
+          for (const until = Date.now() + TRIAL_MS; Date.now() < until; ) {
+            if (tunnel.up) return;
+            if (tunnel.problem !== null) return yield* sshFailed(tunnel.problem);
+            yield* Effect.sleep(TRIAL_POLL_MS);
+          }
+          return yield* sshFailed(sourceText("error.runner.sshUnreachable", { address: sshAddress(target) }));
+        }),
+      () => tunnel.stop(),
+    );
+  });
+
+  readonly #replace = Effect.fn("RunnerSsh.replace")(function* (
+    this: RunnerSsh,
+    serverId: string,
+    target: SshTarget,
+    door: SshDoor,
+  ) {
+    const before = this.#routes.get(serverId);
+    this.#routes.delete(serverId);
+    if (before) yield* before.tunnel.stop();
+    yield* this.#saveDoor(serverId, sshAddress(target), door);
+    this.#keep(serverId, target, door);
+    this.#changed();
+  });
+
+  #keep(serverId: string, target: SshTarget, door: SshDoor): void {
+    const route: Route = {
+      door,
+      tunnel: new SshTunnel({
+        target,
+        homeId: this.#options.homeId(),
+        launch: this.#launch,
+        door: () => route.door,
+        doorRefused: () => this.#renewDoor(serverId, route),
+        changed: () => this.#changed(),
+      }),
+    };
+    this.#routes.set(serverId, route);
+    route.tunnel.start();
+  }
+
+  #renewDoor(serverId: string, route: Route): Effect.Effect<boolean> {
+    const server = this.#options.servers().find(({ id }) => id === serverId);
+    if (!server?.online || !server.supported) return Effect.succeed(false);
+    return this.#openDoor(serverId).pipe(
+      Effect.tap((door) =>
+        Effect.sync(() => {
+          route.door = door;
+        }),
+      ),
+      Effect.tap((door) => this.#saveDoor(serverId, sshAddress(route.tunnel.target), door)),
+      Effect.as(true),
+      Effect.catch((failure) =>
+        Effect.sync(() => {
+          logger.warn("A runner did not renew its SSH connection.", { error: toLogValue(failure.cause) });
+          return false;
+        }),
+      ),
+    );
+  }
+
+  #readDoor({ door }: SavedRoute): SshDoor | null {
+    try {
+      const value = JSON.parse(this.#options.cipher.decrypt(Buffer.from(door, "base64")));
+      return isDynamicRecord(value) && isNumber(value.port) && isString(value.token)
+        ? { port: value.port, token: value.token }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  readonly #saveDoor = Effect.fn("RunnerSsh.saveDoor")(function* (
+    this: RunnerSsh,
+    serverId: string,
+    address: string,
+    { port, token }: SshDoor,
+  ) {
+    const door = this.#options.cipher.encrypt(JSON.stringify({ port, token })).toString("base64");
+    this.#saved.set(serverId, { address, door });
+    yield* this.#save();
+  });
+
+  #save() {
+    return this.#writes
+      .withPermit(
+        Effect.suspend(() =>
+          writeJsonFileAtomically(this.#writePath, { version: 1, routes: Object.fromEntries(this.#saved) }),
+        ),
+      )
+      .pipe(toRunnerFailure);
+  }
+
+  #changed(): void {
+    for (const listener of this.#listeners) listener();
+  }
+
+  #progress(stage: RunnerSshProgress["stage"], detail: string | null = null): void {
+    for (const listener of this.#progressListeners) listener({ stage, detail });
+  }
+}
+
+function readTarget(address: string): Effect.Effect<SshTarget, RunnerFailure> {
+  const target = parseSshAddress(address);
+  return target ? Effect.succeed(target) : sshFailed(sourceText("error.runner.sshAddress"));
+}

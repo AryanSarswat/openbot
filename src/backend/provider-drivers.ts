@@ -199,6 +199,7 @@ import {
 } from "./protocol";
 import { checkAnthropicApiKey, checkGeminiApiKey } from "./provider-api-key-checks";
 import { type ProviderClientOperationError, providerCall, providerFailure } from "./provider-client-effects";
+import type { RunnerLaunch, RunnerService } from "./runners/runner-service";
 import { windowsPowerShellPathEnv } from "./windows-powershell-path";
 
 interface ProviderCliCommand {
@@ -612,6 +613,7 @@ export interface ProviderClientContext {
   readonly claudeUserSetup?: () => boolean;
   readonly promptSuggestions?: () => boolean;
   readonly launchProcess?: ProcessLaunch;
+  readonly runners?: Pick<RunnerService, "launch">;
   readonly hostedPlan?: boolean;
   readonly waitsForPerson?: (threadId: string, turnId: string) => boolean;
   readonly endsQuietWithCallText?: (threadId: string, turnId: string, answer: string) => boolean;
@@ -705,6 +707,23 @@ export const NO_PROVIDER_CREDENTIALS: ProviderClientContext = {
   customProviders: () => [],
   mcpServers: () => [],
 };
+
+export function runnerClientContext(context: ProviderClientContext, runner: RunnerLaunch): ProviderClientContext {
+  return {
+    ...NO_PROVIDER_CREDENTIALS,
+    launchProcess: runner.launchProcess,
+    providerEnvironment: (provider): Readonly<Record<string, string>> =>
+      provider === "claude" ? { CLAUDE_CONFIG_DIR: runner.configDirectory } : {},
+    ...(context.providerStateDirectory ? { providerStateDirectory: context.providerStateDirectory } : {}),
+    ...(context.promptCacheTtl ? { promptCacheTtl: context.promptCacheTtl } : {}),
+    ...(context.promptSuggestions ? { promptSuggestions: context.promptSuggestions } : {}),
+    ...(context.waitsForPerson ? { waitsForPerson: context.waitsForPerson } : {}),
+    ...(context.openBotAgents ? { openBotAgents: context.openBotAgents } : {}),
+    ...(context.claudeCompactWindow ? { claudeCompactWindow: context.claudeCompactWindow } : {}),
+    ...(context.codexTurnContext ? { codexTurnContext: context.codexTurnContext } : {}),
+    ...(context.claudeTurnContext ? { claudeTurnContext: context.claudeTurnContext } : {}),
+  };
+}
 
 interface ProviderModelCatalog {
   readonly paged?: true;

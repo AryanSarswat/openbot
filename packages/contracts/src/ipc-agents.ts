@@ -282,6 +282,7 @@ export interface AgentSummary {
   busyMessageMode?: BusyMessageMode;
   taskLimit?: number;
   providerAccountId?: string;
+  runnerId?: string;
   backupModels?: AgentBackupModels;
   usageLimitReturn?: AgentUsageLimitReturn;
   pendingRuntime?: AgentPendingRuntime;

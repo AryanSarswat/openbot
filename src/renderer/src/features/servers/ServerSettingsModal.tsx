@@ -130,6 +130,7 @@ import { createServerOwnerTransferSection, type OwnerTransferCalls } from "./Ser
 import { type ServerPersonalityOptions, ServerPersonalitySetting } from "./ServerPersonalitySetting";
 import { createServerRolesSection, type ServerAgentAccessOptions } from "./ServerRolesSection";
 import { type ServerRoutineFeedOptions, ServerRoutineFeedPanel } from "./ServerRoutineFeedPanel";
+import type { ServerRunnerCalls } from "./ServerRunnerSetting";
 import {
   type ServerSharedInstructionsOptions,
   ServerSharedInstructionsSetting,
@@ -221,6 +222,7 @@ export interface ServerSettingsModalProps {
   routineFeed?: ServerRoutineFeedOptions | undefined;
   browserProfiles?: ServerBrowserProfilesOptions | undefined;
   computerAccess?: ServerComputerAccessOptions | undefined;
+  runner?: ServerRunnerCalls | undefined;
   vault?: ServerVaultOptions | undefined;
   crm?: CrmHost | undefined;
   email?: EmailHost | undefined;

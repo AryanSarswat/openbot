@@ -413,6 +413,7 @@ import {
   saysNothingFailed,
 } from "./routine-quiet-runs";
 import type { RoutineScheduler } from "./routine-scheduler";
+import { type AgentFilesPort, handleGetAgentFiles } from "./runner-files-tool";
 import {
   captureScreenToolSchema,
   type ScreenCaptureFailed,
@@ -823,6 +824,9 @@ export interface OpenBotToolRouterHooks {
   startNewChatFor(agentId: string, requesterId: string): Effect.Effect<NewChatStart>;
   steerAgentMessage(recipientAgentId: string, deliveryId: string): Effect.Effect<AgentMessageSteer>;
   providerWait(agentId: string, deliveryId: string): ProviderWait | null;
+  agentComputers?(): ReadonlyMap<string, string>;
+  readonly agentFiles?: AgentFilesPort;
+  threadAgent(agent: AgentSummary, threadId: string): AgentSummary;
   threadQueue(agentId: string): { messages: number; wait: QueuedWait | null };
   personWaits(agentId: string, deliveryId: string): AgentPersonWait[];
   searchWeb(agentId: string, query: string): Effect.Effect<string, ToolOperationFailed>;
@@ -3505,6 +3509,7 @@ export class OpenBotToolRouter {
       const queuedInChannels = this.#channels.queuedTaskCounts();
       const reachable = this.#reachableAgents(senderAgentId, requesterIds);
       const reachableIds = new Set(reachable.map((agent) => agent.id));
+      const computers = this.#hooks.agentComputers?.() ?? new Map<string, string>();
       const agents = reachable.map((agent) => {
         const awaited = awaitedTeammates.get(agent.id);
         const waitingForAgents = [...(awaited ?? [])].filter((id) => reachableIds.has(id));
@@ -3533,6 +3538,7 @@ export class OpenBotToolRouter {
           name: agent.name,
           title: agent.title,
           description: listedDescription(agent.description),
+          ...(computers.has(agent.id) ? { computer: computers.get(agent.id) } : {}),
           status: this.#hooks.isDeleting(agent.id)
             ? "deleting"
             : working
@@ -3632,6 +3638,15 @@ export class OpenBotToolRouter {
 
     if (params.tool === "read_agent") {
       const args = readAgentToolSchema.parse(params.arguments ?? {});
+      if (args.path !== undefined) {
+        const reader = this.#store.get(senderAgentId);
+        return yield* handleGetAgentFiles(
+          { agentId: args.agentId ?? senderAgentId, path: args.path },
+          reader && this.#hooks.threadAgent(reader, params.threadId),
+          this.#peerAgents(senderAgentId),
+          this.#hooks.agentFiles ?? null,
+        );
+      }
       const payload = yield* this.#readAgent(
         args.agentId ?? senderAgentId,
         senderAgentId,

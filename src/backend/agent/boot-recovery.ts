@@ -26,6 +26,7 @@ import {
   importProviderHistory,
   retiredSessionNeedsHistoryRead,
 } from "../provider-history-import";
+import type { RunOutlook } from "../runners/runner-service";
 import { shortenDiagnostic } from "../stderr-diagnostics";
 import { compactThreadEvents } from "../thread-event-compaction-run";
 import { readCodexSessionFiles } from "./codex-session-files";
@@ -114,6 +115,13 @@ export interface BootRecoveryHooks {
   continuesAfterProviderExit(agentId: string, turnId: string, deliveryIds: readonly string[]): boolean;
   retriesAfterRestart(deliveryId: string): boolean;
   openRoutineRun(deliveryId: string): boolean;
+  runOutlook?(
+    agent: AgentSummary,
+    threadId: string,
+    deliveryIds: readonly string[],
+  ): Effect.Effect<RunOutlook, { readonly cause: unknown }>;
+  runContinues?(deliveryIds: readonly string[]): void;
+  startedOnRunner?(agent: AgentSummary, threadId: string): boolean;
   questionsClosed(agentId: string, threadId: string, titles: readonly string[]): void;
 }
 
@@ -146,6 +154,7 @@ export class BootRecovery {
   readonly #unreadableHistory = new Set<string>();
   readonly #slowCodexClients = new WeakSet<AgentClient>();
   readonly #restartNoticeThreads = new Set<string>();
+  readonly #awaitedRuns = new Set<string>();
   #historyCompacted = false;
   #threadEventsCompacted = false;
   #messageSearchBackfilling = false;
@@ -398,6 +407,11 @@ export class BootRecovery {
       }
       if (!this.#orphanedDeliveryIds.delete(delivery.id)) continue;
       const batchIds = delivery.turnId ? null : (unconfirmedStarts.get(laneOf(delivery)) ?? null);
+      if (yield* this.#awaitsRun(delivery, batchIds)) {
+        this.#orphanedDeliveryIds.add(delivery.id);
+        continue;
+      }
+      if (this.#mailbox.getDelivery(delivery.id)?.delivery.status === "queued") continue;
       yield* this.#recover(
         delivery,
         this.#laneOf(delivery),
@@ -405,6 +419,68 @@ export class BootRecovery {
       );
     }
   });
+
+  readonly #awaitsRun = Effect.fn("BootRecovery.awaitsRun")(function* (
+    this: BootRecovery,
+    delivery: UnresolvedDelivery,
+    batchIds: ReadonlySet<string> | null,
+  ) {
+    const outlook = this.#hooks.runOutlook;
+    if (!outlook || this.#lostToProviderExit.has(delivery.id) || this.#isChannelWork(delivery)) return false;
+    const saved = this.#store.list().find((candidate) => candidate.id === delivery.recipientAgentId);
+    const threadId = this.#hooks.deliveryThreadId(delivery.id) ?? saved?.threadId;
+    if (!saved || !threadId) return false;
+    const agent = this.#hooks.threadAgent(saved, threadId);
+    const ids = this.#runDeliveries(delivery, batchIds);
+    const found = yield* outlook(agent, threadId, ids).pipe(toBootRecoveryFailed);
+    if (found === "waits") {
+      if (!this.#awaitedRuns.has(delivery.id))
+        recoveryLogger.info("A message waits for the runner that worked on it.", { agentId: agent.id });
+      this.#awaitedRuns.add(delivery.id);
+      return true;
+    }
+    this.#awaitedRuns.delete(delivery.id);
+    if (found !== "continues") return false;
+    for (const id of ids) {
+      yield* this.#mailbox.requeueForRun(id).pipe(toBootRecoveryFailed);
+      this.#orphanedDeliveryIds.delete(id);
+    }
+    this.#hooks.runContinues?.(ids);
+    recoveryLogger.info("A message continues on its runner after a restart.", { agentId: agent.id });
+    this.#mailboxSync.emitQueue(agent.id);
+    return false;
+  });
+
+  #runDeliveries(delivery: UnresolvedDelivery, batchIds: ReadonlySet<string> | null): string[] {
+    const { turnId, recipientAgentId } = delivery;
+    const inTurn = turnId ? this.#mailbox.findDeliveriesByTurn(recipientAgentId, turnId) : [];
+    return [...new Set([delivery.id, ...inTurn.map((context) => context.delivery.id), ...(batchIds ?? [])])];
+  }
+
+  noteRunnerWork(): void {
+    for (const { delivery } of this.#mailbox.unresolvedDeliveries()) {
+      if (!this.#orphanedDeliveryIds.has(delivery.id) || this.#isChannelWork(delivery)) continue;
+      const saved = this.#store.list().find((candidate) => candidate.id === delivery.recipientAgentId);
+      const threadId = this.#hooks.deliveryThreadId(delivery.id) ?? saved?.threadId;
+      if (!saved || !threadId) continue;
+      if (this.#hooks.startedOnRunner?.(this.#hooks.threadAgent(saved, threadId), threadId))
+        this.#awaitedRuns.add(delivery.id);
+    }
+  }
+
+  lanesAwaitingRunner(): DeliveryLane[] {
+    const lanes = new Map<string, DeliveryLane>();
+    for (const id of this.#awaitedRuns) {
+      const delivery = this.#mailbox.getDelivery(id)?.delivery;
+      if (!delivery || (delivery.status !== "starting" && delivery.status !== "running")) {
+        this.#awaitedRuns.delete(id);
+        continue;
+      }
+      const lane = this.#laneOf(delivery);
+      lanes.set(JSON.stringify([lane.agentId, lane.laneId]), lane);
+    }
+    return [...lanes.values()];
+  }
 
   #waitsForProvider(delivery: UnresolvedDelivery): boolean {
     const saved = this.#store.list().find((candidate) => candidate.id === delivery.recipientAgentId);

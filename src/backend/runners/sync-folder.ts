@@ -1,0 +1,231 @@
+import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { chmod, copyFile, lstat, mkdir, open, opendir, rename, rm, stat, unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { isRunnerPath, RUNNER_LIMITS, type RunnerFileEntry } from "@openbot/contracts/team-protocol/runner-v1";
+import { Effect } from "effect";
+import { yieldToEventLoop } from "../effect-boundary";
+import { sha256File } from "../file-hash";
+import { type RunnerFailure, runnerFailed, runnerIO, toRunnerFailure } from "./runner-failure";
+
+const LEFT_OUT_FOLDERS: ReadonlySet<string> = new Set([
+  "node_modules",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".cache",
+  ".next",
+  ".turbo",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".gradle",
+]);
+const LEFT_OUT_FILES: ReadonlySet<string> = new Set([".DS_Store", "Thumbs.db", "desktop.ini"]);
+export const LEFT_OUT_SHARED_FOLDERS: readonly string[] = ["Shared/Data", "Shared/Transfers"];
+const TEMPORARY_SUFFIX = ".openbot-sync";
+const YIELD_AFTER_ENTRIES = 200;
+export const SYNC_FILE_LIMIT = 50_000;
+
+export interface FolderListing {
+  readonly files: RunnerFileEntry[];
+  readonly skipped: string[];
+}
+
+export interface FileFinish {
+  readonly hash: string;
+  readonly executable: boolean;
+  readonly expected: string | null;
+}
+
+export interface SyncSide {
+  list(folder: string): Effect.Effect<FolderListing, RunnerFailure>;
+  read(path: string, offset: number): Effect.Effect<{ data: Buffer; end: boolean }, RunnerFailure>;
+  write(
+    path: string,
+    uploadId: string,
+    offset: number,
+    data: Buffer,
+    finish: FileFinish | null,
+  ): Effect.Effect<boolean, RunnerFailure>;
+  remove(path: string, expected: string): Effect.Effect<boolean, RunnerFailure>;
+}
+
+interface KnownHash {
+  readonly stamp: string;
+  readonly hash: string;
+}
+
+interface SyncFolderOptions {
+  readonly root: string;
+  readonly recovery: string;
+  readonly leftOut?: (path: string) => boolean;
+}
+
+export class SyncFolder implements SyncSide {
+  readonly #root: string;
+  readonly #recovery: string;
+  readonly #leftOut: (path: string) => boolean;
+  readonly #hashes = new Map<string, KnownHash>();
+
+  constructor(options: SyncFolderOptions) {
+    this.#root = options.root;
+    this.#recovery = options.recovery;
+    this.#leftOut = options.leftOut ?? (() => false);
+  }
+
+  readonly list = Effect.fn("SyncFolder.list")(function* (this: SyncFolder, folder: string) {
+    const place = yield* this.#safePath(folder);
+    if (!(yield* runnerIO(() => lstat(place)).pipe(Effect.orElseSucceed(() => null))))
+      return { files: [], skipped: [] } satisfies FolderListing;
+    const asked = LEFT_OUT_SHARED_FOLDERS.some((shared) => folder.startsWith(`${shared}/`));
+    const files: RunnerFileEntry[] = [];
+    const skipped: string[] = [];
+    const pending = [folder];
+    let seen = 0;
+    for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
+      const path = current;
+      const entries = yield* this.#entries(path).pipe(Effect.orElseSucceed(() => null));
+      if (entries === null) {
+        skipped.push(path);
+        continue;
+      }
+      for (const entry of entries) {
+        seen += 1;
+        if (seen > SYNC_FILE_LIMIT) return yield* runnerFailed(`${folder} has more than ${SYNC_FILE_LIMIT} files.`);
+        if (seen % YIELD_AFTER_ENTRIES === 0) yield* yieldToEventLoop;
+        const child = `${path}/${entry.name}`;
+        if (entry.name.endsWith(TEMPORARY_SUFFIX) || LEFT_OUT_FILES.has(entry.name)) continue;
+        if (!isRunnerPath(child) || (!asked && this.#leavesOut(child))) skipped.push(child);
+        else if (entry.isDirectory()) {
+          if (LEFT_OUT_FOLDERS.has(entry.name)) skipped.push(child);
+          else pending.push(child);
+        } else if (!entry.isFile()) skipped.push(child);
+        else {
+          const file = yield* this.#fileEntry(child).pipe(Effect.orElseSucceed(() => null));
+          if (file) files.push(file);
+          else skipped.push(child);
+        }
+      }
+    }
+    files.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+    return { files, skipped } satisfies FolderListing;
+  }).bind(this);
+
+  readonly read = Effect.fn("SyncFolder.read")(function* (this: SyncFolder, path: string, offset: number) {
+    const target = yield* this.#safePath(path);
+    return yield* Effect.acquireUseRelease(
+      runnerIO(() => open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))),
+      (handle) =>
+        runnerIO(async () => {
+          const buffer = Buffer.alloc(RUNNER_LIMITS.chunkBytes);
+          const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+          const { size } = await handle.stat();
+          return { data: buffer.subarray(0, bytesRead), end: bytesRead === 0 || offset + bytesRead >= size };
+        }),
+      (handle) => runnerIO(() => handle.close()).pipe(Effect.ignore),
+    );
+  }).bind(this);
+
+  readonly write = Effect.fn("SyncFolder.write")(function* (
+    this: SyncFolder,
+    path: string,
+    uploadId: string,
+    offset: number,
+    data: Buffer,
+    finish: FileFinish | null,
+  ) {
+    const target = yield* this.#safePath(path);
+    const temporary = join(dirname(target), `.${uploadId}${TEMPORARY_SUFFIX}`);
+    yield* runnerIO(() => mkdir(dirname(target), { recursive: true, mode: 0o700 }));
+    yield* this.#safePath(path);
+    yield* Effect.acquireUseRelease(
+      runnerIO(() => open(temporary, offset === 0 ? "w" : "r+", 0o600)),
+      (handle) =>
+        runnerIO(async () => {
+          await handle.write(data, 0, data.length, offset);
+          if (finish) await handle.sync();
+        }),
+      (handle) => runnerIO(() => handle.close()).pipe(Effect.ignore),
+    );
+    if (!finish) return true;
+    return yield* Effect.gen({ self: this }, function* () {
+      const received = yield* this.#hashOf(temporary);
+      if (received !== finish.hash || (yield* this.#currentHash(target)) !== finish.expected) return false;
+      yield* runnerIO(() => chmod(temporary, finish.executable ? 0o755 : 0o644));
+      yield* runnerIO(() => rename(temporary, target));
+      return true;
+    }).pipe(Effect.ensuring(runnerIO(() => rm(temporary, { force: true })).pipe(Effect.ignore)));
+  }).bind(this);
+
+  readonly remove = Effect.fn("SyncFolder.remove")(function* (this: SyncFolder, path: string, expected: string) {
+    const target = yield* this.#safePath(path);
+    if ((yield* this.#currentHash(target)) !== expected) return false;
+    yield* this.keepCopy(path);
+    yield* runnerIO(() => unlink(target));
+    return true;
+  }).bind(this);
+
+  readonly keepCopy = Effect.fn("SyncFolder.keepCopy")(function* (this: SyncFolder, path: string) {
+    const source = yield* this.#safePath(path);
+    const day = new Date().toISOString().slice(0, 10);
+    const kept = join(this.#recovery, day, `${randomUUID().slice(0, 8)}`, ...path.split("/"));
+    yield* runnerIO(() => mkdir(dirname(kept), { recursive: true, mode: 0o700 }));
+    yield* runnerIO(() => copyFile(source, kept));
+    return kept;
+  }).bind(this);
+
+  #leavesOut(path: string): boolean {
+    return (
+      LEFT_OUT_SHARED_FOLDERS.some((folder) => path === folder || path.startsWith(`${folder}/`)) || this.#leftOut(path)
+    );
+  }
+
+  #entries(path: string) {
+    return runnerIO(async () => {
+      const directory = join(this.#root, ...path.split("/"));
+      if (!(await lstat(directory)).isDirectory()) throw new Error(`${path} is not a folder.`);
+      const entries = [];
+      for await (const entry of await opendir(directory)) entries.push(entry);
+      return entries;
+    });
+  }
+
+  readonly #fileEntry = Effect.fn("SyncFolder.fileEntry")(function* (this: SyncFolder, path: string) {
+    const target = join(this.#root, ...path.split("/"));
+    const info = yield* runnerIO(() => stat(target, { bigint: true }));
+    if (info.size > BigInt(RUNNER_LIMITS.fileBytes)) return yield* runnerFailed(`${path} is too large.`);
+    const stamp = `${info.size}:${info.mtimeNs}:${info.ctimeNs}:${info.ino}`;
+    const known = this.#hashes.get(path);
+    const hash = known?.stamp === stamp ? known.hash : yield* this.#hashOf(target);
+    this.#hashes.set(path, { stamp, hash });
+    return {
+      path,
+      size: Number(info.size),
+      hash,
+      executable: (info.mode & 0o100n) !== 0n,
+    } satisfies RunnerFileEntry;
+  });
+
+  #hashOf(path: string): Effect.Effect<string, RunnerFailure> {
+    return sha256File(path).pipe(toRunnerFailure);
+  }
+
+  readonly #currentHash = Effect.fn("SyncFolder.currentHash")(function* (this: SyncFolder, target: string) {
+    const info = yield* runnerIO(() => lstat(target)).pipe(Effect.orElseSucceed(() => null));
+    if (!info) return null;
+    return info.isFile() ? yield* this.#hashOf(target) : "";
+  });
+
+  readonly #safePath = Effect.fn("SyncFolder.safePath")(function* (this: SyncFolder, path: string) {
+    if (!isRunnerPath(path)) return yield* runnerFailed("The file path is not valid.");
+    let current = this.#root;
+    for (const part of path.split("/")) {
+      current = join(current, part);
+      const place = current;
+      const info = yield* runnerIO(() => lstat(place)).pipe(Effect.orElseSucceed(() => null));
+      if (!info) break;
+      if (info.isSymbolicLink()) return yield* runnerFailed(`${path} goes through a link.`);
+    }
+    return join(this.#root, ...path.split("/"));
+  });
+}

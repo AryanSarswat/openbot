@@ -201,6 +201,7 @@ import { MAX_RUNS, untakenRunId } from "./message-run-ids";
 import { isQuietLine } from "./messaging/messaging-prompt";
 import { PendingServerRequests } from "./pending-server-requests";
 import type { ProcessLaunch } from "./process-launch";
+import { launchedProcessOutput } from "./process-launch-output";
 import {
   type AccountRateLimitGroupResult,
   type AccountRateLimitsReadResult,
@@ -1291,6 +1292,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
   readonly #userSetup: () => boolean;
   readonly #userSetupDirectory: (() => string | null) | undefined;
   readonly #launchProcess: ProcessLaunch | undefined;
+  readonly onRunner: boolean;
   readonly #waitsForPerson: (threadId: string, turnId: string) => boolean;
   readonly #promptSuggestions: () => boolean;
   readonly #compactWindow: () => number | null;
@@ -1367,6 +1369,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     this.#userSetup = userSetup;
     this.#userSetupDirectory = userSetupDirectory;
     this.#launchProcess = launchProcess;
+    this.onRunner = launchProcess?.remote === true;
     this.#waitsForPerson = waitsForPerson;
     this.#promptSuggestions = promptSuggestions;
     this.#savedApiKey = savedApiKey;
@@ -1450,7 +1453,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
   #claudeProcessSpawner(stderr: ClaudeStderrTail): ClaudeProcessSpawner {
     if (this.#sdkLaunch.throughWrapper)
       return { spawnClaudeCodeProcess: (options: SpawnOptions) => launchClaudeBatch(options, stderr) };
-    if (PROVIDER_PROCESS_GROUP)
+    if (PROVIDER_PROCESS_GROUP && !this.onRunner)
       return { spawnClaudeCodeProcess: (options: SpawnOptions) => spawnClaudeProcessGroup(options, stderr) };
     const launchProcess = this.#launchProcess;
     if (!launchProcess) return {};
@@ -1923,7 +1926,11 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
             latest: Math.min(now, turn.connectionRetry.latest + asleep),
           };
       }
-      if (turn.personRequests > 0 || this.#waitsForPerson(runtime.id, turn.id)) {
+      if (
+        turn.personRequests > 0 ||
+        this.#waitsForPerson(runtime.id, turn.id) ||
+        this.#launchProcess?.outputDelayed?.()
+      ) {
         turn.lastActivityAt = now;
         if (turn.connectionRetry) turn.connectionRetry = { since: now, latest: now };
         continue;
@@ -2470,7 +2477,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     withApiKey: boolean,
     timeoutMs: number,
   ): Effect.fn.Return<DynamicRecord, ProviderClientOperationError> {
-    if (!withApiKey) {
+    if (!withApiKey && !this.onRunner) {
       const environment = { ...claudeEnvironment(this.#cli), ...this.#environment(false) };
       const savedApiKey = this.#savedApiKey?.();
       const stored = yield* savedApiKey
@@ -2484,17 +2491,27 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     let stdout: unknown;
     let failure: unknown = null;
     const target = cliSpawnTarget(this.#cli.executable, ["auth", "status", "--json"]);
+    const env = { ...claudeEnvironment(this.#cli), ...this.#environment(withApiKey) };
+    const launchProcess = this.onRunner ? this.#launchProcess : undefined;
     try {
       ({ stdout } = providerResult(
         yield* Effect.result(
-          providerCall(() =>
-            execFileAsync(target.command, target.args, {
-              timeout: timeoutMs,
-              maxBuffer: 64 * 1024,
-              windowsVerbatimArguments: target.windowsVerbatimArguments,
-              env: { ...claudeEnvironment(this.#cli), ...this.#environment(withApiKey) },
-            }),
-          ),
+          launchProcess
+            ? launchedProcessOutput(launchProcess, {
+                command: target.command,
+                args: target.args,
+                env,
+                timeoutMs,
+                maxBuffer: 64 * 1024,
+              }).pipe(toProviderClientOperationError)
+            : providerCall(() =>
+                execFileAsync(target.command, target.args, {
+                  timeout: timeoutMs,
+                  maxBuffer: 64 * 1024,
+                  windowsVerbatimArguments: target.windowsVerbatimArguments,
+                  env,
+                }),
+              ),
         ),
       ));
     } catch (error) {
@@ -3581,6 +3598,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       ...stopped.map(({ cause, tasks }) => lostBackgroundWorkNote(tasks, cause)),
       ...this.#turnContext.take(threadId, params, dropsNotes),
     ];
+    if (this.#launchProcess?.continuesPrompt?.(turnId)) this.#turnContext.resend(threadId);
     takePrompt(runtime, turnId);
     const message: SDKUserMessage = {
       type: "user",
@@ -6298,6 +6316,7 @@ function claudeMcpStartupEnvironment(env: NodeJS.ProcessEnv): Record<string, str
 }
 
 function claudeEnvironment(cli: AgentCliInfo): NodeJS.ProcessEnv {
+  if (cli.onRunner) return {};
   return {
     ...process.env,
     ...cliPathEnvironment(cli),

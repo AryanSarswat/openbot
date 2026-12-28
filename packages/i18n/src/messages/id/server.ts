@@ -1101,6 +1101,27 @@ export const messages = {
   "server.computer.approve.allow": "Izinkan",
   "server.computer.approve.always": "Selalu izinkan agen ini",
   "server.settings.computerName": "Nama komputer",
+  "server.settings.runnerTitle": "Runner",
+  "server.settings.runner": "Gunakan sebagai runner",
+  "server.settings.runnerDescription":
+    "Komputer Anda yang lain dapat menjalankan agennya di komputer ini. Agen memakai file dan akun AI komputer ini.",
   "server.settings.computerNameDescription":
     "Agen menggunakan nama ini untuk komputer ini. Semua server yang Anda izinkan mengakses komputer ini melihat nama yang sama. Kosongkan untuk menggunakan nama sistem.",
+  "server.install.sshAddress": "Alamat SSH",
+  "server.install.sshPlaceholder": "root@203.0.113.7",
+  "server.install.sshHint":
+    "OpenBot memasang dirinya di server Linux dengan kunci SSH Anda. Atau jalankan perintah ini di sana:",
+  "server.install.sshInstall": "Pasang lewat SSH",
+  "server.install.sshFailed": "OpenBot tidak dapat memasang dirinya lewat SSH.",
+  "server.install.sshChecking": "Memeriksa server…",
+  "server.install.sshInstalling": "Memasang OpenBot…",
+  "server.install.sshWaiting": "Menunggu server terhubung…",
+  "server.install.sshConnecting": "Menghubungkan lewat SSH…",
+  "server.settings.runnerSsh": "Koneksi SSH",
+  "server.settings.runnerSshDescription":
+    "Agen menjangkau komputer ini lewat SSH, juga saat OpenBot tidak dapat terhubung dengan cara biasa.",
+  "server.settings.runnerSshConnected": "Terhubung ke {address}",
+  "server.settings.runnerSshConnecting": "Menghubungkan ke {address}…",
+  "server.settings.runnerSshConnect": "Hubungkan",
+  "server.settings.runnerSshRemove": "Hapus",
 } as const satisfies PartialTranslation<typeof source>;

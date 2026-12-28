@@ -1125,6 +1125,26 @@ export const messages = {
   "server.computer.approve.allow": "سماح",
   "server.computer.approve.always": "السماح دائمًا لهذا الوكيل",
   "server.settings.computerName": "اسم الكمبيوتر",
+  "server.settings.runnerTitle": "المشغّل",
+  "server.settings.runner": "استخدامه كمشغّل",
+  "server.settings.runnerDescription":
+    "يمكن لأجهزتك الأخرى تشغيل وكلائها على هذا الكمبيوتر. يستخدم الوكلاء ملفات هذا الكمبيوتر وحسابات الذكاء الاصطناعي المسجّلة عليه.",
   "server.settings.computerNameDescription":
     "يستخدم الوكلاء هذا الاسم لهذا الكمبيوتر. ترى كل الخوادم التي تشاركه معها الاسم نفسه. اتركه فارغًا لاستخدام اسم النظام.",
+  "server.install.sshAddress": "عنوان SSH",
+  "server.install.sshPlaceholder": "root@203.0.113.7",
+  "server.install.sshHint": "يثبّت OpenBot نفسه على خادم Linux بمفتاح SSH الخاص بك. أو شغّل هذا الأمر هناك:",
+  "server.install.sshInstall": "تثبيت عبر SSH",
+  "server.install.sshFailed": "تعذّر على OpenBot تثبيت نفسه عبر SSH.",
+  "server.install.sshChecking": "فحص الخادم…",
+  "server.install.sshInstalling": "تثبيت OpenBot…",
+  "server.install.sshWaiting": "في انتظار اتصال الخادم…",
+  "server.install.sshConnecting": "الاتصال عبر SSH…",
+  "server.settings.runnerSsh": "اتصال SSH",
+  "server.settings.runnerSshDescription":
+    "يصل الوكلاء إلى هذا الكمبيوتر عبر SSH، حتى عندما لا يستطيع OpenBot الاتصال به بالطريقة المعتادة.",
+  "server.settings.runnerSshConnected": "متصل بـ {address}",
+  "server.settings.runnerSshConnecting": "الاتصال بـ {address}…",
+  "server.settings.runnerSshConnect": "اتصال",
+  "server.settings.runnerSshRemove": "إزالة",
 } as const satisfies PartialTranslation<typeof source>;

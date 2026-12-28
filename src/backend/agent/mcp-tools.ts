@@ -181,7 +181,9 @@ export interface AgentMcpServers {
 
 export function mcpToolCallFallback(client: AgentClient, model: string | undefined): boolean {
   return (
-    client.provider === "antigravity" || (model !== undefined && client.toolCallRunsHiddenMcpTools?.(model) === true)
+    client.onRunner === true ||
+    client.provider === "antigravity" ||
+    (model !== undefined && client.toolCallRunsHiddenMcpTools?.(model) === true)
   );
 }
 

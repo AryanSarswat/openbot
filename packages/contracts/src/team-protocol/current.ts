@@ -357,6 +357,7 @@ import { ROUTINE_RUN_COMMAND_CAPABILITY } from "./routine-run-command-v1";
 import { ROUTINE_RUN_PLACE_CAPABILITY } from "./routine-run-place-v1";
 import { ROUTINE_THREAD_TURN_CAPABILITY } from "./routine-thread-turn-v1";
 import { ROUTINES_ONCE_CAPABILITY, ROUTINES_ONCE_TIMEZONE_CAPABILITY } from "./routines-once-v1";
+import { RUNNER_CAPABILITY } from "./runner-v1";
 import { SERVER_AUDIT_CAPABILITY } from "./server-audit-v1";
 import { SERVER_RECAP_CAPABILITY } from "./server-recap-v1";
 import { SERVER_SAFE_MODE_CAPABILITY } from "./server-safe-mode-v1";
@@ -1316,6 +1317,7 @@ const TEAM_CAPABILITY_REGISTRY = [
   [WORKSPACE_PATH_FIND_CAPABILITY, V10],
   [VAULT_V5_CAPABILITY, V10],
   [THREAD_MODELS_CAPABILITY, V10],
+  [RUNNER_CAPABILITY, V10],
   [AGENT_DELETE_PROVIDER_HISTORY_CAPABILITY, V10],
   [CUSTOM_PROVIDER_UNREADABLE_CAPABILITY, V10],
   [AGENT_WAITS_EVENTS_CAPABILITY, V10],
@@ -1381,12 +1383,16 @@ const TEAM_CAPABILITY_PLACEMENTS: ReadonlyMap<string, TeamCapabilityPlacement> =
 export type TeamCurrentCapability = (typeof TEAM_CURRENT_CAPABILITIES)[number];
 
 export const TEAM_CLIENT_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([SYNC_ONLY_RELOAD_CAPABILITY]);
-export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([OUTLOOK_MCP_CAPABILITY]);
+export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
+  OUTLOOK_MCP_CAPABILITY,
+  RUNNER_CAPABILITY,
+]);
+const TEAM_NAMES_ONLY_THE_HOST_READS: ReadonlySet<string> = new Set<string>([STOPPED_NOTICE_TURN_CAPABILITY]);
 export const TEAM_HOST_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CURRENT_CAPABILITIES.filter(
-  (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability),
+  (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability) && !TEAM_NAMES_ONLY_THE_HOST_READS.has(capability),
 );
-const TEAM_CLIENT_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_HOST_CAPABILITIES.filter(
-  (capability) => !TEAM_HOST_ONLY_CAPABILITIES.has(capability),
+const TEAM_CLIENT_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CURRENT_CAPABILITIES.filter(
+  (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability) && !TEAM_HOST_ONLY_CAPABILITIES.has(capability),
 );
 
 const TEAM_CURRENT_CAPABILITY_SET = new Set<string>(TEAM_CURRENT_CAPABILITIES);

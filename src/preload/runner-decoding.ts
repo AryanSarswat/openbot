@@ -1,0 +1,95 @@
+import {
+  type ChatRunner,
+  RUNNER_SSH_STAGES,
+  type RunnerSharing,
+  type RunnerSshProgress,
+  type RunnerSshRoute,
+  type RunnerSummary,
+} from "@openbot/contracts/ipc";
+import { isBoolean, isDynamicRecord, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
+import { RUNNER_PROVIDERS } from "@openbot/contracts/team-protocol/runner-v1";
+
+function invalid(): never {
+  throw new Error("Invalid runner response.");
+}
+
+function textOrNull(value: unknown): string | null {
+  return value === null || isString(value) ? value : invalid();
+}
+
+export function decodeRunnerSummaries(value: unknown): RunnerSummary[] {
+  if (!Array.isArray(value)) return invalid();
+  return value.map((row: unknown) => {
+    if (
+      !isDynamicRecord(row) ||
+      !isString(row.id) ||
+      !isString(row.name) ||
+      !isBoolean(row.online) ||
+      !isBoolean(row.supported) ||
+      !isBoolean(row.enabled) ||
+      !Array.isArray(row.providers)
+    )
+      return invalid();
+    const { id, name, online, supported, enabled } = row;
+    return {
+      id,
+      name,
+      online,
+      supported,
+      enabled,
+      providers: row.providers.filter((provider) => isOneOf(RUNNER_PROVIDERS, provider)),
+    };
+  });
+}
+
+export function decodeChatRunner(value: unknown): ChatRunner | null {
+  if (value === null) return null;
+  if (!isDynamicRecord(value) || !isString(value.homeName)) return invalid();
+  const { sync } = value;
+  if (sync !== null && (!isDynamicRecord(sync) || !isNumber(sync.done) || !isNumber(sync.total))) return invalid();
+  return {
+    own: textOrNull(value.own),
+    agentRunnerId: textOrNull(value.agentRunnerId),
+    runnerId: textOrNull(value.runnerId),
+    runnerName: textOrNull(value.runnerName),
+    homeName: value.homeName,
+    sync:
+      isDynamicRecord(sync) && isNumber(sync.done) && isNumber(sync.total)
+        ? { done: sync.done, total: sync.total }
+        : null,
+    problem: textOrNull(value.problem),
+  };
+}
+
+export function decodeRunnerSharing(value: unknown): RunnerSharing | null {
+  if (value === null) return null;
+  return isDynamicRecord(value) && isBoolean(value.enabled) ? { enabled: value.enabled } : invalid();
+}
+
+export function decodeChosenRunner(value: unknown): ChatRunner {
+  return decodeChatRunner(value) ?? invalid();
+}
+
+export function decodeSavedRunnerSharing(value: unknown): RunnerSharing {
+  return decodeRunnerSharing(value) ?? invalid();
+}
+
+export function decodeRunnerSshRoute(value: unknown): RunnerSshRoute {
+  if (!isDynamicRecord(value) || !isString(value.serverId) || !isString(value.address) || !isBoolean(value.connected))
+    return invalid();
+  const { serverId, address, connected } = value;
+  return { serverId, address, connected, problem: textOrNull(value.problem) };
+}
+
+export function decodeRunnerSshRoutes(value: unknown): RunnerSshRoute[] {
+  return Array.isArray(value) ? value.map(decodeRunnerSshRoute) : invalid();
+}
+
+export function decodeRunnerSshServer(value: unknown): string {
+  return isString(value) ? value : invalid();
+}
+
+export function decodeRunnerSshProgress(value: unknown): RunnerSshProgress {
+  if (!isDynamicRecord(value) || !isOneOf(RUNNER_SSH_STAGES, value.stage)) return invalid();
+  return { stage: value.stage, detail: textOrNull(value.detail) };
+}

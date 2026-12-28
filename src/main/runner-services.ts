@@ -1,0 +1,169 @@
+import { INSTALL_SERVER_SCRIPT_URL } from "@openbot/contracts/hosted-servers";
+import type { ChatRunner, ChooseRunnerInput, RunnerChat, ServerSummary } from "@openbot/contracts/ipc";
+import { RUNNER_CAPABILITY } from "@openbot/contracts/team-protocol/runner-v1";
+import { sourceText } from "@openbot/i18n/source";
+import { Effect } from "effect";
+import type { AgentService } from "../backend/agent-service";
+import { runCauseEffect } from "../backend/effect-boundary";
+import { RunnerFailure, RunnerProcessGone, RunnerRefused, toRunnerFailure } from "../backend/runners/runner-failure";
+import type { RunnerHost } from "../backend/runners/runner-process-host";
+import type { RunnerComputer, RunnerComputers, RunnerService } from "../backend/runners/runner-service";
+import type { RunnerStore } from "../backend/runners/runner-store";
+import { RemoteRequestError } from "./remote-server-errors";
+import type { RemoteServerManager } from "./remote-server-manager";
+import type { RunnerSsh, RunnerSshOptions } from "./runner-ssh/runner-ssh";
+import type { TeamApiRunnerChoices, TeamApiRunnerSharing } from "./team-api/route-runner-choices";
+
+export function mayRun(server: ServerSummary): boolean {
+  return server.kind === "remote" && server.role === "owner" && server.thisComputer !== true && server.hidden !== true;
+}
+
+const INSTALL_SCRIPT_MS = 30_000;
+const SSH_REQUEST_MS = 30_000;
+const REFUSED_STATUS: ReadonlySet<number> = new Set([400, 403, 404, 409]);
+
+function refusal(cause: unknown): RunnerRefused | null {
+  return cause instanceof RemoteRequestError ? refusedWith(cause.status, cause.message) : null;
+}
+
+function refusedWith(status: number | null, message: string): RunnerRefused | null {
+  if (status === null || !REFUSED_STATUS.has(status)) return null;
+  return status === 404 ? new RunnerProcessGone(message) : new RunnerRefused(message);
+}
+
+type RunnerServers = Pick<RemoteServerManager, "list" | "request" | "supportsCapability">;
+
+interface RunnerRoutes {
+  readonly servers: () => RunnerServers | null;
+  readonly ssh: () => Pick<RunnerSsh, "isUp" | "tunnel"> | null;
+  readonly onChanged: (listener: () => void) => () => void;
+}
+
+export function runnerComputers({ servers, ssh, onChanged }: RunnerRoutes): RunnerComputers {
+  const overServer = <Answer>(
+    runnerId: string,
+    path: string,
+    body: unknown,
+    decode: (value: unknown) => Answer,
+    timeoutMs?: number,
+  ): Effect.Effect<Answer, RunnerFailure> => {
+    const manager = servers();
+    if (!manager) return Effect.fail(new RunnerFailure({ cause: new Error("The servers are not ready.") }));
+    return manager
+      .request(runnerId, path, decode, { method: "POST", body, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
+      .pipe(Effect.mapError(({ cause }) => new RunnerFailure({ cause: refusal(cause) ?? cause })));
+  };
+  return {
+    ready: () => servers() !== null,
+    onChanged,
+    list: () =>
+      (servers()?.list() ?? []).filter(mayRun).map((server): RunnerComputer => {
+        const online = server.state === "online";
+        const overSsh = ssh()?.isUp(server.id) === true;
+        return {
+          id: server.id,
+          name: server.name,
+          online: online || overSsh,
+          supported: overSsh || !online || servers()?.supportsCapability(server.id, RUNNER_CAPABILITY) === true,
+        };
+      }),
+    request: (runnerId, path, body, decode, timeoutMs = SSH_REQUEST_MS) =>
+      Effect.suspend(() => {
+        const tunnel = ssh()?.tunnel(runnerId) ?? null;
+        if (!tunnel) return overServer(runnerId, path, body, decode, timeoutMs);
+        return tunnel.request(path, JSON.stringify(body), timeoutMs).pipe(
+          Effect.flatMap((answer) =>
+            Effect.try({ try: () => decode(answer), catch: (cause) => new RunnerFailure({ cause }) }),
+          ),
+          Effect.catchTag("SshRequestFailed", (failed) => {
+            const refused = refusedWith(failed.status, failed.message);
+            if (refused) return Effect.fail(new RunnerFailure({ cause: refused }));
+            const online = servers()
+              ?.list()
+              .some(({ id, state }) => id === runnerId && state === "online");
+            return online
+              ? overServer(runnerId, path, body, decode, timeoutMs)
+              : Effect.fail(new RunnerFailure({ cause: failed }));
+          }),
+        );
+      }),
+  };
+}
+
+export function runnerSshServers(
+  servers: () => (RunnerServers & Pick<RemoteServerManager, "requestDirectoryRefresh">) | null,
+): Pick<RunnerSshOptions, "refreshServers" | "request" | "servers"> {
+  return {
+    servers: () =>
+      (servers()?.list() ?? []).filter(mayRun).map(({ id, state }) => ({
+        id,
+        online: state === "online",
+        supported: servers()?.supportsCapability(id, RUNNER_CAPABILITY) === true,
+      })),
+    request: (serverId, path, body, decode) => {
+      const manager = servers();
+      if (!manager) return Effect.fail(new RunnerFailure({ cause: new Error("The servers are not ready.") }));
+      return manager.request(serverId, path, decode, { method: "POST", body }).pipe(toRunnerFailure);
+    },
+    refreshServers: () => servers()?.requestDirectoryRefresh(),
+  };
+}
+
+export const runnerInstallScript = Effect.tryPromise({
+  try: async (signal) => {
+    const response = await fetch(INSTALL_SERVER_SCRIPT_URL, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(INSTALL_SCRIPT_MS)]),
+    });
+    if (!response.ok) throw new Error(`The install script answered with ${response.status}.`);
+    return response.text();
+  },
+  catch: (cause) => new RunnerFailure({ cause }),
+});
+
+interface RunnerChoicesOptions {
+  runners: RunnerService;
+  agents: Pick<AgentService, "chooseRunner" | "runnerThreadId" | "awaitsRunner">;
+}
+
+export function createRunnerChoices({ runners, agents }: RunnerChoicesOptions): TeamApiRunnerChoices {
+  const read = ({ agentId, taskId }: RunnerChat): ChatRunner => {
+    const threadId = agents.runnerThreadId(agentId, taskId);
+    const runnerId = runners.store.runnerFor(agentId, threadId);
+    const sync = runnerId === null ? null : runners.syncOf(agentId, runnerId);
+    const waits = runnerId !== null && (runners.linkLost(runnerId) || agents.awaitsRunner(agentId));
+    const name = runnerId === null ? null : runners.name(runnerId);
+    return {
+      own: threadId === null ? null : runners.store.threadChoice(threadId),
+      agentRunnerId: runners.store.agentRunner(agentId),
+      runnerId,
+      runnerName: name,
+      homeName: runners.homeName(),
+      sync: sync?.progress ?? null,
+      problem: waits ? sourceText("error.runner.linkLost", { name: name ?? "" }) : (sync?.problem ?? null),
+    };
+  };
+  return {
+    list: async () =>
+      (await Effect.runPromise(runners.states())).map(({ providers, ...state }) => ({
+        ...state,
+        providers: [...providers],
+      })),
+    read,
+    choose: async (input: ChooseRunnerInput) => {
+      await runCauseEffect(agents.chooseRunner(input));
+      return read(input);
+    },
+  };
+}
+
+export function createRunnerSharing({ store, host }: { store: RunnerStore; host: RunnerHost }): TeamApiRunnerSharing {
+  const read = () => ({ enabled: store.enabled });
+  return {
+    read,
+    set: async ({ enabled }) => {
+      await runCauseEffect(store.setEnabled(enabled));
+      if (!enabled) await Effect.runPromise(host.endAll());
+      return read();
+    },
+  };
+}

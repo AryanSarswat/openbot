@@ -1032,6 +1032,26 @@ export const messages = {
   "server.computer.approve.allow": "אישור",
   "server.computer.approve.always": "אישור תמיד לסוכן הזה",
   "server.settings.computerName": "שם המחשב",
+  "server.settings.runnerTitle": "Runner",
+  "server.settings.runner": "שימוש כ-runner",
+  "server.settings.runnerDescription":
+    "המחשבים האחרים שלך יכולים להריץ את הסוכנים שלהם על המחשב הזה. הסוכנים משתמשים בקבצים ובחשבונות ה-AI של המחשב הזה.",
   "server.settings.computerNameDescription":
     "הסוכנים משתמשים בשם הזה עבור המחשב הזה. כל השרתים שמשתפים איתם את המחשב רואים את אותו השם. אפשר להשאיר ריק כדי להשתמש בשם המערכת.",
+  "server.install.sshAddress": "כתובת SSH",
+  "server.install.sshPlaceholder": "root@203.0.113.7",
+  "server.install.sshHint": "OpenBot מתקין את עצמו על שרת Linux עם מפתח ה-SSH שלך. אפשר גם להריץ שם את הפקודה הזו:",
+  "server.install.sshInstall": "התקנה דרך SSH",
+  "server.install.sshFailed": "OpenBot לא הצליח להתקין את עצמו דרך SSH.",
+  "server.install.sshChecking": "בודק את השרת…",
+  "server.install.sshInstalling": "מתקין את OpenBot…",
+  "server.install.sshWaiting": "ממתין לחיבור השרת…",
+  "server.install.sshConnecting": "מתחבר דרך SSH…",
+  "server.settings.runnerSsh": "חיבור SSH",
+  "server.settings.runnerSshDescription":
+    "הסוכנים מגיעים למחשב הזה דרך SSH, גם כש-OpenBot לא מצליח להתחבר אליו בדרך הרגילה.",
+  "server.settings.runnerSshConnected": "מחובר אל {address}",
+  "server.settings.runnerSshConnecting": "מתחבר אל {address}…",
+  "server.settings.runnerSshConnect": "חיבור",
+  "server.settings.runnerSshRemove": "הסרה",
 } as const satisfies PartialTranslation<typeof source>;

@@ -966,6 +966,26 @@ export const messages = {
   "server.computer.approve.allow": "허용",
   "server.computer.approve.always": "이 에이전트 항상 허용",
   "server.settings.computerName": "컴퓨터 이름",
+  "server.settings.runnerTitle": "러너",
+  "server.settings.runner": "러너로 사용",
+  "server.settings.runnerDescription":
+    "다른 컴퓨터의 에이전트를 이 컴퓨터에서 실행할 수 있습니다. 에이전트는 이 컴퓨터의 파일과 AI 로그인을 사용합니다.",
   "server.settings.computerNameDescription":
     "에이전트가 이 컴퓨터를 이 이름으로 불러요. 공유하는 모든 서버에 같은 이름이 보여요. 비워 두면 시스템 이름을 사용해요.",
+  "server.install.sshAddress": "SSH 주소",
+  "server.install.sshPlaceholder": "root@203.0.113.7",
+  "server.install.sshHint": "OpenBot이 SSH 키로 Linux 서버에 직접 설치됩니다. 또는 서버에서 이 명령을 실행하세요:",
+  "server.install.sshInstall": "SSH로 설치",
+  "server.install.sshFailed": "SSH로 OpenBot을 설치하지 못했습니다.",
+  "server.install.sshChecking": "서버 확인 중…",
+  "server.install.sshInstalling": "OpenBot 설치 중…",
+  "server.install.sshWaiting": "서버 연결을 기다리는 중…",
+  "server.install.sshConnecting": "SSH로 연결 중…",
+  "server.settings.runnerSsh": "SSH 연결",
+  "server.settings.runnerSshDescription":
+    "OpenBot이 평소 방식으로 연결할 수 없을 때도 에이전트는 SSH로 이 컴퓨터에 접속합니다.",
+  "server.settings.runnerSshConnected": "{address}에 연결됨",
+  "server.settings.runnerSshConnecting": "{address}에 연결 중…",
+  "server.settings.runnerSshConnect": "연결",
+  "server.settings.runnerSshRemove": "제거",
 } as const satisfies PartialTranslation<typeof source>;

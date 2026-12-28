@@ -1,0 +1,317 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import type { LaunchedProcess } from "../src/backend/process-launch";
+import type { RunnerService } from "../src/backend/runners/runner-service";
+import type { RunnerStore } from "../src/backend/runners/runner-store";
+import { check, Lines, type Link, newLink, RUNNER_ID, report, run, runnerWorld, setLink } from "./runner-e2e-world";
+
+type World = Awaited<ReturnType<typeof newWorld>>;
+type Provider = "claude" | "codex";
+
+interface Started {
+  readonly child: LaunchedProcess;
+  readonly lines: Lines;
+}
+
+class Home {
+  constructor(
+    readonly link: Link,
+    readonly homeRoot: string,
+    readonly service: RunnerService,
+    readonly store: RunnerStore,
+  ) {}
+
+  crash(): void {
+    setLink(this.link, false);
+  }
+
+  async start(provider: Provider, agentId: string, session: string): Promise<Started> {
+    const workspacePath = join(this.homeRoot, "Agents", agentId);
+    mkdirSync(workspacePath, { recursive: true });
+    await run(this.store.rememberSession(session, RUNNER_ID));
+    const launch = await run(this.service.launch(RUNNER_ID, provider, { id: agentId, workspacePath }));
+    const child = launch.launchProcess({
+      command: launch.cli.executable,
+      args: provider === "codex" ? ["app-server"] : ["--session-id", session],
+      cwd: workspacePath,
+      env: {},
+    });
+    return { child, lines: new Lines(child) };
+  }
+}
+
+const send = ({ child }: Started, message: DynamicRecord) => child.stdin.write(`${JSON.stringify(message)}\n`);
+const codexTurn = (thread: string, message: string, steps: DynamicRecord[], id = 7) => ({
+  id,
+  method: "turn/start",
+  params: { threadId: thread, clientUserMessageId: message, steps },
+});
+const claudeTurn = (session: string, message: string, steps: DynamicRecord[]) => ({
+  type: "user",
+  uuid: message,
+  session_id: session,
+  message: { role: "user", content: JSON.stringify(steps) },
+});
+const claudeInitialize = (id: string) => ({
+  type: "control_request",
+  request_id: id,
+  request: { subtype: "initialize" },
+});
+async function newWorld(name: string) {
+  const world = await runnerWorld(name, { enabled: () => true, role: () => "owner" });
+  const { homeRoot, runnerRoot, root } = world;
+  const inputs = (agentId: string): string[] =>
+    readdirSync(runnerRoot)
+      .map((homeId) => join(runnerRoot, homeId, "Agents", agentId, "inputs.log"))
+      .filter((path) => existsSync(path))
+      .flatMap((path) => readFileSync(path, "utf8").trim().split("\n"));
+  return {
+    ...world,
+    gate: (gateName: string) => join(root, `gate-${gateName}`),
+    openGate: (gateName: string) => writeFileSync(join(root, `gate-${gateName}`), ""),
+    prompts: (agentId: string) =>
+      inputs(agentId).filter((line) => line.includes('"turn/start"') || line.startsWith('{"type":"user"')).length,
+    open: async () => {
+      const link = newLink();
+      const { service, store } = await world.home(link);
+      return new Home(link, homeRoot, service, store);
+    },
+  };
+}
+
+function idOf(line: string, key: "id" | "request_id"): string | number {
+  const message = JSON.parse(line);
+  const id = isDynamicRecord(message) ? message[key] : null;
+  return isString(id) || typeof id === "number" ? id : "";
+}
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+async function until(test: () => boolean, timeoutMs = 10_000): Promise<boolean> {
+  for (const ends = Date.now() + timeoutMs; Date.now() < ends; await wait(30)) if (test()) return true;
+  return test();
+}
+const outlook = (home: Home, session: string, message: string, placedOn: string | null = RUNNER_ID) =>
+  run(home.service.outlook(session, placedOn, [message]));
+const ended = ({ child }: Started) => new Promise<void>((done) => child.once("close", () => done()));
+
+async function longLinkLoss({ open, gate, openGate }: World): Promise<void> {
+  const home = await open();
+  const started = await home.start("codex", "agent-lost", "thread-lost");
+  let notices = 0;
+  home.service.onChanged(() => {
+    notices += 1;
+  });
+  send(started, codexTurn("thread-lost", "m-lost", [{ say: "before" }, { gate: gate("lost") }, { say: "after" }]));
+  await started.lines.until("before");
+  setLink(home.link, false);
+  openGate("lost");
+  const noticed = await until(() => home.service.linkLost(RUNNER_ID), 12_000);
+  check("a link that is lost for longer shows as lost", noticed && notices > 0);
+  await wait(9_000);
+  check("the turn does not fail while the link is lost", started.child.exitCode === null);
+  const back = Date.now();
+  setLink(home.link, true);
+  await started.lines.until("turn/completed", 5_000);
+  check("the output arrives at once when the link returns", Date.now() - back < 1_500, Date.now() - back);
+  check("the lost state ends", await until(() => !home.service.linkLost(RUNNER_ID)));
+}
+
+async function codexRestart({ open, gate, openGate, prompts, homeRoot }: World): Promise<void> {
+  const [one, two] = ["thread-a", "thread-b"];
+  const before = await open();
+  const old = await before.start("codex", "agent-codex", one);
+  await run(before.store.rememberSession(two, RUNNER_ID));
+  const steps = [
+    { say: "first words" },
+    { tool: "send_message" },
+    { gate: gate("codex") },
+    { write: { path: join(homeRoot, "Agents", "agent-codex", "result.txt"), text: "done" } },
+    { say: "last words" },
+  ];
+  send(old, { id: 1, method: "initialize", params: {} });
+  await old.lines.until("userAgent");
+  send(old, codexTurn(one, "m-a", steps, 2));
+  send(old, codexTurn(two, "m-b", [{ say: "second thread" }, { gate: gate("codex") }, { tool: "read_memory" }], 3));
+  await old.lines.until("item/tool/call");
+  await old.lines.until("second thread");
+  before.crash();
+
+  const home = await open();
+  check("a run on the runner is found after a home restart", (await outlook(home, one, "m-a")) === "continues");
+  check("a second chat of the same process is found", (await outlook(home, two, "m-b")) === "continues");
+  check("an unknown message has no run", (await outlook(home, one, "m-unknown")) === "ended");
+  check("a session of this computer has no run", (await outlook(home, "thread-local", "m-a")) === "none");
+  home.service.continueRun(["m-a"]);
+  home.service.continueRun(["m-b"]);
+  check("the session of the run continues", home.service.continuesSession(one));
+  const next = await home.start("codex", "agent-codex", one);
+  send(next, { id: 1, method: "initialize", params: {} });
+  check("the process answers the start again", (await next.lines.until("userAgent")).includes('"id":1'));
+  send(next, { method: "initialized" });
+  send(next, { id: 2, method: "thread/resume", params: { threadId: one } });
+  check("a new request gets its own answer", (await next.lines.until('"thread":{"id"')).includes('"id":2'));
+  check("no output arrives before the message is sent again", next.lines.count("first words") === 0);
+  send(next, codexTurn(one, "m-a", steps, 5));
+  const answer = idOf(await next.lines.until("turn-m-a"), "id");
+  check("the message is not sent twice", answer === 5 && prompts("agent-codex") === 2);
+  await next.lines.until("first words");
+  const uncertain = await next.lines.until("result ");
+  check("a call that home got but did not answer is uncertain", uncertain.includes("OpenBot restarted"), uncertain);
+  check("the call does not reach home a second time", next.lines.count("send_message") === 0);
+  check("the other chat stays apart", next.lines.count("second thread") === 0);
+  send(next, codexTurn(two, "m-b", [], 6));
+  await next.lines.until("second thread");
+  openGate("codex");
+  await next.lines.until("last words");
+  send(next, { id: idOf(await next.lines.until("read_memory"), "id"), result: { memory: "blue" } });
+  check("a later call of the agent works", (await next.lines.until("blue")).includes("result"));
+  await next.lines.until("turn/completed");
+  await next.lines.until("turn/completed");
+  check("the text is not shown twice", next.lines.count("first words") === 0 && next.lines.count("last words") === 0);
+  check(
+    "files of a continued run are at home",
+    readFileSync(join(homeRoot, "Agents", "agent-codex", "result.txt"), "utf8") === "done",
+  );
+  send(next, codexTurn(one, "m-c", [{ say: "next turn" }], 9));
+  await next.lines.until("next turn");
+  check("the next message starts a new turn", prompts("agent-codex") === 3);
+}
+
+async function finishedWhileAway({ open, gate, openGate, prompts }: World): Promise<void> {
+  const session = randomUUID();
+  const message = randomUUID();
+  const before = await open();
+  const old = await before.start("claude", "agent-claude", session);
+  send(old, claudeInitialize("init-1"));
+  await old.lines.until("init-1");
+  const steps = [{ say: "one" }, { gate: gate("claude") }, { tool: "save_memory" }, { say: "two" }];
+  send(old, claudeTurn(session, message, steps));
+  await old.lines.until('"one"');
+  before.crash();
+  await wait(200);
+  openGate("claude");
+  await wait(400);
+
+  const home = await open();
+  check("a Claude run is found after a home restart", (await outlook(home, session, message)) === "continues");
+  home.service.continueRun([message]);
+  const next = await home.start("claude", "agent-claude", session);
+  send(next, claudeInitialize("init-2"));
+  check("Claude answers the start again", (await next.lines.until("control_response")).includes("init-2"));
+  send(next, claudeTurn(session, message, steps));
+  await next.lines.until('"one"');
+  const call = idOf(await next.lines.until("save_memory"), "request_id");
+  check("a call made while home was away waits for home", next.lines.count("OpenBot restarted") === 0);
+  send(next, {
+    type: "control_response",
+    response: { subtype: "success", request_id: call, response: { saved: true } },
+  });
+  check("the agent gets the answer after the restart", (await next.lines.until("result ")).includes("saved"));
+  await next.lines.until('"type":"result"');
+  check("Claude gets the message once", prompts("agent-claude") === 1);
+
+  home.crash();
+  const later = await open();
+  check("a run that home saw to its end is not found", (await outlook(later, session, message)) !== "waits");
+}
+
+async function endedWhileAway({ open, gate, openGate, prompts }: World): Promise<void> {
+  const before = await open();
+  const old = await before.start("codex", "agent-crash", "thread-crash");
+  const steps = [{ say: "alive" }, { gate: gate("crash") }, { say: "last" }, { crash: true }];
+  send(old, codexTurn("thread-crash", "m-crash", steps));
+  await old.lines.until("alive");
+  before.crash();
+  openGate("crash");
+  await wait(500);
+  const home = await open();
+  check("a process that crashed is not continued", (await outlook(home, "thread-crash", "m-crash")) === "ended");
+  const next = await home.start("codex", "agent-crash", "thread-crash");
+  send(next, codexTurn("thread-crash", "m-crash", [{ say: "again" }]));
+  await next.lines.until("again");
+  check("the message runs in a new process", prompts("agent-crash") === 2);
+}
+
+async function quitAndLeave({ open, gate }: World): Promise<void> {
+  const before = await open();
+  const old = await before.start("codex", "agent-quit", "thread-quit");
+  send(old, codexTurn("thread-quit", "m-quit", [{ say: "alive" }, { gate: gate("quit") }, { say: "end" }]));
+  await old.lines.until("alive");
+  const closed = ended(old);
+  before.service.detach();
+  old.child.kill("SIGTERM");
+  await closed;
+  const away = await open();
+  setLink(away.link, false);
+  check("a message waits while its runner is offline", (await outlook(away, "thread-quit", "m-quit")) === "waits");
+  const home = await open();
+  check("a normal quit leaves the run on the runner", (await outlook(home, "thread-quit", "m-quit")) === "continues");
+
+  const changed = await open();
+  setLink(changed.link, false);
+  check(
+    "a chat that moved to another computer does not wait",
+    (await outlook(changed, "thread-quit", "m-quit", null)) === "ended",
+  );
+  setLink(changed.link, true);
+  changed.service.endUnwantedRuns(() => true);
+  let gone = false;
+  for (let tries = 0; tries < 60 && !gone; tries += 1) {
+    await wait(100);
+    const probe = await open();
+    gone = (await outlook(probe, "thread-quit", "m-quit")) === "ended";
+  }
+  check("the run that the chat left ends when the runner is back", gone);
+}
+
+async function unwanted({ open, gate }: World): Promise<void> {
+  const before = await open();
+  const old = await before.start("codex", "agent-gone", "thread-gone");
+  send(old, codexTurn("thread-gone", "m-gone", [{ say: "alive" }, { gate: gate("never") }]));
+  await old.lines.until("alive");
+  before.crash();
+  const home = await open();
+  await outlook(home, "thread-gone", "m-gone");
+  home.service.endUnwantedRuns((message) => message !== "m-gone");
+  await wait(1_000);
+  const probe = await open();
+  check("a run that no message needs ends", (await outlook(probe, "thread-gone", "m-gone")) === "ended");
+}
+
+async function stopWhileLost({ open, gate }: World): Promise<void> {
+  const home = await open();
+  const started = await home.start("codex", "agent-stop", "thread-stop");
+  send(started, codexTurn("thread-stop", "m-stop", [{ say: "alive" }, { gate: gate("never") }]));
+  await started.lines.until("alive");
+  setLink(home.link, false);
+  const closed = ended(started);
+  const at = Date.now();
+  started.child.kill("SIGKILL");
+  await closed;
+  check("a stop with no link ends at home in seconds", Date.now() - at < 7_000, Date.now() - at);
+  setLink(home.link, true);
+  await wait(1_500);
+  const probe = await open();
+  check("the runner gets the stop when the link returns", (await outlook(probe, "thread-stop", "m-stop")) === "ended");
+}
+
+const scenarios = {
+  longLinkLoss,
+  codexRestart,
+  finishedWhileAway,
+  endedWhileAway,
+  quitAndLeave,
+  unwanted,
+  stopWhileLost,
+};
+await Promise.all(
+  Object.entries(scenarios).map(async ([name, scenario]) => {
+    const world = await newWorld(name);
+    await scenario(world).catch((error: unknown) => check(`${name} finishes`, false, String(error)));
+    check(`${name}: no turn stays open on the runner`, await until(() => !world.host.busy, 5_000));
+    await world.close();
+  }),
+);
+report("runs");

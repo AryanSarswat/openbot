@@ -1014,6 +1014,27 @@ export const messages = {
   "server.computer.approve.allow": "Разрешить",
   "server.computer.approve.always": "Всегда разрешать этому агенту",
   "server.settings.computerName": "Имя компьютера",
+  "server.settings.runnerTitle": "Раннер",
+  "server.settings.runner": "Использовать как раннер",
+  "server.settings.runnerDescription":
+    "Другие ваши компьютеры могут запускать своих агентов на этом. Агенты используют файлы и входы в ИИ этого компьютера.",
   "server.settings.computerNameDescription":
     "Агенты используют это имя для этого компьютера. Все серверы, которым вы его открываете, видят одно и то же имя. Оставьте поле пустым, чтобы использовать системное имя.",
+  "server.install.sshAddress": "Адрес SSH",
+  "server.install.sshPlaceholder": "root@203.0.113.7",
+  "server.install.sshHint":
+    "OpenBot сам установится на сервер Linux с вашим SSH-ключом. Или выполните там эту команду:",
+  "server.install.sshInstall": "Установить по SSH",
+  "server.install.sshFailed": "OpenBot не удалось установиться по SSH.",
+  "server.install.sshChecking": "Проверка сервера…",
+  "server.install.sshInstalling": "Установка OpenBot…",
+  "server.install.sshWaiting": "Ожидание подключения сервера…",
+  "server.install.sshConnecting": "Подключение по SSH…",
+  "server.settings.runnerSsh": "Подключение SSH",
+  "server.settings.runnerSshDescription":
+    "Агенты подключаются к этому компьютеру по SSH, даже если OpenBot не может связаться с ним обычным способом.",
+  "server.settings.runnerSshConnected": "Подключено к {address}",
+  "server.settings.runnerSshConnecting": "Подключение к {address}…",
+  "server.settings.runnerSshConnect": "Подключить",
+  "server.settings.runnerSshRemove": "Удалить",
 } as const satisfies PartialTranslation<typeof source>;
