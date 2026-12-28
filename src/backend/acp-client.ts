@@ -111,6 +111,7 @@ import {
   MCP_PROVIDER_FAILURE_TEXT,
   mcpProviderFailureKind,
 } from "./agent/provider-diagnostics";
+import { withKnownModels } from "./agent/provider-models";
 import {
   QUIET_TURN_EMPTY_ANSWER_METHOD,
   ROUTINE_NO_UPDATE_TOOL,
@@ -864,6 +865,10 @@ function asksForStartModels(params: unknown): boolean {
   return isRecord(params) && params[START_MODELS_PARAM] === true;
 }
 
+function asksForNewProcess(params: unknown): boolean {
+  return isRecord(params) && params.newProcess === true;
+}
+
 export interface AcpSavedSignInCheck {
   refusedAfterEmptyAnswer(model: string | null): Effect.Effect<"lasting" | "turn" | null>;
   refusedAtStart(): Effect.Effect<boolean>;
@@ -1123,6 +1128,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   #models: AcpModel[] = [];
   #firstModelListAt: number | null = null;
   #modelListSettled = false;
+  #modelsFromNewerProcess = false;
   #openingAgainListsTools = true;
   #lastTurnStartedAt = 0;
   #signedIn = false;
@@ -2180,10 +2186,14 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
           const listedSince = this.#firstModelListAt ?? Date.now();
           this.#firstModelListAt = listedSince;
           const discovery = yield* Effect.result(
-            this.#discoverModels(
-              timeoutMs,
-              !firstRead && this.#agentIsSince(this.#flavor.unlistedModelReloadsListSince),
-            ),
+            asksForNewProcess(params)
+              ? this.#discoverNewerModels(timeoutMs)
+              : this.#modelsFromNewerProcess
+                ? Effect.succeed(this.#models)
+                : this.#discoverModels(
+                    timeoutMs,
+                    !firstRead && this.#agentIsSince(this.#flavor.unlistedModelReloadsListSince),
+                  ),
           );
           const missing =
             Result.isSuccess(discovery) &&
@@ -2395,9 +2405,13 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     this: AcpAgentClient,
     timeoutMs?: number,
     reload = false,
+    newProcess?: ClientSideConnection,
   ): Effect.fn.Return<AcpModel[], ProviderClientOperationError> {
     const [listed, additional] = yield* Effect.all(
-      [this.#configuration.discoverModels(timeoutMs, reload), this.options.additionalModels?.() ?? Effect.succeed([])],
+      [
+        this.#configuration.discoverModels(timeoutMs, reload, newProcess),
+        this.options.additionalModels?.() ?? Effect.succeed([]),
+      ],
       { concurrency: "unbounded" },
     );
     if (listed.length === 0) return listed;
@@ -2405,6 +2419,23 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     const named = modelName ? listed.map((model) => ({ ...model, name: modelName(model.id, model.name) })) : listed;
     const ids = new Set(named.map((model) => model.id));
     return [...named, ...additional.filter((model) => !ids.has(model.id))];
+  });
+
+  readonly #discoverNewerModels = Effect.fn("AcpAgentClient.discoverNewerModels")(function* (
+    this: AcpAgentClient,
+    timeoutMs?: number,
+  ): Effect.fn.Return<AcpModel[], ProviderClientOperationError> {
+    const listed = yield* Effect.acquireUseRelease(
+      this.#startSessionProcess(null, () => null),
+      (transport) => this.#discoverModels(timeoutMs, false, transport.requireConnection()),
+      (transport) => {
+        this.#openingSessionProcesses.delete(transport);
+        return transport.stop(Effect.void).pipe(Effect.ignore);
+      },
+    );
+    if (listed.length === 0) return listed;
+    this.#modelsFromNewerProcess = true;
+    return withKnownModels(listed, this.#models);
   });
 
   readonly #initialize = Effect.fn("AcpAgentClient.initialize")(function* (
@@ -2436,6 +2467,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       this.#models = providerResult(discovered);
       this.#firstModelListAt = null;
       this.#modelListSettled = false;
+      this.#modelsFromNewerProcess = false;
       if (this.#models.length === 0 && this.options.noModelsWhenSignedOut) {
         this.#signedIn = false;
         return;
@@ -2563,7 +2595,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
 
   readonly #startSessionProcess = Effect.fn("AcpAgentClient.startSessionProcess")(function* (
     this: AcpAgentClient,
-    chatFolder: string,
+    chatFolder: string | null,
     owner: () => AcpThread | null,
   ): Effect.fn.Return<AcpConnection, ProviderClientOperationError> {
     const transport: AcpConnection = this.#newTransport(chatFolder, () => {
@@ -2659,11 +2691,28 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       cause instanceof ProviderModelNotOfferedError &&
       !this.#flavor.modelNotOffered &&
       (this.#supportsSessionResume || this.#loadsSessions) &&
-      this.#models.some((listed) => listed.id === model) &&
+      (this.#flavor.listFixedAtStart === true || this.#listsModel(model)) &&
       !sessionListsModel(thread.configOptions, model) &&
       !this.backgroundWorkThreads().includes(thread.id)
     );
   }
+
+  #listsModel(model: string | null): boolean {
+    return this.#models.some((listed) => listed.id === model);
+  }
+
+  readonly #reopenWithModel = Effect.fn("AcpAgentClient.reopenWithModel")(function* (
+    this: AcpAgentClient,
+    thread: AcpThread,
+    model: string | null,
+  ): Effect.fn.Return<AcpThread | null> {
+    if (!this.#listsModel(model)) {
+      const newer = yield* Effect.result(this.#discoverNewerModels());
+      if (Result.isSuccess(newer) && newer.success.length > 0) this.#models = newer.success;
+      if (!this.#listsModel(model)) return null;
+    }
+    return yield* this.#reopenForModels(thread);
+  });
 
   readonly #reopenForModels = Effect.fn("AcpAgentClient.reopenForModels")(function* (
     this: AcpAgentClient,
@@ -4031,7 +4080,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     const applied = yield* Effect.result(this.#applyTurnSettings(thread, params, true));
     if (Result.isFailure(applied)) {
       const reopened = this.#mayListModelAgain(thread, params, applied.failure.cause)
-        ? yield* this.#reopenForModels(thread)
+        ? yield* this.#reopenWithModel(thread, this.#requestedModel(params))
         : null;
       if (!reopened) return yield* this.#sessionSetupFailure(applied.failure);
       thread = reopened;
