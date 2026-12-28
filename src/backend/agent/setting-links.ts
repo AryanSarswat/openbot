@@ -404,6 +404,13 @@ const SETTING_LINKS: Record<SettingLinkId, SettingLinkEntry & { steps?: string }
       "After a reply, OpenBot checks if the request is done and can start the agent again. When off, the agent stops after its reply. It still continues after a lost connection.",
     words: "finish check second reply automatic continuation stop extra turns disable off",
   },
+  "agent.compaction-size": {
+    title: "Compact chats at",
+    place: `${AGENT} > Advanced`,
+    about:
+      'The size at which the older turns of this agent\'s chats are summed up. A lower size uses fewer tokens. "Same as provider" uses the size in Server settings > Providers. Only for Claude, ChatGPT, OpenCode, Antigravity, Pi, Inception, DeepSeek and OpenRouter.',
+    words: "context size token limit compaction threshold window usage cost long chat automatic",
+  },
   "agent.builtin-memory": {
     title: "OpenBot memory",
     place: `${AGENT} > Advanced`,
@@ -922,9 +929,9 @@ const PHONE_PLACES: readonly FilteredPlaceEntry[] = [
   {
     title: "Shortcuts",
     place:
-      "Only on the iPhone app with iOS 26 or later: Settings > Shortcuts, then tap the agent picture at the top (or None) to choose the agent that the shortcuts use. On an older iOS and on Android, the phone app has no Shortcuts row.",
+      "Only on the iPhone app with iOS 26 or later, in the personal settings, not in Server settings: open the server menu (Open servers) and tap the user's name at the bottom to open Settings, then Widgets and shortcuts > Shortcuts. When Settings has no Widgets and shortcuts row, Shortcuts is directly in Settings. Then tap the agent picture at the top (or None) to choose the agent that the shortcuts use. On an older iOS and on Android, the phone app has no Shortcuts row.",
     about:
-      "The OpenBot actions of the Apple Shortcuts app, Siri and the Action Button: Send Message sends a message without opening the app, Talk to Agent starts a voice conversation, and Open Agent opens the chat. They use the agent chosen in Settings > Shortcuts, and so does the Ask your agent widget. iPhone can show these names in the language of the phone.",
+      "The OpenBot actions of the Apple Shortcuts app, Siri and the Action Button: Send Message sends a message without opening the app, Talk to Agent starts a voice conversation, and Open Agent opens the chat. They use the agent chosen in the Shortcuts row, and so does the Ask your agent widget. iPhone can show these names in the language of the phone.",
     words: "shortcut shortcuts siri",
   },
   {

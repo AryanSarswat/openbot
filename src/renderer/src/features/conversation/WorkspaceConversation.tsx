@@ -157,6 +157,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
     waitedUsageLimits,
     setWaitedUsageLimits,
     failedModels,
+    heldModels,
     agentFailedModels,
     agentsWithPoolRoom,
     agentsWaitingForBackup,
@@ -571,6 +572,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
     modelOptions: agents.modelOptions,
     providers: () => agentStatus().providers,
     limited: usageLimited,
+    heldModels,
     startsOnBackup: (agentId) => agentsWaitingForBackup().includes(agentId),
     update: updateConversationAgent,
   });
@@ -583,6 +585,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
     modelOptions: agents.modelOptions,
     providers: () => agentStatus().providers,
     limited: usageLimited,
+    heldModels,
   });
   const usageLimitWait = createMemo(() => usageLimitWaitFor(heldAgent(), usageLimitAsk() !== undefined));
   trackUsageLimitShown(() => {
@@ -759,6 +762,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         backupModelCalls={remoteAgentAdmin.backupModelCalls()}
         remotePlanCardLoaded={remoteAgentAdmin.quickAcknowledgement() !== undefined}
         remoteAutoContinueLoaded={remoteAgentAdmin.autoContinue() !== undefined}
+        remoteCompactionSizeLoaded={remoteAgentAdmin.compactChatsAt() !== undefined}
         remoteBuiltinMemoryLoaded={remoteAgentAdmin.memory() !== undefined}
         remoteComputerUseLoaded={remoteAgentAdmin.computerUse() !== undefined}
         remoteNewChatLoaded={remoteAgentAdmin.allowNewChat() !== undefined}

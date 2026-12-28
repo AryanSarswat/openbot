@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { basename, dirname, join } from "node:path";
 import { type ClientSideConnection, type InitializeResponse, RequestError } from "@agentclientprotocol/sdk";
-import { compareReleases, isVersion } from "@openbot/contracts/cli-version";
+import { compareReleases, isVersion, olderVersion } from "@openbot/contracts/cli-version";
 import {
   type AgentAuthState,
   type AgentModelOption,
@@ -143,6 +143,10 @@ import {
   openCodeSignInMessage,
 } from "./opencode-config";
 import { OPENCODE_GO_KEY_PLUGIN } from "./opencode-go-key-plugin";
+import {
+  OPENCODE_MEDIA_PROVIDER_PLUGIN,
+  OPENCODE_SENDS_NO_PROVIDER_TEXT_SINCE,
+} from "./opencode-media-provider-plugin";
 import { openCodeModelReadsOnlyText } from "./opencode-model-inputs";
 import { OPENCODE_NUL_TEXT_PLUGIN } from "./opencode-nul-text-plugin";
 import { openCodeLoadsPlugins, writeOpenCodePlugin } from "./opencode-plugin";
@@ -619,7 +623,7 @@ export interface ProviderClientContext {
   readonly endsQuietWithCallText?: (threadId: string, turnId: string, answer: string) => boolean;
   readonly judgeUnfinishedReply?: JudgeUnfinishedReply;
   readonly openBotAgents?: OpenBotAgentNames;
-  readonly claudeCompactWindow?: () => number | null;
+  readonly claudeCompactWindow?: (agentId?: string) => number | null;
   readonly codexTurnContext?: TurnContext;
   readonly claudeTurnContext?: TurnContext;
   readonly providerEnvironment?: (provider: ProviderEnvironmentProvider) => Readonly<Record<string, string>>;
@@ -668,7 +672,7 @@ function claudeAgentEnvironment(context: ProviderClientContext): ClaudeEnvironme
   return (inherited, agentId) => {
     const accountKey = context.accountEnvironment?.ANTHROPIC_API_KEY;
     const ownKey = accountKey && accountKey !== context.apiKey("claude") ? accountKey : null;
-    const compactWindow = context.claudeCompactWindow?.() ?? null;
+    const compactWindow = context.claudeCompactWindow?.(agentId) ?? null;
     return {
       ...((context.promptCacheTtl?.() ?? DEFAULT_PROMPT_CACHE_TTL.ttl) === "1h"
         ? { ENABLE_PROMPT_CACHING_1H: "1" }
@@ -717,6 +721,7 @@ interface ProviderModelCatalog {
   readonly partialListAtStart?: true;
   readonly relistAfterStart?: true;
   readonly relistWhileRunning?: true;
+  readonly listFixedAtStart?: true;
   readonly accountListsFollowCli?: true;
   readonly emptyEffortsAreFixed?: true;
   modelName?(id: string): string | null;
@@ -862,6 +867,12 @@ function savedGoKeyPlugin(cli: AgentCliInfo, context: ProviderClientContext): st
 
 function thinkingLimitPlugin(cli: AgentCliInfo, context: ProviderClientContext): string | null {
   return writeOpenCodePlugin(OPENCODE_THINKING_LIMIT_PLUGIN, context.providerStateDirectory, cli.version);
+}
+
+function mediaProviderPlugin(cli: AgentCliInfo, context: ProviderClientContext): string | null {
+  return olderVersion(cli.version, OPENCODE_SENDS_NO_PROVIDER_TEXT_SINCE)
+    ? writeOpenCodePlugin(OPENCODE_MEDIA_PROVIDER_PLUGIN, context.providerStateDirectory, cli.version)
+    : null;
 }
 
 function openCodeSecrets(context: ProviderClientContext): () => readonly string[] {
@@ -1215,6 +1226,7 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
                 ),
                 nulText: writeOpenCodePlugin(OPENCODE_NUL_TEXT_PLUGIN, context.providerStateDirectory, cli.version),
                 thinkingLimit: thinkingLimitPlugin(cli, context),
+                mediaProvider: mediaProviderPlugin(cli, context),
               },
             ),
             ...keyEnv,
@@ -1344,6 +1356,7 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
       slowList: true,
       ownOrder: true,
       relistWhileRunning: true,
+      listFixedAtStart: true,
       partialListAtStart: true,
       relistAfterStart: true,
     },

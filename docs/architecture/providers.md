@@ -788,6 +788,13 @@ OpenBot unloads a session that has no turn, keeps its identity, and resumes it a
   (`tool_input_schema_max_bytes`) when Codex uses OpenAI models, because they load the tools only when
   they need them. A custom endpoint and Computer Use keep the Codex default: they can get each tool in
   each request. Codex before 0.158.0 ignores the setting (#36206).
+- Codex keeps the closed connection of an MCP server that stopped, and sends no event: each later call
+  fails with "Transport closed". `CodexAppServerClient` then sends `config/mcpServer/reload` at once.
+  Codex connects only the closed servers again, so the session, the healthy servers, their calls in
+  progress and the background commands stay. OpenBot does not repeat the failed call, because it can
+  have run. When no call to the server works after a reload, OpenBot waits 1 minute, then longer,
+  before it tries again. A passed server test does not wait. An error that a running server relays
+  with the same words does not count. Computer Use does not start a reload (#29907).
 - For an MCP tool that the model calls directly, Codex gives the model only `structuredContent` when
   the result has it, and drops the text and the pictures of `content`. The Computer Use driver sends
   each screenshot beside `structuredContent`, so the model got no picture (#19889). OpenBot sends
@@ -1599,6 +1606,14 @@ Zen image model, and the image job would fail with "Invalid credential" (#17402)
 real OpenCode 2.4.2 and the catalogs of 2.4.2 and 2.2.5. `test:opencode-expired-key` checks the
 config with a seeded catalog and with no catalog.
 
+Before 2.5.1, OpenCode adds the text setting `provider: "openrouter"` to an `openrouter` provider that uses the
+OpenAI-compatible package: a custom endpoint with that ID, or the user's own config. It copied the setting into
+each image and video request, and OpenRouter accepts only an object there, so each job failed (#30042). For these
+versions, the plugin folder `opencode/openbot-media-provider` of `provider-state`
+(`opencode-media-provider-plugin.ts`) gives the OpenRouter image and video models an empty `provider` object. A
+`provider` object that the user set on such a model stays, and chat models do not change. Checked with the real
+OpenCode 2.4.5, 2.4.6 and 2.5.0.
+
 OpenCode replaces a picture for a model that reads only text with "ERROR: Cannot read image (this
 model does not support image input). Inform the user.", and the agent then reported that error
 (#25673). So `AcpAgentClient` replaces the pictures of an OpenBot tool result with a neutral note
@@ -1621,6 +1636,19 @@ right after the computer wakes, also the second list lacks new models (#16212). 
 (`moveAgentsOffModelsUnlistedTwice`). The count is kept in memory, so the first start after an
 OpenBot restart never moves an agent. A model that is really gone moves at the next provider start,
 for example after the idle release.
+
+Antigravity asks Google for the models of the account once for each process. A new session, a resume and a
+refused model in the same process all give the old list, so a model that a plan upgrade adds did not show
+until a restart (#16768, checked with the real 1.5.31 and 1.6.4). The driver sets
+`catalog.listFixedAtStart`: the 10-minute read starts a short-lived process, resumes the kept model list
+session in it, and stops it. Later reads of that client keep this list. After an idle stop,
+`rereadStoppedModels` does the same read with a short-lived client. An added account is read while an agent
+on it runs. These reads have their own timer (`#fixedListsReadAt`), because a start of any other provider
+moves the shared one. An agent's own client has no such read: when an open chat refuses a model that its
+client does not list, the client reads the list one time in a new process, and then opens the session again
+(`#reopenWithModel`). These reads only add models, because a Gemini list can be partial (#21781). A model
+that is gone leaves the list at the next provider start. One read took about 1.5 s, 250 MB of memory and 1
+MB of disk writes on Linux.
 
 The same partial list is the session's model list right after a start. Before a turn, `applyConfig`
 fails a model that the session does not list (#11964), so a queued message failed with "does not
@@ -2045,6 +2073,19 @@ sign-in or with its own `Authorization` header, of the GitHub connector, of a st
 `bun run test:mcp-resource-links --agy=<path>` checks this with a real CLI. Remove the change when the
 CLI passes these links on.
 
+For each `session/list`, the CLI opens every saved chat file at the same time, also the files of other
+folders. With thousands of chats it passes the thread limit of a process and stops
+(`pthread_create failed`), so the reply is lost (checked with 1.6.1 and 1.6.4, #43738). OpenBot thus
+does not send `session/list` to watch a Gemini chat:
+
+- To see if a chat changed, `readAntigravityLastStep` reads the number of the last step in
+  `conversations/<id>.db`. The CLI changes the `updatedAt` of a chat when it adds a step. After a read error,
+  the next check reads the file again. Only when the file has another format, OpenBot sends `session/list` as before.
+- `conversation_summaries.db` is not used for this: it is up to 1 second late, and with 1.6.1 a row
+  can have the year 0001.
+- To see if a silent process still answers, OpenBot sends `session/resume` for a chat that does not
+  exist. The CLI refuses it at once, and this does not change a reply in progress.
+
 The 1.5 CLI offers its Claude and GPT models to every client, so the flavor sends OpenBot's own
 `clientInfo`. (1.4 offered them only to a client named `zed`.)
 
@@ -2445,6 +2486,10 @@ accepts it, so the turn gets a plan-limit hold until the reset time from the tex
 time and keeps the message queued. The flavor shows it with `error.provider.antigravityQuotaLocked`,
 which does not tell the user to choose another Gemini model, because the lock can cover it too
 (#18869).
+
+A custom ACP agent can run the same CLI, in any version and behind a wrapper with any name. Thus
+`customReportedFailure` in `src/backend/acp-flavor.ts` ends its turn as a usage limit when the whole
+reply is one of these notices. A reply that has other text stays a reply (#16928).
 
 Antigravity 1.3.0 to 1.4.5 send ACP `usage_update` after each model step: `used` is the size of
 the last model call, and `size` is the model's context window. The adapter turns it into
@@ -3231,13 +3276,20 @@ OpenBot's own, so they replace a saved key or an inherited value of the same nam
 the provider when its turns end (`ProviderRuntime.spawnSettingsChanged`), and an agent's own process,
 such as one of an account after the first, before the agent's next turn.
 
+An agent has one own process for each provider and account that its threads, routines and chats use
+(`ownProcessKey`), so work on two accounts runs at the same time (#43153). The end of one process
+touches only the work of its account. A session that moves to another account is released from the old
+process before it opens in the new one. A move of the agent stops the process of the account that it left
+(`ProviderRuntime.releaseAgentProcess`), and each other process stops when it is idle.
+
 An agent's own process has two keys (`ProviderRuntime.#ownProcessKeys`). The settings key has the
 account, the folder access, the GitHub access and a count of changed variables, keys, endpoints and
-sign-ins. When it differs, new turns wait until the agent's other work ends (`agent-client-changing`).
+sign-ins. When it differs, new turns wait until the agent's other work on that process ends
+(`agent-client-changing`).
 The process key has the CLI version and a count of new shared processes. When only that differs, such
 as after a CLI update or an exit of the shared process, new turns join the own process that runs. The
-first turn that starts with no other work of the agent replaces it (#38611). There is no time limit: an
-agent that always has work stays on the earlier version. A changed sign-in of the provider's first
+first turn that starts with no other work on that process replaces it (#38611). There is no time limit: a
+process that always has work stays on the earlier version. A changed sign-in of the provider's first
 account holds only an own process that uses that sign-in. The version cleanup keeps
 the CLI folder that an own process or a shared provider process uses
 (`ProviderRuntimeManager.setRunningExecutables`), and stamps it, so another OpenBot process on the same store
@@ -3786,11 +3838,18 @@ that already had the login of the own sign-in can renew it. The own sign-in keep
 terminal uses it too, and its agents continue to work. While a connected added account has the same
 email and workspace, the row of the own sign-in shows `status.provider.codexAccountShared`
 (`#sharedLoginText`). OpenBot sees a `codex login` in a terminal when it reads the own account again.
-The usage popover, the usage card in a chat and the plan limits of the phone name the own sign-in on the
-row of the added account, and `read_usage` gives that account `sharesQuotaWith`. They find the row from
+The usage popover, the usage card in a chat and the plan limits of the phone join the two rows into one
+row of the own sign-in, which names the added account (`joinSharedLoginRows` in
+`packages/team-client/src/plan-limits.ts`). The row shows the latest reading: the one with
+the most windows that did not reset yet, then the one with the least left. When the reset times of the two
+readings differ by more than 5 minutes, the readings are of two allowances: the two rows stay, and the added
+account names the own sign-in. A live reading ignores a window that reset already. A saved usage card joins
+the rows only when all its reset times match, because the logins can change after the card. The row has the
+name of the account that the pool uses. Settings > Providers always shows both accounts.
+`read_usage` lists both accounts and gives the added account `sharesQuotaWith`. They find the row from
 the released status text (`sharedLoginAccountId` in `packages/team-client/src/plan-limits.ts`), because the
 protocol 10 capability list of the web client is full. A host before v0.96.2 does not send the text, so
-its clients show no note. The two accounts stay separate in the count and in the account pool.
+its clients show no note. The account pool and the account choice of an agent keep the two accounts separate.
 `scripts/provider-account-sign-in-again-e2e.ts` covers both.
 
 ### Disconnect the own sign-in
