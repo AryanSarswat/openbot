@@ -625,6 +625,12 @@ try {
       answers: ["Second draft."],
     },
     {
+      name: "blocked, new answer with no words",
+      stopHook: { status: "blocked", newAnswer: "👍" },
+      run: null,
+      answers: ["👍"],
+    },
+    {
       name: "allowed, new answer",
       stopHook: { status: "completed", newAnswer: "Done." },
       run: null,

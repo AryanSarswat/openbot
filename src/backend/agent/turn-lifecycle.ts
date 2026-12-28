@@ -8879,7 +8879,7 @@ function selfStartedTurn(running: RunningTurn | undefined, deliveries: readonly 
 }
 
 function isHiddenRunAnswer(text: string): boolean {
-  return hasNoWords(text) || isEmptyRunAnswer(text) || isRoutineNoUpdateLookalike(text) || isQuietLine(text);
+  return isEmptyRunAnswer(text) || isRoutineNoUpdateLookalike(text) || isQuietLine(text);
 }
 
 function hasNoWords(text: string): boolean {
