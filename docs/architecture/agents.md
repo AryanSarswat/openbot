@@ -2435,6 +2435,17 @@ already went out with `send_message`. During and after this run, an acknowledgem
 note. Before this run, a reply closes the request as always.
 `scripts/plan-continuation-e2e.ts` checks these cases.
 
+The check sees a browser page result as its title, address and page text (`browserPageSummary`), not as
+the tab and viewport fields that come first in the result. When the result has only what changed since the
+earlier read, the check sees the changed text. A page that still loads or asks for a human check is marked.
+
+When the request had a completed browser takeover (a `request_takeover` step in any turn of the request,
+or the message that a late takeover sends), the check gets one more rule. A fresh tool result that shows the
+end state of the request, such as the signed-in account or the linked session, completes the steps that only
+led to it: a pairing code, a QR code, a password or a phone number step, also when the request asked for the
+code. An item that the request wants for a later use, and work after the sign-in, are still checked. The rule
+says nothing about a sign-in that is not finished: a page that still waits for the user stays "user" (#32372).
+
 When its own tools fail, the agent checks its teammates. When a teammate reports that it is blocked
 or waits for the user, the requester does not repeat that work or send the same request again; it
 gives the user the blocker and the unblock action. A blocked task reply adds a fourth line,
@@ -2479,11 +2490,15 @@ of a reply. When Worker fails, Middle gets a blocked note and Lead gets the resu
 When that turn of Middle fails, Lead gets the blocked note (`answerFailedRequest`). A Stop or cancel by a
 person ends the wait with no note, so that no agent starts that work again. Lead always gets Middle's texts
 for earlier answers (`relayHeldAnswers`).
-The hold also covers work that Middle starts itself, also after a reply such as "I accept it" (#43722). A
-`start_task` thread holds the request until Middle replies in a later turn. A channel task and an open
-`await_event` wait count only for their own request and in the finish check (`countsOwnWork`). The turn that
-closes a wait sends the result, also a routine run in its own thread. When that turn also answers a person
-(`turnAnswersPerson`), Lead gets a note and not the text. A cancelled wait ends the hold with no note.
+The hold also covers work that Middle starts itself, also after a reply such as "I accept it" (#43722): a
+`start_task` thread, and, only for that request and in the finish check, a channel task and an open `await_event`
+wait (`countsOwnWork`). The turn that closes a wait sends the result, also a routine run in its own thread. When that
+turn also answers a person (`turnAnswersPerson`), Lead gets a note. A cancelled wait ends the hold with no note.
+Requests can form a cycle when a request joined a running turn of its recipient, for example with **Steer**:
+then an answer to one request gives a result that starts the next one. So OpenBot follows each answer that a result
+reports back through the automatic results and failure notes that led to it. When all of them come from a result that
+it already passed on for the same request, it sends no new one (`#comesFromPassedOnResult`, #43915). An answer from
+another source still goes to the agent that asked, also when one turn reads both.
 `turnStartedAt` and `lastActivityAt` come from the provider
 notifications that `TurnLifecycle` sees; they are in memory only, so after a restart
 `lastActivityAt` falls back to the newest message for the agent. OpenBot does not record which

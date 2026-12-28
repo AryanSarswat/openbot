@@ -213,7 +213,7 @@ import {
   isRecord,
   PROVIDER_STOPPED_WAITING,
 } from "../protocol";
-import { rememberNewest } from "../remember-newest";
+import { rememberNewest, rememberNewestEntry } from "../remember-newest";
 import { handleRoutineFlowTool, type RoutineFlowTools } from "../routine-flows/routine-flow-tools";
 import { firstSkills } from "../skill-list-limit";
 import type { StoredStateFailure } from "../stored-state-effects";
@@ -355,6 +355,7 @@ import {
   searchSignIns,
 } from "./mcp-tools";
 import type { AgentPinRefusal, MessagePins } from "./message-pins";
+import { type MissingChatToolsNote, namesMissingTool } from "./missing-chat-tools";
 import {
   agentAccountSetup,
   agentReasoningEffort,
@@ -1049,6 +1050,7 @@ export class OpenBotToolRouter {
   readonly #routineRunTurns = new Map<string, RoutineRunTurn>();
   readonly #failureAskedTurns = new Set<string>();
   readonly #taskSignInCards = new Set<string>();
+  readonly #missingChatTools = new Map<string, { turnId: string; notes: Map<string, MissingChatToolsNote> }>();
   readonly #serverClaims: AgentServerClaims | null;
   readonly #browserProfiles: () => AgentBrowserProfiles | null;
   readonly #agentFolders: () => AgentFolderGrants | null;
@@ -1255,7 +1257,7 @@ export class OpenBotToolRouter {
           if (params.namespace === "openbot") {
             const { threadId } = params;
             const invalid = (text = sourceText("error.agent.toolRequestInvalid")) => {
-              const note = this.#deferredMcpNote(client, threadId);
+              const note = this.#deferredMcpNote(client, threadId, params.turnId);
               return note ? `${text} ${note}` : text;
             };
             if (params.tool === "tool_search" || params.tool === "tool_describe") {
@@ -1285,7 +1287,7 @@ export class OpenBotToolRouter {
               const deferredMcp =
                 params.tool === "tool_search" ||
                 ("notFound" in result && Array.isArray(result.notFound) && mayNameMcpTool(result.notFound))
-                  ? this.#deferredMcpNote(client, threadId)
+                  ? this.#deferredMcpNote(client, threadId, params.turnId)
                   : null;
               const found = deferredMcp ? { ...result, mcpTools: deferredMcp } : result;
               client.respond(
@@ -1307,7 +1309,7 @@ export class OpenBotToolRouter {
                     this.#mcpServerOffForAgent(params) ??
                     openBotToolFailure(
                       deferredCallArgumentsError(params, client.provider, () =>
-                        this.#deferredMcpNote(client, threadId),
+                        this.#deferredMcpNote(client, threadId, params.turnId, deferredCall(params)?.name),
                       ) ?? invalid(),
                     ),
                 );
@@ -1789,7 +1791,25 @@ export class OpenBotToolRouter {
     return agentId !== undefined && this.#tasks.isMcpTaskThread(this.#conversation.publicThreadId(agentId, threadId));
   }
 
-  #deferredMcpNote(client: AgentClient, threadId: string): string | null {
+  #deferredMcpNote(client: AgentClient, threadId: string, turnId: string, called?: string): string | null {
+    const checked = this.#missingChatTools.get(threadId);
+    const missing = checked?.turnId === turnId ? [...checked.notes.values()] : [];
+    const named = called === undefined ? undefined : missing.find((note) => namesMissingTool(note, called));
+    if (named) return named.text;
+    const search = this.#mcpSearchNote(client, threadId);
+    return search === null ? null : [search, ...missing.map((note) => note.text)].join(" ");
+  }
+
+  #rememberMissingChatTools(threadId: string, turnId: string, server: string, note: MissingChatToolsNote | null): void {
+    const checked = this.#missingChatTools.get(threadId);
+    const notes = checked?.turnId === turnId ? checked.notes : new Map<string, MissingChatToolsNote>();
+    if (note === null) notes.delete(server);
+    else notes.set(server, note);
+    if (notes.size === 0) this.#missingChatTools.delete(threadId);
+    else rememberNewestEntry(this.#missingChatTools, threadId, { turnId, notes }, REMEMBERED_THREAD_LIMIT);
+  }
+
+  #mcpSearchNote(client: AgentClient, threadId: string): string | null {
     if (this.#inMcpTask(threadId)) return null;
     if (client.deferredMcpTools?.(threadId)) return DEFERRED_MCP_NOTE;
     if (client.provider === "opencode")
@@ -4870,6 +4890,8 @@ export class OpenBotToolRouter {
           ),
       keysFromPerson: (values) => this.#keysFromPerson(agentId, params.turnId, threadId, values),
       ...this.#mcpSignInRequest(agentId, threadId, params.turnId),
+      personReads: this.#personReadsTurn(agentId, params.turnId),
+      toolsChecked: (server, note) => this.#rememberMissingChatTools(params.threadId, params.turnId, server, note),
       added: (config) => this.#recordMcpServerAdder(agentId, params.turnId, config),
       removed: (mcpServerId) => this.#keepMcpServerOwners(this.#mcpServerOwners?.removed(mcpServerId)),
     });
@@ -5061,6 +5083,11 @@ export class OpenBotToolRouter {
       !this.#channels.store.channelForThread(executionThreadId) &&
       this.#mailbox.openTeammateRequestIds(agentId, turnId).length === deliveries
     );
+  }
+
+  #personReadsTurn(agentId: string, turnId: string): boolean {
+    const deliveries = this.#mailbox.findDeliveriesByTurn(agentId, turnId);
+    return deliveries.length === 0 || deliveries.some(({ delivery }) => delivery.sender.kind === "user");
   }
 
   #inWorkflowStep(agentId: string, turnId: string): boolean {
