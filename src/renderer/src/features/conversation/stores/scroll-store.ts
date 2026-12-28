@@ -68,7 +68,7 @@ import { conversationOwnerId } from "./composer-store";
 const PROMPT_SEND_HOLD_MS = 2000;
 const LATEST_REST_MS = 1500;
 const UNREAD_DIVIDER_DRAW_FRAMES = 4;
-const PLAYBACK_EVENTS = ["play", "pause", "ended", "emptied", "error"];
+const PLAYBACK_END_EVENTS = ["pause", "ended", "emptied", "error"];
 
 interface ScrollElements {
   scrollElement: () => HTMLDivElement | undefined;
@@ -482,15 +482,17 @@ export function createScrollStore(deps: ScrollStoreDeps) {
     const row = media.closest<HTMLElement>(".virtual-chat-row[data-index]");
     const messageId = row ? untrack(timelineMessages)[Number(row.dataset.index)]?.id : undefined;
     const plays = !media.paused && !media.ended && !media.error;
+    if (plays) for (const type of PLAYBACK_END_EVENTS) media.addEventListener(type, notePlayback);
     setPlayingMedia((current) => {
-      const next = new Map([...current].filter(([element]) => element !== media && element.isConnected));
+      const next = new Map(current);
       if (plays && messageId) next.set(media, messageId);
+      else next.delete(media);
       return next;
     });
   }
 
   function watchPlayback(list: HTMLElement): void {
-    for (const type of PLAYBACK_EVENTS) list.addEventListener(type, notePlayback, true);
+    list.addEventListener("play", notePlayback, true);
   }
 
   const mediaPlays = createMemo(() => [...playingMedia().values()].some((id) => timelineIndexById().has(id)));
