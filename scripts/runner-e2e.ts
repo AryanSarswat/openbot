@@ -189,6 +189,27 @@ async function files(): Promise<void> {
     ],
   );
 
+  for (const name of ["a", "b", "c", "d"]) write(remoteWorkspace, `repo/.git/objects/${name}`, `new ${name}`);
+  write(remoteWorkspace, "repo/.git/refs/heads/main", "runner-commit");
+  await stopInTheMiddle(later);
+  write(workspace, "repo/.git/objects/home-work", "home commit");
+  write(workspace, "repo/.git/refs/heads/main", "home-commit");
+  const { service: afterCommit } = await world.home(link, [excluded]);
+  await run(afterCommit.syncAgent(ada, RUNNER_ID, ALL));
+  check(
+    "a commit at home during a stopped copy stays at home",
+    read(workspace, "repo/.git/refs/heads/main") === "home-commit" &&
+      read(workspace, "repo/.git/objects/home-work") === "home commit" &&
+      read(remoteWorkspace, "repo/.git/refs/heads/main") === "home-commit",
+    [read(workspace, "repo/.git/refs/heads/main"), read(remoteWorkspace, "repo/.git/refs/heads/main")],
+  );
+
+  const liveRun = join(runnerRoot, "second-home", ".launch", "live-run");
+  mkdirSync(liveRun, { recursive: true });
+  writeFileSync(join(liveRun, "owner"), String(process.ppid));
+  await run(host.open({ homeId: "second-home", homeRun: "first" }));
+  check("the files of a live run of another OpenBot stay", existsSync(join(liveRun, "owner")));
+
   for (const name of ["a", "b", "c", "d"]) write(remoteWorkspace, `repo/.git/objects/${name}`, `three ${name}`);
   await stopInTheMiddle(later);
   rmSync(remoteWorkspace, { recursive: true });

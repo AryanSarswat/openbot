@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { AGENT_PROVIDERS, isAgentRuntimeSnapshot } from "@openbot/contracts/ipc";
+import { RUNNER_CHOICES_ROUTES } from "@openbot/contracts/team-protocol/runner-choices-v1";
 import type { RunnerStartRequest } from "@openbot/contracts/team-protocol/runner-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
@@ -12,6 +13,8 @@ import { CodexAppServerClient } from "../src/backend/app-server-client";
 import { runCauseEffect } from "../src/backend/effect-boundary";
 import { decodeRecordResponse, getRecord, getString } from "../src/backend/protocol";
 import { StoredStateFailure } from "../src/backend/stored-state-effects";
+import { HttpError } from "../src/main/team-api/http-error";
+import { routeRunnerChoices } from "../src/main/team-api/route-runner-choices";
 import { readJsonLines } from "./complete-lines";
 import { answerMcp, json, mcpServerConfig, rpcRequest } from "./mcp-e2e-support";
 import { fakeCodexProgram } from "./provider-fakes/codex-app-server";
@@ -913,6 +916,14 @@ async function appTools(): Promise<void> {
     typo.success && JSON.stringify(JSON.parse(typo.text).notFound) === JSON.stringify([`${appName}.typo`]),
     typo,
   );
+  const down = mcpServerConfig({ name: "Down", url: "http://127.0.0.1:1/mcp" });
+  await runCauseEffect(agents.saveMcpServer({ config: down }));
+  const unavailable = await ask("tool_describe", { names: ["Down.any_tool", "openbot.no_such_tool"] });
+  check(
+    "a description names an app that does not answer beside an unknown name",
+    unavailable.text.includes("unavailableApps") && unavailable.text.includes("no_such_tool"),
+    unavailable,
+  );
   const called = await ask("tool_call", { name: names[0], arguments: { heading: "Plan" } });
   check("the found name runs the tool at home", called.success && called.text.includes("page-made"), called);
   const instructions = world.log().flatMap((entry) => (entry.instructions ? [entry.instructions] : []));
@@ -920,6 +931,10 @@ async function appTools(): Promise<void> {
     "the instructions name the search at home and no local schema file",
     instructions.some((text) => text.includes("appTools gives its name")) &&
       !instructions.some((text) => text.includes("<appDataDir>")),
+  );
+  check(
+    "the instructions say that a runner has no Computer Use",
+    instructions.some((text) => text.includes("changes the computer of this chat to the OpenBot computer")),
   );
   check(
     "the searches read the tool list one time",
@@ -1206,7 +1221,55 @@ async function quitDuringStart(): Promise<void> {
   await world.close();
 }
 
+async function ownerOnlyChoices(): Promise<void> {
+  const asked: string[] = [];
+  const chat = { agentRunnerId: null, runnerId: null, runnerName: null, homeName: "Mac", sync: null, problem: null };
+  const server = createServer((request, response) => {
+    const role = request.headers["x-role"] === "owner" ? "owner" : "member";
+    routeRunnerChoices(
+      {
+        method: request.method ?? "",
+        url: new URL(request.url ?? "/", "http://127.0.0.1"),
+        request,
+        member: { role },
+        agentLevel: () => "manage",
+        json: (status, body) => {
+          json(response, status, body);
+          return "handled";
+        },
+      },
+      {
+        choices: {
+          list: () => Promise.resolve([]),
+          read: () => {
+            asked.push(role);
+            return chat;
+          },
+          choose: () => Promise.reject(new Error("Not asked.")),
+        },
+        sharing: undefined,
+      },
+    ).catch((error: unknown) => json(response, error instanceof HttpError ? error.status : 500, {}));
+  });
+  const { port, close } = await listenLocally(server);
+  const read = async (role: string) =>
+    (
+      await fetch(`http://127.0.0.1:${port}${RUNNER_CHOICES_ROUTES.read}`, {
+        method: "POST",
+        headers: { "x-role": role },
+        body: JSON.stringify({ agentId: "agent-ada", taskId: null }),
+      })
+    ).status;
+  const answers = [await read("member"), await read("owner")];
+  check("only the owner reads the computer of a chat", answers.join() === "403,200" && asked.join() === "owner", [
+    answers,
+    asked,
+  ]);
+  await close();
+}
+
 const scenarios = {
+  ownerOnlyChoices,
   quitDuringStart,
   choiceDuringOutlook,
   stopDuringStart,

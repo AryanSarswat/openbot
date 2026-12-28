@@ -151,8 +151,6 @@ export class RunnerHost {
     homeId: string,
     homeRun: string,
   ) {
-    if (![...this.#processes.values()].some((entry) => entry.homeId === homeId))
-      yield* runnerIO(() => rm(join(this.#root(homeId), LAUNCH_FOLDER), { recursive: true, force: true }));
     yield* this.#endProcesses((entry) => entry.homeId === homeId && entry.homeRun !== homeRun && !keptForHome(entry));
   });
 

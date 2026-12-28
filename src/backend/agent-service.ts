@@ -3200,7 +3200,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           noteThreadRun(this.#store.database.connection, lane.threadId, run, messageIds);
         },
         runFailsOver: (agent, taskId, run) => {
-          if (run.runnerId) return false;
           const lane = this.#laneOfTask(taskId);
           return lane?.models.failsOver(agent, lane.key, agentModelChoice(run)) ?? false;
         },

@@ -40,7 +40,8 @@ Each part of the input and output has a sequence number, so nothing is lost or d
 - Files that the CLI gets by path from the home, such as Claude settings, go as text and are deleted at the exit.
 - `RunnerPaths` changes the OpenBot root in each JSON line, in both directions.
 - Connected apps (MCP servers) are not sent, because they hold tokens. The agent finds their
-  tools and schemas with `openbot.tool_search` (`appTools`) and runs them at home with `openbot.tool_call`. The browser and Computer Use also stay at home.
+  tools and schemas with `openbot.tool_search` (`appTools`) and runs them at home with `openbot.tool_call`. The browser also stays at home. An agent on a runner
+  has no Computer Use.
 
 Claude and Codex are supported. Each other provider gives an error that names the two.
 

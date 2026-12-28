@@ -24,6 +24,7 @@ export const messages = defineMessages("error.runner", {
   "error.runner.fileNotCopied": "{path} did not reach the other computer. Try again.",
   "error.runner.filesUnfinished":
     "Some files did not reach the other computer: {count}. OpenBot tries again at each turn.",
+  "error.runner.installScript": "The install script of OpenBot did not download. Try again in a few minutes.",
   "error.runner.linkLost":
     "{name} is not reachable now. The agent continues there, and OpenBot connects again automatically.",
   "error.runner.ownerOnly": "Only the owner can use this computer as a runner.",

@@ -23,7 +23,7 @@ export function createMockRunners(): OpenBotDesktopApi["runners"] {
   const agents = new Map<string, string>();
   const chats = new Map<string, string>();
   const listeners = new Set<() => void>();
-  let enabled = false;
+  const sharing = new Set<string>();
   const key = (agentId: string, taskId: string | null) => JSON.stringify([agentId, taskId]);
   const read = (agentId: string, taskId: string | null): ChatRunner => {
     const agentRunnerId = agents.get(agentId) ?? null;
@@ -49,9 +49,10 @@ export function createMockRunners(): OpenBotDesktopApi["runners"] {
       for (const listener of listeners) listener();
       return read(agentId, taskId);
     },
-    getSharing: async () => ({ enabled }),
-    setSharing: async (sharing) => {
-      enabled = sharing.enabled;
+    getSharing: async (serverId) => ({ enabled: sharing.has(serverId) }),
+    setSharing: async ({ enabled }, serverId) => {
+      if (enabled) sharing.add(serverId);
+      else sharing.delete(serverId);
       return { enabled };
     },
     sshRoutes: async () => structuredClone([...sshRoutes.values()]),

@@ -556,7 +556,7 @@ export class DrainScheduler {
   #mayFailOver(lane: Lane, run: AgentSummary | null): boolean {
     const agent = this.#store.get(lane.agentId);
     const taskId = laneTaskId(lane);
-    if (run?.runnerId && taskId === null) return false;
+    if (run?.runnerId) return false;
     return run && agent && taskId !== null
       ? this.#hooks.runFailsOver(agent, taskId, run)
       : this.#hooks.mayFailOver(lane.agentId);

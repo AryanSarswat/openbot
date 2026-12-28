@@ -2666,6 +2666,24 @@
     "tr",
     "zh"
   ],
+  "error.runner.installScript": [
+    "ar",
+    "de",
+    "es",
+    "fr",
+    "he",
+    "id",
+    "it",
+    "ja",
+    "ko",
+    "nl",
+    "pl",
+    "pt",
+    "ru",
+    "th",
+    "tr",
+    "zh"
+  ],
   "error.runner.launchTooLarge": [
     "ar",
     "de",

@@ -1294,11 +1294,7 @@ export class OpenBotToolRouter {
                 this.#requireAgent(agentId);
                 result = discoverTools(apps?.params ?? params, client.provider);
               } catch (error) {
-                if (
-                  error instanceof UnknownToolNamesError &&
-                  apps &&
-                  apps.found.appTools.length + missingAppTools.length > 0
-                ) {
+                if (error instanceof UnknownToolNamesError && apps) {
                   client.respond(
                     request.id,
                     openBotToolResult({

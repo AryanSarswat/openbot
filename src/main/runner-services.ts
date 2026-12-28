@@ -121,7 +121,7 @@ export const runnerInstallScript = Effect.tryPromise({
     const response = await fetch(INSTALL_SERVER_SCRIPT_URL, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(INSTALL_SCRIPT_MS)]),
     });
-    if (!response.ok) throw new Error(`The install script answered with ${response.status}.`);
+    if (!response.ok) throw new Error(sourceText("error.runner.installScript"));
     return response.text();
   },
   catch: (cause) => new RunnerFailure({ cause }),
