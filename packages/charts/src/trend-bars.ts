@@ -5,7 +5,7 @@ import type { ChartRow } from "./chart-types";
 
 const BAR_RADIUS = 8;
 
-type Corners = Readonly<{ topLeft: number; topRight: number; bottomRight: number; bottomLeft: number }>;
+type Span = Readonly<{ from: number; to: number }>;
 
 export type Segment = Readonly<{
   band: number;
@@ -102,47 +102,38 @@ export function mixBars(from: BarShape, to: BarShape, progress: number): BarShap
   };
 }
 
-export function barPath(
-  horizontal: boolean,
-  crossStart: number,
-  thickness: number,
-  from: number,
-  to: number,
-  round: boolean,
-) {
-  const length = Math.abs(to - from);
-  const radius = round ? Math.min(BAR_RADIUS, thickness / 2, length) : 0;
-  const start = Math.min(from, to);
-  if (horizontal) {
-    const towardEnd = to > from;
-    return roundedRect(start, crossStart, length, thickness, {
-      topLeft: towardEnd ? 0 : radius,
-      bottomLeft: towardEnd ? 0 : radius,
-      topRight: towardEnd ? radius : 0,
-      bottomRight: towardEnd ? radius : 0,
-    });
-  }
-  const upward = to < from;
-  return roundedRect(crossStart, start, thickness, length, {
-    topLeft: upward ? radius : 0,
-    topRight: upward ? radius : 0,
-    bottomLeft: upward ? 0 : radius,
-    bottomRight: upward ? 0 : radius,
+export function stackSpans(bars: readonly BarGeometry[], baseline: number): Span[] {
+  const placed = bars.map((bar) => {
+    const side = Math.sign((bar.from + bar.to) / 2 - baseline);
+    const reach = Math.max(Math.abs(bar.from - baseline), Math.abs(bar.to - baseline));
+    return { stack: `${bar.band}:${side}`, side, reach };
   });
+  const reaches = new Map<string, number>();
+  for (const { stack, reach } of placed) reaches.set(stack, Math.max(reaches.get(stack) ?? 0, reach));
+  return placed.map(({ stack, side }) => ({ from: baseline, to: baseline + side * (reaches.get(stack) ?? 0) }));
 }
 
-function roundedRect(x: number, y: number, width: number, height: number, corners: Corners): string {
-  const { topLeft, topRight, bottomRight, bottomLeft } = corners;
+export function barPath(horizontal: boolean, crossStart: number, thickness: number, bar: Span, stack: Span): string {
+  const radius = Math.min(BAR_RADIUS, thickness / 2, Math.abs(stack.to - stack.from));
+  const outward = Math.sign(stack.to - stack.from);
+  const distances = [Math.abs(stack.to - bar.from), Math.abs(stack.to - bar.to)];
+  const near = Math.max(...distances);
+  const far = Math.min(...distances);
+  const bend = Math.min(near, Math.max(far, radius));
+  const crossEnd = crossStart + thickness;
+  const sweep = horizontal === outward > 0 ? 1 : 0;
+  const inset = (distance: number) => radius - Math.sqrt(radius ** 2 - Math.max(0, radius - distance) ** 2);
+  const point = (distance: number, cross: number) => {
+    const along = stack.to - outward * distance;
+    return horizontal ? `${along},${cross}` : `${cross},${along}`;
+  };
   return [
-    `M${x + topLeft},${y}`,
-    `H${x + width - topRight}`,
-    `A${topRight},${topRight} 0 0 1 ${x + width},${y + topRight}`,
-    `V${y + height - bottomRight}`,
-    `A${bottomRight},${bottomRight} 0 0 1 ${x + width - bottomRight},${y + height}`,
-    `H${x + bottomLeft}`,
-    `A${bottomLeft},${bottomLeft} 0 0 1 ${x},${y + height - bottomLeft}`,
-    `V${y + topLeft}`,
-    `A${topLeft},${topLeft} 0 0 1 ${x + topLeft},${y}`,
+    `M${point(near, crossStart + inset(near))}`,
+    `L${point(bend, crossStart + inset(bend))}`,
+    `A${radius},${radius} 0 0 ${sweep} ${point(far, crossStart + inset(far))}`,
+    `L${point(far, crossEnd - inset(far))}`,
+    `A${radius},${radius} 0 0 ${sweep} ${point(bend, crossEnd - inset(bend))}`,
+    `L${point(near, crossEnd - inset(near))}`,
     "Z",
   ].join("");
 }

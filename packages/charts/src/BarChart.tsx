@@ -46,6 +46,7 @@ import {
   groupSegments,
   mixBars,
   stackSegments,
+  stackSpans,
   stackTotals,
 } from "./trend-bars";
 import {
@@ -233,20 +234,19 @@ export function BarChart(props: BarChartProps) {
 
   const bars = createMemo((): Bar[] => {
     const frame = layout();
-    return shape().bars.flatMap((bar) => {
-      if (Math.abs(bar.to - bar.from) < 0.5 || bar.thickness <= 0) return [];
+    const drawn = shape().bars.filter((bar) => Math.abs(bar.to - bar.from) >= 0.5 && bar.thickness > 0);
+    const spans = stacked() ? stackSpans(drawn, frame.baseline) : drawn;
+    return drawn.map((bar, index) => {
       const delay = Math.min(bar.band * GROW_STAGGER, GROW_STAGGER_MAX);
       const originCross = bar.crossStart + bar.thickness / 2;
       const origin = frame.horizontal ? `${frame.baseline}px ${originCross}px` : `${originCross}px ${frame.baseline}px`;
-      return [
-        {
-          band: bar.band,
-          key: bar.key,
-          color: bar.color,
-          d: barPath(frame.horizontal, bar.crossStart, bar.thickness, bar.from, bar.to, bar.outer),
-          style: { "transform-origin": origin, "animation-delay": `${delay}ms` },
-        },
-      ];
+      return {
+        band: bar.band,
+        key: bar.key,
+        color: bar.color,
+        d: barPath(frame.horizontal, bar.crossStart, bar.thickness, bar, spans[index] ?? bar),
+        style: { "transform-origin": origin, "animation-delay": `${delay}ms` },
+      };
     });
   });
 

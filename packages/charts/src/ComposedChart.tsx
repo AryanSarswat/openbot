@@ -202,7 +202,7 @@ export function ComposedChart(props: ComposedChartProps) {
           band: bar.band,
           key: bar.key,
           color: bar.color,
-          d: barPath(false, bar.crossStart, bar.thickness, bar.from, bar.to, bar.outer),
+          d: barPath(false, bar.crossStart, bar.thickness, bar, bar),
           style: { "transform-origin": `${originCross}px ${frame.baseline}px`, "animation-delay": `${delay}ms` },
         },
       ];
