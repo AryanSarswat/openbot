@@ -64,6 +64,7 @@ import {
   AgentProcessExitError,
   type AgentProvider,
   knownProcessExitText,
+  ProviderSignInUnreachableError,
   type QuietBackgroundRelease,
 } from "./../agent-client";
 import { readDeepSeekUsage, readOpenRouterUsage } from "../api-key-usage";
@@ -371,6 +372,13 @@ function keepsStartReason(reason: string | null | undefined): reason is string {
     geminiRefusedAccount(reason)
   );
 }
+
+function withoutModelsError(provider: AgentProvider, reason: string): Error {
+  return reason === sourceText("error.provider.geminiSignInCheckUnreachable")
+    ? new ProviderSignInUnreachableError(agentProviderName(provider), reason)
+    : new ProviderWithoutModelsError({ message: reason });
+}
+
 function codexServiceUnreachableFailure(failure: ProviderOperationFailed): ProviderOperationFailed {
   logger.warn("A provider could not read its account.", {
     provider: "codex",
@@ -4739,8 +4747,19 @@ export class ProviderRuntime implements ProviderPort {
       (provider) => !this.#off.has(provider) && !(automatic && this.#startPaused(provider)),
     );
     yield* this.#connectTogether(providers);
+    if (!automatic)
+      yield* Effect.forEach(activeClients, ([provider]) => this.#retryUnreachableAccounts(provider), { discard: true });
     return this.status();
   }, Effect.uninterruptible);
+
+  readonly #retryUnreachableAccounts = Effect.fn("ProviderRuntime.retryUnreachableAccounts")(function* (
+    this: ProviderRuntime,
+    provider: AgentProvider,
+  ) {
+    if (this.#ownWithoutModels(provider) === sourceText("error.provider.geminiSignInCheckUnreachable"))
+      yield* this.#readOwnModelsAgain(provider).pipe(Effect.ignore, Effect.forkIn(this.#scope));
+    if (provider !== "acp") yield* this.#providerAccounts?.retryWaitingChecks(provider) ?? Effect.void;
+  });
 
   readonly #connectTogether = Effect.fn("ProviderRuntime.connectTogether")(function* (
     this: ProviderRuntime,
@@ -4968,7 +4987,7 @@ export class ProviderRuntime implements ProviderPort {
             if (!account)
               return yield* new ProviderOperationFailed({
                 cause: client.withoutModelsReason
-                  ? new ProviderWithoutModelsError({ message: client.withoutModelsReason })
+                  ? withoutModelsError(provider, client.withoutModelsReason)
                   : new ProviderSignInError({ message: this.#noAccountMessage(provider) }),
               });
             yield* providerStep(() => driver.validateAccount?.(account));
@@ -5643,7 +5662,7 @@ export class ProviderRuntime implements ProviderPort {
           if (!account.account && candidate.withoutModelsReason && !this.#runsWithoutOwnSignIn(provider)) {
             stage = "initialize";
             return yield* new ProviderOperationFailed({
-              cause: new ProviderWithoutModelsError({ message: candidate.withoutModelsReason }),
+              cause: withoutModelsError(provider, candidate.withoutModelsReason),
             });
           }
           if (!account.account && !this.#runsWithoutOwnSignIn(provider)) {
@@ -5718,6 +5737,7 @@ export class ProviderRuntime implements ProviderPort {
                 this.#countSlowStart(provider, startTimeoutMs);
               const unreachable =
                 error instanceof ProviderUnreachableError ||
+                error instanceof ProviderSignInUnreachableError ||
                 (provider === "codex" && stage === "account" && isCodexServiceUnreachable(error)) ||
                 (timedOut && this.#unreachableServices.has(provider));
               if (unreachable) this.#unreachableServices.add(provider);

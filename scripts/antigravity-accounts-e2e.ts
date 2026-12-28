@@ -159,6 +159,8 @@ function handle(message) {
           const logs = path.join(home, appDataDir, "log");
           fs.mkdirSync(logs, { recursive: true });
           fs.writeFileSync(path.join(logs, "cli-" + process.pid + ".log"), without.log + NL);
+          if (without.asksForSignIn)
+            return write({ id: message.id, error: { code: -32000, message: "Authentication required" } });
           return write({ id: message.id, result: {
             sessionId: "s-" + message.id, models: { availableModels: [], currentModelId: "" },
           } });
@@ -271,6 +273,7 @@ interface Report {
   refusedNewAccount?: RefusedNewAccount;
   updateWithoutModels?: Record<string, UpdateWithoutModels>;
   shortGoogleFailure?: ShortFailure;
+  tokenOutage?: TokenOutage;
 }
 
 type RefusedRow = Pick<ProviderAccountStatus, "state" | "message"> | null;
@@ -474,6 +477,8 @@ async function stop(runtime: ProviderRuntime): Promise<void> {
 
 const REFUSED_LOG = "failed to get model config: rpc error: PERMISSION_DENIED (code 403): not eligible";
 const BUSY_LOG = "failed to get model config: rpc error: UNAVAILABLE (code 503): The service is currently unavailable.";
+const TOKEN_OUTAGE_LOG = 'token refresh failed due to network error: Post "https://oauth2.googleapis.com/token": EOF';
+const TOKEN_ENDED_LOG = 'token refresh failed: oauth2: "invalid_grant" "Bad Request"';
 const NETWORK_LOG = "failed to get model config: Post https://example.com: net/http: TLS handshake timeout";
 
 function failureText(exit: Exit.Exit<unknown, unknown>): string | null {
@@ -654,6 +659,77 @@ interface ShortFailure {
   mayRetry: boolean;
   afterFailure: string | null;
   addedProcessKept: boolean;
+}
+
+interface TokenOutage {
+  addedAccountOut: RefusedRow[];
+  addedAccountBack: RefusedRow[];
+  firstAccountOut: RefusedRow[];
+  firstAccountError: string | null;
+  addedAgentInOutage: string | null;
+  firstAccountBack: RefusedRow[];
+  firstAgentBack: string | null;
+  signInEnded: RefusedRow[];
+}
+
+async function tokenOutage(): Promise<TokenOutage> {
+  const { accounts, added } = await geminiFolders("outage", { versions: ["1.6.1"], log: "", addedAccount: true });
+  assert.ok(added);
+  const firstHome = process.env.GEMINI_HOME;
+  const refuse = (home: string | undefined, log: string) =>
+    writeFile(withoutModels, JSON.stringify({ home, versions: ["1.6.1"], log, asksForSignIn: true }));
+  const agent = await runCauseEffect(
+    agents.createAgent({ name: "Outage", description: "", avatarSeed: "outage", avatarHue: null }),
+  );
+  const withRuntime = async <T>(run: (gemini: ProviderRuntime) => Promise<T>) => {
+    const gemini = createRuntime(await cli("1.6.1"), accounts, null);
+    try {
+      await runCauseEffect(gemini.ensureProvider("antigravity"));
+      return await run(gemini);
+    } finally {
+      await stop(gemini);
+    }
+  };
+  const settled = async (gemini: ProviderRuntime, account: number, state: string) => {
+    await until(`account ${account + 1} to be ${state}`, async () => accountRows(gemini)?.[account]?.state === state);
+    return (accountRows(gemini) ?? []).map((row) => ({ state: row.state, message: row.message }));
+  };
+  const start = async (gemini: ProviderRuntime, providerAccountId?: string) =>
+    failureText(
+      await Effect.runPromiseExit(
+        gemini.ensureAgentClient({
+          ...agent,
+          provider: "antigravity" as const,
+          ...(providerAccountId ? { providerAccountId } : {}),
+        }),
+      ),
+    );
+  await refuse(accounts.home(added), TOKEN_OUTAGE_LOG);
+  const addedOut = await withRuntime(async (gemini) => {
+    const addedAccountOut = await settled(gemini, 1, "error");
+    await rm(withoutModels);
+    return { addedAccountOut, addedAccountBack: await settled(gemini, 1, "connected") };
+  });
+  await refuse(firstHome, TOKEN_OUTAGE_LOG);
+  const firstOut = await withRuntime(async (gemini) => {
+    const firstAccountOut = await settled(gemini, 1, "connected");
+    const firstAccountError = await start(gemini);
+    const addedAgentInOutage = await start(gemini, added.id);
+    await rm(withoutModels);
+    await runCauseEffect(gemini.refreshProviders({ automatic: false }));
+    const firstAccountBack = await settled(gemini, 0, "connected");
+    return {
+      firstAccountOut,
+      firstAccountError,
+      addedAgentInOutage,
+      firstAccountBack,
+      firstAgentBack: await start(gemini),
+    };
+  });
+  await refuse(accounts.home(added), TOKEN_ENDED_LOG);
+  const signInEnded = await withRuntime((gemini) => settled(gemini, 1, "signed-out"));
+  await rm(withoutModels);
+  return { ...addedOut, ...firstOut, signInEnded };
 }
 
 async function shortGoogleFailure(): Promise<ShortFailure> {
@@ -1578,6 +1654,27 @@ try {
     report.signInAfterExit.joinsWithChangedEnvironment,
     false,
     "new turns do not join a process that has the old variables",
+  );
+
+  report.tokenOutage = await tokenOutage();
+  const connected = { state: "connected", message: null };
+  const unreachable = sourceText("error.provider.geminiSignInCheckUnreachable");
+  assert.deepEqual(
+    report.tokenOutage,
+    {
+      addedAccountOut: [connected, { state: "error", message: unreachable }],
+      addedAccountBack: [connected, connected],
+      firstAccountOut: [{ state: "error", message: unreachable }, connected],
+      firstAccountError: unreachable,
+      addedAgentInOutage: null,
+      firstAccountBack: [connected, connected],
+      firstAgentBack: null,
+      signInEnded: [
+        connected,
+        { state: "signed-out", message: sourceText("error.provider.accountSignedOut", { provider: "Gemini" }) },
+      ],
+    },
+    "a lost connection to Google does not sign out an account, and the other account keeps working",
   );
 
   report.shortGoogleFailure = await shortGoogleFailure();
