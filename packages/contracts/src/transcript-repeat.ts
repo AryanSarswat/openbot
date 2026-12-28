@@ -40,13 +40,17 @@ export function withoutRepeatLoop(text: string): string {
 
 function repeatedText(text: string): TextRange | null {
   const words = wordsOf(text);
-  const repeatedWord = words.find((word) => isRepeatLoop(word.text));
-  if (repeatedWord) return repeatedWord;
+  const repeatedWord = words.find((word) => isRepeatLoop(word.text)) ?? null;
   const run = longestRun(words);
-  if (!run) return null;
+  if (!run) return repeatedWord;
   const first = firstWholeCopy(words, run);
   const last = lastRepeatedWord(words, run, first);
-  return { start: words[first]?.start ?? 0, end: words[last]?.end ?? text.length };
+  const repeat = { start: words[first]?.start ?? 0, end: words[last]?.end ?? text.length };
+  return repeatedWord && lengthOf(repeatedWord) > lengthOf(repeat) ? repeatedWord : repeat;
+}
+
+function lengthOf({ start, end }: TextRange): number {
+  return end - start;
 }
 
 function longestRun(words: readonly Word[]): WordRun | null {
@@ -69,7 +73,7 @@ function longestRun(words: readonly Word[]): WordRun | null {
 
 function firstWholeCopy(words: readonly Word[], { first, period }: WordRun): number {
   if (first === 0) return first;
-  const starts = Array.from({ length: period }, (_, offset) => first + offset);
+  const starts = Array.from({ length: period + 1 }, (_, offset) => first + offset);
   const startsAfter = (mark: RegExp) => starts.find((start) => mark.test(words[start - 1]?.text ?? ""));
   return startsAfter(SENTENCE_END) ?? startsAfter(PHRASE_END) ?? first;
 }
