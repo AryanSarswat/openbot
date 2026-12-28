@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
@@ -9,19 +10,36 @@ import { writeJsonFileAtomically } from "../atomic-json-file";
 import { readVersionedJsonFile, type VersionedJsonFormat } from "../versioned-json-store";
 import { type RunnerFailure, runnerIO, toRunnerFailure } from "./runner-failure";
 import type { SyncFolder, SyncSide } from "./sync-folder";
-import { conflictPath, planSync, type SyncStep } from "./sync-plan";
+import { conflictPath, isRepositoryDirection, planSync, type RepositoryDirection, type SyncStep } from "./sync-plan";
 
 const logger = createOpenBotLogger("runner-sync");
 
 const COPIES_AT_ONCE = 4;
 const RECOVERY_DAYS = 30;
 
-const BASE_FORMAT: VersionedJsonFormat<Map<string, string>> = { current: 1, releases: { 1: decodeBase } };
+interface SyncRecord {
+  readonly files: Map<string, string>;
+  readonly unfinished: Map<string, RepositoryDirection>;
+}
 
-function decodeBase(file: DynamicRecord): Map<string, string> {
-  if (!isDynamicRecord(file.files)) throw new Error("Invalid sync record.");
+const RECORD_FORMAT: VersionedJsonFormat<SyncRecord> = { current: 1, releases: { 1: decodeRecord } };
+
+function decodeRecord(file: DynamicRecord): SyncRecord {
+  return { files: decodeFiles(file.files), unfinished: decodeUnfinished(file.unfinished) };
+}
+
+function decodeUnfinished(value: unknown): Map<string, RepositoryDirection> {
   return new Map(
-    Object.entries(file.files).map(([path, hash]) => {
+    Object.entries(isDynamicRecord(value) ? value : {}).flatMap(([path, direction]) =>
+      isRepositoryDirection(direction) ? [[path, direction]] : [],
+    ),
+  );
+}
+
+function decodeFiles(files: unknown): Map<string, string> {
+  if (!isDynamicRecord(files)) throw new Error("Invalid sync record.");
+  return new Map(
+    Object.entries(files).map(([path, hash]) => {
       if (!isString(hash)) throw new Error("Invalid sync record.");
       return [path, hash];
     }),
@@ -101,37 +119,46 @@ export class FolderSync {
   readonly #sync = Effect.fn("FolderSync.sync")(function* (this: FolderSync, request: FolderSyncRequest) {
     const { runner, folder } = request;
     const record = this.#recordPath(runner.id, folder);
-    const loaded = yield* readVersionedJsonFile(record, BASE_FORMAT);
-    const base = loaded.value ?? new Map<string, string>();
+    const loaded = yield* readVersionedJsonFile(record, RECORD_FORMAT);
+    const base = loaded.value?.files ?? new Map<string, string>();
+    const unfinished = new Map(loaded.value?.unfinished);
     const [home, remote] = yield* Effect.all([this.#home.list(folder), runner.side.list(folder)], {
       concurrency: "unbounded",
     });
-    const plan = planSync({ home, runner: remote, base, repositories: request.repositories });
+    const plan = planSync({ home, runner: remote, base, unfinished, repositories: request.repositories });
     const next = new Map(base);
     for (const [path, hash] of plan.same) next.set(path, hash);
     for (const path of plan.forgotten) next.delete(path);
     const conflicts: string[] = [];
     const counts = { sent: 0, received: 0, removed: 0, unfinished: 0, done: 0 };
     const taken = new Set([...home.files, ...remote.files].map((file) => file.path));
-    const ordered = plan.steps.filter((step) => inRepository(step));
-    const free = plan.steps.filter((step) => !inRepository(step));
+    const total = plan.steps.length + plan.repositories.reduce((sum, { steps }) => sum + steps.length, 0);
     const run = (step: SyncStep) =>
       this.#apply(step, runner, next, conflicts, taken, counts).pipe(
         Effect.tap(() =>
           Effect.sync(() => {
             counts.done += 1;
-            request.progress?.({ done: counts.done, total: plan.steps.length });
+            request.progress?.({ done: counts.done, total });
           }),
         ),
       );
     const copied = yield* Effect.exit(
-      Effect.forEach(free, run, { concurrency: COPIES_AT_ONCE, discard: true }).pipe(
-        Effect.andThen(Effect.forEach(ordered, run, { discard: true })),
-      ),
+      Effect.gen({ self: this }, function* () {
+        yield* Effect.forEach(plan.steps, run, { concurrency: COPIES_AT_ONCE, discard: true });
+        for (const repository of plan.repositories) {
+          unfinished.set(repository.path, repository.direction);
+          yield* this.#save(loaded.writePath, next, unfinished);
+          const before = counts.unfinished;
+          for (const step of repository.steps) {
+            yield* run(repository.resumed ? yield* this.#keepLocalChange(step, runner, base) : step);
+          }
+          if (counts.unfinished === before) unfinished.delete(repository.path);
+        }
+      }),
     );
-    if (!sameRecord(base, next)) yield* this.#save(loaded.writePath, next);
+    if (plan.repositories.length > 0 || !sameRecord(base, next)) yield* this.#save(loaded.writePath, next, unfinished);
     yield* copied;
-    if (plan.steps.length > 0)
+    if (total > 0)
       logger.info("Synchronized a folder with a runner.", {
         sent: counts.sent,
         received: counts.received,
@@ -203,31 +230,42 @@ export class FolderSync {
     }
   });
 
+  readonly #keepLocalChange = Effect.fn("FolderSync.keepLocalChange")(function* (
+    this: FolderSync,
+    step: SyncStep,
+    runner: FolderSyncRequest["runner"],
+    base: ReadonlyMap<string, string>,
+  ): Effect.fn.Return<SyncStep, RunnerFailure> {
+    if (step.kind !== "copy" || step.over === null || step.over === base.get(step.file.path)) return step;
+    const side = step.to === "home" ? this.#home : runner.side;
+    return (yield* side.remove(step.file.path, step.over)) ? { ...step, over: null } : step;
+  });
+
+  knows(runnerId: string, folder: string): boolean {
+    return existsSync(this.#recordPath(runnerId, folder));
+  }
+
   #recordPath(runnerId: string, folder: string): string {
     const name = createHash("sha256").update(`${runnerId}\n${folder}`).digest("hex");
     return join(this.#recordsDirectory, `${name}.json`);
   }
 
-  #save(path: string, record: ReadonlyMap<string, string>): Effect.Effect<void, RunnerFailure> {
+  #save(
+    path: string,
+    record: ReadonlyMap<string, string>,
+    unfinished: ReadonlyMap<string, RepositoryDirection>,
+  ): Effect.Effect<void, RunnerFailure> {
     return runnerIO(() => mkdir(dirname(path), { recursive: true, mode: 0o700 })).pipe(
       Effect.andThen(
-        writeJsonFileAtomically(path, { version: 1, files: Object.fromEntries(record) }).pipe(toRunnerFailure),
+        writeJsonFileAtomically(path, {
+          version: 1,
+          files: Object.fromEntries(record),
+          unfinished: Object.fromEntries(unfinished),
+        }).pipe(toRunnerFailure),
       ),
       Effect.asVoid,
     );
   }
-}
-
-function inRepository(step: SyncStep): boolean {
-  const path =
-    step.kind === "copy"
-      ? step.file.path
-      : step.kind === "remove"
-        ? step.path
-        : step.kind === "conflict"
-          ? step.home.path
-          : (step.home?.path ?? step.runner?.path ?? "");
-  return path.split("/").includes(".git");
 }
 
 function sameRecord(left: ReadonlyMap<string, string>, right: ReadonlyMap<string, string>): boolean {

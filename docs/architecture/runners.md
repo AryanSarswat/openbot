@@ -76,7 +76,9 @@ way, so a run moves between them in the middle of a turn.
 
 - **Door** (`src/main/runner-door.ts`): a listener on `127.0.0.1` of the runner that serves only the
   runner routes. The owner gets its port and a token over the Team API (`/v1/runner/door`). The runner
-  keeps only the hash of the token. A door ends when the runner is off or has another owner.
+  keeps only the hash of the token. A door ends when the runner is off or has another owner, and a runner that
+  is off opens none. To find which server an SSH address is, the owner can get a trial token for 2 minutes. It is
+  only in memory, and it only proves which server answers.
 - **Tunnel** (`src/main/runner-ssh/ssh-tunnel.ts`): the `ssh` program of the computer with
   `LocalForward`, keepalive and `ExitOnForwardFailure`. It checks the door each 10 seconds and when the
   computer wakes, and opens again after 1 to 60 seconds. The door proves that it knows the token before
@@ -87,7 +89,8 @@ way, so a run moves between them in the middle of a turn.
 - **Install** (`ssh-install.ts`): "New server on another computer" can run
   `scripts/install-server.sh` over SSH, as root or with `sudo -n`. The one-time server claim goes in the
   input, never in an argument. OpenBot then finds the new server, turns on "Use as a runner" and connects.
-  A computer that is already a server of the account is only connected.
+  OpenBot first tries the servers of the account at that address. A computer that is already one of them is only
+  connected.
 
 `openbot-runner-ssh-v1.json` keeps the address and the encrypted token of each server. SSH is on the
 desktop app only, because it uses the SSH keys of that computer.
@@ -102,7 +105,9 @@ with the hashes of the last copy (`runner-sync/`):
   `name (from <runner>).ext`.
 - A delete at home first copies the file to `runner-recovery/<day>`, for 30 days. When one side has no
   files at all, OpenBot deletes nothing.
-- A `.git` folder moves as one unit, only when no chat of the agent works on that runner, and not while it has a lock file. When both sides
+- A `.git` folder moves as one unit and in one direction. The direction is saved before the first file, so a copy that
+  stopped in the middle continues the same way. It moves only when no chat of the agent works on that runner (in
+  `Shared`: no chat of any agent), and not while it has a lock file. When both sides
   changed it, home wins and the runner's files go to its recovery folder.
 - Not copied: `Shared/Data` (SQLite), `Shared/Transfers` (an attachment goes when a prompt names it),
   excluded folders, links, `node_modules`, virtual environments, caches and files over 100 MB.
@@ -124,7 +129,8 @@ so the host no longer sends `stopped-notice-turn-v1`; no client in the support w
 
 - OpenBot installs itself over SSH only on Linux with systemd. Another computer needs OpenBot first; then
   connect SSH in its server settings.
-- A runner that restarts ends its runs. The message is then sent again one time.
+- A runner that restarts, or a CLI that crashes there, ends its turns, as at home. When the home also
+  restarted, it sends the message again one time.
 
 `bun run test:runner` runs four scripts with real processes: the file copy and the link, the runs that
 outlive the home, the agent service with chats on two computers, and SSH with a real `sshd` on the

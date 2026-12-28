@@ -1947,11 +1947,11 @@ export class ThreadLifecycle {
     const publicThreadId = this.#conversation.publicThreadId(owner.id, sessionId);
     const agent = this.withThreadFolders(owner, publicThreadId);
     yield* checkAgentFolders(agent);
-    const configs = this.#agentMcpServers(agent, publicThreadId);
+    const configs = cliMcpServers(client, this.#agentMcpServers(agent, publicThreadId));
     const toolRuntimes = this.#toolRuntimes();
     const own = yield* this.codexOwnServersEffect(client, configs, toolRuntimes);
     const proxy = yield* this.#proxyFingerprint(configs);
-    const environment = this.#agentEnvironment(agent.id);
+    const environment = client.onRunner ? {} : this.#agentEnvironment(agent.id);
     const section = this.#sectionTeammates(agent.id);
     const approvals = this.#toolApprovals(configs, own);
     const instructionsFile = yield* this.#instructionsFile(agent, client);

@@ -98,8 +98,12 @@ async function startSshd(root: string) {
   const start = () => spawn(SSHD, ["-D", "-e", "-f", file("sshd_config")], { stdio: ["ignore", "ignore", "pipe"] });
   let daemon = start();
   const children = new Set<ChildProcess>();
+  const delay = { seconds: 0 };
   const launch: SshLaunch = (args) => {
-    const child = spawn("ssh", ["-F", file("ssh_config"), ...args], { stdio: ["pipe", "pipe", "pipe"] });
+    const slow = `sleep ${delay.seconds}; exec ssh "$@"`;
+    const child = spawn("/bin/sh", ["-c", slow, "ssh", "-F", file("ssh_config"), ...args], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
     children.add(child);
     child.once("exit", () => children.delete(child));
     return child;
@@ -108,6 +112,7 @@ async function startSshd(root: string) {
   return {
     file,
     launch,
+    delay,
     children,
     stop: () => daemon.kill("SIGTERM"),
     restart: () => {
@@ -119,6 +124,7 @@ async function startSshd(root: string) {
 async function newWorld(name: string) {
   const world = await runnerWorld(name, { enabled: () => true, role: () => "owner" });
   const sshd = await startSshd(world.root);
+  await run(world.runnerStore.setEnabled(true));
   const link = newLink();
   const { store, computers } = await world.home(link);
   const state = { registered: true, foreign: false, doorsOpened: 0, claims: 0 };
@@ -146,7 +152,11 @@ async function newWorld(name: string) {
       if (path === RUNNER_ROUTES.door) state.doorsOpened += 1;
       if (path === RUNNER_ROUTES.door && state.foreign)
         return Effect.sync(() => decoder({ port: 9, token: "f".repeat(64) }));
-      if (path === "/v1/runner/sharing/set") return Effect.sync(() => decoder({ enabled: true }));
+      if (path === "/v1/runner/sharing/set")
+        return world.runnerStore.setEnabled(true).pipe(
+          Effect.map(() => decoder({ enabled: true })),
+          Effect.mapError(({ cause }) => new RemoteWorkflowError({ cause })),
+        );
       return computers
         .request(serverId, path, init?.body, decoder, init?.timeoutMs)
         .pipe(Effect.mapError(({ cause }) => new RemoteWorkflowError({ cause })));
@@ -379,6 +389,27 @@ async function doors({ ssh, link, state, door, runnerStore, host }: World): Prom
   setLink(link, false);
 }
 
+async function existingServer({ ssh, sshd, state, runnerStore }: World): Promise<void> {
+  await run(runnerStore.setEnabled(false));
+  writeFileSync(sshd.file("probe"), "linux none none no");
+  const off = await problemOf(ssh.connect(RUNNER_ID, "vps"));
+  check("a runner that is off opens no door", off.length > 0 && !runnerStore.hasDoors, off);
+  check("a server that the probe does not see is found first", (await run(ssh.add("vps", ""))) === RUNNER_ID);
+  check("it is not installed again and needs no sudo", state.claims === 0 && !existsSync(sshd.file("installed")));
+  check("the runner turns on for it", runnerStore.enabled && (await until(() => ssh.isUp(RUNNER_ID))));
+  await run(runnerStore.setEnabled(false));
+  ssh.wake();
+  await wait(1_500);
+  check("no new door opens after the runner turns off", !runnerStore.hasDoors);
+}
+
+async function slowComputer({ ssh, sshd }: World): Promise<void> {
+  sshd.delay.seconds = 7;
+  const at = Date.now();
+  const problem = await problemOf(ssh.connect(RUNNER_ID, "vps"));
+  check("a computer that answers slowly connects", problem === "" && Date.now() - at > 6_500, problem);
+}
+
 async function changes({ ssh, sshd, link }: World): Promise<void> {
   const noise = setInterval(() => ssh.serversChanged(), 1);
   for (let round = 0; round < 4; round += 1) await run(ssh.connect(RUNNER_ID, "vps"));
@@ -447,7 +478,18 @@ if (!existsSync(SSHD)) {
   process.exit(1);
 }
 await addresses();
-const scenarios = { problems, overSsh, fallback, frozen, doors, install, changes, otherAccount };
+const scenarios = {
+  problems,
+  overSsh,
+  fallback,
+  frozen,
+  doors,
+  install,
+  changes,
+  otherAccount,
+  existingServer,
+  slowComputer,
+};
 const chosen = process.argv[2];
 await Promise.all(
   Object.entries(scenarios)

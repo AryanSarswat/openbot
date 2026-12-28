@@ -1,8 +1,16 @@
-import { type ChatRunner, HOME_COMPUTER, type OpenBotDesktopApi, type RunnerSummary } from "@openbot/contracts/ipc";
+import {
+  type ChatRunner,
+  HOME_COMPUTER,
+  LOCAL_SERVER_ID,
+  type OpenBotDesktopApi,
+  type RunnerSummary,
+} from "@openbot/contracts/ipc";
 import { toast } from "@openbot/ui";
 import { RunnerPicker } from "@openbot/ui/features/conversation/RunnerPicker";
 import { useText } from "@openbot/ui/text";
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js";
+
+const REMOTE_STATE_POLL_MS = 5_000;
 
 export type ChatRunnerCalls = Pick<OpenBotDesktopApi["runners"], "list" | "readChat" | "choose" | "onChanged">;
 
@@ -46,8 +54,15 @@ export function ChatRunnerPicker(props: {
       read();
       list();
     });
+    const poll =
+      serverId === LOCAL_SERVER_ID
+        ? undefined
+        : window.setInterval(() => {
+            if (!document.hidden && untrack(state)?.runnerId) read();
+          }, REMOTE_STATE_POLL_MS);
     return () => {
       current = false;
+      window.clearInterval(poll);
       stop();
     };
   });
@@ -78,7 +93,12 @@ export function ChatRunnerPicker(props: {
           runners={runners()}
           onOpen={() => {
             const asked = chat();
-            asked.calls.list(asked.serverId).then(setRunners, () => undefined);
+            asked.calls.list(asked.serverId).then(
+              (next) => {
+                if (asked.serverId === serverId() && asked.calls === calls()) setRunners(next);
+              },
+              () => undefined,
+            );
           }}
           onChoose={(runnerId) => {
             const follows = runnerId === (current().agentRunnerId ?? HOME_COMPUTER);

@@ -60,7 +60,7 @@ export type RunnerOpenAnswer = {
   runs: RunnerRun[];
 };
 
-export type RunnerDoorRequest = { homeId: string };
+export type RunnerDoorRequest = { homeId: string; trial: boolean };
 export type RunnerDoorAnswer = { port: number; token: string };
 
 export type RunnerLaunchFile = { token: string; text: string };
@@ -214,7 +214,8 @@ export function decodeRunnerOpenAnswer(value: unknown): RunnerOpenAnswer {
 }
 
 export function decodeRunnerDoorRequest(value: unknown): RunnerDoorRequest {
-  return { homeId: identifier(record(value).homeId) };
+  const door = record(value);
+  return { homeId: identifier(door.homeId), trial: flag(door.trial) };
 }
 
 export function decodeRunnerDoorAnswer(value: unknown): RunnerDoorAnswer {

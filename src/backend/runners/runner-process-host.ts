@@ -23,7 +23,7 @@ import {
   type RunnerWriteRequest,
 } from "@openbot/contracts/team-protocol/runner-v1";
 import { sourceText } from "@openbot/i18n/source";
-import { createOpenBotLogger } from "@openbot/logging";
+import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Semaphore } from "effect";
 import { type AgentCliInfo, cliPathEnvironment, cliSpawnTarget } from "../cli";
 import { limitProcessOutputDrain } from "../process-launch";
@@ -55,6 +55,7 @@ interface RunnerProcess {
   input: LineSplitter;
   lastWrite: number;
   exit: RunnerExit | null;
+  unrecorded: boolean;
   readAt: number;
   readonly waiters: Set<() => void>;
 }
@@ -92,9 +93,7 @@ export class RunnerHost {
   readonly open = Effect.fn("RunnerHost.open")(function* (this: RunnerHost, { homeId, homeRun }: RunnerOpenRequest) {
     if (this.#homeRuns.get(homeId) !== homeRun) {
       this.#homeRuns.set(homeId, homeRun);
-      if (![...this.#processes.values()].some((entry) => entry.homeId === homeId))
-        yield* runnerIO(() => rm(join(this.#root(homeId), ".launch"), { recursive: true, force: true }));
-      yield* this.#endProcesses((entry) => entry.homeId === homeId && entry.homeRun !== homeRun && !keptForHome(entry));
+      yield* this.#starts.withPermit(this.#clearOlderRuns(homeId, homeRun));
     }
     const enabled = this.#options.enabled();
     const root = this.#root(homeId);
@@ -118,6 +117,16 @@ export class RunnerHost {
       runs: this.#runsFor(homeId, homeRun),
     } satisfies RunnerOpenAnswer;
   }).bind(this);
+
+  readonly #clearOlderRuns = Effect.fn("RunnerHost.clearOlderRuns")(function* (
+    this: RunnerHost,
+    homeId: string,
+    homeRun: string,
+  ) {
+    if (![...this.#processes.values()].some((entry) => entry.homeId === homeId))
+      yield* runnerIO(() => rm(join(this.#root(homeId), ".launch"), { recursive: true, force: true }));
+    yield* this.#endProcesses((entry) => entry.homeId === homeId && entry.homeRun !== homeRun && !keptForHome(entry));
+  });
 
   start(request: RunnerStartRequest): Effect.Effect<{ pid: number }, RunnerFailure> {
     return this.#starts.withPermit(this.#start(request));
@@ -147,6 +156,9 @@ export class RunnerHost {
     yield* this.#requireEnabled().pipe(
       Effect.onError(() => runnerIO(() => rm(files, { recursive: true, force: true })).pipe(Effect.ignore)),
     );
+    const journal = yield* runnerSync(
+      () => new ProcessJournal(join(root, ".launch", request.processId, "journal"), request.provider),
+    );
     const child = yield* runnerSync(() =>
       startProcess(cli, args, cwd, {
         ...runnerVariables(request.env),
@@ -160,10 +172,11 @@ export class RunnerHost {
       provider: request.provider,
       key: request.key,
       homeRun: request.homeRun,
-      journal: new ProcessJournal(join(root, ".launch", request.processId, "journal"), request.provider),
+      journal,
       input: new LineSplitter(),
       lastWrite: 0,
       exit: null,
+      unrecorded: false,
       readAt: Date.now(),
       waiters: new Set(),
     };
@@ -182,8 +195,8 @@ export class RunnerHost {
     entry.homeRun = request.homeRun;
     entry.readAt = Date.now();
     entry.input = new LineSplitter();
-    const { sent, last } = entry.journal;
-    return { lastWrite: entry.lastWrite, seen: sent, last } satisfies RunnerClaimAnswer;
+    const { sent, seen, last } = entry.journal;
+    return { lastWrite: entry.lastWrite, seen: Math.max(sent, seen), last } satisfies RunnerClaimAnswer;
   }).bind(this);
 
   readonly read = Effect.fn("RunnerHost.read")(function* (this: RunnerHost, request: RunnerReadRequest) {
@@ -214,7 +227,8 @@ export class RunnerHost {
     let flowing = true;
     for (const line of lines) {
       if (line.length === 0) continue;
-      entry.journal.input(line);
+      if (!this.#record(entry, () => entry.journal.input(line)))
+        return yield* runnerFailed(sourceText("error.runner.processGone"));
       flowing = stdin.write(line);
     }
     if (request.end) stdin.end();
@@ -294,7 +308,7 @@ export class RunnerHost {
     const splitters = { stdout: new LineSplitter(), stderr: new LineSplitter() };
     const hold = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
       const lines = splitters[stream].push(chunk);
-      for (const line of lines) journal.output(stream, line);
+      for (const line of lines) if (!this.#record(entry, () => journal.output(stream, line))) break;
       if (journal.unseenBytes >= UNSEEN_OUTPUT_BYTES) {
         child.stdout?.pause();
         child.stderr?.pause();
@@ -308,12 +322,29 @@ export class RunnerHost {
     child.stderr?.on("error", () => undefined);
     child.on("error", () => undefined);
     child.once("close", (code, signal) => {
-      journal.output("stdout", splitters.stdout.rest());
-      journal.output("stderr", splitters.stderr.rest());
+      this.#record(entry, () => {
+        journal.output("stdout", splitters.stdout.rest());
+        journal.output("stderr", splitters.stderr.rest());
+      });
       entry.exit = { code, signal };
       wake(entry);
       this.#forgetLater(processId, entry);
     });
+  }
+
+  #record(entry: RunnerProcess, write: () => void): boolean {
+    if (entry.unrecorded) return false;
+    try {
+      write();
+      return true;
+    } catch (error) {
+      entry.unrecorded = true;
+      logger.warn("The runner could not save the output of a provider process and ended it.", {
+        error: toLogValue(error),
+      });
+      Effect.runFork(endProcessTree(entry.child).pipe(Effect.ignore));
+      return false;
+    }
   }
 
   #forgetLater(processId: string, entry: RunnerProcess): void {

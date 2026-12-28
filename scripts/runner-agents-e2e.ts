@@ -10,7 +10,7 @@ import { readJsonLines } from "./complete-lines";
 import { fakeCodexProgram } from "./provider-fakes/codex-app-server";
 import { idleAgentBrowser } from "./provider-fakes/host";
 import { check, newLink, RUNNER_ID, report, runnerWorld, setLink } from "./runner-e2e-world";
-import { waitFor } from "./wait-for";
+import { waitFor, waitForIdle } from "./wait-for";
 
 const PERSON = { id: "local", name: "Alex" };
 const MEMBER = { id: "member-remote", name: "Sam" };
@@ -22,13 +22,17 @@ const program = (root: string) =>
 const fs = require("node:fs");
 threads = process.pid * 1000;
 turns = process.pid * 1000;
-const place = process.cwd().includes("Runner") || __filename.includes("Runner") ? "runner" : "home";
-log({ pid: process.pid, cwd: process.cwd(), args: process.argv.slice(2) });
+const onRunner = process.cwd().includes("/Runner/");
+log({ pid: process.pid, cwd: process.cwd() });
 const whenReleased = (step, run) => {
   if (fs.existsSync(${JSON.stringify(root)} + "/release-" + step)) return run();
   setTimeout(() => whenReleased(step, run), 15);
 };`,
+    onMessage: `if (message.method && message.id !== undefined) log({ method: message.method, pid: process.pid });`,
     cases: `
+    case "account/read": return reply(message, !onRunner && fs.existsSync(${JSON.stringify(root)} + "/signed-out") ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", email: "codex@example.com" } });
+    case "thread/compact/start": return reply(message, {});
+    case "turn/steer": return reply(message, { turnId: params.expectedTurnId });
     case "turn/start": {
       const text = inputText(message);
       const turnId = startTurn(message);
@@ -43,7 +47,7 @@ const whenReleased = (step, run) => {
 interface FakeEntry {
   readonly pid?: number;
   readonly cwd?: string;
-  readonly args?: readonly string[];
+  readonly method?: string;
   readonly step?: string;
   readonly result?: { readonly success: boolean; readonly contentItems: readonly { readonly text: string }[] };
 }
@@ -84,7 +88,13 @@ async function newWorld(name: string, beforeCli?: () => Promise<void>) {
       store,
       mailbox,
       runners,
-      credentials: { apiKey: () => null, customProviders: () => [], mcpServers: () => [], runners },
+      credentials: {
+        apiKey: () => null,
+        customProviders: () => [],
+        mcpServers: () => [],
+        agentEnvironment: () => ({ OPENBOT_TEST_ACCOUNT: "connected" }),
+        runners,
+      },
       browser: idleAgentBrowser,
       preferredProvider: "codex",
       offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "codex"),
@@ -115,12 +125,7 @@ async function newWorld(name: string, beforeCli?: () => Promise<void>) {
 }
 type World = Awaited<ReturnType<typeof newWorld>>;
 
-const statusOf = (agents: AgentService, agentId: string) =>
-  agents.listQueue(agentId).deliveries.map((delivery) => delivery.status);
-const idle = (agents: AgentService, agentId: string) =>
-  waitFor("the agent to finish", () =>
-    statusOf(agents, agentId).every((status) => !["queued", "starting", "running"].includes(status)),
-  );
+const idle = (agents: AgentService, agentId: string) => waitForIdle(agents, agentId);
 
 async function createAgent(agents: AgentService, name: string) {
   const agent = await runCauseEffect(
@@ -286,7 +291,90 @@ async function homeRestart(): Promise<void> {
   await world.close();
 }
 
+function endProcess(agents: AgentService, pid: number): Promise<void> {
+  return new Promise((done) => {
+    const heard = (event: object) => {
+      if (!JSON.stringify(event).includes("codex_exited")) return;
+      agents.off("event", heard);
+      done();
+    };
+    agents.on("event", heard);
+    process.kill(pid, "SIGKILL");
+  });
+}
+
+async function runnerChat(): Promise<void> {
+  const world = await newWorld("agents-chat");
+  const { agents, link, close } = await world.openHome();
+  const agent = await createAgent(agents, "Ada");
+  await choose(agents, agent.id, null, RUNNER_ID);
+  const requests = (method: string) => world.log().filter((entry) => entry.method === method);
+  await send(agents, agent.id, "STEP:none");
+  await idle(agents, agent.id);
+  const sessions = requests("thread/start").length;
+  await send(agents, agent.id, "STEP:none");
+  await idle(agents, agent.id);
+  check("a chat on a runner keeps its session", requests("thread/start").length === sessions);
+
+  await send(agents, agent.id, "STEP:held-steer");
+  await waitFor("the turn", () => world.starts("held-steer").length === 1);
+  const runnerPid = processOn(world, "runner", "held-steer");
+  await send(agents, agent.id, "Also this.");
+  await waitFor("the message in the turn", () => requests("turn/steer").length === 1);
+  check(
+    "a message for a running turn goes to the runner",
+    requests("turn/steer").every((entry) => entry.pid === runnerPid),
+    requests("turn/steer"),
+  );
+  world.release("held-steer");
+  await idle(agents, agent.id);
+
+  await endProcess(agents, runnerPid);
+  await runCauseEffect(agents.compactAgentContext(agent.id));
+  const compacts = await waitFor("the compaction", () => {
+    const found = requests("thread/compact/start");
+    return found.length > 0 && found;
+  });
+  const homePids = new Set(
+    world.log().flatMap((entry) => (entry.cwd && !entry.cwd.includes("/Runner/") ? [entry.pid] : [])),
+  );
+  check(
+    "a manual compaction starts on the runner",
+    compacts.every((entry) => !homePids.has(entry.pid)),
+    compacts,
+  );
+  setLink(link, false);
+  await close();
+  await world.close();
+}
+
+async function signedOutHome(): Promise<void> {
+  const world = await newWorld("agents-signed-out");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  await first.close();
+  writeFileSync(join(world.root, "signed-out"), "");
+  const { agents, link, close } = await world.openHome();
+  world.release("held-signed-out");
+  await send(agents, agent.id, "STEP:held-signed-out");
+  await chatSays(agents, agent.id, "Result of held-signed-out");
+  check("a runner works when home is signed out", processOn(world, "runner", "held-signed-out") > 0);
+  await idle(agents, agent.id);
+  await endProcess(agents, processOn(world, "runner", "held-signed-out"));
+  setLink(link, false);
+  await send(agents, agent.id, "STEP:held-offline");
+  const failed = await waitFor("the message to fail", () =>
+    agents.listQueue(agent.id).deliveries.find((delivery) => delivery.status === "failed"),
+  );
+  check("an offline runner shows its error", (failed.error ?? "").includes("offline"), failed.error);
+  await close();
+  await world.close();
+}
+
 const scenarios = {
+  runnerChat,
+  signedOutHome,
   lostAtHome: () => lostProcess("home"),
   lostOnRunner: () => lostProcess("runner"),
   changeDuringStart,

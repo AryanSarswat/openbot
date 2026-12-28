@@ -68,6 +68,7 @@ export interface RunnerLaunchContext {
   readonly launchFileFolder: string | null;
   readonly beforeInput: (line: string) => Effect.Effect<void>;
   readonly beforeOutput: (line: string) => Effect.Effect<void>;
+  readonly claimed: () => void;
   readonly joined: (line: string) => Effect.Effect<void>;
   readonly ended: () => void;
 }
@@ -276,6 +277,7 @@ export function runnerProcessLaunch(context: RunnerLaunchContext): ProcessLaunch
                 failure.cause instanceof RunnerProcessGone ? Effect.succeed(null) : Effect.fail(failure),
               ),
             );
+      if (context.attachTo !== null) context.claimed();
       if (!claimed && context.attachTo !== null) processId = randomUUID();
       const run = claimed ?? (yield* startRun(context, options, processId));
       const ids: RunIds = { homeId: context.homeId, processId };

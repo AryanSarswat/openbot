@@ -23,7 +23,6 @@ if (process.argv[2] === "--version") { console.log("9.9.9"); process.exit(0); }
 const claude = process.argv.includes("--session-id") || process.argv.includes("--resume");
 const settings = process.argv[process.argv.indexOf("--settings") + 1];
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
-const inputs = (line) => { if (process.env.DISABLE_INPUT_LOG !== "1") appendFileSync("inputs.log", line + "\\n"); };
 if (process.argv.includes("--settings"))
   send({ hello: true, cwd: process.cwd(), env: process.env, settings: readFileSync(settings, "utf8") });
 const answers = new Map();
@@ -50,7 +49,7 @@ const work = async (thread, turn, steps) => {
   send(claude ? { type: "result", subtype: "success" } : { method: "turn/completed", params: { threadId: thread, turn: { id: turn } } });
 };
 createInterface({ input: process.stdin }).on("line", (line) => {
-  inputs(line);
+  appendFileSync("inputs.log", line + "\\n");
   const message = JSON.parse(line);
   if (message.method === "initialize") send({ id: message.id, result: { userAgent: "fake " + process.pid } });
   else if (message.method === "thread/resume") send({ id: message.id, result: { thread: { id: message.params.threadId } } });
@@ -184,6 +183,7 @@ export async function runnerWorld(
   const runnerStore = new RunnerStore(join(root, "office", "openbot-runners-v1.json"));
   await run(runnerStore.initialize());
   const door = new RunnerDoor({ host, store: runnerStore, ownerId: () => "owner" });
+  await door.restore();
   const server = await serveRunner(() => current, options.role, door);
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("The test server has no port.");
@@ -255,7 +255,20 @@ export async function runnerWorld(
     rmSync(root, { recursive: true, force: true });
   };
 
-  return { root, cli, homeRoot, homeData, runnerRoot, runnerStore, door, host, restartRunner, home, close };
+  return {
+    root,
+    cli,
+    homeRoot,
+    homeData,
+    runnerRoot,
+    runnerStore,
+    door,
+    host,
+    currentHost: () => current,
+    restartRunner,
+    home,
+    close,
+  };
 }
 
 export function report(name: string): never {

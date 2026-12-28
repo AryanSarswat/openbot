@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { isString } from "@openbot/contracts/runtime-values";
 import { RUNNER_CODECS, type RunnerDoorAnswer } from "@openbot/contracts/team-protocol/runner-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
@@ -11,6 +12,7 @@ import { HttpError } from "./team-api/http-error";
 import { type RunnerDoors, routeRunner } from "./team-api/route-runner";
 
 const logger = createOpenBotLogger("runner-door");
+const TRIAL_MS = 2 * 60_000;
 const NONCE = /^[a-f0-9]{32}$/u;
 
 export const RUNNER_HELLO_PATH = "/hello";
@@ -18,6 +20,10 @@ export const RUNNER_HOME_HEADER = "x-openbot-home";
 
 export function runnerDoorKey(token: string): string {
   return createHash("sha256").update(token).digest("hex");
+}
+
+function newToken(): string {
+  return randomBytes(32).toString("hex");
 }
 
 export function runnerDoorProof(key: string, nonce: string): string {
@@ -34,25 +40,58 @@ export class RunnerDoor implements RunnerDoors {
   readonly #options: RunnerDoorOptions;
   #server: Server | null = null;
   #port: Promise<number> | null = null;
+  readonly #trials = new Map<string, { readonly key: string; readonly timer: ReturnType<typeof setTimeout> }>();
+  #stopWatching: (() => void) | null = null;
 
   constructor(options: RunnerDoorOptions) {
     this.#options = options;
   }
 
   async restore(): Promise<void> {
+    this.#stopWatching ??= this.#options.store.onChanged(() => this.#closeUnused());
     if (this.#options.store.hasDoors) await this.#listen();
   }
 
   async open(homeId: string): Promise<RunnerDoorAnswer> {
     const ownerId = this.#options.ownerId();
     if (ownerId === null) throw new HttpError(403, sourceText("error.runner.ownerOnly"));
+    if (!this.#options.store.enabled) throw new HttpError(409, sourceText("error.runner.off"));
     const port = await this.#listen();
-    const token = randomBytes(32).toString("hex");
+    const token = newToken();
     await runCauseEffect(this.#options.store.setDoor(homeId, { key: runnerDoorKey(token), ownerId }));
     return { port, token };
   }
 
+  async openTrial(homeId: string): Promise<RunnerDoorAnswer> {
+    const port = await this.#listen();
+    const token = newToken();
+    this.#endTrial(homeId);
+    const timer = setTimeout(() => {
+      this.#endTrial(homeId);
+      this.#closeUnused();
+    }, TRIAL_MS);
+    timer.unref();
+    this.#trials.set(homeId, { key: runnerDoorKey(token), timer });
+    return { port, token };
+  }
+
   close(): void {
+    this.#stopWatching?.();
+    this.#stopWatching = null;
+    for (const homeId of [...this.#trials.keys()]) this.#endTrial(homeId);
+    this.#stopListening();
+  }
+
+  #endTrial(homeId: string): void {
+    clearTimeout(this.#trials.get(homeId)?.timer);
+    this.#trials.delete(homeId);
+  }
+
+  #closeUnused(): void {
+    if (this.#trials.size === 0 && !this.#options.store.hasDoors) this.#stopListening();
+  }
+
+  #stopListening(): void {
     this.#server?.close();
     this.#server?.closeAllConnections();
     this.#server = null;
@@ -97,10 +136,11 @@ export class RunnerDoor implements RunnerDoors {
     try {
       if (!url) throw new HttpError(400, sourceText("error.team.requestFailed"));
       if (request.method === "GET" && url.pathname === RUNNER_HELLO_PATH) {
-        const key = this.#keyOf(url.searchParams.get("home"));
+        const homeId = url.searchParams.get("home");
+        const keys = [this.#keyOf(homeId), this.#trials.get(homeId ?? "")?.key].filter(isString);
         const nonce = url.searchParams.get("nonce") ?? "";
-        if (key === null || !NONCE.test(nonce)) throw new HttpError(401, sourceText("error.runner.ownerOnly"));
-        json(200, { proof: runnerDoorProof(key, nonce) });
+        if (keys.length === 0 || !NONCE.test(nonce)) throw new HttpError(401, sourceText("error.runner.ownerOnly"));
+        json(200, { proofs: keys.map((key) => runnerDoorProof(key, nonce)) });
         return;
       }
       const homeId = request.headers[RUNNER_HOME_HEADER];

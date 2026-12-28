@@ -14,6 +14,7 @@ import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect } from "effect";
 import { runnerVariables } from "../src/backend/runners/runner-environment";
 import { RunnerPaths } from "../src/backend/runners/runner-paths";
+import { NO_REPOSITORIES } from "../src/backend/runners/turn-files";
 import {
   check,
   Lines,
@@ -25,6 +26,7 @@ import {
   runnerWorld,
   setLink,
 } from "./runner-e2e-world";
+import { waitFor } from "./wait-for";
 
 const SECRET = "sk-home-secret-value";
 let enabled = true;
@@ -44,7 +46,8 @@ const write = (base: string, path: string, text: string) => {
 };
 const read = (base: string, path: string) =>
   existsSync(join(base, path)) ? readFileSync(join(base, path), "utf8") : null;
-const sync = (repositories = true) => run(service.syncAgent(ada, RUNNER_ID, repositories));
+const ALL = { workspace: true, shared: true };
+const sync = (repositories = true) => run(service.syncAgent(ada, RUNNER_ID, repositories ? ALL : NO_REPOSITORIES));
 const recovered = (folder: string): string[] =>
   existsSync(folder) ? readdirSync(folder, { recursive: true }).map(String) : [];
 
@@ -116,6 +119,40 @@ rmSync(join(remoteWorkspace, "repo/.git/index.lock"));
 await sync();
 check("a repository change comes home as a unit", read(workspace, "repo/.git/index") === "b");
 
+for (const name of ["a", "b", "c", "d"]) write(remoteWorkspace, `repo/.git/objects/${name}`, `one ${name}`);
+write(remoteWorkspace, "repo/.git/HEAD", "ref: runner");
+const records = join(homeData, "runner-sync");
+const atCrash = new Map<string, Buffer>();
+let copies = 0;
+link.before = async (path) => {
+  if (!path.endsWith("/files/read")) return;
+  copies += 1;
+  if (copies <= 2) return;
+  for (const name of readdirSync(records)) atCrash.set(name, readFileSync(join(records, name)));
+  throw new Error("The link is lost.");
+};
+await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
+link.before = null;
+for (const [name, record] of atCrash) writeFileSync(join(records, name), record);
+check("the copy of a repository stops in the middle", read(workspace, "repo/.git/HEAD") === "ref: main");
+write(remoteWorkspace, "repo/.git/objects/a", "two a");
+const { service: later } = await world.home(link, [excluded]);
+await run(later.syncAgent(ada, RUNNER_ID, ALL));
+check(
+  "it continues in the same direction, so new commits of the runner stay",
+  read(workspace, "repo/.git/HEAD") === "ref: runner" &&
+    read(remoteWorkspace, "repo/.git/HEAD") === "ref: runner" &&
+    read(workspace, "repo/.git/objects/a") === "two a",
+  [read(workspace, "repo/.git/HEAD"), read(remoteWorkspace, "repo/.git/HEAD"), read(workspace, "repo/.git/objects/a")],
+);
+
+write(remoteWorkspace, "notes.md", "newer on the runner");
+await run(service.fetchAgentFiles(ada, RUNNER_ID, "notes.md"));
+check(
+  "another agent's request does not replace a newer file of the owner",
+  read(remoteWorkspace, "notes.md") === "newer on the runner" && read(workspace, "notes.md") === "newer on the runner",
+);
+
 const large = Buffer.alloc(3 * 1024 * 1024, "z").toString();
 write(workspace, "large.txt", large);
 await sync();
@@ -123,7 +160,7 @@ check("a file of several pieces is the same", read(remoteWorkspace, "large.txt")
 
 write(remoteWorkspace, "odd\\name.txt", "odd");
 write(remoteWorkspace, "beside-odd.txt", "beside");
-await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, true)));
+await run(Effect.ignore(service.syncAgent(ada, RUNNER_ID, ALL)));
 check("a file name with a backslash does not stop the copy", read(workspace, "beside-odd.txt") === "beside");
 
 const oldUpload = join(remoteWorkspace, ".0123456789abcdef.openbot-sync");
@@ -203,10 +240,14 @@ check("the exit code comes home", (await ended) === 7);
 
 const second = start();
 await second.lines.until('"hello"');
+second.child.stdin.write(turn({ say: "works" }, { gate: join(homeRoot, "never") }));
+await second.lines.until("works");
+check("a running turn holds updates of the runner", host.busy);
 const killed = new Promise<void>((done) => second.child.once("close", () => done()));
 second.child.kill("SIGKILL");
 await killed;
-check("a stop ends the runner process", !host.busy);
+await waitFor("the runner process to end", () => !host.busy);
+check("a stop ends the runner process", true);
 
 let notices = 0;
 const stopNotices = service.onChanged(() => {
@@ -229,7 +270,7 @@ stopNotices();
 third.child.kill("SIGKILL");
 
 role = "admin";
-const refused = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, false)));
+const refused = await run(Effect.result(service.syncAgent(ada, RUNNER_ID, NO_REPOSITORIES)));
 check("only the owner can use a runner", refused._tag === "Failure");
 role = "owner";
 enabled = false;

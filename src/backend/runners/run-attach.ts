@@ -93,13 +93,13 @@ class ClaudeAttach implements RunAttach {
   }
 
   #prompt(line: string): AttachStep {
+    if (this.#joined) return sends(line);
     const id = turnStart("claude", line)?.message ?? null;
     const known = id === null ? -1 : this.#journal.findIndex((entry) => entry.input && messageOf(entry.line) === id);
     if (known === -1) {
       this.#joined = true;
       return sends(line);
     }
-    if (this.#joined) return NOTHING;
     this.#joined = true;
     const send: string[] = [];
     const receive: string[] = [];
@@ -239,6 +239,7 @@ class CodexAttach implements RunAttach {
     const answer = this.#responses.get(turn.request);
     if (answer) receive.push(JSON.stringify({ ...answer, id }));
     else this.#awaitedStarts.set(turn.request, id);
+    this.#turns.splice(this.#turns.indexOf(turn), 1);
     if (this.#joined.has(turn.thread)) return { send, receive, joined: false };
     const first = this.#joined.size === 0;
     this.#joined.add(turn.thread);

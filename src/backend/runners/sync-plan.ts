@@ -14,16 +14,31 @@ export type SyncStep =
   | { readonly kind: "conflict"; readonly home: RunnerFileEntry; readonly runner: RunnerFileEntry }
   | { readonly kind: "keep-home"; readonly home: RunnerFileEntry | null; readonly runner: RunnerFileEntry | null };
 
+export type RepositoryDirection = "to-home" | "to-runner" | "keep-home";
+
+export function isRepositoryDirection(value: unknown): value is RepositoryDirection {
+  return value === "to-home" || value === "to-runner" || value === "keep-home";
+}
+
+interface RepositoryPlan {
+  readonly path: string;
+  readonly direction: RepositoryDirection;
+  readonly resumed: boolean;
+  readonly steps: readonly SyncStep[];
+}
+
 export interface SyncPlan {
   readonly same: ReadonlyMap<string, string>;
   readonly forgotten: readonly string[];
   readonly steps: readonly SyncStep[];
+  readonly repositories: readonly RepositoryPlan[];
 }
 
 interface SyncPlanInput {
   readonly home: FolderListing;
   readonly runner: FolderListing;
   readonly base: SyncBase;
+  readonly unfinished: ReadonlyMap<string, RepositoryDirection>;
   readonly repositories: boolean;
 }
 
@@ -80,10 +95,11 @@ export function planSync(input: SyncPlanInput): SyncPlan {
     planFile(path, home.get(path), runner.get(path), base.get(path));
   }
 
+  const plannedRepositories: RepositoryPlan[] = [];
   if (input.repositories)
-    for (const paths of repositories.values()) {
+    for (const [repository, paths] of repositories) {
       if (repositoryLocked(home, runner, paths)) continue;
-      planRepository(paths.sort(repositoryOrder));
+      planRepository(repository, paths.sort(repositoryOrder));
     }
 
   function planFile(
@@ -95,11 +111,11 @@ export function planSync(input: SyncPlanInput): SyncPlan {
     if (atHome?.hash === atRunner?.hash) {
       if (atHome) same.set(path, atHome.hash);
       else forgotten.push(path);
-    } else if (atRunner?.hash === before) copyOrRemove(path, "runner", atHome, atRunner);
-    else if (atHome?.hash === before) copyOrRemove(path, "home", atRunner, atHome);
+    } else if (atRunner?.hash === before) steps.push(...copyOrRemove(path, "runner", atHome, atRunner));
+    else if (atHome?.hash === before) steps.push(...copyOrRemove(path, "home", atRunner, atHome));
     else if (atHome && atRunner) steps.push({ kind: "conflict", home: atHome, runner: atRunner });
-    else if (atHome) copyOrRemove(path, "runner", atHome, undefined);
-    else copyOrRemove(path, "home", atRunner, undefined);
+    else if (atHome) steps.push(...copyOrRemove(path, "runner", atHome, undefined));
+    else steps.push(...copyOrRemove(path, "home", atRunner, undefined));
   }
 
   function copyOrRemove(
@@ -107,29 +123,45 @@ export function planSync(input: SyncPlanInput): SyncPlan {
     to: "home" | "runner",
     source: RunnerFileEntry | undefined,
     replaced: RunnerFileEntry | undefined,
-  ): void {
-    if (source) steps.push({ kind: "copy", to, file: source, over: replaced?.hash ?? null });
-    else if (replaced) steps.push({ kind: "remove", at: to, path, hash: replaced.hash });
+  ): SyncStep[] {
+    if (source) return [{ kind: "copy", to, file: source, over: replaced?.hash ?? null }];
+    return replaced ? [{ kind: "remove", at: to, path, hash: replaced.hash }] : [];
   }
 
-  function planRepository(paths: readonly string[]): void {
-    const homeChanged = changedPaths(home, base, paths);
-    const runnerChanged = changedPaths(runner, base, paths);
-    const bothSides = paths.some((path) => home.has(path)) && paths.some((path) => runner.has(path));
-    const conflict = homeChanged && runnerChanged && bothSides;
+  function planRepository(repository: string, paths: readonly string[]): void {
+    const different: string[] = [];
     for (const path of paths) {
       const atHome = home.get(path);
-      const atRunner = runner.get(path);
-      if (atHome?.hash === atRunner?.hash) {
-        if (atHome) same.set(path, atHome.hash);
-        else forgotten.push(path);
-      } else if (conflict) steps.push({ kind: "keep-home", home: atHome ?? null, runner: atRunner ?? null });
-      else if (runnerChanged) copyOrRemove(path, "home", atRunner, atHome);
-      else copyOrRemove(path, "runner", atHome, atRunner);
+      if (atHome?.hash !== runner.get(path)?.hash) different.push(path);
+      else if (atHome) same.set(path, atHome.hash);
+      else forgotten.push(path);
     }
+    const unfinished = input.unfinished.get(repository);
+    if (different.length === 0 && unfinished === undefined) return;
+    const direction = unfinished ?? repositoryDirection(paths, different);
+    plannedRepositories.push({
+      path: repository,
+      direction,
+      resumed: unfinished !== undefined,
+      steps: different.flatMap((path): SyncStep[] => {
+        const atHome = home.get(path);
+        const atRunner = runner.get(path);
+        if (direction === "keep-home") return [{ kind: "keep-home", home: atHome ?? null, runner: atRunner ?? null }];
+        return direction === "to-home"
+          ? copyOrRemove(path, "home", atRunner, atHome)
+          : copyOrRemove(path, "runner", atHome, atRunner);
+      }),
+    });
   }
 
-  return { same, forgotten, steps };
+  function repositoryDirection(paths: readonly string[], different: readonly string[]): RepositoryDirection {
+    const runnerChanged = changedPaths(runner, base, different);
+    const bothSides = paths.some((path) => home.has(path)) && paths.some((path) => runner.has(path));
+    if (runnerChanged && changedPaths(home, base, different) && bothSides) return "keep-home";
+    return runnerChanged ? "to-home" : "to-runner";
+  }
+
+  return { same, forgotten, steps, repositories: plannedRepositories };
 }
 
 function repositoryRank(path: string) {

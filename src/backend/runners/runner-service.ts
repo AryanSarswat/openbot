@@ -25,7 +25,7 @@ import { RunnerPaths } from "./runner-paths";
 import { runnerPlatform } from "./runner-process-host";
 import type { RunnerStore } from "./runner-store";
 import { SyncFolder } from "./sync-folder";
-import { TurnFiles } from "./turn-files";
+import { NO_REPOSITORIES, OpenTurns, type SyncedRepositories, TurnFiles } from "./turn-files";
 
 const logger = createOpenBotLogger("runner-service");
 
@@ -111,6 +111,7 @@ export class RunnerService {
   readonly #continued = new Map<string, ReadonlySet<string>>();
   readonly #continuedSessions = new Map<string, readonly string[]>();
   readonly #lostLinks = new Map<string, number>();
+  readonly #openTurns = new Map<string, OpenTurns>();
   readonly #recoveries = new Map<string, Deferred.Deferred<void>>();
   readonly #ownRuns = new Set<string>();
   readonly #left = new Set<string>();
@@ -212,13 +213,14 @@ export class RunnerService {
       const key = runKeyOf(provider, agent.id, options.args);
       const sameKey = [...this.#waitingRuns.values()].filter((run) => run.runnerId === runnerId && run.key === key);
       const attachTo = sameKey.find((run) => run.messages.some((message) => this.#continued.has(message))) ?? null;
-      for (const run of sameKey) {
-        this.#waitingRuns.delete(run.processId);
-        this.#ownRuns.add(run.processId);
-      }
-      const files = new TurnFiles(provider, this.#openbotRoot, (repositories) =>
-        this.#syncTurn(agent, runnerId, repositories),
-      );
+      for (const run of sameKey) if (run !== attachTo) this.#take(run);
+      const files = new TurnFiles({
+        provider,
+        root: this.#openbotRoot,
+        turns: this.#turnsOn(runnerId),
+        agentId: agent.id,
+        sync: (repositories) => this.#syncTurn(agent, runnerId, repositories),
+      });
       return runnerProcessLaunch({
         homeId: this.store.homeId,
         homeRun: this.#homeRun,
@@ -233,6 +235,9 @@ export class RunnerService {
         launchFileFolder: this.#userDataPath,
         beforeInput: (line) => files.beforeInput(line).pipe(Effect.andThen(this.#sendTransfers(runnerId, line))),
         beforeOutput: (line) => files.beforeOutput(line),
+        claimed: () => {
+          if (attachTo) this.#take(attachTo);
+        },
         joined: (line) => files.joined(line),
         ended: () => files.stop(),
       })(options);
@@ -247,6 +252,19 @@ export class RunnerService {
       configDirectory,
     } satisfies RunnerLaunch;
   }).bind(this);
+
+  #take(run: WaitingRun): void {
+    this.#waitingRuns.delete(run.processId);
+    this.#ownRuns.add(run.processId);
+  }
+
+  #turnsOn(runnerId: string): OpenTurns {
+    const turns =
+      this.#openTurns.get(runnerId) ??
+      new OpenTurns(() => [...this.#waitingRuns.values()].some((run) => run.runnerId === runnerId));
+    this.#openTurns.set(runnerId, turns);
+    return turns;
+  }
 
   detach(): void {
     this.#detached = true;
@@ -345,8 +363,7 @@ export class RunnerService {
   }
 
   #endWaiting(run: WaitingRun): void {
-    this.#waitingRuns.delete(run.processId);
-    this.#ownRuns.add(run.processId);
+    this.#take(run);
     const requests = this.#requests(run.runnerId);
     logger.info("Ended a provider process on a runner that no message waits for.", { provider: run.provider });
     Effect.runFork(
@@ -361,7 +378,7 @@ export class RunnerService {
       detached: () => this.#detached,
       changed: (lost) => {
         this.#lostLinks.set(runnerId, Math.max(0, (this.#lostLinks.get(runnerId) ?? 0) + (lost ? 1 : -1)));
-        for (const listener of this.#listeners) listener();
+        this.#notify();
       },
       recovered: Effect.suspend(() => {
         const waiting = this.#recoveries.get(runnerId) ?? Deferred.makeUnsafe<void>();
@@ -381,7 +398,7 @@ export class RunnerService {
     this: RunnerService,
     agent: Pick<AgentSummary, "id" | "workspacePath">,
     runnerId: string,
-    repositories: boolean,
+    repositories: SyncedRepositories,
     progress?: (progress: SyncProgress) => void,
   ) {
     const { computer, folder } = yield* this.#openRunner(runnerId);
@@ -390,8 +407,13 @@ export class RunnerService {
     const runner = { id: runnerId, name: computer.name, side: folder };
     yield* runnerIO(() => mkdir(join(this.#openbotRoot, SHARED_FOLDER), { recursive: true }));
     const results: SyncResult[] = [];
-    for (const place of [workspace, SHARED_FOLDER])
-      results.push(yield* this.#sync.sync({ runner, folder: place, repositories, ...(progress ? { progress } : {}) }));
+    for (const [place, copies] of [
+      [workspace, repositories.workspace],
+      [SHARED_FOLDER, repositories.shared],
+    ] as const)
+      results.push(
+        yield* this.#sync.sync({ runner, folder: place, repositories: copies, ...(progress ? { progress } : {}) }),
+      );
     return results;
   }).bind(this);
 
@@ -401,7 +423,7 @@ export class RunnerService {
     this: RunnerService,
     agent: Pick<AgentSummary, "id" | "workspacePath">,
     runnerId: string,
-    repositories: boolean,
+    repositories: SyncedRepositories,
   ) {
     const synced = yield* Effect.result(
       this.syncAgent(agent, runnerId, repositories, (progress) => this.#showSync(agent.id, runnerId, progress)),
@@ -424,7 +446,7 @@ export class RunnerService {
     const shown = progress !== null && progress.done < progress.total && progress.total >= SHOWN_SYNC_FILES;
     if (!shown && !this.#syncing.delete(key)) return;
     if (shown && progress) this.#syncing.set(key, progress);
-    for (const listener of this.#listeners) listener();
+    this.#notify();
   }
 
   syncOf(agentId: string, runnerId: string): { progress: SyncProgress | null; problem: string | null } {
@@ -480,7 +502,7 @@ export class RunnerService {
     path: string,
   ) {
     if (owner.runnerId && owner.runnerId !== readerRunnerId)
-      yield* this.syncAgent(owner, owner.runnerId, false).pipe(Effect.ignore);
+      yield* this.syncAgent(owner, owner.runnerId, NO_REPOSITORIES).pipe(Effect.ignore);
     const workspace = this.#folderOf(owner.workspacePath);
     if (workspace === null) return yield* runnerFailed(sourceText("error.runner.fileMissing", { path }));
     const wanted = `${workspace}/${path}`;
@@ -488,7 +510,9 @@ export class RunnerService {
     const found = files.filter((file) => file.path === wanted || file.path.startsWith(`${wanted}/`));
     if (found.length === 0) return yield* runnerFailed(sourceText("error.runner.fileMissing", { path }));
     const copy = readerRunnerId !== null && readerRunnerId !== owner.runnerId;
-    if (copy) {
+    if (copy && this.#sync.knows(readerRunnerId, workspace))
+      yield* this.syncAgent(owner, readerRunnerId, NO_REPOSITORIES);
+    else if (copy) {
       const { folder } = yield* this.#openRunner(readerRunnerId);
       const there = new Map((yield* folder.list(workspace)).files.map((file) => [file.path, file.hash]));
       for (const file of found)

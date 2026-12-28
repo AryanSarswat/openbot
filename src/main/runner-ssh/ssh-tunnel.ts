@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
@@ -11,6 +11,7 @@ import { endSsh, type SshLaunch, type SshTarget, sshAddress, sshArguments, sshFa
 const logger = createOpenBotLogger("runner-ssh");
 
 const READY_LIMIT_MS = 20_000;
+const FORWARD_LIMIT_MS = 60_000;
 const READY_POLL_MS = 150;
 const HELLO_TIMEOUT_MS = 5_000;
 const HEARTBEAT_MS = 10_000;
@@ -62,6 +63,18 @@ function reservePort(): Effect.Effect<number, RunnerFailure> {
   );
 }
 
+function accepts(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ port, host: "127.0.0.1" });
+    const answer = (open: boolean) => {
+      socket.destroy();
+      resolve(open);
+    };
+    socket.once("connect", () => answer(true));
+    socket.once("error", () => answer(false));
+  });
+}
+
 async function sayHello(port: number, homeId: string, token: string): Promise<Hello> {
   const nonce = randomBytes(16).toString("hex");
   try {
@@ -70,9 +83,12 @@ async function sayHello(port: number, homeId: string, token: string): Promise<He
       redirect: "error",
     });
     const answer = await response.json().catch(() => null);
-    const proof = isDynamicRecord(answer) && isString(answer.proof) ? Buffer.from(answer.proof) : null;
+    const proofs = isDynamicRecord(answer) && Array.isArray(answer.proofs) ? answer.proofs.filter(isString) : [];
     const expected = Buffer.from(runnerDoorProof(runnerDoorKey(token), nonce));
-    return proof?.length === expected.length && timingSafeEqual(proof, expected) ? "ready" : "refused";
+    const known = proofs.map((proof) => Buffer.from(proof));
+    return known.some((proof) => proof.length === expected.length && timingSafeEqual(proof, expected))
+      ? "ready"
+      : "refused";
   } catch {
     return "silent";
   }
@@ -206,6 +222,9 @@ export class SshTunnel {
     });
     const serve = Effect.gen({ self: this }, function* () {
       const hello = Effect.promise(() => sayHello(port, homeId, door.token));
+      const forwardBy = Date.now() + FORWARD_LIMIT_MS;
+      while (!(yield* Effect.promise(() => accepts(port))) && Date.now() < forwardBy)
+        yield* Effect.sleep(READY_POLL_MS);
       const readyBy = Date.now() + (this.#options.readyLimitMs ?? READY_LIMIT_MS);
       let answer = yield* hello;
       while (answer === "silent" && Date.now() < readyBy) {

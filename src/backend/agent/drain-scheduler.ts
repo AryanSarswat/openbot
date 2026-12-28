@@ -776,9 +776,13 @@ export class DrainScheduler {
     return hold === "providers-not-ready" && this.#providers.isBlocked() ? { provider, retryAt: null } : null;
   }
 
+  #mayStart(lane: Lane): boolean {
+    return this.#providers.isReady() || (this.#providers.isBlocked() && Boolean(this.#runAgent(lane)?.runnerId));
+  }
+
   #providerHold(lane: Lane): "providers-not-ready" | "provider-cli-replaced" | "endpoint-reload" | null {
     const { agentId } = lane;
-    if (!this.#providers.isReady()) return "providers-not-ready";
+    if (!this.#mayStart(lane)) return "providers-not-ready";
     if (this.#deliveryProviders(lane).some((provider) => this.#providers.isReplacingCli(provider)))
       return "provider-cli-replaced";
     if (this.retiredAgentProcessInUse(agentId)) return "provider-cli-replaced";
@@ -983,7 +987,7 @@ export class DrainScheduler {
     const key = laneKey(lane);
     if (this.#hooks.isStopping() || this.#scheduledDrains.has(key)) return false;
     const hold =
-      (!this.#providers.isReady() && "providers-not-ready") ||
+      (!this.#mayStart(lane) && "providers-not-ready") ||
       (this.#drainingLanes.has(key) && "drain-running") ||
       this.#heldBy(lane) ||
       (this.#heldByMachine(lane) && "machine");
@@ -2017,7 +2021,8 @@ export class DrainScheduler {
           const providerStopped = error instanceof ProviderStoppedError;
           const signInUnreachable = error instanceof ProviderSignInUnreachableError;
           const leavesMoveUp = !ownRun && this.#leavesMoveUp(delivery.recipientAgentId, requestedModel, requestedRun);
-          const signInRequired = recipient !== undefined && this.#providers.signInRequired(recipient.provider);
+          const signInRequired =
+            recipient !== undefined && !recipient.runnerId && this.#providers.signInRequired(recipient.provider);
           const leavesSignedOutMoveUp = leavesMoveUp && signInRequired;
           const settingsConflict = error instanceof ProviderSettingsConflictError;
           const sessionInUse = error instanceof MuseSessionInUseError;

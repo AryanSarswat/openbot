@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { LaunchedProcess } from "../src/backend/process-launch";
+import { RunnerRefused } from "../src/backend/runners/runner-failure";
 import type { RunnerService } from "../src/backend/runners/runner-service";
 import type { RunnerStore } from "../src/backend/runners/runner-store";
 import { check, Lines, type Link, newLink, RUNNER_ID, report, run, runnerWorld, setLink } from "./runner-e2e-world";
@@ -402,7 +403,111 @@ async function runnerRestart({ open, gate, openGate, restartRunner }: World): Pr
   check("a run that is gone at the claim starts again", true);
 }
 
+async function secondRestart({ open, prompts }: World): Promise<void> {
+  const steps = [{ say: "alive" }, { tool: "send_message" }, { say: "end" }];
+  const turn = codexTurn("thread-twice", "m-twice", steps);
+  const first = await open();
+  const one = await first.start("codex", "agent-twice", "thread-twice");
+  first.link.before = async (path) => {
+    if (path.endsWith("/process/read")) throw new Error("The link is lost.");
+  };
+  send(one, turn);
+  await until(() => prompts("agent-twice") === 1);
+  await wait(300);
+  first.crash();
+
+  const second = await open();
+  await outlook(second, "thread-twice", "m-twice");
+  second.service.continueRun(["m-twice"]);
+  const two = await second.start("codex", "agent-twice", "thread-twice");
+  send(two, turn);
+  await two.lines.until("send_message");
+  check("a call from the time without home comes one time", true);
+  await wait(300);
+  second.crash();
+
+  const third = await open();
+  await outlook(third, "thread-twice", "m-twice");
+  third.service.continueRun(["m-twice"]);
+  const three = await third.start("codex", "agent-twice", "thread-twice");
+  send(three, turn);
+  const result = await three.lines.until("result ");
+  check("after a second restart the same call is uncertain", result.includes("OpenBot restarted"), result);
+  await three.lines.until("turn/completed");
+  check("it does not reach home again", three.lines.count("send_message") === 0);
+
+  send(three, codexTurn("thread-twice", "m-twice", [{ say: "tried again" }], 8));
+  await three.lines.until("tried again", 5_000);
+  check("a second try of the same message starts a new turn", prompts("agent-twice") === 2);
+}
+
+async function claimFails({ open, gate, openGate, prompts }: World): Promise<void> {
+  const before = await open();
+  const steps = [{ say: "alive" }, { gate: gate("claim") }, { say: "end" }];
+  const old = await before.start("codex", "agent-claim", "thread-claim");
+  send(old, codexTurn("thread-claim", "m-claim", steps));
+  await old.lines.until("alive");
+  before.crash();
+  const home = await open();
+  await outlook(home, "thread-claim", "m-claim");
+  home.service.continueRun(["m-claim"]);
+  home.link.before = async (path) => {
+    if (path.endsWith("/process/claim")) throw new RunnerRefused("Not now.");
+  };
+  const failed = await home.start("codex", "agent-claim", "thread-claim");
+  await ended(failed);
+  home.link.before = null;
+  check("a run stays known when its claim fails", (await outlook(home, "thread-claim", "m-claim")) === "continues");
+  const next = await home.start("codex", "agent-claim", "thread-claim");
+  send(next, codexTurn("thread-claim", "m-claim", steps));
+  openGate("claim");
+  await next.lines.until("turn/completed");
+  check("the next try finds it", prompts("agent-claim") === 1);
+}
+
+async function diskFails({ open, runnerRoot, gate }: World): Promise<void> {
+  const home = await open();
+  const started = await home.start("codex", "agent-disk", "thread-disk");
+  send(started, codexTurn("thread-disk", "m-1", [{ say: "one" }]));
+  await started.lines.until("turn/completed");
+  for (const homeId of readdirSync(runnerRoot)) {
+    const launches = join(runnerRoot, homeId, ".launch");
+    if (existsSync(launches))
+      for (const launch of readdirSync(launches)) rmSync(join(launches, launch, "journal"), { recursive: true });
+  }
+  const closed = ended(started);
+  send(started, codexTurn("thread-disk", "m-2", [{ say: "two" }, { gate: gate("never") }]));
+  const ends = await Promise.race([closed.then(() => true), wait(8_000).then(() => false)]);
+  check("a run whose output cannot be saved ends, and home sees it", ends);
+}
+
+async function claudeChats({ open, gate, openGate, homeRoot, runnerRoot }: World): Promise<void> {
+  const home = await open();
+  const [one, two] = [randomUUID(), randomUUID()];
+  const first = await home.start("claude", "agent-pair", one);
+  const second = await home.start("claude", "agent-pair", two);
+  send(first, claudeTurn(one, randomUUID(), [{ say: "long" }, { gate: gate("pair") }]));
+  await first.lines.until("long");
+  const remote = readdirSync(runnerRoot)
+    .map((homeId) => join(runnerRoot, homeId, "Agents", "agent-pair"))
+    .find((path) => existsSync(path));
+  if (!remote) throw new Error("The runner has no workspace.");
+  mkdirSync(join(remote, "repo", ".git"), { recursive: true });
+  writeFileSync(join(remote, "repo", ".git", "HEAD"), "ref: main");
+  send(second, claudeTurn(two, randomUUID(), [{ say: "short" }]));
+  await second.lines.until('"type":"result"');
+  const head = join(homeRoot, "Agents", "agent-pair", "repo", ".git", "HEAD");
+  check("a repository waits for the other Claude chat of the agent", !existsSync(head));
+  openGate("pair");
+  await first.lines.until('"type":"result"');
+  check("it comes home after the last chat", existsSync(head));
+}
+
 const scenarios = {
+  secondRestart,
+  claimFails,
+  diskFails,
+  claudeChats,
   severalChats,
   largeLine,
   runnerRestart,
@@ -453,7 +558,7 @@ await Promise.all(
   Object.entries(scenarios).map(async ([name, scenario]) => {
     const world = await newWorld(name);
     await scenario(world).catch((error: unknown) => check(`${name} finishes`, false, String(error)));
-    check(`${name}: no turn stays open on the runner`, await until(() => !world.host.busy, 5_000));
+    check(`${name}: no turn stays open on the runner`, await until(() => !world.currentHost().busy, 5_000));
     await world.close();
   }),
 );

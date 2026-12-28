@@ -16,8 +16,8 @@ import { type SshDoor, SshTunnel } from "./ssh-tunnel";
 export const RUNNER_SSH_FILE = "openbot-runner-ssh-v1.json";
 
 const logger = createOpenBotLogger("runner-ssh");
-const TRIAL_MS = 30_000;
-const TRIAL_READY_MS = 6_000;
+const TRIAL_MS = 75_000;
+const TRIAL_READY_MS = 4_000;
 const TRIAL_POLL_MS = 100;
 const ONLINE_LIMIT_MS = 4 * 60_000;
 const ONLINE_POLL_MS = 3_000;
@@ -148,12 +148,14 @@ export class RunnerSsh {
 
   readonly connect = Effect.fn("RunnerSsh.connect")(function* (this: RunnerSsh, serverId: string, address: string) {
     const target = yield* readTarget(address);
-    this.#connecting.add(serverId);
-    yield* Effect.gen({ self: this }, function* () {
-      const door = yield* this.#openDoor(serverId);
-      yield* this.#try(target, door);
-      yield* this.#replace(serverId, target, door);
-    }).pipe(Effect.ensuring(Effect.sync(() => this.#connecting.delete(serverId))));
+    yield* this.#changing(
+      serverId,
+      Effect.gen({ self: this }, function* () {
+        const door = yield* this.#openDoor(serverId);
+        yield* this.#try(target, door);
+        yield* this.#replace(serverId, target, door);
+      }),
+    );
     return this.list().find((route) => route.serverId === serverId) ?? null;
   }).bind(this);
 
@@ -201,6 +203,9 @@ export class RunnerSsh {
     const computer = yield* probeComputer(this.#launch, target);
     let onlineBy = Date.now() + KNOWN_SERVER_LIMIT_MS;
     const known = new Set(this.#options.servers().map(({ id }) => id));
+    const tried = new Set<string>();
+    const existing = yield* this.#identify(target, known, tried);
+    if (existing) return yield* this.#adopt(existing, target);
     if (!computer.signedIn && (computer.system === "linux" || !computer.installed)) {
       this.#progress("installing");
       yield* installOpenBot({
@@ -215,17 +220,11 @@ export class RunnerSsh {
       onlineBy = Date.now() + ONLINE_LIMIT_MS;
     }
     this.#progress("waiting");
-    const tried = new Set<string>();
     const refreshedBy = Date.now() + DIRECTORY_REFRESH_MS;
     for (;;) {
       this.#options.refreshServers();
       const found = yield* this.#identify(target, known, tried);
-      if (found) {
-        this.#progress("connecting");
-        yield* this.#options.request(found.serverId, RUNNER_SHARING_ROUTES.set, { enabled: true }, decodeRunnerSharing);
-        yield* this.#replace(found.serverId, target, found.door);
-        return found.serverId;
-      }
+      if (found) return yield* this.#adopt(found, target);
       const connecting = this.#options.servers().some(({ online }) => !online);
       const notMine = computer.signedIn && !connecting && Date.now() >= refreshedBy;
       if (notMine || Date.now() >= onlineBy)
@@ -238,6 +237,23 @@ export class RunnerSsh {
     }
   });
 
+  readonly #adopt = Effect.fn("RunnerSsh.adopt")(function* (this: RunnerSsh, serverId: string, target: SshTarget) {
+    this.#progress("connecting");
+    yield* this.#options.request(serverId, RUNNER_SHARING_ROUTES.set, { enabled: true }, decodeRunnerSharing);
+    yield* this.#changing(
+      serverId,
+      this.#openDoor(serverId).pipe(Effect.flatMap((door) => this.#replace(serverId, target, door))),
+    );
+    return serverId;
+  });
+
+  #changing(serverId: string, change: Effect.Effect<void, RunnerFailure>): Effect.Effect<void, RunnerFailure> {
+    return Effect.suspend(() => {
+      this.#connecting.add(serverId);
+      return change.pipe(Effect.ensuring(Effect.sync(() => this.#connecting.delete(serverId))));
+    });
+  }
+
   readonly #identify = Effect.fn("RunnerSsh.identify")(function* (
     this: RunnerSsh,
     target: SshTarget,
@@ -246,21 +262,28 @@ export class RunnerSsh {
   ) {
     for (const { id, online, supported } of this.#options.servers()) {
       if (!online || !supported || tried.has(id)) continue;
-      const route = this.#routes.get(id);
-      const door = route ? Result.succeed(route.door) : yield* Effect.result(this.#openDoor(id));
+      const door = yield* Effect.result(this.#openTrialDoor(id));
       if (Result.isFailure(door)) continue;
       if (known.has(id)) tried.add(id);
       const answered = yield* Effect.result(this.#try(target, door.success));
-      if (Result.isSuccess(answered)) return { serverId: id, door: door.success };
+      if (Result.isSuccess(answered)) return id;
     }
     return null;
   });
 
   #openDoor(serverId: string): Effect.Effect<SshDoor, RunnerFailure> {
+    return this.#requestDoor(serverId, false);
+  }
+
+  #openTrialDoor(serverId: string): Effect.Effect<SshDoor, RunnerFailure> {
+    return this.#requestDoor(serverId, true);
+  }
+
+  #requestDoor(serverId: string, trial: boolean): Effect.Effect<SshDoor, RunnerFailure> {
     return this.#options.request(
       serverId,
       RUNNER_ROUTES.door,
-      { homeId: this.#options.homeId() },
+      { homeId: this.#options.homeId(), trial },
       decodeRunnerDoorAnswer,
     );
   }

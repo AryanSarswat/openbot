@@ -120,6 +120,7 @@ export type RunnerRequestContext = Pick<TeamApiRequestContext, "json" | "method"
 
 export interface RunnerDoors {
   open(homeId: string): Promise<RunnerDoorAnswer>;
+  openTrial(homeId: string): Promise<RunnerDoorAnswer>;
 }
 
 export async function routeRunner(
@@ -135,9 +136,11 @@ export async function routeRunner(
   switch (url.pathname) {
     case RUNNER_ROUTES.open:
       return json(200, await run(runner.open(decode(decodeRunnerOpenRequest, body))));
-    case RUNNER_ROUTES.door:
+    case RUNNER_ROUTES.door: {
       if (!doors) throw new HttpError(400, sourceText("error.team.requestFailed"));
-      return json(200, await doors.open(decode(decodeRunnerDoorRequest, body).homeId));
+      const { homeId, trial } = decode(decodeRunnerDoorRequest, body);
+      return json(200, await (trial ? doors.openTrial(homeId) : doors.open(homeId)));
+    }
     case RUNNER_ROUTES.start:
       return json(200, await run(runner.start(decode(decodeRunnerStartRequest, body))));
     case RUNNER_ROUTES.claim:
