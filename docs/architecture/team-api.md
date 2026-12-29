@@ -16,7 +16,7 @@ connection while it is not active, so the active server connects first. The wire
 same as on the web view path, so hosts need no change.
 `react-native-webrtc` stores the bytes that the native channel just sent as `bufferedAmount`, not the
 bytes that wait. `countQueuedBytes` (`apps/mobile/src/features/workspace/model/channel-send-queue.ts`)
-counts the waiting bytes instead, so an upload pauses at 4 MB. Without it, WebRTC closes the channel
+counts the waiting bytes instead, so an upload pauses at 256 KB. Without it, WebRTC closes the channel
 when more than 16 MB waits. Check it when you update `react-native-webrtc`.
 `react-native-webrtc` gives each received packet to JavaScript as base64 text and decodes it there, which
 blocks the JavaScript thread for about 2.4 ms for each 60 KB of a download. `keepFilePacketsAsText`
@@ -46,6 +46,19 @@ conversation does not move: the host closes the local session of the old connect
 takes it over, and a closed session stops the GPT live voice session of the call.
 The `events` channel also carries keyed collection sync, the optional `sync-v1` capability. See
 [Sync engine](sync.md).
+
+### File sending speed
+
+The four channels share one SCTP connection. When a sender puts a large file on the network in bursts,
+a router or the receive buffer of Chromium drops packets. SCTP then makes its window small and adds only
+about one packet for each round trip, so on a far path all later data stays slow until a new connection.
+`createFileSendPace` (`packages/team-client/src/file-send-pace.ts`) prevents this: each peer sends at
+most 192 KiB of file data for each round trip, at equal intervals, and keeps at most about 256 KiB in the
+queue of the `files` channel. It reads the round trip time of the selected candidate pair once a second,
+so a near path has almost no limit. When the time is unknown, there is no limit. A browser fires the timers
+of a background tab only once a second, so a late timer lets the sender catch up for at most one second.
+The other channels and the encrypted WebSocket fallback have no such limit. The file chunks and the wire
+protocol do not change, so an updated sender also helps an older receiver.
 
 ### Encrypted WebSocket fallback
 

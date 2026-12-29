@@ -16,6 +16,13 @@ import { TEAM_PROTOCOL_V2_CHANNELS } from "@openbot/contracts/team-protocol/v2";
 import { sourceText } from "@openbot/i18n/source";
 import { encodeTeamWebRtcPayload, TeamWebRtcPayloadDecoder } from "@openbot/team-client";
 import {
+  candidatePairRoundTripMs,
+  createFileSendPace,
+  FILE_CHANNEL_LOW_BYTES,
+  FILE_CHANNEL_QUEUE_BYTES,
+  type FileSendPace,
+} from "@openbot/team-client/file-send-pace";
+import {
   expectRemoteDescription,
   queueEarlyIceCandidate,
   takeEarlyIceCandidates,
@@ -197,6 +204,7 @@ const TRANSPORT_PROGRESS_INTERVAL_MS = 1_000;
 const CHANNEL_STALL_MS = 60_000;
 const CHANNEL_DRAIN_CHECK_MS = 1_000;
 const queuedBytes = new WeakMap<RTCDataChannel, number>();
+const fileSendPaces = new WeakMap<RTCDataChannel, FileSendPace>();
 const lastOrderedSend = new WeakMap<RTCDataChannel, Promise<void>>();
 const maximumIceRestarts = 10;
 let mainPort: MessagePort;
@@ -1283,7 +1291,12 @@ function bindDataChannel(
   channel: RTCDataChannel,
 ): void {
   channel.binaryType = "arraybuffer";
-  channel.bufferedAmountLowThreshold = DATA_CHANNEL_LOW_BYTES;
+  channel.bufferedAmountLowThreshold = kind === "files" ? FILE_CHANNEL_LOW_BYTES : DATA_CHANNEL_LOW_BYTES;
+  if (kind === "files")
+    fileSendPaces.set(
+      channel,
+      createFileSendPace(() => readRoundTripMs(state)),
+    );
   state.channels[kind] = channel;
   state.payloadDecoders[kind]?.reset();
   const decoder = new TeamWebRtcPayloadDecoder();
@@ -1403,8 +1416,12 @@ async function sendChannelPayload(
   deflate = false,
 ): Promise<void> {
   const maximumMessageSize = state.peerConnection?.sctp?.maxMessageSize ?? Number.POSITIVE_INFINITY;
+  const pace = isString(data) ? undefined : fileSendPaces.get(channel);
+  const queueBytes = fileSendPaces.has(channel) ? FILE_CHANNEL_QUEUE_BYTES : DATA_CHANNEL_QUEUE_BYTES;
   for (const frame of encodeTeamWebRtcPayload(data, maximumMessageSize, undefined, { deflate })) {
-    await waitForWritableChannel(channel, DATA_CHANNEL_QUEUE_BYTES);
+    if (pace && !isString(frame)) await pace(frame.byteLength);
+    await waitForWritableChannel(channel, queueBytes);
+    if (channel.readyState !== "open") throw new Error(sourceText("error.remote.channelNotOpen"));
     sendQueued(channel, frame);
   }
 }
@@ -1630,6 +1647,11 @@ async function readLink(state: PeerState): Promise<{ pairId: string; received: n
   return pair && state.peerConnection === connection && Number.isFinite(received)
     ? { pairId: String(pair.id), received }
     : null;
+}
+
+async function readRoundTripMs(state: PeerState): Promise<number | null> {
+  const connection = state.peerConnection;
+  return connection ? candidatePairRoundTripMs(selectedCandidatePair(await connection.getStats())) : null;
 }
 
 function selectedCandidatePair(stats: RTCStatsReport) {

@@ -174,6 +174,13 @@ import {
   type RefusedLargeFile,
 } from "./file-download";
 import {
+  candidatePairRoundTripMs,
+  createFileSendPace,
+  FILE_CHANNEL_LOW_BYTES,
+  FILE_CHANNEL_QUEUE_BYTES,
+  type FileSendPace,
+} from "./file-send-pace";
+import {
   createRemoteFileSender,
   FileTransferError,
   fileTransferError,
@@ -496,6 +503,7 @@ interface PeerState {
   relayRequested: boolean;
   channels: Partial<Record<ChannelKind, RTCDataChannel>>;
   decoders: Partial<Record<ChannelKind, TeamWebRtcPayloadDecoder>>;
+  filePace: FileSendPace | null;
   identity: Ed25519Identity;
   clientPublicKey: string;
   clientNonce: string;
@@ -1007,6 +1015,11 @@ export function createRemoteTeamPeer(
     );
   }
 
+  async function readRoundTripMs(state: PeerState): Promise<number | null> {
+    const connection = state.connection;
+    return connection ? candidatePairRoundTripMs(selectedPair(await connection.getStats())) : null;
+  }
+
   function usesRelay(connection: RTCPeerConnection) {
     return peerCall(() => connection.getStats()).pipe(
       Effect.map((stats) => {
@@ -1382,6 +1395,7 @@ export function createRemoteTeamPeer(
         relayRequested: false,
         channels: {},
         decoders: {},
+        filePace: null,
         identity,
         clientPublicKey: identity.publicKeyPem,
         clientNonce: randomBase64Url(32),
@@ -2229,7 +2243,8 @@ export function createRemoteTeamPeer(
 
   function bindChannel(state: PeerState, kind: ChannelKind, channel: RTCDataChannel): void {
     channel.binaryType = "arraybuffer";
-    channel.bufferedAmountLowThreshold = 1024 * 1024;
+    channel.bufferedAmountLowThreshold = kind === "files" ? FILE_CHANNEL_LOW_BYTES : 1024 * 1024;
+    if (kind === "files") state.filePace = createFileSendPace(() => readRoundTripMs(state));
     state.channels[kind] = channel;
     state.decoders[kind] = new TeamWebRtcPayloadDecoder();
     let handled = Promise.resolve();
@@ -3205,8 +3220,13 @@ export function createRemoteTeamPeer(
       const maximumMessageSize = state.connection?.sctp?.maxMessageSize ?? Number.POSITIVE_INFINITY;
       const frames = yield* peerDecode(() => encodeTeamWebRtcPayload(data, maximumMessageSize, undefined, { deflate }));
       measure?.(frames);
+      const pace = kind === "files" && !isString(data) ? state.filePace : null;
+      const queueBytes = kind === "files" ? FILE_CHANNEL_QUEUE_BYTES : 4 * 1024 * 1024;
       for (const frame of frames) {
-        yield* waitForWritable(state, channel);
+        if (pace && !isString(frame)) yield* peerCall(() => pace(frame.byteLength));
+        yield* waitForWritable(state, channel, queueBytes);
+        if (channel.readyState !== "open")
+          return yield* new RemotePeerError({ message: sourceText("error.remote.channelNotOpen") });
         yield* Effect.try({
           try: () => {
             if (frame instanceof ArrayBuffer) channel.send(frame);
@@ -3221,10 +3241,10 @@ export function createRemoteTeamPeer(
     })();
   }
 
-  function waitForWritable(state: PeerState, channel: RTCDataChannel) {
+  function waitForWritable(state: PeerState, channel: RTCDataChannel, queueBytes: number) {
     return Effect.fn("RemotePeer.waitForWritable")(function* () {
       if (state.closed) return yield* new RemotePeerError({ message: sourceText("error.remote.serverDisconnected") });
-      if (channel.bufferedAmount <= 4 * 1024 * 1024) return;
+      if (channel.bufferedAmount <= queueBytes) return;
       return yield* Effect.callback<void, RemotePeerError>((resume) => {
         let lowestBuffered = channel.bufferedAmount;
         let timer: ClientTimer | undefined;

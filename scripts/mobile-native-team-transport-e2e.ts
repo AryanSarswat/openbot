@@ -80,7 +80,9 @@ const NATIVE_REPORT_BYTES = 100 * 1024;
 const NATIVE_BYTES_PER_MS = 8 * 1024;
 const NATIVE_BURST_BYTES = 256 * 1024;
 const LARGE_FILE_BYTES = 32 * 1024 * 1024;
-const FULL_QUEUE_BYTES = 3 * 1024 * 1024;
+const FULL_QUEUE_BYTES = 192 * 1024;
+const FAR_ROUND_TRIP_MS = 20;
+const FAR_FILE_BYTES_PER_ROUND_TRIP = 192 * 1024;
 const DRAIN_LIMIT_MS = 60_000;
 const DOWNLOAD_BYTES = [2, 61_441, 3 * 1024 * 1024 + 1, LARGE_FILE_BYTES];
 const HOST_MESSAGE_BYTES = 256 * 1024;
@@ -250,7 +252,7 @@ class PhoneConnection extends LibDataChannelPeerConnection {
   }
 
   failed = false;
-  stats: "live" | "missing" | "stalled" = "live";
+  stats: "live" | "missing" | "stalled" | "far" = "live";
   readonly firstCandidate = new Promise<void>((resolveCandidate) => {
     this.addEventListener("icecandidate", () => resolveCandidate(), { once: true });
   });
@@ -279,7 +281,14 @@ class PhoneConnection extends LibDataChannelPeerConnection {
       return new Map([
         ["pair", { type: "candidate-pair", state: "succeeded", nominated: true, bytesSent: 0, bytesReceived: 0 }],
       ]);
-    return super.getStats();
+    const live = await super.getStats();
+    if (this.stats !== "far") return live;
+    return new Map(
+      [...live].map(([id, report]) => [
+        id,
+        report.type === "candidate-pair" ? { ...report, currentRoundTripTime: FAR_ROUND_TRIP_MS / 1_000 } : report,
+      ]),
+    );
   }
 
   override async createOffer(): Promise<RTCSessionDescriptionInit> {
@@ -1278,6 +1287,24 @@ try {
     assert.ok(nativeQueue.peakFileBytes < NATIVE_QUEUE_LIMIT_BYTES / 2);
     assert.equal(phoneLog.updates.length, updates, "The connection changed during the upload.");
     return { fileBytes: attachment.size, peakQueuedBytes: nativeQueue.peakFileBytes };
+  });
+
+  await step("Send file data to a far host at the limit for each round trip", async () => {
+    assert.ok(phoneConnection);
+    const connection = phoneConnection;
+    connection.stats = "far";
+    await new Promise((done) => setTimeout(done, 1_100));
+    try {
+      const startedAt = performance.now();
+      const attachment = await uploadLargeFile();
+      const elapsedMs = performance.now() - startedAt;
+      const shortestMs = (LARGE_FILE_BYTES / FAR_FILE_BYTES_PER_ROUND_TRIP) * FAR_ROUND_TRIP_MS;
+      assert.equal(attachment.size, LARGE_FILE_BYTES);
+      assert.ok(elapsedMs > shortestMs * 0.9, `The upload took ${elapsedMs} ms, under the limit of ${shortestMs} ms.`);
+      return { elapsedMs: Math.round(elapsedMs), shortestMs: Math.round(shortestMs) };
+    } finally {
+      connection.stats = "live";
+    }
   });
 
   await step("Continue an upload that waited for the queue while the app was in the background", async () => {

@@ -49,6 +49,7 @@
     "./channel-notifications": "./src/channel-notifications.ts",
     "./channel-limit-waits": "./src/channel-limit-waits.ts",
     "./model-after-other-work": "./src/model-after-other-work.ts",
+    "./file-send-pace": "./src/file-send-pace.ts",
     "./webrtc-framing": "./src/webrtc-framing.ts",
     "./webrtc-packet-text": "./src/webrtc-packet-text.ts",
     "./browser-view": "./src/browser-view.ts",
