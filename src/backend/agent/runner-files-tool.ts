@@ -52,6 +52,7 @@ export function runnerInstructions(runnerName: string, homeName: string): string
     "## Your computer",
     `You run on the computer "${runnerName}". OpenBot itself runs on "${homeName}".`,
     "Your commands, files and git act on your computer. OpenBot copies your workspace and the shared folder between the two computers before, during and after each turn, so use them for every file that must stay. node_modules, virtual environments and caches are not copied.",
+    `Every other folder of the user, also one that the user gave you, is only on "${homeName}". You cannot read or change it from your computer: say so when a task needs it.`,
     "OpenBot tools, connected apps and the browser act on the OpenBot computer, not on yours. Memories and chats are the same for all agents.",
     `Another agent's workspace is not on your computer. Get its files with openbot.read_agent: pass its agentId and path, such as reports/may.md.`,
   ].join("\n");

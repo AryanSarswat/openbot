@@ -78,7 +78,7 @@ const whenReleased = (step, run) => {
       const turnId = startTurn(message);
       lastTurns.set(params.threadId, turnId);
       fs.writeFileSync(${JSON.stringify(root)} + "/rollout-" + (onRunner ? "runner-" : "home-") + params.threadId, "");
-      log({ step, pid: process.pid, model: params.model, steps: [...text.matchAll(/make report-on-([a-z]+)/g)].map((found) => found[1]) });
+      log({ step, pid: process.pid, model: params.model, roots: params.runtimeWorkspaceRoots, steps: [...text.matchAll(/make report-on-([a-z]+)/g)].map((found) => found[1]) });
       const place = onRunner ? "runner" : "home";
       const error = fs.existsSync(${JSON.stringify(root)} + "/limit-" + place) ? ${JSON.stringify(LIMIT)} : fs.existsSync(${JSON.stringify(root)} + "/refused-" + place) ? ${JSON.stringify(SIGN_IN)} : fs.existsSync(${JSON.stringify(root)} + "/broken-" + place) ? ${JSON.stringify(BROKEN)} : null;
       if (error) {
@@ -190,6 +190,7 @@ interface FakeEntry {
   readonly model?: string;
   readonly instructions?: string;
   readonly steps?: readonly string[];
+  readonly roots?: readonly string[];
   readonly archived?: string;
   readonly place?: "home" | "runner";
   readonly processId?: string;
@@ -1048,7 +1049,9 @@ async function runnerInstructionsFit(): Promise<void> {
   });
   const { agents, close } = await world.openHome();
   const agent = await createAgent(agents, "Ada");
-  await runCauseEffect(agents.updateAgent({ agentId: agent.id, allowAutomation: true }));
+  const notes = join(world.root, "home", "Notes");
+  mkdirSync(notes);
+  await runCauseEffect(agents.updateAgent({ agentId: agent.id, allowAutomation: true, additionalFolders: [notes] }));
   await send(agents, agent.id, "STEP:home");
   await waitForIdle(agents, agent.id);
   await choose(agents, agent.id, null, RUNNER_ID);
@@ -1070,6 +1073,12 @@ async function runnerInstructionsFit(): Promise<void> {
     given("runner").includes(longJob[platform]) &&
       given("home").includes(longJob[platform === "linux" ? "darwin" : "linux"]),
     [given("runner").includes(longJob[platform]), given("home").length],
+  );
+  const works = (step: string) => world.starts(step)[0]?.roots?.some((root) => root.endsWith("/Notes")) === true;
+  check(
+    "a folder that the user added at home is not offered on a runner",
+    given("home").includes(notes) && works("home") && !given("runner").includes("/Notes") && !works("away"),
+    [given("home").includes(notes), works("home"), given("runner").includes("/Notes"), works("away")],
   );
   check(
     "an agent on a runner is not told to wake itself with a script of the home computer",
@@ -1525,6 +1534,16 @@ async function deletedThread(): Promise<void> {
   const threads = [null, otherTaskId].map((id) => agents.runnerThreadId(agent.id, id));
   const places = () => threads.map((thread) => runners.store.runnerFor(agent.id, thread));
   const chosen = places();
+  const { store } = runners;
+  const forgetAgent = store.forgetAgent.bind(store);
+  const other = await createAgent(agents, "Bob");
+  store.forgetAgent = () => Effect.fail(new StoredStateFailure({ cause: new Error("The disk is full.") }));
+  const kept = await runCauseEffect(agents.deleteAgent(other.id)).then(
+    () => "",
+    (error: unknown) => String(error),
+  );
+  store.forgetAgent = forgetAgent;
+  check("an agent is deleted when its computer cannot be forgotten", kept === "", kept);
   await runCauseEffect(agents.deleteAgent(agent.id));
   check(
     "a deleted agent leaves no saved computer",

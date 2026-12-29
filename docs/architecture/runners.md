@@ -127,6 +127,8 @@ with the hashes of the last copy (`runner-sync/`):
   has on the other side. A change keeps the other permissions of the file, and only its owner can read a new file.
 - Not copied: `Shared/Data` (SQLite), `Shared/Transfers` (an attachment goes when a prompt names it),
   excluded folders, links, `node_modules`, virtual environments, caches and files over 100 MB.
+- Folders that the user added to an agent stay at home. An agent on a runner does not get them, and its instructions
+  say so.
 - An attachment goes before its prompt and waits for a lost link. When the runner refuses it, the chat shows
   a problem until the next message.
 

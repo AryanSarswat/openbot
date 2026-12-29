@@ -467,7 +467,9 @@ export class AgentRemoval {
     yield* this.#providerStep("provider-history", agent.id, this.#deleteSessionHistory(removedHistory), undefined);
     if (Exit.isFailure(removal)) return yield* Effect.failCause(removal.cause);
     yield* this.closeBrowserTabs(agent);
-    yield* this.#providerStep("runners", agent.id, this.#hooks.forgetRunners(agent.id, agent.threadId), undefined);
+    const forgotten = yield* Effect.result(this.#hooks.forgetRunners(agent.id, agent.threadId));
+    if (Result.isFailure(forgotten))
+      this.#logger.warn("Could not forget the computer of a deleted agent.", removalErrorCode(forgotten.failure));
     yield* this.#providerStep("memory-review", agent.id, this.#hooks.cancelMemoryReview(agent.id), undefined);
     const cleared = yield* Effect.result(this.#browser.clearAgentSession(agent.id));
     if (Result.isFailure(cleared))
