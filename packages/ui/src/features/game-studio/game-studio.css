@@ -1641,6 +1641,9 @@
 .studio-explore-sticky-bar .ui-sliding-tabs-trigger,
 .studio-explore-sticky-bar .ui-sliding-tabs-pill {
   height: var(--openbot-control-sm);
+}
+
+.studio-explore-sticky-bar .ui-sliding-tabs-pill {
   top: var(--openbot-space-0-5);
 }
 
