@@ -105,6 +105,12 @@ import { emptyEndedAnswerLabel } from "@openbot/ui/features/conversation/new-mes
 import { type ChatBubbleStyle, ownMessageAuthor } from "@openbot/ui/features/conversation/own-bubble";
 import { QueuePanel } from "@openbot/ui/features/conversation/QueuePanel";
 import {
+  READER_INPUT_WINDOW_MS,
+  type ReaderScroll,
+  readerScrollIsActive,
+  startReaderScroll,
+} from "@openbot/ui/features/conversation/reader-scroll";
+import {
   MessageSelectionActions,
   type QuoteShortcutModifier,
 } from "@openbot/ui/features/conversation/SelectionActions";
@@ -153,7 +159,6 @@ const HOLD_TEXT = {
 
 const STICK_DISTANCE = 48;
 
-const READER_INPUT_WINDOW_MS = 250;
 const PLACE_WAIT_FRAMES = 30;
 
 const UP_SCROLL_KEYS: ReadonlySet<string> = new Set(["ArrowUp", "PageUp", "Home"]);
@@ -577,17 +582,17 @@ export function AgentThreadView(props: AgentThreadViewProps) {
     const list = threadContent;
     if (!element || !list) return fades.stop;
     let lastTop = element.scrollTop;
-    let readerUpAt = Number.NEGATIVE_INFINITY;
+    let readerUp: ReaderScroll | undefined;
     let userActionAt = Number.NEGATIVE_INFINITY;
     let readerDragging = false;
     let lastTouchY: number | undefined;
     const noteReader = (up: boolean, target: EventTarget | null) => {
       if (innerScrollTakes(target, element, up)) return;
-      readerUpAt = up ? performance.now() : Number.NEGATIVE_INFINITY;
+      readerUp = up ? startReaderScroll(true) : undefined;
     };
     const readerMovesUp = () =>
       readerDragging ||
-      performance.now() - readerUpAt < READER_INPUT_WINDOW_MS ||
+      readerScrollIsActive(readerUp) ||
       performance.now() - userActionAt < READER_INPUT_WINDOW_MS ||
       performance.now() - leaveRequestAt < READER_INPUT_WINDOW_MS ||
       element.querySelector("iframe:hover") !== null;

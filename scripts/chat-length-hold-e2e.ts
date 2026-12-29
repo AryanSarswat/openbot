@@ -22,6 +22,7 @@ const CARD_WAIT_MS = 1_200;
 const LATE_RECORD_MS = 2_500;
 const ROOM_CLOSES_WITHIN_MS = 10_000;
 const READER_WAIT_MS = 3_000;
+const SLOW_FRAME_MS = 400;
 
 const paragraph =
   "The release plan names an owner for each step, and the owner writes the date and the open risks in the shared list before the review starts.";
@@ -660,6 +661,52 @@ async function checkOpenSteps(page: Page, { name, story, area, args }: (typeof C
     { opened, reading, grown, start, newest },
   );
 
+  const chatTop = () => page.locator(area).evaluate((chat) => Math.round(chat.scrollTop));
+  const chatMoves: { pointer: string; list: number; moved: number }[] = [];
+  await page.evaluate(
+    ({ areaSelector, slowMs }) => {
+      document.querySelector(areaSelector)?.addEventListener("wheel", () => {
+        setTimeout(() => {
+          const until = performance.now() + slowMs;
+          while (performance.now() < until);
+        });
+      });
+    },
+    { areaSelector: area, slowMs: SLOW_FRAME_MS },
+  );
+  for (const pointer of ["outside the steps", "over the steps"] as const) {
+    await show(50);
+    await scrollToLatest(page, area);
+    if (pointer === "over the steps") await wheel(-5_000);
+    else await page.locator(area).hover({ position: { x: 200, y: 40 } });
+    const from = await chatTop();
+    await page.mouse.wheel(0, -200);
+    await page
+      .waitForFunction(
+        ({ areaSelector, top }) => (document.querySelector(areaSelector)?.scrollTop ?? top) < top - 150,
+        {
+          areaSelector: area,
+          top: from,
+        },
+        { timeout: READER_WAIT_MS },
+      )
+      .catch(() => undefined);
+    await show(52);
+    chatMoves.push({
+      pointer,
+      list: await list.evaluate((viewport) => Math.round(viewport.scrollTop)),
+      moved: from - (await chatTop()),
+    });
+  }
+  check(
+    `${name}: a wheel up moves the chat from outside the open steps and from their start, also in a slow frame`,
+    chatMoves.every(({ moved }) => moved >= 150) && chatMoves[1]?.list === 0,
+    chatMoves,
+  );
+  await openStory(page, story, area);
+  do await show(50);
+  while ((await list.count()) === 0);
+
   const followed: { input: string; closed: boolean; below: number }[] = [];
   for (const input of ["wheel", "scrollbar"] as const) {
     await show(50);
@@ -1246,7 +1293,7 @@ try {
     }
   };
   await Promise.all(Array.from({ length: PAGES_AT_ONCE }, runWaiting));
-  report.passed = report.checks.length === 49 && report.checks.every(({ passed }) => passed);
+  report.passed = report.checks.length === 51 && report.checks.every(({ passed }) => passed);
 } finally {
   await browser.close();
   mkdirSync(out, { recursive: true });

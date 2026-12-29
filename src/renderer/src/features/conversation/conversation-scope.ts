@@ -42,6 +42,11 @@ import {
 } from "@openbot/ui/features/conversation/chat-length-hold";
 import { answersAbovePlacedFiles } from "@openbot/ui/features/conversation/file-rows";
 import { innerScrollTakes, pressesInnerScrollbar } from "@openbot/ui/features/conversation/inner-scroll";
+import {
+  type ReaderScroll,
+  readerScrollIsActive,
+  startReaderScroll,
+} from "@openbot/ui/features/conversation/reader-scroll";
 import type { AgentThreadVoice, AgentThreadVoiceCall } from "@openbot/ui/features/conversation/threads/AgentThreadView";
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { currentText } from "@openbot/ui/text";
@@ -151,7 +156,6 @@ import {
 } from "./voice-language-notice";
 import { voiceStopText } from "./voice-status";
 
-const READER_INPUT_WINDOW_MS = 250;
 const READER_BOTTOM_MARGIN = 80;
 
 const handledSettingsRequests = new WeakSet<AgentSettingsRequest>();
@@ -1971,7 +1975,7 @@ export function createConversationViewScope(props: ConversationProps) {
   let readerLeftLatest = false;
   let readerDragging = false;
   let readerHoldsButton = false;
-  let readerIntent: { up: boolean; at: number } | undefined;
+  let readerIntent: ReaderScroll | undefined;
   let lastTouchY: number | undefined;
   let currentUnreadCount = 0;
   let unreadOpening: {
@@ -3411,8 +3415,7 @@ export function createConversationViewScope(props: ConversationProps) {
     return readerDragging && !readerHoldsButton;
   }
   function readerMovesUp(): boolean {
-    const intent = readerIntent;
-    return readerDragsChat() || (intent?.up === true && performance.now() - intent.at < READER_INPUT_WINDOW_MS);
+    return readerDragsChat() || (readerScrollIsActive(readerIntent) && readerIntent.up);
   }
   function contentHeight(element: HTMLDivElement): number {
     return element.scrollHeight - (lengthHold?.heldRoom() ?? 0);
@@ -3473,7 +3476,7 @@ export function createConversationViewScope(props: ConversationProps) {
     const moved = element.scrollTop - lastScrollTop;
     lastScrollTop = element.scrollTop;
     lastMaxScrollTop = element.scrollHeight - element.clientHeight;
-    const intent = readerIntent && performance.now() - readerIntent.at < READER_INPUT_WINDOW_MS ? readerIntent : null;
+    const intent = readerScrollIsActive(readerIntent) ? readerIntent : null;
     if (moved < 0 && (readerDragsChat() || intent?.up === true || readerScrolledUpInFrame(element))) {
       leaveLatest();
       if (answerStop && readerAboveAnswer(element, answerStop.answerId)) answerStop = undefined;
@@ -3491,7 +3494,7 @@ export function createConversationViewScope(props: ConversationProps) {
   };
   function noteReaderIntent(up: boolean, target: EventTarget | null) {
     if (scrollElement && innerScrollTakes(target, scrollElement, up)) return;
-    readerIntent = { up, at: performance.now() };
+    readerIntent = startReaderScroll(up);
     stopChatGlides();
   }
   function readerWheel(event: WheelEvent) {
