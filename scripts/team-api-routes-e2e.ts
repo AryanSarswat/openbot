@@ -17868,16 +17868,23 @@ try {
     for (const input of open) allowed.push(await post(input));
     const statuses = await post({ kind: "statuses", agentId });
     const reached = asked.splice(0);
+    const otherStatuses = [];
+    for (const [step, level] of (["none", "view"] as const).entries()) {
+      accessLevels = { revision: 15 + step, everyone: { [agentId]: level, "agent-oc": "chat" }, roles: [] };
+      otherStatuses.push(await post({ kind: "statuses", agentId }));
+    }
+    const otherReached = asked.splice(0);
+    accessLevels = { revision: 17, everyone: { [agentId]: "chat", "agent-oc": "none" }, roles: [] };
     const memberPaid = [];
     for (const input of paid) memberPaid.push(await post(input));
     const wrongKind = await post({ kind: "report", agentId });
     const wrongCap = await post({ kind: "liveBudget", agentId, liveCreditCap: -1 }, { token: adaToken });
     const unknownApp = await post({ ...publish, agentId: "agent-that-is-gone" });
     const hiddenApp = await post({ ...publish, agentId: "agent-oc" });
-    accessLevels = { revision: 15, everyone: { [agentId]: "view" }, roles: [] };
+    accessLevels = { revision: 18, everyone: { [agentId]: "view" }, roles: [] };
     const viewer = await post(publish);
     const refusedReached = asked.splice(0);
-    accessLevels = { revision: 16, everyone: {}, roles: [] };
+    accessLevels = { revision: 19, everyone: {}, roles: [] };
     const adminPaid: Awaited<ReturnType<typeof post>>[] = [];
     for (const input of paid) adminPaid.push(await post(input, { token: adaToken }));
     const adminReached = asked.splice(0);
@@ -17893,6 +17900,15 @@ try {
         isDeepStrictEqual(statuses.body, { kind: "statuses", items: [siteOf(agentId)] }) &&
         isDeepStrictEqual(reached, [...open, { kind: "statuses", agentId }]),
       [...allowed, statuses].map(summary),
+    );
+    check(
+      "a member who asks for the list of shared sites with an agent that they cannot see or can only view gets the sites of the agents that they can chat with",
+      otherStatuses.every(
+        (response) =>
+          response.status === 200 &&
+          isDeepStrictEqual(response.body, { kind: "statuses", items: [siteOf("agent-oc")] }),
+      ) && otherReached.length === 2,
+      otherStatuses.map(summary),
     );
     check(
       "a member cannot set the credit limit of a site or buy a site slot (403), an admin can do both, and a wrong kind, a wrong limit, a view-only member, and an unknown or hidden app are refused before the host is asked",

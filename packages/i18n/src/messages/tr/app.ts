@@ -192,7 +192,7 @@ export const messages = {
   "app.gameStudio.copyHint": "Biri sana uygulama bağlantısı mı gönderdi? Kendi sürümünü yapmak için buraya yapıştır.",
   "app.gameStudio.copyReady": "Bu uygulamanın kendi kopyanı alırsın. Arkadaşının uygulaması aynı kalır.",
   "app.gameStudio.copyClosed":
-    "Bu uygulama kopyalanamaz. Arkadaşından onu yeniden paylaşmasını ve “Başkaları kendi sürümünü yapabilsin” seçeneğini açmasını iste.",
+    "Bu uygulama kopyalanamaz. Arkadaşından onu yeniden paylaşmasını ve “Remikslere izin ver” seçeneğini açmasını iste.",
   "app.gameStudio.copyEngine":
     "Bu oyun yalnızca kendi bilgisayarında kopyalanabilir. App Studio’yu orada aç, sonra bağlantıyı yeniden yapıştır.",
   "app.gameStudio.copyFailed": "Bu uygulama kopyalanamadı. İnternet bağlantını kontrol et, sonra tekrar dene.",

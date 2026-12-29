@@ -1513,7 +1513,6 @@ export const TEAM_BOOTSTRAP_CAPABILITIES = capabilitiesWhere((placement) => plac
 export const TEAM_COMPUTER_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
   STUDIO_HISTORY_CAPABILITY,
   STUDIO_SHARE_CAPABILITY,
-  STUDIO_EXPLORE_CAPABILITY,
   CHANNEL_THREADS_CAPABILITY,
 ]);
 export const TEAM_WATCH_CAPABILITIES: ReadonlySet<string> = new Set<string>(

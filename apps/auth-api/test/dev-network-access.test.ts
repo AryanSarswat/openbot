@@ -145,7 +145,6 @@ describe("development Auth API LAN access", () => {
       "/v1/marketplace",
       "/v1/studio/explore",
       "/v1/studio/explore/apps/mine",
-      "/v1/studio/explore/apps/admin/app-1/featured",
       "/v1/studio/explore/apps/app-1/remix",
       "/v1/studio/explore/apps/app-1/cover/extra",
       "/plugins/linear",

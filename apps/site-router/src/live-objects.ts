@@ -11,7 +11,6 @@ export interface LiveEnv extends Pick<SiteRouterEnv, "SITES"> {
   LIVE_ENABLED?: string;
   LIVE_BUDGET_ALL?: string;
   LIVE_BUDGET_ACCOUNT?: string;
-  ACCOUNT_API?: Fetcher;
   ACCOUNT_ORIGIN?: string;
   LIVE_CREDITS_SECRET?: string;
 }

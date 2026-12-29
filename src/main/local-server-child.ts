@@ -288,6 +288,7 @@ export class LocalServerMarketplace {
   readonly #pending = new Map<string, Deferred.Deferred<LocalServerMarketplaceAnswer, CentralAuthOperationError>>();
   readonly #files = Semaphore.makeUnsafe(LOCAL_SERVER_CONCURRENT_FILES);
   #signedIn = false;
+  #onSignedIn: (() => void) | undefined;
 
   constructor(write: (line: string) => void, resolveApiUrl: (path: string) => string) {
     this.#write = write;
@@ -304,6 +305,11 @@ export class LocalServerMarketplace {
 
   setSignedIn(signedIn: boolean): void {
     this.#signedIn = signedIn;
+    if (signedIn) this.#onSignedIn?.();
+  }
+
+  onSignedIn(listener: () => void): void {
+    this.#onSignedIn = listener;
   }
 
   requestAuthorized<T>(

@@ -197,7 +197,7 @@ export const messages = {
     "Ada teman yang mengirimi Anda tautan aplikasi? Tempelkan di sini untuk membuat versi Anda sendiri.",
   "app.gameStudio.copyReady": "Anda mendapat salinan aplikasi ini. Aplikasi teman Anda tetap sama.",
   "app.gameStudio.copyClosed":
-    "Aplikasi ini tidak dapat disalin. Minta teman Anda membagikannya lagi dan mengaktifkan “Izinkan orang membuat versi mereka sendiri”.",
+    "Aplikasi ini tidak dapat disalin. Minta teman Anda membagikannya lagi dan mengaktifkan “Izinkan remix”.",
   "app.gameStudio.copyEngine":
     "Game ini hanya dapat disalin di komputer Anda sendiri. Buka App Studio di sana, lalu tempelkan tautannya lagi.",
   "app.gameStudio.copyFailed": "Tidak dapat menyalin aplikasi ini. Periksa koneksi internet Anda, lalu coba lagi.",

@@ -2579,14 +2579,15 @@ a request ID and the number of credits to the account service.
 Explore is a public list of apps that people made in App Studio. An app is there only when its maker turns it
 on for a shared app. OpenBot then sends the title, the description, the category, the cover picture and
 the choice to let others make their own version to the account service. The service keeps them with the
-owner account ID, the site ID and the times. Anyone can see them, with the name of the maker and, unless the maker
-turns it off, the profile picture of the maker.
+owner account ID, the site ID and the times. Anyone can see them, with the name of the maker. The profile picture
+of the maker is not shown.
 
 When a signed-in user makes their own version of an app, the service keeps a random receipt ID, the app ID,
 the account ID of the user and the time, so each version counts one time. The maker sees only the number.
 
 When the maker takes the app out of Explore, the list no longer shows it. **Stop sharing** also removes it from the
-list and deletes its cover picture. An account deletion deletes the apps, the cover pictures and the receipts.
+list and deletes its cover picture. When a server gets a new owner, its apps leave the list until the new owner
+adds them again. An account deletion deletes the apps, the cover pictures and the receipts.
 
 ## Webhook routines
 

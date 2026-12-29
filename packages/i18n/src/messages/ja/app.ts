@@ -194,7 +194,7 @@ export const messages = {
   "app.gameStudio.copyHint": "アプリのリンクをもらいましたか？ここに貼り付けると、自分用のアプリを作れます。",
   "app.gameStudio.copyReady": "このアプリのコピーを受け取ります。元のアプリは変わりません。",
   "app.gameStudio.copyClosed":
-    "このアプリはコピーできません。作った人に「ほかの人が自分用のアプリを作れるようにする」をオンにして、もう一度共有するように頼んでください。",
+    "このアプリはコピーできません。作った人に「リミックスを許可」をオンにして、もう一度共有するように頼んでください。",
   "app.gameStudio.copyEngine":
     "このゲームは自分のパソコンでのみコピーできます。そこで App Studio を開き、リンクをもう一度貼り付けてください。",
   "app.gameStudio.copyFailed":

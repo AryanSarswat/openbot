@@ -330,24 +330,30 @@ export function ShareGameDialog(props: {
     props.onSharedChange?.();
   }
 
+  let chosenCovers = 0;
+
   async function captureCover(asked: boolean) {
     const capture = props.onCaptureCover;
     if (!capture || state.capturing) return;
     setState((draft) => {
       draft.capturing = true;
     });
-    const cover = await capture().catch(() => null);
+    const chosenBefore = chosenCovers;
+    const captured = await capture().catch(() => null);
     if (closed) return;
+    const replaced = chosenBefore !== chosenCovers;
+    const cover = replaced ? null : captured;
     setState((draft) => {
       draft.capturing = false;
       if (cover) draft.cover = cover;
       if (cover && draft.problem === "cover") draft.problem = null;
-      if (!cover && asked) draft.problem = "cover";
+      if (!captured && asked && !replaced) draft.problem = "cover";
     });
   }
 
   function chooseCover(cover: CoverDraft | null) {
     if (closed) return;
+    if (cover) chosenCovers += 1;
     setState((draft) => {
       draft.problem = cover ? null : "cover";
       if (cover) draft.cover = cover;

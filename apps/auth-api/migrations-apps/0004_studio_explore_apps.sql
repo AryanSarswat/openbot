@@ -11,15 +11,13 @@ CREATE TABLE studio_explore_apps (
   remixes INTEGER NOT NULL DEFAULT 0,
   featured INTEGER NOT NULL DEFAULT 0 CHECK(featured IN (0, 1)),
   spotlight_rank INTEGER,
-  show_creator_avatar INTEGER NOT NULL DEFAULT 1 CHECK(show_creator_avatar IN (0, 1)),
+  show_creator_avatar INTEGER NOT NULL DEFAULT 0 CHECK(show_creator_avatar IN (0, 1)),
   unpublished_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
 
 CREATE INDEX studio_explore_apps_owner ON studio_explore_apps(owner_user_id, updated_at DESC);
-
-CREATE INDEX studio_explore_apps_site ON studio_explore_apps(site_id);
 
 CREATE INDEX studio_explore_apps_catalog_trending
 ON studio_explore_apps(
@@ -43,10 +41,6 @@ WHERE unpublished_at IS NULL;
 CREATE INDEX studio_explore_apps_catalog_category
 ON studio_explore_apps(category, featured DESC, remixes DESC, updated_at DESC, id DESC)
 WHERE unpublished_at IS NULL;
-
-CREATE INDEX studio_explore_apps_catalog_spotlight
-ON studio_explore_apps(spotlight_rank ASC, updated_at DESC, id DESC)
-WHERE unpublished_at IS NULL AND spotlight_rank IS NOT NULL;
 
 CREATE TABLE studio_explore_remix_receipts (
   receipt_id TEXT PRIMARY KEY,

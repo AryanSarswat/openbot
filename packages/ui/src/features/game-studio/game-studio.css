@@ -2314,6 +2314,17 @@
   opacity: 1;
 }
 
+@media (hover: none) {
+  .studio-pin .studio-pin-overlay {
+    opacity: 1;
+  }
+
+  .studio-pin .studio-pin-overlay-top,
+  .studio-pin .studio-pin-overlay-bottom {
+    translate: 0 0;
+  }
+}
+
 .studio-pin:is(:hover, :focus-within) .studio-pin-overlay-top,
 .studio-pin:is(:hover, :focus-within) .studio-pin-overlay-bottom {
   translate: 0 0;

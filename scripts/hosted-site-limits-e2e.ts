@@ -1219,6 +1219,10 @@ async function publishFromExtraServer(account: Account) {
     (line) => child.output.write(line),
     (path) => path,
   );
+  let signIns = 0;
+  bridge.onSignedIn(() => {
+    signIns += 1;
+  });
   bridge.setSignedIn(true);
   createInterface({ input: child.input }).on("line", (line) => {
     const command = JSON.parse(line);
@@ -1286,7 +1290,13 @@ async function publishFromExtraServer(account: Account) {
     published = false;
     const signedOut = await failure(service.publish(input));
     check("a signed-out desktop app asks for a sign-in", signedOut === sourceText("error.auth.signInFirst"), signedOut);
+    const signInsBefore = signIns;
     bridge.setSignedIn(true);
+    check(
+      "a sign-in starts the site work that waited for it, and a sign-out does not",
+      signInsBefore === 1 && signIns === 2,
+      `${signIns} sign-ins`,
+    );
     published = true;
 
     await runCauseEffect(service.delete(site.id));

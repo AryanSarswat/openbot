@@ -193,7 +193,7 @@ export const messages = defineMessages("app", {
   "app.gameStudio.copyHint": "Did a friend send you an app link? Paste it here to make your own version.",
   "app.gameStudio.copyReady": "You get your own copy of this app. Your friend’s app stays the same.",
   "app.gameStudio.copyClosed":
-    "This app cannot be copied. Ask your friend to share it again and turn on “Let people make their own version”.",
+    "This app cannot be copied. Ask your friend to share it again and turn on “Allow remixes”.",
   "app.gameStudio.copyEngine":
     "This game can be copied only on your own computer. Open App Studio there, then paste the link again.",
   "app.gameStudio.copyFailed": "Could not copy this app. Check your internet connection, then try again.",

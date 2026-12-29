@@ -357,7 +357,6 @@ import { Route as V2RemoteHostsHostIdCompanySignInScimTokenRouteImport } from '.
 import { Route as V2RemoteHostsHostIdCompanySignInTestRouteImport } from './routes/v2/remote/hosts/$hostId/company-sign-in/test'
 import { Route as V2RemoteHostsHostIdMembersIndexRouteImport } from './routes/v2/remote/hosts/$hostId/members/index'
 import { Route as V2RemoteHostsHostIdMembersMembershipIdRouteImport } from './routes/v2/remote/hosts/$hostId/members/$membershipId'
-import { Route as V1StudioExploreAppsAdminAppIdFeaturedRouteImport } from './routes/v1/studio/explore/apps/admin/$appId/featured'
 
 const ContactRoute = ContactRouteImport.update({
   id: '/_contact',
@@ -2193,12 +2192,6 @@ const V2RemoteHostsHostIdMembersMembershipIdRoute =
     path: '/v2/remote/hosts/$hostId/members/$membershipId',
     getParentRoute: () => rootRouteImport,
   } as any)
-const V1StudioExploreAppsAdminAppIdFeaturedRoute =
-  V1StudioExploreAppsAdminAppIdFeaturedRouteImport.update({
-    id: '/v1/studio/explore/apps/admin/$appId/featured',
-    path: '/v1/studio/explore/apps/admin/$appId/featured',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof HomeIndexRoute
@@ -2545,7 +2538,6 @@ export interface FileRoutesByFullPath {
   '/v2/remote/hosts/$hostId/members/$membershipId': typeof V2RemoteHostsHostIdMembersMembershipIdRoute
   '/v2/remote/hosts/$hostId/company-sign-in/': typeof V2RemoteHostsHostIdCompanySignInIndexRoute
   '/v2/remote/hosts/$hostId/members/': typeof V2RemoteHostsHostIdMembersIndexRoute
-  '/v1/studio/explore/apps/admin/$appId/featured': typeof V1StudioExploreAppsAdminAppIdFeaturedRoute
 }
 export interface FileRoutesByTo {
   '/': typeof HomeIndexRoute
@@ -2892,7 +2884,6 @@ export interface FileRoutesByTo {
   '/v2/remote/hosts/$hostId/members/$membershipId': typeof V2RemoteHostsHostIdMembersMembershipIdRoute
   '/v2/remote/hosts/$hostId/company-sign-in': typeof V2RemoteHostsHostIdCompanySignInIndexRoute
   '/v2/remote/hosts/$hostId/members': typeof V2RemoteHostsHostIdMembersIndexRoute
-  '/v1/studio/explore/apps/admin/$appId/featured': typeof V1StudioExploreAppsAdminAppIdFeaturedRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -3244,7 +3235,6 @@ export interface FileRoutesById {
   '/v2/remote/hosts/$hostId/members/$membershipId': typeof V2RemoteHostsHostIdMembersMembershipIdRoute
   '/v2/remote/hosts/$hostId/company-sign-in/': typeof V2RemoteHostsHostIdCompanySignInIndexRoute
   '/v2/remote/hosts/$hostId/members/': typeof V2RemoteHostsHostIdMembersIndexRoute
-  '/v1/studio/explore/apps/admin/$appId/featured': typeof V1StudioExploreAppsAdminAppIdFeaturedRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -3593,7 +3583,6 @@ export interface FileRouteTypes {
     | '/v2/remote/hosts/$hostId/members/$membershipId'
     | '/v2/remote/hosts/$hostId/company-sign-in/'
     | '/v2/remote/hosts/$hostId/members/'
-    | '/v1/studio/explore/apps/admin/$appId/featured'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -3940,7 +3929,6 @@ export interface FileRouteTypes {
     | '/v2/remote/hosts/$hostId/members/$membershipId'
     | '/v2/remote/hosts/$hostId/company-sign-in'
     | '/v2/remote/hosts/$hostId/members'
-    | '/v1/studio/explore/apps/admin/$appId/featured'
   id:
     | '__root__'
     | '/_contact'
@@ -4291,7 +4279,6 @@ export interface FileRouteTypes {
     | '/v2/remote/hosts/$hostId/members/$membershipId'
     | '/v2/remote/hosts/$hostId/company-sign-in/'
     | '/v2/remote/hosts/$hostId/members/'
-    | '/v1/studio/explore/apps/admin/$appId/featured'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -4525,7 +4512,6 @@ export interface RootRouteChildren {
   V2RemoteHostsHostIdMembersMembershipIdRoute: typeof V2RemoteHostsHostIdMembersMembershipIdRoute
   V2RemoteHostsHostIdCompanySignInIndexRoute: typeof V2RemoteHostsHostIdCompanySignInIndexRoute
   V2RemoteHostsHostIdMembersIndexRoute: typeof V2RemoteHostsHostIdMembersIndexRoute
-  V1StudioExploreAppsAdminAppIdFeaturedRoute: typeof V1StudioExploreAppsAdminAppIdFeaturedRoute
 }
 
 declare module '@tanstack/solid-router' {
@@ -6966,13 +6952,6 @@ declare module '@tanstack/solid-router' {
       preLoaderRoute: typeof V2RemoteHostsHostIdMembersMembershipIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/v1/studio/explore/apps/admin/$appId/featured': {
-      id: '/v1/studio/explore/apps/admin/$appId/featured'
-      path: '/v1/studio/explore/apps/admin/$appId/featured'
-      fullPath: '/v1/studio/explore/apps/admin/$appId/featured'
-      preLoaderRoute: typeof V1StudioExploreAppsAdminAppIdFeaturedRouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
@@ -7627,8 +7606,6 @@ const rootRouteChildren: RootRouteChildren = {
   V2RemoteHostsHostIdCompanySignInIndexRoute:
     V2RemoteHostsHostIdCompanySignInIndexRoute,
   V2RemoteHostsHostIdMembersIndexRoute: V2RemoteHostsHostIdMembersIndexRoute,
-  V1StudioExploreAppsAdminAppIdFeaturedRoute:
-    V1StudioExploreAppsAdminAppIdFeaturedRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

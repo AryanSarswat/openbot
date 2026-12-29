@@ -1,7 +1,6 @@
 import type { StudioExploreApp, StudioExploreCategory } from "@openbot/contracts/studio-explore";
 import { createSignal, Show } from "solid-js";
 import { useText } from "../../text";
-import { cx } from "../../utils";
 
 export const STUDIO_EXPLORE_CATEGORY_LABEL = {
   games: "app.gameStudio.exploreCategoryGames",
@@ -24,7 +23,6 @@ function coverTone(id: string, category: StudioExploreCategory): string {
 export interface StudioExploreCoverProps {
   app: Pick<StudioExploreApp, "id" | "title" | "category" | "coverUrl">;
   compact?: boolean | undefined;
-  class?: string | undefined;
 }
 
 export function StudioExploreCover(props: StudioExploreCoverProps) {
@@ -39,11 +37,7 @@ export function StudioExploreCover(props: StudioExploreCoverProps) {
     <Show
       when={showImage()}
       fallback={
-        <div
-          class={cx("studio-explore-cover-fallback", props.class)}
-          data-tone={tone()}
-          data-compact={props.compact ? "" : undefined}
-        >
+        <div class="studio-explore-cover-fallback" data-tone={tone()} data-compact={props.compact ? "" : undefined}>
           <span class="studio-explore-cover-monogram" aria-hidden="true">
             {monogram()}
           </span>
@@ -57,7 +51,7 @@ export function StudioExploreCover(props: StudioExploreCoverProps) {
       }
     >
       <img
-        class={cx("studio-explore-cover-img", props.class)}
+        class="studio-explore-cover-img"
         src={props.app.coverUrl ?? undefined}
         alt={props.app.title}
         loading="lazy"

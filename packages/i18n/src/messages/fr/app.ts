@@ -197,7 +197,7 @@ export const messages = {
   "app.gameStudio.copyHint": "On vous a envoyé le lien d’une app ? Collez-le ici pour faire votre propre version.",
   "app.gameStudio.copyReady": "Vous recevez votre propre copie de cette app. L’app d’origine reste la même.",
   "app.gameStudio.copyClosed":
-    "Cette app ne peut pas être copiée. Demandez à la personne de la partager à nouveau et d’activer « Laisser les autres faire leur propre version ».",
+    "Cette app ne peut pas être copiée. Demandez à la personne de la partager à nouveau et d’activer « Autoriser les remix ».",
   "app.gameStudio.copyEngine":
     "Ce jeu ne peut être copié que sur votre propre ordinateur. Ouvrez App Studio sur celui-ci, puis collez à nouveau le lien.",
   "app.gameStudio.copyFailed": "Impossible de copier cette app. Vérifiez votre connexion Internet, puis réessayez.",

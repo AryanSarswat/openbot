@@ -553,6 +553,7 @@ function updateClock(now) {
 }
 
 function resetCity() {
+  elapsed = 0;
   lines = [...initialLines.map(stationsForLine => ({ stations: [...stationsForLine] })), { stations: [] }];
   stations.forEach((station, index) => { station.queue = baseStations[index].queue; station.born = performance.now() - index * 190; });
   trains = [
@@ -621,8 +622,9 @@ document.getElementById("soundButton").addEventListener("click", event => {
 });
 document.getElementById("newCity").addEventListener("click", resetCity);
 document.getElementById("copyShift").addEventListener("click", async event => {
+  const button = event.currentTarget;
   const text = `Signal Line · ${document.getElementById("summaryCopyCount").textContent} passengers · ${document.getElementById("summaryCopyDays").textContent} days`;
-  try { await navigator.clipboard.writeText(text); event.currentTarget.textContent = "Copied"; } catch (error) { event.currentTarget.textContent = "Ready"; }
+  try { await navigator.clipboard.writeText(text); button.textContent = "Copied"; } catch (error) { button.textContent = "Ready"; }
 });
 resize();
 requestAnimationFrame(loop);

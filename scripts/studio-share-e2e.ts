@@ -420,10 +420,32 @@ try {
     assert.equal(live.calls, "GET DELETE ");
     await ask("stop", web);
     await forgotten();
+    startNewPublishHour();
+    await liveGame();
+    const capped = store.get(web.id);
+    assert.ok(capped);
+    const setCap = (liveCreditCap: number) =>
+      runCauseEffect(sharing.explore({ kind: "liveBudget", agentId: web.id, liveCreditCap }, web));
+    assert.deepEqual(await setCap(5), { kind: "liveBudget", liveCreditCap: 5, liveCreditsUsed: 0 });
+    assert.equal(store.get(web.id)?.liveCreditCap, 5);
+    await runCauseEffect(
+      auth.requestAuthorized(
+        `/v1/sites/${capped.siteId}`,
+        { method: "DELETE", headers: { "Idempotency-Key": randomUUID() } },
+        (body) => body,
+      ),
+    );
+    live.status = 500;
+    assert.equal((await setCap(10)).kind, "refused");
+    assert.equal(store.get(web.id)?.live?.privateKey, keys.privateKey);
+    live.status = 200;
+    await ask("stop", web);
+    await forgotten();
   } finally {
     liveServer.close();
   }
-  assert.equal(live.deleted, 7);
+  assert.equal(live.deleted, 8);
+  pass("a new monthly limit for an app that another device deleted keeps its last answers until they are saved");
   pass("an app that another device deleted gets a new link only after its last answers are saved");
   pass("a stop does not wait for a live app that answers slowly");
   pass("a stop closes the link at once and keeps the key until the last answers are saved");

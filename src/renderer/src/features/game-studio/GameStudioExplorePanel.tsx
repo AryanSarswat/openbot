@@ -1,5 +1,6 @@
 import {
   STUDIO_EXPLORE_DEFAULT_LIMIT,
+  STUDIO_EXPLORE_QUERY_LIMIT,
   type StudioExploreApp,
   type StudioExploreListInput,
   type StudioExploreListResult,
@@ -75,7 +76,7 @@ export function GameStudioExplorePanel(props: {
       searchTimer = undefined;
       if (!mounted()) return;
       setState((draft) => {
-        draft.debouncedQuery = value.trim();
+        draft.debouncedQuery = value.trim().slice(0, STUDIO_EXPLORE_QUERY_LIMIT);
       });
     }, SEARCH_DEBOUNCE_MS);
   }

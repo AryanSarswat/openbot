@@ -654,7 +654,7 @@ export class StudioGameSharing implements StudioShareHost {
     const updated = yield* sites.setLiveCreditCap(game.siteId, liveCreditCap).pipe(
       Effect.catch((failure) => {
         if (isGone(failure.cause, game.expiresAt)) {
-          return store.forgetSite(game.siteId).pipe(Effect.ignore, Effect.andThen(Effect.fail(failure)));
+          return this.siteDeleted(game.siteId).pipe(Effect.ignore, Effect.andThen(Effect.fail(failure)));
         }
         return Effect.fail(failure);
       }),

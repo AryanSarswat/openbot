@@ -276,14 +276,8 @@ export class LiveBudget extends DurableObject<LiveEnv> {
       signal: AbortSignal.timeout(CREDITS_TIMEOUT_MS),
     };
     try {
-      let response: Response;
-      if (this.env.ACCOUNT_API) {
-        response = await this.env.ACCOUNT_API.fetch(`https://account.internal${LIVE_CREDITS_INTERNAL_PATH}`, request);
-      } else if (this.env.ACCOUNT_ORIGIN) {
-        response = await fetch(new URL(LIVE_CREDITS_INTERNAL_PATH, this.env.ACCOUNT_ORIGIN), request);
-      } else {
-        return { kind: "exhausted" };
-      }
+      if (!this.env.ACCOUNT_ORIGIN) return { kind: "exhausted" };
+      const response = await fetch(new URL(LIVE_CREDITS_INTERNAL_PATH, this.env.ACCOUNT_ORIGIN), request);
       if ([400, 402, 403, 404].includes(response.status)) return { kind: "exhausted" };
       if (response.status === 409) {
         const payload = await response.json().catch(() => null);

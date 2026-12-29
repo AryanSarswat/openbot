@@ -2190,6 +2190,7 @@ export async function createApplicationServices({
     },
   });
   centralAuth.on("changed", gameSharing.resumeDeletes);
+  localServerMarketplace.onSignedIn(gameSharing.resumeDeletes);
   teardown.push(TEARDOWN_ORDER.gameSharing, "the shared games", () => {
     centralAuth.off("changed", gameSharing.resumeDeletes);
     return Effect.runPromise(gameSharing.stop());

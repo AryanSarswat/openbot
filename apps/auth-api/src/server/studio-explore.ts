@@ -24,7 +24,7 @@ import { Effect, Result, Schema } from "effect";
 import { decodeBase64Url, encodeBase64Url } from "./crypto";
 import { siteUrl } from "./hosted-site-records";
 import { cachedCatalogAnswer, listCacheKey, marketplaceCache, purgeCatalog } from "./marketplace-cache";
-import { marketplaceCreatorName, marketplaceLikePattern } from "./marketplace-pagination";
+import { marketplaceCreatorName, marketplaceLikePatterns } from "./marketplace-pagination";
 import { MarketplaceStorage } from "./marketplace-storage";
 import type { WorkerBindings } from "./types";
 
@@ -73,11 +73,6 @@ interface StudioExplorePublishResult extends StudioExploreApp {
   expiresAt: number;
 }
 
-export interface StudioExploreFeaturedInput {
-  featured: boolean;
-  spotlightRank?: number | null | undefined;
-}
-
 interface ExploreAppRow {
   id: string;
   owner_user_id: string;
@@ -112,6 +107,7 @@ interface ExistingAppRow {
   id: string;
   owner_user_id: string;
   cover_key: string | null;
+  cover_aspect_ratio: number;
   show_creator_avatar: number;
 }
 
@@ -227,11 +223,10 @@ export class StudioExploreService {
         filterValues.push(input.category);
       }
       if (queryText) {
-        filterClauses.push(
-          "(lower(a.title) LIKE ? ESCAPE '\\' OR lower(a.description) LIKE ? ESCAPE '\\' OR lower(coalesce(u.name, '')) LIKE ? ESCAPE '\\')",
-        );
-        const pattern = marketplaceLikePattern(queryText);
-        filterValues.push(pattern, pattern, pattern);
+        const patterns = marketplaceLikePatterns(queryText);
+        const field = "(a.title LIKE ? ESCAPE '\\' OR a.description LIKE ? ESCAPE '\\' OR u.name LIKE ? ESCAPE '\\')";
+        filterClauses.push(`(${patterns.map(() => field).join(" OR ")})`);
+        filterValues.push(...patterns.flatMap((pattern) => [pattern, pattern, pattern]));
       }
 
       const pageClauses = [...filterClauses];
@@ -394,7 +389,7 @@ export class StudioExploreService {
 
       const existing = yield* exploreCall(() =>
         bindings.DB.prepare(
-          "SELECT id, owner_user_id, cover_key, show_creator_avatar FROM studio_explore_apps WHERE site_id = ?",
+          "SELECT id, owner_user_id, cover_key, cover_aspect_ratio, show_creator_avatar FROM studio_explore_apps WHERE site_id = ?",
         )
           .bind(site.id)
           .first<ExistingAppRow>(),
@@ -426,7 +421,11 @@ export class StudioExploreService {
           ? validated.showCreatorAvatar
             ? 1
             : 0
-          : (existing?.show_creator_avatar ?? 1);
+          : (existing?.show_creator_avatar ?? 0);
+      const keptAspectRatio =
+        existing && nextCoverKey !== null && nextCoverKey === existing.cover_key
+          ? existing.cover_aspect_ratio
+          : undefined;
 
       const writeResult = yield* exploreCall(() =>
         bindings.DB.prepare(
@@ -455,7 +454,7 @@ export class StudioExploreService {
             validated.description,
             validated.category,
             nextCoverKey,
-            validated.coverAspectRatio,
+            clampExploreAspectRatio(validated.coverAspectRatio ?? keptAspectRatio),
             validated.allowsRemix ? 1 : 0,
             showCreatorAvatar,
             now,
@@ -677,60 +676,6 @@ export class StudioExploreService {
       return { ok: true, remixes };
     })().pipe(Effect.provide(MarketplaceStorage.layer(this.bindings)));
   }
-
-  setFeatured(appId: string, input: StudioExploreFeaturedInput) {
-    return Effect.fn("StudioExplore.setFeatured")({ self: this }, function* (): Effect.fn.Return<
-      void,
-      StudioExploreError | StudioExploreStorageError,
-      MarketplaceStorage
-    > {
-      if (!isIdentifier(appId)) {
-        return yield* new StudioExploreError(404, "app_not_found", "The app was not found.");
-      }
-      if (!isBoolean(input.featured)) {
-        return yield* new StudioExploreError(400, "invalid_featured", "A featured state is required.");
-      }
-      if (
-        input.spotlightRank !== undefined &&
-        input.spotlightRank !== null &&
-        !integerInRange(input.spotlightRank, 0, 100)
-      ) {
-        return yield* new StudioExploreError(
-          400,
-          "invalid_spotlight_rank",
-          "The spotlight rank must be an integer from 0 to 100.",
-        );
-      }
-      const bindings = yield* MarketplaceStorage;
-      const now = this.now();
-      const updated =
-        input.spotlightRank === undefined
-          ? yield* exploreCall(() =>
-              bindings.DB.prepare(
-                `UPDATE studio_explore_apps SET featured = ?, updated_at = ?
-                 WHERE id = ? AND unpublished_at IS NULL
-                 RETURNING id`,
-              )
-                .bind(input.featured ? 1 : 0, now, appId)
-                .all(),
-            )
-          : yield* exploreCall(() =>
-              bindings.DB.prepare(
-                `UPDATE studio_explore_apps SET featured = ?, spotlight_rank = ?, updated_at = ?
-                 WHERE id = ? AND unpublished_at IS NULL
-                 RETURNING id`,
-              )
-                .bind(input.featured ? 1 : 0, input.spotlightRank, now, appId)
-                .all(),
-            );
-      if (updated.results.length !== 1) {
-        return yield* new StudioExploreError(404, "app_not_found", "The app was not found.");
-      }
-    })().pipe(
-      Effect.provide(MarketplaceStorage.layer(this.bindings)),
-      Effect.ensuring(purgeCatalog(this.cache, "studioApps")),
-    );
-  }
 }
 
 function deleteCoverBestEffort(bucket: R2Bucket, key: string): Effect.Effect<void> {
@@ -797,7 +742,7 @@ function validatePublishInput(input: StudioExplorePublishInput, cover: StudioExp
     description,
     category: input.category,
     allowsRemix: input.allowsRemix,
-    coverAspectRatio: clampExploreAspectRatio(input.coverAspectRatio),
+    coverAspectRatio: input.coverAspectRatio,
     keepCover: input.keepCover !== false,
     showCreatorAvatar: input.showCreatorAvatar,
     serverId: isString(input.serverId) && input.serverId.trim() ? input.serverId.trim() : null,

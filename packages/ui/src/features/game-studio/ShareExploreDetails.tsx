@@ -1,5 +1,6 @@
 import {
   clampExploreAspectRatio,
+  STUDIO_EXPLORE_CATEGORIES,
   STUDIO_EXPLORE_COVER_BASE64_LIMIT,
   STUDIO_EXPLORE_COVER_MAX_BYTES,
   STUDIO_EXPLORE_COVER_MIME_TYPES,
@@ -19,10 +20,10 @@ import {
   Textarea,
   Upload,
 } from "@openbot/ui";
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { blobDataUrl } from "../../blob-data-url";
 import { useText } from "../../text";
-import { StudioExploreCover } from "./StudioExploreCover";
+import { STUDIO_EXPLORE_CATEGORY_LABEL, StudioExploreCover } from "./StudioExploreCover";
 
 export interface CoverDraft {
   base64: string;
@@ -30,22 +31,6 @@ export interface CoverDraft {
   aspectRatio: number;
   previewUrl: string;
 }
-
-interface CategoryOption {
-  id: StudioExploreCategory;
-  labelKey:
-    | "app.gameStudio.exploreCategoryGames"
-    | "app.gameStudio.exploreCategoryTools"
-    | "app.gameStudio.exploreCategoryQuizzes"
-    | "app.gameStudio.exploreCategoryCreative";
-}
-
-const CATEGORIES: CategoryOption[] = [
-  { id: "games", labelKey: "app.gameStudio.exploreCategoryGames" },
-  { id: "tools", labelKey: "app.gameStudio.exploreCategoryTools" },
-  { id: "quizzes", labelKey: "app.gameStudio.exploreCategoryQuizzes" },
-  { id: "creative", labelKey: "app.gameStudio.exploreCategoryCreative" },
-];
 
 function isCoverMimeType(value: string): value is StudioExploreCoverMimeType {
   return STUDIO_EXPLORE_COVER_MIME_TYPES.some((type) => type === value);
@@ -94,7 +79,6 @@ export function ShareExploreDetails(props: {
 }) {
   const { t } = useText();
   const [body, setBody] = createSignal<HTMLDivElement>();
-  const category = createMemo(() => CATEGORIES.find((option) => option.id === props.category) ?? CATEGORIES[0]);
   let fileInput: HTMLInputElement | undefined;
   let descriptionField: HTMLTextAreaElement | undefined;
 
@@ -162,17 +146,20 @@ export function ShareExploreDetails(props: {
         invalid={props.invalid}
         onValueChange={props.onDescription}
       />
-      <Select<CategoryOption>
-        options={CATEGORIES}
-        optionValue="id"
-        optionTextValue={(option) => t(option.labelKey)}
-        value={category() ?? null}
+      <Select<StudioExploreCategory>
+        options={[...STUDIO_EXPLORE_CATEGORIES]}
+        optionTextValue={(option) => t(STUDIO_EXPLORE_CATEGORY_LABEL[option])}
+        value={props.category}
         disabled={props.disabled}
-        onChange={(next) => next && next.id !== props.category && props.onCategory(next.id)}
-        itemComponent={(item) => <SelectItem item={item.item}>{t(item.item.rawValue.labelKey)}</SelectItem>}
+        onChange={(next) => next && next !== props.category && props.onCategory(next)}
+        itemComponent={(item) => (
+          <SelectItem item={item.item}>{t(STUDIO_EXPLORE_CATEGORY_LABEL[item.item.rawValue])}</SelectItem>
+        )}
       >
         <SelectTrigger aria-label={t("app.gameStudio.shareCategory")}>
-          <SelectValue<CategoryOption>>{(state) => t(state.selectedOption().labelKey)}</SelectValue>
+          <SelectValue<StudioExploreCategory>>
+            {(state) => t(STUDIO_EXPLORE_CATEGORY_LABEL[state.selectedOption()])}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent mount={body()} />
       </Select>

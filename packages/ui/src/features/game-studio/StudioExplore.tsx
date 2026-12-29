@@ -1,5 +1,6 @@
 import {
   clampExploreAspectRatio,
+  STUDIO_EXPLORE_CATEGORIES,
   type StudioExploreApp,
   type StudioExploreCategory,
   type StudioExploreSort,
@@ -25,7 +26,7 @@ import {
   Text,
   X,
 } from "@openbot/ui";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { useText } from "../../text";
 import { STUDIO_EXPLORE_CATEGORY_LABEL, StudioExploreCover } from "./StudioExploreCover";
 import { StudioExploreDrawer } from "./StudioExploreDrawer";
@@ -44,7 +45,6 @@ export interface StudioExploreProps {
   remixingId?: string | null | undefined;
   canRemix?: boolean | undefined;
   allowLocalSites?: boolean | undefined;
-  initialInspectedId?: string | null | undefined;
   active?: boolean | undefined;
   onCategoryChange: (category: StudioExploreFilterCategory) => void;
   onQueryChange: (query: string) => void;
@@ -57,16 +57,6 @@ export interface StudioExploreProps {
   onNewApp?: (() => void) | undefined;
 }
 
-interface ExploreCategoryOption {
-  id: StudioExploreFilterCategory;
-  labelKey:
-    | "app.gameStudio.exploreCategoryAll"
-    | "app.gameStudio.exploreCategoryGames"
-    | "app.gameStudio.exploreCategoryTools"
-    | "app.gameStudio.exploreCategoryQuizzes"
-    | "app.gameStudio.exploreCategoryCreative";
-}
-
 interface ExploreSortOption {
   id: StudioExploreSort;
   labelKey:
@@ -75,12 +65,9 @@ interface ExploreSortOption {
     | "app.gameStudio.exploreSortNewest";
 }
 
-const CATEGORY_OPTIONS: readonly ExploreCategoryOption[] = [
-  { id: "all", labelKey: "app.gameStudio.exploreCategoryAll" },
-  { id: "games", labelKey: "app.gameStudio.exploreCategoryGames" },
-  { id: "tools", labelKey: "app.gameStudio.exploreCategoryTools" },
-  { id: "quizzes", labelKey: "app.gameStudio.exploreCategoryQuizzes" },
-  { id: "creative", labelKey: "app.gameStudio.exploreCategoryCreative" },
+const CATEGORY_OPTIONS = [
+  { id: "all" as const, labelKey: "app.gameStudio.exploreCategoryAll" as const },
+  ...STUDIO_EXPLORE_CATEGORIES.map((id) => ({ id, labelKey: STUDIO_EXPLORE_CATEGORY_LABEL[id] })),
 ];
 
 const SORT_OPTIONS: ExploreSortOption[] = [
@@ -336,7 +323,7 @@ function ExploreSkeletonWall(props: { columns: number }) {
 
 export function StudioExplore(props: StudioExploreProps) {
   const { t } = useText();
-  const [inspectedId, setInspectedId] = createSignal<string | null>(untrack(() => props.initialInspectedId ?? null));
+  const [inspectedId, setInspectedId] = createSignal<string | null>(null);
   const [wallElement, setWallElement] = createSignal<HTMLElement | null>(null);
   const [scrollElement, setScrollElement] = createSignal<HTMLElement | null>(null);
   const [footerElement, setFooterElement] = createSignal<HTMLElement | null>(null);

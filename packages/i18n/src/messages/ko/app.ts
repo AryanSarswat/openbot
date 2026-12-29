@@ -186,8 +186,7 @@ export const messages = {
   "app.gameStudio.shareCodeToggle": "QR 코드 보기",
   "app.gameStudio.copyHint": "친구가 앱 링크를 보냈나요? 여기에 붙여 넣고 나만의 버전을 만들어 보세요.",
   "app.gameStudio.copyReady": "이 앱의 사본을 받아요. 친구의 앱은 그대로예요.",
-  "app.gameStudio.copyClosed":
-    "이 앱은 복사할 수 없어요. 친구에게 “다른 사람이 자기 버전을 만들 수 있게 하기”를 켜고 다시 공유해 달라고 하세요.",
+  "app.gameStudio.copyClosed": "이 앱은 복사할 수 없어요. 친구에게 “리믹스 허용”을 켜고 다시 공유해 달라고 하세요.",
   "app.gameStudio.copyEngine":
     "이 게임은 내 컴퓨터에서만 복사할 수 있어요. 내 컴퓨터에서 App Studio를 열고 링크를 다시 붙여 넣으세요.",
   "app.gameStudio.copyFailed": "이 앱을 복사하지 못했어요. 인터넷 연결을 확인한 후 다시 시도하세요.",

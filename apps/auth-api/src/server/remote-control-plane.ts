@@ -98,7 +98,7 @@ import {
   hostListCopyOn,
   primaryBookmark,
 } from "./account-live";
-import { appsD1Mode, HOST_APPS_CHANGE_PREFIX } from "./apps-d1";
+import { appsD1Mode, HOST_APPS_CHANGE_PREFIX, siteTransferStatements } from "./apps-d1";
 import {
   AUTH_EVENT_RETRY_MS,
   AUTH_EVENT_SEND_CONCURRENCY,
@@ -3924,12 +3924,6 @@ export class RemoteControlPlane {
         writes.database
           .prepare(`UPDATE ${table} SET account_id = ? WHERE host_id = ? AND ${applied.sql}`)
           .bind(user.id, hostId, ...applied.binds);
-      const ownerColumn = (table: string, keyColumn: string, ownerColumnName: string) =>
-        writes.database
-          .prepare(
-            `UPDATE ${table} SET ${ownerColumnName} = ? WHERE ${keyColumn} = ? AND ${ownerColumnName} = ? AND ${applied.sql}`,
-          )
-          .bind(user.id, hostId, fromUserId, ...applied.binds);
       yield* this.#copyObjectSessions(hostId);
       this.#authEventLeases(writes.outbox).unleased = true;
       const [accepted] = yield* remoteCall(() =>
@@ -3968,7 +3962,12 @@ export class RemoteControlPlane {
                AND (used_at IS NULL OR max_uses IS NULL) AND ${applied.sql}`,
             )
             .bind(now, hostId, fromUserId, ...applied.binds),
-          ownerColumn("server_member_limits", "server_id", "owner_user_id"),
+          writes.database
+            .prepare(
+              `UPDATE server_member_limits SET owner_user_id = ?
+             WHERE server_id = ? AND owner_user_id = ? AND ${applied.sql}`,
+            )
+            .bind(user.id, hostId, fromUserId, ...applied.binds),
           ...(writes.outbox === "host"
             ? [
                 hostAppsChangeStatement(
@@ -3986,10 +3985,7 @@ export class RemoteControlPlane {
                     )
                     .bind(crypto.randomUUID(), hostId, fromUserId, user.id, now, ...applied.binds),
                 ]
-              : [
-                  ownerColumn("server_site_limits", "server_id", "owner_user_id"),
-                  ownerColumn("hosted_sites", "server_id", "user_id"),
-                ]),
+              : siteTransferStatements(writes.database, { hostId, fromUserId, toUserId: user.id, now }, applied)),
           accountRoute("slack_workspace_routes"),
           accountRoute("discord_guild_routes"),
           accountRoute("telegram_chat_routes"),
