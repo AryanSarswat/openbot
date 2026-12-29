@@ -105,8 +105,9 @@ channel itself, such as a gap in the events, is a lost link.
   ends when the home app dies.
 - **Sign-in**: the SSH keys, agent and settings of the user, with `BatchMode`. OpenBot asks for no
   password and accepts no host key. The errors say what to do in a terminal.
-- **Add** (`ServerSharingSection.tsx`): Server Settings > Sharing has the runner switch, the computers of the account
-  and a form with the IP address, port and username. `runners.addOverSsh` with `install: false` looks for a server of
+- **Add** (`ServerSharingSection.tsx`): Server Settings > Sharing has the runner switch and the computers of the account.
+  "Add computer" opens a dialog with the IP address, username and port. `ssh-hosts.ts` reads the suggestions from
+  `~/.ssh/config` and `known_hosts`; they stay on this computer. `runners.addOverSsh` with `install: false` looks for a server of
   the account at that address and connects it. When there is none, it only reports that OpenBot is not installed or
   not signed in, and changes nothing there. The user can then start the install.
 - **Install** (`ssh-install.ts`): "New server on another computer" can run

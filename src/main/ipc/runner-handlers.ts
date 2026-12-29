@@ -22,6 +22,7 @@ import { runCauseEffect } from "../../backend/effect-boundary";
 import type { ResponseDecoder } from "../remote-host-decoding";
 import type { RemoteServerManager } from "../remote-server-manager";
 import type { RunnerSsh } from "../runner-ssh/runner-ssh";
+import { readSshHosts } from "../runner-ssh/ssh-hosts";
 import type { TeamApiRunnerChoices, TeamApiRunnerSharing } from "../team-api/route-runner-choices";
 import { handler, type IpcGroupHandlers, payloadHandler } from "./define-ipc-group";
 import { scopedHandler, scopedQueryHandler } from "./scoped-handler";
@@ -114,6 +115,7 @@ export function runnerIpcHandlers({
           return saved;
         },
       }),
+      sshHosts: handler(() => (ssh ? readSshHosts() : [])),
       sshRoutes: handler(() => ssh?.list() ?? []),
       connectSsh: payloadHandler(parseSshInput, async ({ serverId, address }) => {
         const route = await runCauseEffect(sshRunners().connect(serverId, address));

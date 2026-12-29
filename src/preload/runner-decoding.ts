@@ -3,6 +3,7 @@ import {
   RUNNER_SSH_STAGES,
   type RunnerSharing,
   type RunnerSshAdded,
+  type RunnerSshHost,
   type RunnerSshProgress,
   type RunnerSshRoute,
   type RunnerSummary,
@@ -79,6 +80,13 @@ export function decodeRunnerSshRoute(value: unknown): RunnerSshRoute {
     return invalid();
   const { serverId, address, connected } = value;
   return { serverId, address, connected, problem: textOrNull(value.problem) };
+}
+
+export function decodeRunnerSshHosts(value: unknown): RunnerSshHost[] {
+  if (!Array.isArray(value)) return invalid();
+  return value.map((host: unknown) =>
+    isDynamicRecord(host) && isString(host.name) ? { name: host.name, detail: textOrNull(host.detail) } : invalid(),
+  );
 }
 
 export function decodeRunnerSshRoutes(value: unknown): RunnerSshRoute[] {

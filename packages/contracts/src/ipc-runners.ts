@@ -48,6 +48,11 @@ export interface ConnectRunnerSshInput {
   address: string;
 }
 
+export interface RunnerSshHost {
+  name: string;
+  detail: string | null;
+}
+
 export interface AddRunnerSshInput {
   address: string;
   install: boolean;

@@ -2,6 +2,7 @@ import type {
   OpenBotDesktopApi,
   RunnerSharing,
   RunnerSshAdded,
+  RunnerSshHost,
   RunnerSshProgress,
   RunnerSshRoute,
   RunnerSshStage,
@@ -11,14 +12,16 @@ import { RUNNER_CAPABILITY } from "@openbot/contracts/team-protocol/runner-v1";
 import type { AppTextKey } from "@openbot/i18n";
 import {
   Alert,
-  AlertActions,
   AlertContent,
   AlertDescription,
   AlertIcon,
   AlertTitle,
   Button,
+  Dialog,
   Field,
   FlaskConical,
+  Heading,
+  IconButton,
   Input,
   Item,
   ItemActions,
@@ -26,13 +29,17 @@ import {
   ItemDescription,
   ItemGroup,
   ItemTitle,
+  Plus,
+  Server,
   SettingsSection,
   Switch,
   Text,
+  X,
 } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createStore, For, onCleanup, Show, untrack } from "solid-js";
+import { actionToast } from "../../action-toast";
 import { serverSupportsCapability } from "./server-capabilities";
 import type { ServerSettingsSectionHost } from "./server-settings-section";
 
@@ -49,6 +56,7 @@ export type ServerRunnerCalls = Pick<
   | "onChanged"
   | "onSshProgress"
   | "setSharing"
+  | "sshHosts"
   | "sshRoutes"
 >;
 
@@ -68,26 +76,28 @@ interface SharingState {
   sharing: RunnerSharing | null;
   routes: RunnerSshRoute[];
   computers: RunnerSummary[];
+  adding: boolean;
+  hosts: RunnerSshHost[];
   host: string;
   port: string;
   user: string;
   progress: RunnerSshProgress | null;
   problem: string | null;
   missing: MissingOpenBot | null;
-  addedId: string | null;
 }
 
 const newState = (): SharingState => ({
   sharing: null,
   routes: [],
   computers: [],
+  adding: false,
+  hosts: [],
   host: "",
   port: "",
   user: "",
   progress: null,
   problem: null,
   missing: null,
-  addedId: null,
 });
 
 export interface ServerSharingSection {
@@ -96,10 +106,26 @@ export interface ServerSharingSection {
   resetForServer(): void;
 }
 
-function sshAddress({ host, port, user }: Pick<SharingState, "host" | "port" | "user">): string {
-  const place = host.trim();
-  const shownPlace = port.trim() !== "" && place.includes(":") && !place.startsWith("[") ? `[${place}]` : place;
-  return `${user.trim() === "" ? "" : `${user.trim()}@`}${shownPlace}${port.trim() === "" ? "" : `:${port.trim()}`}`;
+type SshFields = Pick<SharingState, "host" | "port" | "user">;
+
+function sshFields(text: string): SshFields {
+  const address = text
+    .trim()
+    .replace(/^ssh(?::\/\/|\s+)/u, "")
+    .replace(/\/$/u, "");
+  const at = address.lastIndexOf("@");
+  const place = address.slice(at + 1);
+  const [, host = place, port = ""] = /^(\[[^\]]+\]|[^:]+):(\d{1,5})$/u.exec(place) ?? [];
+  return { host, port, user: at > 0 ? address.slice(0, at) : "" };
+}
+
+function sshAddress(fields: SshFields): string {
+  const written = sshFields(fields.host);
+  const user = fields.user.trim() || written.user;
+  const port = fields.port.trim() || written.port;
+  const host =
+    port !== "" && written.host.includes(":") && !written.host.startsWith("[") ? `[${written.host}]` : written.host;
+  return `${user === "" ? "" : `${user}@`}${host}${port === "" ? "" : `:${port}`}`;
 }
 
 export function createServerSharingSection(
@@ -115,7 +141,6 @@ export function createServerSharingSection(
     Boolean(props.runner) && (local() || serverSupportsCapability(props.server, RUNNER_CAPABILITY));
   const isOtherComputer = () => props.server.kind === "remote" && props.server.thisComputer !== true;
   const serverRoute = () => state.routes.find((route) => route.serverId === props.server.id);
-  const hasForm = () => local() || (isOtherComputer() && !serverRoute());
 
   function cancel(): void {
     request += 1;
@@ -194,7 +219,6 @@ export function createServerSharingSection(
       await calls.disconnectSsh(serverId);
       setState((draft) => {
         draft.routes = draft.routes.filter((route) => route.serverId !== serverId);
-        draft.addedId = null;
       });
     });
   }
@@ -208,7 +232,6 @@ export function createServerSharingSection(
     setState((draft) => {
       draft.problem = null;
       draft.missing = null;
-      draft.addedId = null;
       draft.progress = { stage: adds ? "checking" : "connecting", detail: null };
     });
     const stop = calls.onSshProgress((progress) => {
@@ -229,13 +252,13 @@ export function createServerSharingSection(
         draft.progress = null;
         draft.routes = routes;
         draft.computers = computers;
-        if (added.state === "added") {
-          draft.addedId = added.serverId;
-          draft.host = "";
-          draft.port = "";
-          draft.user = "";
-        } else draft.missing = { state: added.state, address };
+        draft.adding = added.state !== "added";
+        draft.missing = added.state === "added" ? null : { state: added.state, address };
       });
+      if (added.state === "added")
+        actionToast.success(
+          t("server.settings.sharingAdded", { name: adds ? nameOf(added.serverId) : props.server.name }),
+        );
     } catch (error) {
       if (current !== request) return;
       setState((draft) => {
@@ -274,166 +297,266 @@ export function createServerSharingSection(
     ...new Set([...state.computers.map(({ id }) => id), ...state.routes.map(({ serverId }) => serverId)]),
   ];
 
-  function Computers() {
-    return (
-      <Show when={local() && computerIds().length > 0}>
-        <SettingsSection title={t("server.settings.sharingComputers")}>
-          <ItemGroup class="settings-modal-card">
-            <For each={computerIds()}>
-              {(serverId) => (
-                <Item>
-                  <ItemContent>
-                    <ItemTitle>{nameOf(serverId)}</ItemTitle>
-                    <ItemDescription>{computerStatus(serverId)}</ItemDescription>
-                  </ItemContent>
-                  <Show when={state.routes.some((route) => route.serverId === serverId)}>
-                    <ItemActions>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={Boolean(busy())}
-                        aria-label={t("server.settings.sharingRemoveSsh", { name: nameOf(serverId) })}
-                        onClick={() => disconnect(serverId)}
-                      >
-                        {t("server.settings.runnerSshRemove")}
-                      </Button>
-                    </ItemActions>
-                  </Show>
-                </Item>
-              )}
-            </For>
-          </ItemGroup>
-        </SettingsSection>
-      </Show>
+  function openDialog(): void {
+    const calls = props.runner;
+    if (!calls) return;
+    setState((draft) => {
+      draft.adding = true;
+      draft.host = "";
+      draft.port = "";
+      draft.user = "";
+      draft.problem = null;
+      draft.missing = null;
+    });
+    void calls.sshHosts().then(
+      (hosts) =>
+        setState((draft) => {
+          draft.hosts = hosts;
+        }),
+      () => undefined,
     );
   }
 
-  function SshForm() {
+  function closeDialog(): void {
+    cancel();
+    setState((draft) => {
+      draft.adding = false;
+    });
+  }
+
+  function edit(fields: Partial<SshFields>): void {
+    setState((draft) => {
+      Object.assign(draft, fields);
+      draft.problem = null;
+      draft.missing = null;
+    });
+  }
+
+  function suggestions(): RunnerSshHost[] {
+    const typed = state.host.trim().toLocaleLowerCase();
+    const connected = new Set(state.routes.map(({ address }) => address));
+    return state.hosts.filter(
+      ({ name, detail }) =>
+        !connected.has(name) &&
+        !(detail !== null && connected.has(detail)) &&
+        [name, detail ?? ""].some((text) => text.toLocaleLowerCase().includes(typed)),
+    );
+  }
+
+  function Computers() {
+    return (
+      <SettingsSection
+        title={t("server.settings.sharingComputers")}
+        actions={
+          <Button variant="secondary" size="sm" onClick={openDialog}>
+            <Plus aria-hidden="true" />
+            {t("server.settings.sharingAddComputer")}
+          </Button>
+        }
+      >
+        <ItemGroup class="settings-modal-card">
+          <For
+            each={computerIds()}
+            fallback={
+              <Item>
+                <ItemContent>
+                  <ItemDescription>{t("server.settings.sharingEmpty")}</ItemDescription>
+                </ItemContent>
+              </Item>
+            }
+          >
+            {(serverId) => (
+              <Item>
+                <ItemContent>
+                  <ItemTitle>{nameOf(serverId)}</ItemTitle>
+                  <ItemDescription>{computerStatus(serverId)}</ItemDescription>
+                </ItemContent>
+                <Show when={state.routes.some((route) => route.serverId === serverId)}>
+                  <ItemActions>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={Boolean(busy())}
+                      aria-label={t("server.settings.sharingRemoveSsh", { name: nameOf(serverId) })}
+                      onClick={() => disconnect(serverId)}
+                    >
+                      {t("server.settings.runnerSshRemove")}
+                    </Button>
+                  </ItemActions>
+                </Show>
+              </Item>
+            )}
+          </For>
+        </ItemGroup>
+      </SettingsSection>
+    );
+  }
+
+  function SshDialog() {
+    let hostInput: HTMLInputElement | undefined;
     const working = () => state.progress !== null;
+    const title = () => t(local() ? "server.settings.sharingAddComputer" : "server.settings.sharingAdd");
+    const stage = () => t(STAGE_TEXT[state.progress?.stage ?? "checking"]);
+    const submitLabel = () => {
+      if (state.missing === null) return t("server.settings.runnerSshConnect");
+      return t(
+        state.missing.state === "signedOut" ? "server.settings.sharingSignIn" : "server.settings.sharingInstall",
+      );
+    };
     const submit = (event: SubmitEvent) => {
       event.preventDefault();
-      if (state.host.trim() !== "") void connect(sshAddress(state), false);
+      if (state.missing) void connect(state.missing.address, true);
+      else if (state.host.trim() !== "") void connect(sshAddress(state), false);
+    };
+    const paste = (event: ClipboardEvent) => {
+      const fields = sshFields(event.clipboardData?.getData("text/plain") ?? "");
+      if (fields.user === "" && fields.port === "") return;
+      event.preventDefault();
+      edit(fields);
+    };
+    const pick = ({ name }: RunnerSshHost) => {
+      edit({ host: name, port: "", user: "" });
+      void connect(name, false);
     };
     return (
-      <SettingsSection title={t("server.settings.sharingAdd")}>
-        <form class="server-sharing-form" onSubmit={submit}>
-          <div class="server-sharing-fields">
-            <Field label={t("server.settings.sharingHost")}>
-              <Input
-                placeholder="203.0.113.7"
-                value={state.host}
-                disabled={working()}
-                autocomplete="off"
-                spellcheck={false}
-                onInput={(event) => {
-                  const { value } = event.currentTarget;
-                  setState((draft) => {
-                    draft.host = value;
-                  });
-                }}
-              />
-            </Field>
-            <Field label={t("server.settings.sharingPort")}>
-              <Input
-                placeholder="22"
-                inputmode="numeric"
-                value={state.port}
-                disabled={working()}
-                autocomplete="off"
-                onInput={(event) => {
-                  const { value } = event.currentTarget;
-                  setState((draft) => {
-                    draft.port = value;
-                  });
-                }}
-              />
-            </Field>
-            <Field label={t("server.settings.sharingUser")}>
-              <Input
-                value={state.user}
-                disabled={working()}
-                autocomplete="off"
-                spellcheck={false}
-                onInput={(event) => {
-                  const { value } = event.currentTarget;
-                  setState((draft) => {
-                    draft.user = value;
-                  });
-                }}
-              />
-            </Field>
-          </div>
-          <div class="server-sharing-actions">
-            <div class="server-sharing-status" aria-live="polite">
-              <Show
-                when={state.progress}
-                fallback={
-                  <Text variant="caption" tone="muted">
-                    {state.addedId === null
-                      ? t(local() ? "server.settings.sharingSshHint" : "server.settings.runnerSshDescription")
-                      : t("server.settings.sharingAdded", { name: nameOf(state.addedId) })}
-                  </Text>
-                }
-              >
-                {(progress) => (
-                  <>
-                    <Text>{t(STAGE_TEXT[progress().stage])}</Text>
-                    <Text variant="caption" tone="muted">
-                      {progress().detail}
-                    </Text>
-                  </>
-                )}
-              </Show>
-            </div>
-            <Show
-              when={working() && local()}
-              fallback={
-                <Button type="submit" disabled={working() || Boolean(busy()) || state.host.trim() === ""}>
-                  {t("server.settings.runnerSshConnect")}
-                </Button>
-              }
+      <Dialog.Root open={state.adding} onOpenChange={(open) => !open && closeDialog()}>
+        <Dialog.Portal>
+          <Dialog.Overlay class="custom-provider-backdrop">
+            <Dialog.Content
+              as="section"
+              class="custom-provider-dialog"
+              aria-busy={working() ? "true" : undefined}
+              onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                hostInput?.focus();
+              }}
             >
-              <Button type="button" variant="secondary" onClick={cancel}>
-                {t("common.cancel")}
-              </Button>
-            </Show>
-          </div>
-        </form>
-        <Show when={state.problem}>
-          {(problem) => (
-            <Alert tone="danger" role="alert">
-              <AlertContent>
-                <AlertDescription>{problem()}</AlertDescription>
-              </AlertContent>
-            </Alert>
-          )}
-        </Show>
-        <Show when={state.missing}>
-          {(missing) => (
-            <Alert>
-              <AlertContent>
-                <AlertDescription>
-                  {t(
-                    missing().state === "signedOut"
-                      ? "server.settings.sharingSignedOut"
-                      : "server.settings.sharingNotInstalled",
-                    { address: missing().address },
-                  )}
-                </AlertDescription>
-              </AlertContent>
-              <AlertActions>
-                <Button size="sm" onClick={() => void connect(missing().address, true)}>
-                  {t(
-                    missing().state === "signedOut"
-                      ? "server.settings.sharingSignIn"
-                      : "server.settings.sharingInstall",
-                  )}
-                </Button>
-              </AlertActions>
-            </Alert>
-          )}
-        </Show>
-      </SettingsSection>
+              <Dialog.Title class="sr-only">{title()}</Dialog.Title>
+              <header class="custom-provider-header">
+                <span class="custom-provider-mark" aria-hidden="true">
+                  <Server />
+                </span>
+                <div class="custom-provider-title">
+                  <Heading as="h2" size="md">
+                    {title()}
+                  </Heading>
+                  <Text tone="secondary" variant="caption">
+                    {t(local() ? "server.settings.sharingSshHint" : "server.settings.runnerSshDescription")}
+                  </Text>
+                </div>
+                <IconButton
+                  class="custom-provider-close"
+                  label={t("common.close")}
+                  variant="ghost"
+                  onClick={closeDialog}
+                >
+                  <X />
+                </IconButton>
+              </header>
+              <form class="custom-provider-body" onSubmit={submit}>
+                <div class="custom-provider-form">
+                  <Field label={t("server.settings.sharingHost")}>
+                    <Input
+                      ref={(input: HTMLInputElement) => {
+                        hostInput = input;
+                      }}
+                      placeholder="203.0.113.7"
+                      value={state.host}
+                      disabled={working()}
+                      autocomplete="off"
+                      spellcheck={false}
+                      onPaste={paste}
+                      onValueChange={(value) => edit({ host: value })}
+                    />
+                  </Field>
+                  <Show when={!working() && state.missing === null && suggestions().length > 0}>
+                    <section class="server-sharing-hosts" aria-label={t("server.settings.sharingHosts")}>
+                      <Text variant="caption" tone="muted">
+                        {t("server.settings.sharingHosts")}
+                      </Text>
+                      <ul class="server-sharing-host-list">
+                        <For each={suggestions()}>
+                          {(item) => (
+                            <li>
+                              <Button type="button" variant="ghost" size="sm" fullWidth onClick={() => pick(item)}>
+                                <span class="server-sharing-host-name">{item.name}</span>
+                                <span class="server-sharing-host-detail">{item.detail}</span>
+                              </Button>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </section>
+                  </Show>
+                  <div class="server-sharing-fields">
+                    <Field label={t("server.settings.sharingUser")}>
+                      <Input
+                        value={state.user}
+                        disabled={working()}
+                        autocomplete="off"
+                        spellcheck={false}
+                        onValueChange={(value) => edit({ user: value })}
+                      />
+                    </Field>
+                    <Field label={t("server.settings.sharingPort")}>
+                      <Input
+                        placeholder="22"
+                        inputmode="numeric"
+                        value={state.port}
+                        disabled={working()}
+                        autocomplete="off"
+                        onValueChange={(value) => edit({ port: value })}
+                      />
+                    </Field>
+                  </div>
+                  <Show when={state.problem}>
+                    {(problem) => (
+                      <Alert tone="danger" role="alert">
+                        <AlertContent>
+                          <AlertDescription>{problem()}</AlertDescription>
+                        </AlertContent>
+                      </Alert>
+                    )}
+                  </Show>
+                  <Show when={state.missing}>
+                    {(missing) => (
+                      <Alert role="status">
+                        <AlertContent>
+                          <AlertDescription>
+                            {t(
+                              missing().state === "signedOut"
+                                ? "server.settings.sharingSignedOut"
+                                : "server.settings.sharingNotInstalled",
+                              { address: missing().address },
+                            )}
+                          </AlertDescription>
+                        </AlertContent>
+                      </Alert>
+                    )}
+                  </Show>
+                  <Show when={state.progress?.detail}>
+                    {(detail) => (
+                      <Text class="server-sharing-detail" variant="caption" tone="muted">
+                        {detail()}
+                      </Text>
+                    )}
+                  </Show>
+                </div>
+                <footer class="custom-provider-actions">
+                  <Button
+                    type="submit"
+                    loading={working()}
+                    loadingLabel={stage()}
+                    disabled={Boolean(busy()) || state.host.trim() === ""}
+                  >
+                    {submitLabel()}
+                  </Button>
+                </footer>
+              </form>
+            </Dialog.Content>
+          </Dialog.Overlay>
+        </Dialog.Portal>
+      </Dialog.Root>
     );
   }
 
@@ -449,9 +572,24 @@ export function createServerSharingSection(
             <AlertDescription>{t("server.settings.sharingExperimental")}</AlertDescription>
           </AlertContent>
         </Alert>
-        <Computers />
-        <Show when={hasForm()}>
-          <SshForm />
+        <Show when={local()}>
+          <Computers />
+        </Show>
+        <Show when={isOtherComputer() && !serverRoute()}>
+          <SettingsSection title={t("server.settings.runnerSsh")}>
+            <ItemGroup class="settings-modal-card">
+              <Item>
+                <ItemContent>
+                  <ItemDescription>{t("server.settings.runnerSshDescription")}</ItemDescription>
+                </ItemContent>
+                <ItemActions>
+                  <Button variant="secondary" size="sm" onClick={openDialog}>
+                    {t("server.settings.runnerSshConnect")}
+                  </Button>
+                </ItemActions>
+              </Item>
+            </ItemGroup>
+          </SettingsSection>
         </Show>
         <Show when={isOtherComputer() && serverRoute()}>
           {(route) => (
@@ -499,6 +637,7 @@ export function createServerSharingSection(
             </SettingsSection>
           )}
         </Show>
+        <SshDialog />
       </>
     );
   }

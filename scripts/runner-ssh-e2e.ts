@@ -1,9 +1,9 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
-import { userInfo } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import type { ServerSummary } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
@@ -25,6 +25,7 @@ import {
 import { runnerComputers, runnerSshServers } from "../src/main/runner-services";
 import { RunnerSsh } from "../src/main/runner-ssh/runner-ssh";
 import { parseSshAddress, type SshLaunch, sshAddress } from "../src/main/runner-ssh/ssh-command";
+import { readSshHosts } from "../src/main/runner-ssh/ssh-hosts";
 import { freePort } from "./free-port";
 import {
   check,
@@ -313,6 +314,34 @@ async function addresses(): Promise<void> {
     "an address that ssh can read as an option is refused",
     refused.every((text) => round(text) === null),
   );
+
+  const home = mkdtempSync(join(tmpdir(), "openbot-ssh-hosts-"));
+  mkdirSync(join(home, ".ssh", "more"), { recursive: true });
+  const saved = (name: string, lines: string[]) => writeFileSync(join(home, ".ssh", name), lines.join("\n"));
+  saved("config", [
+    "Include more/*",
+    "Host vps vps-*",
+    "  HostName 203.0.113.7",
+    "  User deploy",
+    "  Port=2222",
+    "Host *",
+    "  User nobody",
+  ]);
+  saved("more/work", ['Host "studio"', "  HostName %h.example.com", "Include ../config"]);
+  saved("known_hosts", [
+    "203.0.113.7 ssh-ed25519 AAAA",
+    "[198.51.100.20]:2200,198.51.100.21 ssh-ed25519 AAAA",
+    "|1|hash|hash ssh-ed25519 AAAA",
+    "@revoked bad.example.com ssh-ed25519 AAAA",
+  ]);
+  const hosts = (await readSshHosts(home)).map(({ name, detail }) => `${name}=${detail}`).sort();
+  check(
+    "the hosts of the SSH settings are suggested",
+    hosts.join() === "198.51.100.20:2200=null,198.51.100.21=null,studio=studio.example.com,vps=deploy@203.0.113.7:2222",
+    hosts,
+  );
+  check("a computer with no SSH settings has no suggestions", (await readSshHosts(join(home, "none"))).length === 0);
+  rmSync(home, { recursive: true });
 }
 
 async function problems({ ssh, runnerStore }: World): Promise<void> {

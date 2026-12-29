@@ -737,26 +737,45 @@
   flex-wrap: wrap;
 }
 
-.server-sharing-form {
-  display: grid;
-  gap: var(--openbot-space-3);
-}
-
 .server-sharing-fields {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  grid-template-columns: minmax(0, 1fr) 112px;
   gap: var(--openbot-space-3);
 }
 
-.server-sharing-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--openbot-space-3);
-}
-
-.server-sharing-status {
+.server-sharing-hosts {
   display: grid;
+  gap: var(--openbot-space-1);
+}
+
+.server-sharing-host-list {
+  max-height: 168px;
+  margin: 0;
+  overflow-y: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.server-sharing-host-list .ui-button {
+  justify-content: flex-start;
+  gap: var(--openbot-space-2);
+}
+
+.server-sharing-host-name {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  color: var(--openbot-text-primary);
+  text-overflow: ellipsis;
+}
+
+.server-sharing-host-detail {
   min-width: 0;
+  overflow: hidden;
+  color: var(--openbot-text-muted);
+  text-overflow: ellipsis;
+}
+
+.server-sharing-detail {
   overflow-wrap: anywhere;
 }

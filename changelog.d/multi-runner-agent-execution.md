@@ -10,8 +10,9 @@
 - OpenBot can install itself on your VPS over SSH. Select "New server on another computer", write an address
   such as `root@203.0.113.7`, and select "Install over SSH". It uses your SSH key. Agents then reach
   the VPS over SSH, and over the usual connection when SSH does not answer. For a computer that
-  you already have, open Server Settings > Sharing and write its IP address, port and username. OpenBot
-  looks for OpenBot there, connects it, and installs nothing until you ask for it.
+  you already have, open Server Settings > Sharing and select "Add computer". Pick a computer from your SSH
+  settings, or write its IP address, username and port. OpenBot looks for OpenBot there, connects it, and
+  installs nothing until you ask for it.
 - Memories, chats and channels stay on one computer, so all agents share the same knowledge. The
   files of the agent and the shared folder are copied between the two computers, with no need for
   Git. When a file changed on both, OpenBot keeps both versions. Deleted files stay recoverable for 30 days.

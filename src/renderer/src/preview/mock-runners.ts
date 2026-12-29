@@ -60,6 +60,11 @@ export function createMockRunners(): OpenBotDesktopApi["runners"] {
       else sharing.delete(serverId);
       return { enabled };
     },
+    sshHosts: async () => [
+      { name: "build-vps", detail: "deploy@203.0.113.7:2222" },
+      { name: "studio", detail: "studio.example.com" },
+      { name: "198.51.100.20", detail: null },
+    ],
     sshRoutes: async () => structuredClone([...sshRoutes.values()]),
     connectSsh: async ({ serverId, address }) => {
       const route: RunnerSshRoute = { serverId, address, connected: true, problem: null };
