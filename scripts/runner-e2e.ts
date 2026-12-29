@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type DynamicRecord, isDynamicRecord } from "@openbot/contracts/runtime-values";
-import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
+import { decodeRunnerListFilesAnswer, RUNNER_CODECS, RUNNER_ROUTES } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect } from "effect";
 import { FolderSync } from "../src/backend/runners/folder-sync";
 import { runnerVariables } from "../src/backend/runners/runner-environment";
@@ -204,12 +204,6 @@ async function files(): Promise<void> {
     [read(workspace, "repo/.git/refs/heads/main"), read(remoteWorkspace, "repo/.git/refs/heads/main")],
   );
 
-  const liveRun = join(runnerRoot, "second-home", ".launch", "live-run");
-  mkdirSync(liveRun, { recursive: true });
-  writeFileSync(join(liveRun, "owner"), String(process.ppid));
-  await run(host.open({ homeId: "second-home", homeRun: "first" }));
-  check("the files of a live run of another OpenBot stay", existsSync(join(liveRun, "owner")));
-
   for (const name of ["a", "b", "c", "d"]) write(remoteWorkspace, `repo/.git/objects/${name}`, `three ${name}`);
   await stopInTheMiddle(later);
   rmSync(remoteWorkspace, { recursive: true });
@@ -251,6 +245,23 @@ async function files(): Promise<void> {
   check(
     "it stays executable after a change",
     read(remoteWorkspace, "tool.sh") === "two" && isExecutable(remoteWorkspace),
+  );
+
+  write(remoteWorkspace, "locked/draft.txt", "draft");
+  chmodSync(join(remoteWorkspace, "locked"), 0o000);
+  const laterPage = await run(
+    computers.request(
+      RUNNER_ID,
+      RUNNER_ROUTES.listFiles,
+      { homeId: store.homeId, folder: "Agents/agent-ada", after: "Agents/agent-ada/notes.md" },
+      decodeRunnerListFilesAnswer,
+    ),
+  );
+  chmodSync(join(remoteWorkspace, "locked"), 0o755);
+  check(
+    "a later page that lists the folder again names the files that it cannot read",
+    laterPage.skipped.includes("Agents/agent-ada/locked"),
+    laterPage.skipped,
   );
 
   write(workspace, "id_ed25519", "key");

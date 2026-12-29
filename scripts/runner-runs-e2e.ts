@@ -81,6 +81,14 @@ async function newWorld(name: string) {
     initializes: (agentId: string) => inputs(agentId).filter((line) => line.includes('"initialize"')).length,
     prompts: (agentId: string) =>
       inputs(agentId).filter((line) => line.includes('"turn/start"') || line.startsWith('{"type":"user"')).length,
+    recorded: async (output: string): Promise<void> => {
+      const inJournal = () =>
+        readdirSync(runnerRoot, { recursive: true })
+          .map((path) => join(runnerRoot, String(path)))
+          .filter((path) => path.includes("/journal/") && existsSync(path))
+          .some((path) => readFileSync(path, "utf8").includes(output));
+      if (!(await until(inJournal))) throw new Error(`The runner did not record ${output}.`);
+    },
     open: async () => {
       const link = newLink();
       const { service, store } = await world.home(link);
@@ -190,7 +198,7 @@ async function codexRestart({ open, gate, openGate, prompts, homeRoot }: World):
   check("the next message starts a new turn", prompts("agent-codex") === 3);
 }
 
-async function finishedWhileAway({ open, gate, openGate, prompts }: World): Promise<void> {
+async function finishedWhileAway({ open, gate, openGate, prompts, recorded }: World): Promise<void> {
   const session = randomUUID();
   const message = randomUUID();
   const before = await open();
@@ -201,9 +209,8 @@ async function finishedWhileAway({ open, gate, openGate, prompts }: World): Prom
   send(old, claudeTurn(session, message, steps));
   await old.lines.until('"one"');
   before.crash();
-  await wait(200);
   openGate("claude");
-  await wait(400);
+  await recorded('"method":"tools/call"');
 
   const home = await open();
   check("a Claude run is found after a home restart", (await outlook(home, session, message)) === "continues");
@@ -456,7 +463,7 @@ async function runnerRestart({ open, gate, openGate, restartRunner }: World): Pr
   check("a run that is gone at the claim starts again", true);
 }
 
-async function secondRestart({ open, prompts }: World): Promise<void> {
+async function secondRestart({ open, prompts, recorded }: World): Promise<void> {
   const steps = [{ say: "alive" }, { tool: "send_message" }, { say: "end" }];
   const turn = codexTurn("thread-twice", "m-twice", steps);
   const first = await open();
@@ -466,7 +473,7 @@ async function secondRestart({ open, prompts }: World): Promise<void> {
   };
   send(one, turn);
   await until(() => prompts("agent-twice") === 1);
-  await wait(300);
+  await recorded('"method":"item/tool/call"');
   first.crash();
 
   const second = await open();
@@ -686,7 +693,7 @@ async function claudeSteers({ open, gate, openGate, homeRoot, runnerRoot, curren
   check("and it ends", await until(() => !currentHost().busy));
 }
 
-async function steeredRestart({ open, gate, openGate, prompts }: World): Promise<void> {
+async function steeredRestart({ open, gate, openGate, prompts, recorded }: World): Promise<void> {
   const [session, first, steer] = [randomUUID(), randomUUID(), randomUUID()];
   const before = await open();
   const old = await before.start("claude", "agent-joined", session);
@@ -716,7 +723,7 @@ async function steeredRestart({ open, gate, openGate, prompts }: World): Promise
   await old.lines.until('"type":"result"');
   before.crash();
   openGate("join-2");
-  await wait(300);
+  await recorded('"text":"part two"');
   const home = await open();
   await outlook(home, session, first);
   home.service.continueRun([first, steer], new Set([steer]));
@@ -738,7 +745,7 @@ async function steeredRestart({ open, gate, openGate, prompts }: World): Promise
   check("the turn ends one time", prompts("agent-joined") === 2 && next.lines.count('"type":"result"') === 0);
 }
 
-async function cancelledCall({ open, gate, openGate }: World): Promise<void> {
+async function cancelledCall({ open, gate, openGate, recorded }: World): Promise<void> {
   const [session, message] = [randomUUID(), randomUUID()];
   const before = await open();
   const old = await before.start("claude", "agent-cancel", session);
@@ -763,7 +770,7 @@ async function cancelledCall({ open, gate, openGate }: World): Promise<void> {
   await old.lines.until('"one"');
   before.crash();
   openGate("call");
-  await wait(300);
+  await recorded('"request_id":"cancelled-call"');
   const home = await open();
   await outlook(home, session, message);
   home.service.continueRun([message]);
@@ -874,6 +881,7 @@ const scenarios = {
 };
 async function offDuringStart(): Promise<void> {
   let enabled = true;
+  let asked = false;
   let release = (): void => undefined;
   let waiting = false;
   const world = await runnerWorld("off", {
@@ -883,6 +891,7 @@ async function offDuringStart(): Promise<void> {
       waiting
         ? new Promise<void>((done) => {
             release = done;
+            asked = true;
           })
         : Promise.resolve(),
   });
@@ -896,7 +905,7 @@ async function offDuringStart(): Promise<void> {
     new Promise<string>((done) => started.child.once("error", (error) => done(error.message))),
     wait(8_000).then(() => "The process runs."),
   ]);
-  await wait(400);
+  check("the start waits for the CLI", await until(() => asked));
   enabled = false;
   const ending = run(world.host.endAll());
   waiting = false;

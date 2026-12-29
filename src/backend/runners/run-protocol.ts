@@ -1,6 +1,6 @@
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v1";
-import { getRecord, getString } from "../protocol";
+import { getRecord, getString, type RequestId } from "../protocol";
 
 const CLAUDE_THREAD = "session";
 
@@ -47,7 +47,9 @@ export function runKeyOf(provider: RunnerProviderId, agentId: string, args: read
   return null;
 }
 
-type RequestId = string | number;
+export function requestId(value: unknown): RequestId | null {
+  return isString(value) || typeof value === "number" ? value : null;
+}
 
 const TAKEN_MESSAGES = /"user_message_uuids?":(\[[^\]]*\]|"[^"]*")/gu;
 const MESSAGE_ID = /[\w-]{8,}/gu;
@@ -103,8 +105,8 @@ export class TurnTracker {
     if (this.#provider === "claude") {
       if (!opened && start.message !== null) this.#steers.add(start.message);
     } else if (opened) {
-      const id = parseLine(line)?.id;
-      if (isString(id) || typeof id === "number") this.#starts.set(id, start.thread);
+      const id = requestId(parseLine(line)?.id);
+      if (id !== null) this.#starts.set(id, start.thread);
     }
     return start;
   }
@@ -124,8 +126,8 @@ export class TurnTracker {
     const ended = turnEnd("codex", line);
     if (ended !== null || this.#starts.size === 0 || line.includes('"method":')) return ended;
     const answer = parseLine(line);
-    const id = answer?.id;
-    if (!answer || !(isString(id) || typeof id === "number")) return null;
+    const id = requestId(answer?.id);
+    if (!answer || id === null) return null;
     const thread = this.#starts.get(id) ?? null;
     this.#starts.delete(id);
     return answer.error === undefined ? null : thread;

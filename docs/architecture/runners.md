@@ -56,7 +56,8 @@ when the home did not read the end.
   that the work continues there. The stall checks of the clients wait. A stop ends at home after 5
   seconds, and the runner gets it later.
 - **Home quits, crashes or sleeps:** the CLI keeps running. A process with an open or unread turn
-  stays for 24 hours without a reader, an idle one for 10 minutes. When the agent calls an OpenBot
+  stays for 24 hours without a reader, an idle one for 10 minutes. A home that sleeps longer than that
+  drops the ended idle process without an error, and the next message starts a new one. When the agent calls an OpenBot
   tool, it waits for the home.
 - **Home starts again:** `/v1/runner/open` lists the runs of an older home run. `BootRecovery` asks
   `RunnerService.outlook` for each unfinished message:

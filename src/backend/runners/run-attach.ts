@@ -1,7 +1,7 @@
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v1";
-import { getRecord, getString } from "../protocol";
-import { CLAUDE_LIFECYCLE, claudeInitializeId, parseLine, TurnTracker, turnStart } from "./run-protocol";
+import { getRecord, getString, type RequestId } from "../protocol";
+import { CLAUDE_LIFECYCLE, claudeInitializeId, parseLine, requestId, TurnTracker, turnStart } from "./run-protocol";
 
 const UNCERTAIN_CALL =
   "OpenBot restarted while this call ran, so its result is not known. It can have taken effect. Check that before you call it again.";
@@ -23,8 +23,6 @@ export interface RunAttach {
   output(line: string): readonly string[];
 }
 
-type RequestId = string | number;
-
 const NOTHING: AttachStep = { send: [], receive: [], joined: false };
 
 function sends(...send: string[]): AttachStep {
@@ -33,10 +31,6 @@ function sends(...send: string[]): AttachStep {
 
 function receives(...receive: string[]): AttachStep {
   return { send: [], receive, joined: false };
-}
-
-function requestId(value: unknown): RequestId | null {
-  return isString(value) || typeof value === "number" ? value : null;
 }
 
 export function runAttach(provider: RunnerProviderId, journal: readonly JournalLine[], attachId: string): RunAttach {

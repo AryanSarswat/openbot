@@ -3664,14 +3664,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             yield* lifecycleStep("clear agent channel contexts", () => this.channels.store.clearAgentContexts(agentId));
           }).pipe(Effect.mapError((failure) => new AgentRemovalFailed({ cause: failure.cause }))),
         cancelMemoryReview: (agentId) => this.#memoryReview.cancel(agentId),
-        threadIds: (agent) => [
-          ...(agent.threadId ? [agent.threadId] : []),
-          ...this.#tasks.threadIdsForAgent(agent.id),
-          ...this.channels.store.contextThreadsForAgent(agent.id),
-        ],
-        forgetRunners: (agentId, threadIds) =>
+        forgetRunners: (agentId, threadId) =>
           this.#runners?.store
-            .forgetAgent(agentId, threadIds)
+            .forgetAgent(agentId, threadId)
             .pipe(Effect.mapError((failure) => new AgentRemovalFailed({ cause: failure.cause }))) ?? Effect.void,
         stopAgentProcess: (agentId) =>
           Effect.gen({ self: this }, function* () {

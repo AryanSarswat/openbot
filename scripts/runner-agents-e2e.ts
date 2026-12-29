@@ -127,6 +127,7 @@ const turn = (message) => {
     noted = message;
     return log({ step: "noted" });
   }
+  log({ step: /STEP:([a-z-]+)/.exec(text)?.[1] });
   say(message, [{ type: "text", text: "Done." }]);
   end([message], "Done.");
 };`,
@@ -1139,6 +1140,42 @@ async function idleWhenSignedOut(): Promise<void> {
   await world.close();
 }
 
+async function runnerEndsWhileAway(provider: "codex" | "claude"): Promise<void> {
+  const world = await newWorld(`agents-away-${provider}`, undefined, {}, provider);
+  const { link, agents, close } = await world.openHome();
+  const agent = await createAgent(agents, "Ada");
+  await choose(agents, agent.id, null, RUNNER_ID);
+  await send(agents, agent.id, "STEP:first");
+  await waitForIdle(agents, agent.id);
+  const errors: string[] = [];
+  agents.on("event", (event) => {
+    if (event.type === "error") errors.push(event.message);
+  });
+  setLink(link, false);
+  await world.restartRunner();
+  let reads = 0;
+  link.after = async (path) => {
+    if (path.endsWith("/process/read")) reads += 1;
+  };
+  setLink(link, true);
+  await waitFor("home to read the ended process", () => reads > 0);
+  await send(agents, agent.id, "STEP:second");
+  await waitFor("the next answer", () => world.starts("second").length === 1);
+  await waitForIdle(agents, agent.id);
+  check(`${provider}: an idle process that ended while home was away shows no error`, errors.length === 0, errors);
+  if (provider === "codex") {
+    await send(agents, agent.id, "STEP:held-away");
+    await waitFor("the turn", () => world.starts("held-away").length === 1);
+    setLink(link, false);
+    await world.restartRunner();
+    setLink(link, true);
+    await waitFor("the error of the lost turn", () => errors.length > 0);
+    check("a process that ended in a turn shows an error", true);
+  }
+  await close();
+  await world.close();
+}
+
 async function runnerGateway(): Promise<void> {
   const world = await newWorld("agents-gateway", undefined, {
     OPENAI_BASE_URL: "https://gateway.example.test/v1/",
@@ -1246,6 +1283,18 @@ async function deletedThread(): Promise<void> {
     "a deleted thread leaves no saved computer",
     before === RUNNER_ID && runners.store.runnerFor(agent.id, threadId) === null,
     [before, runners.store.runnerFor(agent.id, threadId)],
+  );
+  const otherTaskId = await sideChat(agents, agent.id);
+  await choose(agents, agent.id, otherTaskId, RUNNER_ID);
+  await choose(agents, agent.id, null, RUNNER_ID);
+  const threads = [null, otherTaskId].map((id) => agents.runnerThreadId(agent.id, id));
+  const places = () => threads.map((thread) => runners.store.runnerFor(agent.id, thread));
+  const chosen = places();
+  await runCauseEffect(agents.deleteAgent(agent.id));
+  check(
+    "a deleted agent leaves no saved computer",
+    chosen.every((place) => place === RUNNER_ID) && places().every((place) => place === null),
+    [chosen, places()],
   );
   await close();
   await world.close();
@@ -1362,6 +1411,8 @@ const scenarios = {
   stopDuringStart,
   deletedThread,
   idleWhenSignedOut,
+  codexEndsWhileAway: () => runnerEndsWhileAway("codex"),
+  claudeEndsWhileAway: () => runnerEndsWhileAway("claude"),
   runnerGateway,
   lateCapability,
   mainChatRoutine,

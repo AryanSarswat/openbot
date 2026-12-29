@@ -74,9 +74,8 @@ function keepListing(key: string, listing: FolderListing): void {
 async function listFiles(runner: RunnerHost, body: unknown): Promise<RunnerListFilesAnswer> {
   const { homeId, folder, after } = decode(decodeRunnerListFilesRequest, body);
   const key = `${homeId}\n${folder}`;
-  const listing =
-    (after === null ? undefined : listings.get(key)?.listing) ??
-    (await run(runner.folder(homeId).pipe(Effect.flatMap((side) => side.list(folder)))));
+  const kept = after === null ? undefined : listings.get(key)?.listing;
+  const listing = kept ?? (await run(runner.folder(homeId).pipe(Effect.flatMap((side) => side.list(folder)))));
   if (listing.skipped.length > RUNNER_LIMITS.filesPerPage)
     throw new HttpError(400, sourceText("error.runner.tooManyLinks"));
   const start = after === null ? 0 : listing.files.findIndex((file) => file.path > after);
@@ -85,7 +84,7 @@ async function listFiles(runner: RunnerHost, body: unknown): Promise<RunnerListF
   if (more) keepListing(key, listing);
   return {
     files,
-    skipped: after === null ? listing.skipped : [],
+    skipped: kept ? [] : listing.skipped,
     next: more ? (files.at(-1)?.path ?? null) : null,
   };
 }

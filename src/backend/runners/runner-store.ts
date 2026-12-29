@@ -159,10 +159,10 @@ export class RunnerStore {
     return this.#records.threads.delete(threadId) ? this.#changed() : Effect.void;
   }
 
-  forgetAgent(agentId: string, threadIds: readonly string[]) {
-    let known = this.#records.agents.delete(agentId);
-    for (const threadId of threadIds) known = this.#records.threads.delete(threadId) || known;
-    return known ? this.#changed() : Effect.void;
+  forgetAgent(agentId: string, threadId: string | null) {
+    const hadChoice = this.#records.agents.delete(agentId);
+    const hadThread = threadId !== null && this.#records.threads.delete(threadId);
+    return hadChoice || hadThread ? this.#changed() : Effect.void;
   }
 
   sessionRunner(sessionId: string): string | null {

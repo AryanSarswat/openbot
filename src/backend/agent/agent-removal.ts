@@ -46,8 +46,7 @@ export interface AgentRemovalHooks {
   deleteTasks(agentId: string): Effect.Effect<void, AgentRemovalFailed>;
   clearChannelContexts(agentId: string): Effect.Effect<void, AgentRemovalFailed>;
   cancelMemoryReview(agentId: string): Effect.Effect<void>;
-  threadIds(agent: Pick<AgentSummary, "id" | "threadId">): readonly string[];
-  forgetRunners(agentId: string, threadIds: readonly string[]): Effect.Effect<void, AgentRemovalFailed>;
+  forgetRunners(agentId: string, threadId: string | null): Effect.Effect<void, AgentRemovalFailed>;
   stopAgentProcess(agentId: string): Effect.Effect<boolean, AgentRemovalFailed>;
   releaseFolderHolders(agentId: string): Effect.Effect<boolean, AgentRemovalFailed>;
   folderProviders(agentId: string): AgentProvider[];
@@ -388,7 +387,6 @@ export class AgentRemoval {
     yield* removalStep(() => {
       for (const externalThreadId of openThreads) this.#conversation.unloadThread(externalThreadId);
     });
-    const threadIds = yield* removalStep(() => this.#hooks.threadIds(agent));
     let stage = "provider-files";
     let orchestratorOf: readonly string[] = [];
     let threadsWithoutAnswer: RemovedAgentWork["tasks"] = [];
@@ -469,7 +467,7 @@ export class AgentRemoval {
     yield* this.#providerStep("provider-history", agent.id, this.#deleteSessionHistory(removedHistory), undefined);
     if (Exit.isFailure(removal)) return yield* Effect.failCause(removal.cause);
     yield* this.closeBrowserTabs(agent);
-    yield* this.#providerStep("runners", agent.id, this.#hooks.forgetRunners(agent.id, threadIds), undefined);
+    yield* this.#providerStep("runners", agent.id, this.#hooks.forgetRunners(agent.id, agent.threadId), undefined);
     yield* this.#providerStep("memory-review", agent.id, this.#hooks.cancelMemoryReview(agent.id), undefined);
     const cleared = yield* Effect.result(this.#browser.clearAgentSession(agent.id));
     if (Result.isFailure(cleared))
