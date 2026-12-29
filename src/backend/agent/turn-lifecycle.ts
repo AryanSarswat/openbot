@@ -114,6 +114,7 @@ import {
   type AgentStop,
   type OpenBotStop,
   openBotStopNote,
+  RESTART_STOPPED_WORK_NOTE,
   type StopNote,
   stoppedMediaNote,
 } from "./developer-instructions";
@@ -208,6 +209,7 @@ import {
 } from "./provider-runtime";
 import { newestFiles, readFilePaths } from "./refused-files";
 import { type FinishedReply, ReplyMask } from "./reply-mask";
+import type { RestartStops, UnfinishedChatWork } from "./restart-stops";
 import {
   answeredRequestId,
   carriesResult,
@@ -752,7 +754,7 @@ export interface TurnHooks {
   reportBriefs(agentId: string): ReportBriefs;
   keepTurnsRead(agentId: string, turnIds: readonly string[], waitingSince: string | null): void;
   keepThreadTurnsRead(agentId: string, threadId: string, turnIds: readonly string[], waitingSince: string | null): void;
-  taskFailed(taskId: string, message: string): void;
+  taskFailed(taskId: string, message: string, link?: string): void;
   followUpMessages(agentId: string, messages: readonly ConversationMessage[]): void;
   followUpResults(agentId: string, messages: readonly ConversationMessage[]): void;
   reminderFailed(ref: ReminderReference): void;
@@ -866,6 +868,7 @@ export interface TurnLifecycleOptions {
   deltas: DeltaBuffer;
   usageLimits: UsageLimitGate;
   planContinuation: PlanContinuation;
+  restartStops: RestartStops;
   hooks: TurnHooks;
 }
 
@@ -1098,6 +1101,7 @@ export class TurnLifecycle {
   readonly #stopNotes = new Map<string, StopNote & { agentId: string; media?: { turnId: string; text: string } }>();
   readonly #movedWorkNotes = new Map<string, StopNote & { agentId: string }>();
   readonly stoppedPrograms = new StoppedPrograms();
+  readonly #restartStops: RestartStops;
   readonly #quietRepeats = new Set<string>();
   readonly #reportedFailures = new Map<string, string>();
   readonly #questionedFailures = new Map<string, string>();
@@ -1136,6 +1140,7 @@ export class TurnLifecycle {
     this.#deltas = options.deltas;
     this.#usageLimits = options.usageLimits;
     this.#planContinuation = options.planContinuation;
+    this.#restartStops = options.restartStops;
     this.#hooks = options.hooks;
     this.#mailbox.useTaskRunsInProvider((agentId, taskId) => this.#taskRunsInProvider(agentId, taskId));
   }
@@ -1260,6 +1265,7 @@ export class TurnLifecycle {
     for (const notes of [this.#stopNotes, this.#movedWorkNotes])
       for (const [threadId, stop] of notes) if (stop.agentId === agentId) notes.delete(threadId);
     this.stoppedPrograms.forget(agentId);
+    this.#restartStops.forgetAgent(agentId);
     for (const [deliveryId, stop] of this.#stoppedTaskDeliveries)
       if (stop.agentId === agentId) this.#stoppedTaskDeliveries.delete(deliveryId);
   }
@@ -1392,11 +1398,31 @@ export class TurnLifecycle {
   }
 
   stopNote(threadId: string): StopNote | undefined {
-    return this.#stopNotes.get(threadId) ?? this.#movedWorkNotes.get(this.#movedWorkThread(threadId) ?? "");
+    const movedFrom = this.#movedWorkThread(threadId) ?? "";
+    return this.#stopNotes.get(threadId) ?? this.#movedWorkNotes.get(movedFrom) ?? this.#restartStops.note(movedFrom);
+  }
+
+  unfinishedWorkAtQuit(): UnfinishedChatWork[] {
+    const reported = this.#providers.runningClients().flatMap((client) =>
+      (client.unfinishedWorkThreads?.() ?? []).flatMap((threadId) => {
+        const agentId = this.#conversation.agentForThread(threadId);
+        return agentId ? [[threadId, { agentId, client }] as const] : [];
+      }),
+    );
+    return [...new Map([...this.#waitingThreads, ...reported])].flatMap(([threadId, { agentId, client }]) => {
+      const chatId = this.#movedWorkThread(threadId);
+      const taskId = this.#taskForThread(agentId, threadId);
+      if (chatId === null || (taskId !== null && this.#hooks.taskReportsLostWork(taskId))) return [];
+      const notes = client.unfinishedBackgroundWork
+        ? client.unfinishedBackgroundWork(threadId, "openBotRestarted").map(({ note }) => note)
+        : [RESTART_STOPPED_WORK_NOTE];
+      return notes.length > 0 ? [{ agentId, threadId: chatId, text: notes.join("\n") }] : [];
+    });
   }
 
   forgetMovedWork(threadId: string): void {
     this.#movedWorkNotes.delete(threadId);
+    this.#restartStops.forget(threadId);
   }
 
   #movedWorkThread(threadId: string): string | null {
@@ -1409,11 +1435,12 @@ export class TurnLifecycle {
     return this.#emptyAnswerRetries.has(deliveryId);
   }
 
-  clearStopNote(threadId: string, sent: StopNote | undefined): void {
+  clearStopNote(threadId: string, sent: StopNote | undefined, turnId?: string): void {
     if (sent === undefined) return;
     if (this.#stopNotes.get(threadId) === sent) this.#stopNotes.delete(threadId);
     const movedFrom = this.#movedWorkThread(threadId);
     if (movedFrom && this.#movedWorkNotes.get(movedFrom) === sent) this.#movedWorkNotes.delete(movedFrom);
+    if (movedFrom && turnId) this.#restartStops.sent(movedFrom, sent, turnId);
   }
 
   #leftForRestartRecovery(
@@ -2867,7 +2894,7 @@ export class TurnLifecycle {
       return;
     }
     this.#hooks.emitFailure({ code: "agent_error", agentId, ...failover.context });
-    if (taskId !== null) this.#hooks.taskFailed(taskId, shown);
+    if (taskId !== null) this.#hooks.taskFailed(taskId, shown, failover.link);
   }
 
   #showsRefusedCredential(agentId: string, threadId: string, failover: HeldProviderError): boolean {
@@ -4573,7 +4600,7 @@ export class TurnLifecycle {
           this.#runningTurns.delete(turnId);
           this.#forgetItemTurns(turnId);
           this.#noteRefusedCompaction(agentId, threadId, turnId, source.provider, endError);
-          this.#compaction.finish(agentId, threadId, status);
+          this.#compaction.finish(agentId, threadId, status, turn?.nothingToCompact === true);
           return;
         }
         const running = this.#runningTurns.get(turnId);
@@ -5063,7 +5090,7 @@ export class TurnLifecycle {
             return;
           }
           this.#hooks.emitFailure({ code: "agent_error", ...(agentId !== undefined ? { agentId } : {}), ...context });
-          if (taskId !== null) this.#hooks.taskFailed(taskId, shown);
+          if (taskId !== null) this.#hooks.taskFailed(taskId, shown, accountLink(params));
           return;
         }
         const context = {
@@ -5228,7 +5255,7 @@ export class TurnLifecycle {
         const shown = (blockedBackups && usageLimitText(blockedBackups)) ?? notedMessage ?? shownMessage;
         if (taskId !== null) {
           this.#hooks.emitFailure({ code: "agent_error", ...(agentId ? { agentId } : {}), ...context });
-          this.#hooks.taskFailed(taskId, shown);
+          this.#hooks.taskFailed(taskId, shown, link);
         } else this.#hooks.emitError(`agent_${notification.method}`, shown, agentId, context, link);
       }
     }
@@ -6976,6 +7003,8 @@ export class TurnLifecycle {
           yield* this.#mailbox.markTerminal(delivery.delivery.id, terminal, reason).pipe(toTurnOperationFailed);
           this.#mailboxSync.syncDeliveryMessage(snapshot, delivery.delivery.id);
         }
+        const stoppedForGood = terminal === "interrupted" && !continuation && !requeued;
+        if (terminal === "completed" || stoppedForGood) this.#restartStops.turnEnded(publicThreadId, turnId);
         this.#mailbox.releaseMainLaneAfterFinishCheck(turnId);
         if (
           !continuation &&
@@ -7181,6 +7210,7 @@ export class TurnLifecycle {
           turnStoppedNotice(turnId, stoppedText(this.#hooks.stoppedMedia(publicThreadId, turnId))),
         );
       }
+      if (status === "interrupted") dropEmptyAttempts(snapshot.messages, turnId, { keepsNotes: true });
       const signInExpired = provider !== undefined && signInHasExpired(provider, failure);
       const needsFailureNotice =
         outcome === "failed" &&
@@ -9153,9 +9183,10 @@ function teammateReply(delivery: QueueDelivery): boolean {
   return delivery.sender.kind === "agent" && Boolean(delivery.replyToMessageId);
 }
 
-function dropEmptyAttempts(messages: ConversationMessage[], turnId: string): void {
+function dropEmptyAttempts(messages: ConversationMessage[], turnId: string, { keepsNotes = false } = {}): void {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
+    if (keepsNotes && message?.itemType === "commentary") continue;
     const row = message?.itemType === "final_answer" ? { ...message, itemType: "agentMessage" } : message;
     if (isEmptyAttemptText(row, turnId)) messages.splice(index, 1);
   }

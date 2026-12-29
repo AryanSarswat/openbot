@@ -520,9 +520,7 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
     props.initialSection === "updates" && !props.hostUpdate ? null : (props.initialSection ?? null);
   const published = () => (local() ? props.hostStatus?.phase === "online" : props.server.state === "online");
 
-  async function run(key: string, action: () => Promise<void>): Promise<boolean> {
-    if (busy()) return false;
-    setBusy(key);
+  async function attempt(action: () => Promise<void>): Promise<boolean> {
     try {
       await action();
       return true;
@@ -533,9 +531,24 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
         report: { operation: "settings", source: "action", cause_code: classifyFailure(error) },
       });
       return false;
+    }
+  }
+
+  async function run(key: string, action: () => Promise<void>): Promise<boolean> {
+    if (busy()) return false;
+    setBusy(key);
+    try {
+      return await attempt(action);
     } finally {
       setBusy(null);
     }
+  }
+
+  const settingSaves = new Map<string, Promise<boolean>>();
+  function saveSetting(key: string, action: () => Promise<void>): Promise<boolean> {
+    const saved = (settingSaves.get(key) ?? Promise.resolve(true)).then(() => attempt(action));
+    settingSaves.set(key, saved);
+    return saved;
   }
 
   const host: ServerSettingsSectionHost = {
@@ -547,6 +560,7 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
     menuMount: modalElement,
     busy,
     run,
+    saveSetting,
     showCopyError() {
       actionToast.error(t("server.settings.copyFailedTitle"), {
         description: t("server.settings.copyFailed"),
@@ -938,7 +952,7 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
                         host={email()}
                         disabled={Boolean(busy())}
                         defaultMailbox={serverHasEmailMultiAccount(props.server)}
-                        run={run}
+                        run={saveSetting}
                       />
                     </ItemGroup>
                   </SettingsSection>
@@ -965,7 +979,7 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
                   serverId={props.server.id}
                   online={personalityReady()}
                   disabled={Boolean(busy()) || !actionsAvailable()}
-                  run={run}
+                  run={saveSetting}
                   agentsCard={agentsCard}
                 />
               )}
@@ -1209,7 +1223,7 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
                   )}
                 </Show>
                 <Show when={crmHost()}>
-                  {(crm) => <ServerCrmSetting host={crm()} disabled={Boolean(busy())} run={run} />}
+                  {(crm) => <ServerCrmSetting host={crm()} disabled={Boolean(busy())} run={saveSetting} />}
                 </Show>
                 <Show when={backgroundCompactionOptions()}>
                   {(options) => (

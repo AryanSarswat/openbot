@@ -133,7 +133,20 @@ const turn = (message) => {
     noted = message;
     return log({ step: "noted" });
   }
-  log({ step: /STEP:([a-z-]+)/.exec(text)?.[1] });
+  const step = text.includes("started this turn after a restart") ? "wake" : /STEP:([a-z-]+)/.exec(text)?.[1];
+  if (step === "tasked" || step === "left") {
+    write(frame({ type: "system", subtype: "task_started", task_id: "task-1", task_type: "local_bash", description: "make", uuid: randomUUID() }));
+    write(frame({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "task-1", task_type: "local_bash", description: "make" }], uuid: randomUUID() }));
+  }
+  if (step === "tasked") {
+    log({ step });
+    say(message, [{ type: "text", text: "The build runs." }, { type: "tool_use", id: "toolu_build", name: "Read", input: { file_path: "build.log" } }]);
+    return whenReleased(() => {
+      say(message, [{ type: "text", text: "The build is done." }]);
+      end([message], "The build is done.");
+    });
+  }
+  log({ step });
   say(message, [{ type: "text", text: "Done." }]);
   end([message], "Done.");
 };`,
@@ -225,6 +238,11 @@ async function newWorld(
         runners,
       },
       browser: idleAgentBrowser,
+      restartStops: {
+        file: join(world.root, "restart-stops.json"),
+        leftPrograms: () => [],
+        endedPrograms: () => Effect.succeed([]),
+      },
       ...(providerIdleRelease ? { providerIdleRelease } : {}),
       preferredProvider: agentProvider,
       offProviders: AGENT_PROVIDERS.filter((provider) => provider !== agentProvider),
@@ -838,6 +856,37 @@ async function noteBeforeJoinedMessage(): Promise<void> {
   check("the note shows one time after a restart", after.length === 1 && after[0] === before?.id, after);
   check("the joined message reaches Claude one time", world.starts("joined").length === 1);
   await second.close();
+  await world.close();
+}
+
+async function backgroundWorkAtRestart(): Promise<void> {
+  const world = await newWorld("agents-tasked", undefined, {}, "claude");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  await send(first.agents, agent.id, "STEP:tasked");
+  await chatSays(first.agents, agent.id, "The build runs.");
+  await first.close();
+  setLink(first.link, false);
+  const second = await world.openHome();
+  world.release("note");
+  await chatSays(second.agents, agent.id, "The build is done.");
+  await waitForIdle(second.agents, agent.id);
+  await send(second.agents, agent.id, "STEP:left");
+  await waitFor("the next answer", () => world.starts("left").length === 1);
+  await waitForIdle(second.agents, agent.id);
+  check(
+    "an agent whose turn goes on after a restart is not told that its work stopped",
+    world.starts("wake").length === 0 && world.starts("tasked").length === 1,
+    [world.starts("wake").length, world.starts("tasked").length],
+  );
+  await second.close();
+  setLink(second.link, false);
+  const third = await world.openHome();
+  await waitFor("the agent to hear about the work that stopped", () => world.starts("wake").length === 1);
+  await waitForIdle(third.agents, agent.id);
+  check("an agent with no running turn hears one time about its stopped work", world.starts("wake").length === 1);
+  await third.close();
   await world.close();
 }
 
@@ -1482,6 +1531,7 @@ const scenarios = {
   limits,
   steeredTeammate,
   noteBeforeJoinedMessage,
+  backgroundWorkAtRestart,
   spentOnRunner,
   runnerInstructionsFit,
   homeThread,

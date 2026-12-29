@@ -825,6 +825,7 @@ function attachWindowsSessionEndHandlers(window: BrowserWindow): void {
   });
   window.on("session-end", () => {
     recordExit("session_end");
+    services?.service.saveUnfinishedWork();
     systemSessionEnding = true;
     windowsGpu.setSessionEnding(true);
     pauseNetworkServiceRepair(true);
@@ -2093,7 +2094,7 @@ if (!hasSingleInstanceLock) {
         updater,
         dynamicIsland,
         agentDock,
-        hyprlandWorkAreas,
+        overlayWorkAreas,
         teamStore,
         language,
         logoColor,
@@ -2558,10 +2559,10 @@ if (!hasSingleInstanceLock) {
       screen.on("display-added", reconcileAgentDock);
       screen.on("display-removed", reconcileAgentDock);
       screen.on("display-metrics-changed", reconcileAgentDock);
-      hyprlandWorkAreas?.onChange(reconcileDynamicIsland);
-      hyprlandWorkAreas?.onChange(reconcileAgentDock);
-      if (hyprlandWorkAreas) {
-        const refreshWorkAreas = () => hyprlandWorkAreas.refresh();
+      overlayWorkAreas?.onChange(reconcileDynamicIsland);
+      overlayWorkAreas?.onChange(reconcileAgentDock);
+      if (overlayWorkAreas) {
+        const refreshWorkAreas = () => overlayWorkAreas.refresh();
         screen.on("display-added", refreshWorkAreas);
         screen.on("display-removed", refreshWorkAreas);
         screen.on("display-metrics-changed", refreshWorkAreas);
@@ -2855,6 +2856,7 @@ function prepareForShutdown(deadlineMs = SHUTDOWN_DEADLINE_MS): Promise<void> {
   isQuitting = true;
   hideExceptionErrorBox();
   forceExitAfterShutdownDeadline(deadlineMs);
+  services?.service.saveUnfinishedWork();
   shutdownPromise = (async () => {
     try {
       if (services) Effect.runFork(services.updater.stop());

@@ -111,6 +111,7 @@ import { pasteCodeLoginSupported } from "../backend/agent/cli-code-login";
 import { toHostedSiteOperationFailed } from "../backend/agent/hosted-site-coordinator";
 import { toMcpGatewayFailed } from "../backend/agent/mcp-gateway";
 import { ProviderAccountStore } from "../backend/agent/provider-account-store";
+import { RESTART_STOPS_FILE } from "../backend/agent/restart-stops";
 import { routineRunAnswer } from "../backend/agent/routine-run-answer";
 import { toToolOperationFailed } from "../backend/agent/tool-operation";
 import { workspaceExcludedFolders } from "../backend/agent/workspace-sandbox";
@@ -263,7 +264,12 @@ import {
   backgroundCompactionControl,
   createBackgroundCompactionPreferenceStore,
 } from "./background-compaction-preference-store";
-import { agentOfFolder, listBackgroundProcesses, stopBackgroundProcess } from "./background-processes";
+import {
+  agentOfFolder,
+  endedAgentPrograms,
+  listBackgroundProcesses,
+  stopBackgroundProcess,
+} from "./background-processes";
 import { BillingDesktopService } from "./billing-service";
 import { managedBitwardenCli } from "./bitwarden-cli-installer";
 import { BitwardenConnectorService } from "./bitwarden-connector-service";
@@ -442,7 +448,8 @@ import { LinkAccountService } from "./link-account-service";
 import { LinkAccountStore } from "./link-account-store";
 import { relaunchApp } from "./linux-appimage-relaunch";
 import { LINUX_DESKTOP_APP_ID, linuxDesktopShell } from "./linux-desktop-entry";
-import { type HyprlandWorkAreas, watchHyprlandWorkAreas } from "./linux-hyprland-overlay";
+import { watchGtkWorkAreas } from "./linux-gtk-work-areas";
+import { type OverlayWorkAreas, watchHyprlandWorkAreas } from "./linux-hyprland-overlay";
 import { takePortalScreenshot } from "./linux-screenshot-portal";
 import {
   aboveAppsWindowKind,
@@ -1111,7 +1118,7 @@ export interface ApplicationServices extends RemoteSessionServices {
   agentDock: AgentDockWindowController | null;
   screenAsk: ScreenAskWindowController | null;
   selectionSpeech: SelectionSpeech | null;
-  hyprlandWorkAreas: HyprlandWorkAreas | null;
+  overlayWorkAreas: OverlayWorkAreas | null;
   agentTerminals: AgentTerminals;
   cuaDriver: CuaDriverRuntime;
   remoteComputerUse: RemoteComputerUse;
@@ -1534,9 +1541,10 @@ export async function createApplicationServices({
     windowKind === "tool" ? new PointerForwardingGate(() => screen.getCursorScreenPoint()) : null;
   const topmost = windowKind === "tool" ? new WindowsTopmostKeeper() : null;
   const hyprlandWorkAreas = windowKind === "x11" ? watchHyprlandWorkAreas(process.env) : null;
-  if (hyprlandWorkAreas)
-    teardown.push(TEARDOWN_ORDER.dynamicIsland, "the Hyprland work areas", () => hyprlandWorkAreas.dispose());
-  const overlayScreen = hyprlandWorkAreas?.screen(screen) ?? screen;
+  const overlayWorkAreas = hyprlandWorkAreas ?? (windowKind === "x11" ? watchGtkWorkAreas() : null);
+  if (overlayWorkAreas)
+    teardown.push(TEARDOWN_ORDER.dynamicIsland, "the overlay work areas", () => overlayWorkAreas.dispose());
+  const overlayScreen = overlayWorkAreas?.screen(screen) ?? screen;
   const dynamicIsland: DynamicIslandWindowController | null = desktop
     ? new desktop.DynamicIslandWindowController({
         windowKind,
@@ -3252,6 +3260,11 @@ export async function createApplicationServices({
   const gameWebTest = new GameWebTest(gameEngine);
   const service: AgentService = new AgentService({
     runners,
+    restartStops: {
+      file: join(app.getPath("userData"), RESTART_STOPS_FILE),
+      leftPrograms: () => hostMemory?.leftPrograms() ?? [],
+      endedPrograms: (programs) => endedAgentPrograms(programs, service.listAgents()),
+    },
     meet: {
       browser,
       models: meetModels,
@@ -6892,7 +6905,7 @@ export async function createApplicationServices({
     agentDock,
     screenAsk,
     selectionSpeech,
-    hyprlandWorkAreas,
+    overlayWorkAreas,
     agentTerminals,
     cuaDriver,
     remoteComputerUse,

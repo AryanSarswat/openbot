@@ -918,6 +918,10 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     return [...new Set(Array.from(this.#linuxSandboxCommands.values(), (running) => running.threadId))];
   }
 
+  unfinishedWorkThreads(): string[] {
+    return this.backgroundWorkThreads();
+  }
+
   #endLateCommands(threadId: string, commands: ReadonlyMap<string, string | null>): void {
     Effect.runFork(
       this.#endCommands(threadId, commands).pipe(
@@ -1652,7 +1656,12 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
       return { ...params, turnId: continuation.activeId };
     if (!Array.isArray(params.input)) return params;
     if (method === "turn/steer") {
-      const { steerDuringCommand: _steerDuringCommand, hostNote: _hostNote, ...steer } = params;
+      const {
+        steerDuringCommand: _steerDuringCommand,
+        hostNote: _hostNote,
+        userLanguageSample: _languageSample,
+        ...steer
+      } = params;
       return {
         ...steer,
         ...(continuation && params.expectedTurnId === continuation.turnId
