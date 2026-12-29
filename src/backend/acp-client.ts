@@ -561,6 +561,7 @@ interface AcpTurn {
   replyEnd: symbol | null;
   declined: boolean;
   answeredTextLength: number;
+  endedPromptTextLength: number;
   lastResponse: { start: number; end: number; background: boolean };
   backgroundEnded: boolean;
   toolStartedAt: Map<string, number>;
@@ -822,12 +823,18 @@ function runsInBackground(item: ThreadItem): boolean {
 
 function resetResponses(turn: AcpTurn): void {
   turn.answeredTextLength = 0;
+  turn.endedPromptTextLength = 0;
   turn.lastResponse = { start: 0, end: 0, background: false };
   turn.backgroundEnded = false;
 }
 
 function finishedReplyLength(turn: AcpTurn): number {
-  return turn.lastResponse.background ? turn.lastResponse.end : turn.answeredTextLength;
+  const answered = turn.lastResponse.background ? turn.lastResponse.end : turn.answeredTextLength;
+  return Math.max(answered, turn.endedPromptTextLength);
+}
+
+function notePromptEnd(turn: AcpTurn, response: PromptResponse): void {
+  if (response.stopReason === "end_turn" && !turn.stopped) turn.endedPromptTextLength = turn.text.length;
 }
 
 function ownReplyQuiet(turn: AcpTurn, moreComes: boolean): boolean {
@@ -4324,6 +4331,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       replyEnd: null,
       declined: false,
       answeredTextLength: 0,
+      endedPromptTextLength: 0,
       lastResponse: { start: 0, end: 0, background: false },
       backgroundEnded: false,
       toolStartedAt: new Map(),
@@ -4512,6 +4520,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       for (;;) {
         for (let steer = turn.steerReplies.shift(); steer; steer = turn.steerReplies.shift()) {
           promptedAgain = true;
+          notePromptEnd(turn, response);
           const run = this.#flavor.promptRun?.(response);
           if (run === undefined) this.#reportPromptUsage(thread, turn, response);
           const reply = yield* Deferred.await(steer);
@@ -4554,6 +4563,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         !turn.stopped &&
         turn.waitingOnUser > 0
       ) {
+        notePromptEnd(turn, response);
         const answered = Deferred.makeUnsafe<void>();
         turn.userAnswered = answered;
         yield* Deferred.await(answered);
