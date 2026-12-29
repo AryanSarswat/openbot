@@ -1642,13 +1642,14 @@ export function createConversationViewScope(props: ConversationProps) {
     const offered = gptLiveVoiceOffer();
     return offered &&
       offered.agentId === conversationOwnerId(props) &&
-      offered.serverId === (props.server?.id ?? "local")
+      offered.serverId === (props.server?.id ?? "local") &&
+      (!offered.startsCall || offersGptLiveCall())
       ? offered
       : null;
   };
   const dismissGptLiveVoiceNotice = () => setGptLiveVoiceOffer(null);
   const turnOnGptLiveVoice = async () => {
-    const offered = gptLiveVoiceOffer();
+    const offered = gptLiveVoiceNotice();
     setGptLiveVoiceOffer(null);
     if (!offered) return;
     if (offered.startsCall) {

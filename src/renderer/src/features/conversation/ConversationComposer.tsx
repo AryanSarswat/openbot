@@ -261,6 +261,7 @@ export function ConversationComposer() {
   };
   const callBlocked = () =>
     callVoice() === "start" && (!agentReady() || Boolean(providerUpdateRequired()) || sharedVoicePhase() !== "idle");
+  const gptLiveCallBlocked = () => callVoice() !== "start" || callBlocked();
   const savePending = () => Boolean(editingDeliveryId() && editingPendingSave());
   const uploadFiles = createMemo(() => composerUploadFiles(currentUploads()));
   const composerAttachmentRow = () =>
@@ -1007,7 +1008,12 @@ export function ConversationComposer() {
                 tone="info"
                 body={t(offer().serverSignIn ? "composer.voice.gptLiveNotice.server" : "composer.voice.gptLiveNotice")}
                 action={
-                  <Button type="button" size="sm" onClick={() => void turnOnGptLiveVoice()}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={offer().startsCall && gptLiveCallBlocked()}
+                    onClick={() => void turnOnGptLiveVoice()}
+                  >
                     {t("composer.voice.gptLiveNotice.action")}
                   </Button>
                 }
