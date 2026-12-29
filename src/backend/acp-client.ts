@@ -572,6 +572,7 @@ interface AcpTurn {
   steeredReplyId: string | null;
   readonly stepTools: Set<string>;
   stepOpenedAt: number | null;
+  stepMessageId: string | null;
   nextNoteAnswersSteer: boolean;
   openNoteAnswersSteer: boolean;
   nextStepAnswersSteer: boolean;
@@ -4293,6 +4294,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       steeredReplyId: null,
       stepTools: new Set(),
       stepOpenedAt: Date.now(),
+      stepMessageId: null,
       nextNoteAnswersSteer: false,
       openNoteAnswersSteer: false,
       nextStepAnswersSteer: false,
@@ -6089,6 +6091,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     if (event.failure === null) {
       turn.retrying = "model";
       turn.eventRetries += 1;
+      turn.stepMessageId = null;
       this.#emitTurnProgress(
         thread,
         turn,
@@ -6437,18 +6440,18 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         if (!text && update.content.text) return;
       }
       const chunk = text;
+      const stepStarts = text !== "" && startsStepAfterSteer(turn, messageId);
+      if (text) turn.stepMessageId = messageId ?? turn.stepMessageId;
       if (
-        this.#flavor.messagePerId &&
+        (this.#flavor.messagePerId || stepStarts) &&
         text &&
         messageId &&
         turn.textMessageId &&
         messageId !== turn.textMessageId &&
         turn.text
       ) {
-        if (answersSteer(turn)) {
-          this.#holdReply(turn);
-          startStepAfterSteer(turn);
-        } else if (!(turn.steeredReplyId === turn.textMessageId && this.#settleHeldAnswer(turn))) {
+        if (answersSteer(turn)) this.#holdReply(turn);
+        else if (!(turn.steeredReplyId === turn.textMessageId && this.#settleHeldAnswer(turn))) {
           text = `${turn.text.endsWith("\n\n") ? "" : turn.text.endsWith("\n") ? "\n" : "\n\n"}${text}`;
           turn.textMessageStart = turn.text.length + text.length - chunk.length;
         }
@@ -6464,7 +6467,6 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
           turn.nextNoteAnswersSteer = false;
           turn.openNoteAnswersSteer = true;
         }
-        if (turn.nextStepAnswersSteer) turn.steeredReplyId ??= messageId;
       }
       trackSdkFailure(
         turn,
@@ -6514,6 +6516,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     }
     if (update.sessionUpdate === "agent_thought_chunk" && update.content.type === "text") {
       if (update.content.text.trim()) turn.reasoned = true;
+      if (startsStepAfterSteer(turn, contentMessageId(update))) turn.stepMessageId = null;
       const part = update.content.text ? this.#thoughtPart(update) : null;
       const opensPart = part !== null && turn.thoughtPart !== null && part !== turn.thoughtPart;
       turn.thoughtPart = part ?? turn.thoughtPart;
@@ -6765,6 +6768,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   #closeRetriedAttempt(thread: AcpThread, turn: AcpTurn): void {
     this.#forgetUnshownTools(turn);
     this.#dropCutLeadingThought(thread, turn);
+    turn.stepMessageId = null;
     if (!turn.attemptText) return;
     turn.attemptText = false;
     this.#completeThought(thread, turn);
@@ -9181,6 +9185,7 @@ function trackStepTools(turn: AcpTurn, update: SessionUpdate): void {
     return;
   }
   if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return;
+  if (update.sessionUpdate === "tool_call") turn.stepMessageId = null;
   if (update.status !== "completed" && update.status !== "failed") {
     if (update.sessionUpdate === "tool_call") turn.stepTools.add(update.toolCallId);
     return;
@@ -9192,6 +9197,15 @@ function expectSteerReply(turn: AcpTurn, sentAt: number): void {
   const mayReadNow = turn.stepOpenedAt !== null && sentAt - turn.stepOpenedAt < ACP_STEP_REQUEST_MS;
   if (turn.stepTools.size > 0 || mayReadNow) turn.nextNoteAnswersSteer = true;
   if (turn.stepTools.size === 0) turn.nextStepAnswersSteer = true;
+  turn.stepMessageId = openReplyMessageId(turn) ?? turn.stepMessageId;
+}
+
+function startsStepAfterSteer(turn: AcpTurn, messageId: string | null): boolean {
+  if (!turn.nextStepAnswersSteer || messageId === null) return false;
+  if (turn.stepMessageId === null || turn.stepMessageId === messageId) return false;
+  startStepAfterSteer(turn);
+  if (turn.text) turn.steeredReplyId = turn.textMessageId;
+  return true;
 }
 
 function startStepAfterSteer(turn: AcpTurn): void {

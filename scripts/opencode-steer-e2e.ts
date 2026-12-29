@@ -38,7 +38,7 @@ const {
 }: {
   naturalThreadRows(
     messages: readonly DesktopRow[],
-    provider: "opencode",
+    provider: SteeringProvider,
     held: () => boolean,
     showAcpNotes: boolean,
   ): DesktopRow[];
@@ -98,15 +98,18 @@ const root = await mkdtemp(join(tmpdir(), "openbot-opencode-steer-e2e-"));
 const report: Report = { passed: false };
 const clients: AgentClient[] = [];
 
+type SteeringProvider = "opencode" | "copilot";
+
 async function open(
   name: string,
   env: Readonly<Record<string, string>>,
   version = "2.3.0",
+  provider: SteeringProvider = "opencode",
 ): Promise<{ client: AgentClient; log: string }> {
-  const executable = join(root, name, "bin", "opencode");
+  const executable = join(root, name, "bin", provider);
   const log = join(root, name, "agent.jsonl");
   await installFakeAgent(executable, "opencode-steer", { FAKE_LOG: log, ...env });
-  const client = requireProviderDriver("opencode").createClient(
+  const client = requireProviderDriver(provider).createClient(
     { executable, version, source: "managed" },
     10_000,
     NO_PROVIDER_CREDENTIALS,
@@ -167,7 +170,7 @@ async function steerDuringReply(
   fromUser = true,
 ) {
   const started = new Map<string, number>();
-  const completed: { id: string; text: string; phase: string | null; endedAt: number }[] = [];
+  const completed: { id: string; text: string; phase: string | null }[] = [];
   const methods = new Set<string>();
   let events = 0;
   let listener: ((notification: AppServerNotification) => void) | undefined;
@@ -191,9 +194,9 @@ async function steerDuringReply(
       const item = getRecord(notification.params, "item");
       const id = getString(item, "id");
       if (id && getString(item, "type") === "agentMessage") {
-        if (notification.method === "item/started" && !started.has(id)) started.set(id, events);
+        if (!started.has(id)) started.set(id, events);
         if (notification.method === "item/completed")
-          completed.push({ id, text: getString(item, "text") ?? "", phase: getString(item, "phase"), endedAt: events });
+          completed.push({ id, text: getString(item, "text") ?? "", phase: getString(item, "phase") });
       }
       for (const check of waiting) check();
       if (notification.method === "turn/completed") {
@@ -229,16 +232,20 @@ async function steerDuringReply(
     await steer(client, thread, turnId, [{ type: "text", text: message, text_elements: [] }], fromUser);
   }
   const status = await done;
-  const replies = completed.map(({ endedAt, ...reply }) => {
+  const replies = completed.map((reply) => {
     const at = started.get(reply.id) ?? Number.POSITIVE_INFINITY;
-    return { ...reply, steersBefore: steerTimes.filter((time) => time < at).length, startedAt: Math.min(at, endedAt) };
+    return { ...reply, steersBefore: steerTimes.filter((time) => time < at).length, startedAt: at };
   });
   return { status, replies, turnId, steerTimes };
 }
 
 type SteeredTurn = Awaited<ReturnType<typeof steerDuringReply>>;
 
-function shownInChat({ turnId, replies, steerTimes }: SteeredTurn, acpNotes = false): ShownChat {
+function shownInChat(
+  { turnId, replies, steerTimes }: SteeredTurn,
+  acpNotes = false,
+  provider: SteeringProvider = "opencode",
+): ShownChat {
   const at = (event: number) => new Date(event * 1_000).toISOString();
   const stored: ConversationMessage[] = [
     { id: turnId, turnId, author: "user", text: "ask", createdAt: at(0), status: "completed" },
@@ -266,14 +273,14 @@ function shownInChat({ turnId, replies, steerTimes }: SteeredTurn, acpNotes = fa
     ),
   ];
   const messages = stored.sort((left, right) => left.createdAt.localeCompare(right.createdAt));
-  const updates = { provider: () => "opencode" as const, acpNotes };
+  const updates = { provider: () => provider, acpNotes };
   const bubbles = progressUpdateIds(messages, updates);
   return {
     phone: projectChatMessages(messages, null, null, updates).flatMap((row) =>
       row.kind === "message" ? [row.body] : [],
     ),
     phoneOutsideSteps: messages.flatMap(({ id, text }) => (bubbles.has(id) ? [text] : [])),
-    desktop: naturalThreadRows(toAgentMessages(messages), "opencode", () => false, acpNotes).flatMap((row) =>
+    desktop: naturalThreadRows(toAgentMessages(messages), provider, () => false, acpNotes).flatMap((row) =>
       row.kind === "text" ? [row.body] : [],
     ),
   };
@@ -357,35 +364,45 @@ try {
   report.workAfterSteer = workAfterSteer;
 
   const reply = "answer: switch the branch";
-  const chatOf = async (name: string, steerAt: string | null, fromUser: boolean, retriesAnswer = false) => {
-    const opened = await open(`chat-${name}`, {
-      FAKE_REPLY_IDS: "1",
-      FAKE_WORK_AFTER_STEER: "1",
-      ...(steerAt ? { FAKE_STEER_AT: steerAt } : {}),
-      ...(retriesAnswer ? { FAKE_RETRY_ANSWER: "1" } : {}),
-    });
+  const chatOf = async (
+    name: string,
+    env: Readonly<Record<string, string>>,
+    { provider = "opencode", fromUser = true }: { provider?: SteeringProvider; fromUser?: boolean } = {},
+  ) => {
+    const opened = await open(
+      `chat-${name}`,
+      { FAKE_REPLY_IDS: "1", FAKE_WORK_AFTER_STEER: "1", ...env },
+      "2.3.0",
+      provider,
+    );
     const chatThread = await startThread(opened.client, { cwd: root });
     const turn = await steerDuringReply(
       opened.client,
       chatThread,
       opened.log,
       ["switch the branch"],
-      steerAt ? "thread/tokenUsage/updated" : undefined,
+      env.FAKE_STEER_AT ? "thread/tokenUsage/updated" : undefined,
       fromUser,
     );
-    return shownInChat(turn);
+    return shownInChat(turn, false, provider);
   };
-  const [tool, thinking, retried, teammate] = await Promise.all([
-    chatOf("tool", "tool", true),
-    chatOf("thinking", "thinking", true),
-    chatOf("retried", "tool", true, true),
-    chatOf("teammate", null, false),
-  ]);
+  const steeredSteps = await Promise.all(
+    (["opencode", "copilot"] as const).flatMap((provider) =>
+      ["tool", "thinking", "text"].flatMap((steerAt) =>
+        ["0", "1"].map(async (thinks) => {
+          const name = `${provider}-${steerAt}${thinks === "1" ? "-then-thinks" : ""}`;
+          const env = { FAKE_STEER_AT: steerAt, FAKE_THINK_ANSWER: thinks };
+          return [name, await chatOf(name, env, { provider })] as const;
+        }),
+      ),
+    ),
+  );
+  const retried = await chatOf("retried", { FAKE_STEER_AT: "tool", FAKE_RETRY_ANSWER: "1" });
+  const teammate = await chatOf("teammate", {}, { fromUser: false });
   const chatAfterSteer = {
     writing: shownInChat(workAfterSteer),
     writingWithNotes: shownInChat(workAfterSteer, true),
-    tool,
-    thinking,
+    ...Object.fromEntries(steeredSteps),
     retried,
     teammate,
   };
@@ -393,9 +410,9 @@ try {
   const withReply = ["ask", "steer 0", reply, "done"];
   const onlyReply = { phone: withReply, phoneOutsideSteps: [reply], desktop: withReply };
   assert.deepEqual(chatAfterSteer.writing, onlyReply, "The chat shows the reply to the steer once.");
-  assert.deepEqual(tool, onlyReply, "The first note after the running tool is the reply.");
+  for (const [name, shown] of steeredSteps)
+    assert.deepEqual(shown, onlyReply, `Only the note that the agent writes after it read the steer shows (${name}).`);
   assert.deepEqual(retried, onlyReply, "A reply that the model writes again shows once, without its cut attempt.");
-  assert.deepEqual(thinking, onlyReply, "The note of the step that was open at the steer is not the reply.");
   const withNotes = ["ask", "Ready.", "steer 0", reply, "done"];
   assert.deepEqual(chatAfterSteer.writingWithNotes, {
     phone: withNotes,

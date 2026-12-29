@@ -32,6 +32,12 @@ function answerSteer(peer: AcpPeer, sessionId: string, steer: string): void {
   steered.set(sessionId, index);
   if (index === 1 && !steerAt) sayInMessage(peer, sessionId, "msg-ready", heldReply ? "</think>Ready." : "dy.");
   setTimeout(() => {
+    if (process.env.FAKE_THINK_ANSWER === "1")
+      peer.update(sessionId, {
+        sessionUpdate: "agent_thought_chunk",
+        messageId: `thought-answer-${index}`,
+        content: { type: "text", text: "The user asks why." },
+      });
     if (retriesAnswer) {
       sayInMessage(peer, sessionId, "msg-cut", "answer: swi");
       peer.update(sessionId, {
@@ -73,7 +79,7 @@ function runStep(peer: AcpPeer, sessionId: string, toolCallId: string, status: "
 function openStepBeforeSteer(peer: AcpPeer, sessionId: string): void {
   sayInMessage(peer, sessionId, "msg-ready", "Ready.");
   runStep(peer, sessionId, "tool-before", steerAt === "tool" ? "in_progress" : "completed");
-  if (steerAt === "thinking")
+  if (steerAt === "thinking" || steerAt === "text")
     peer.update(sessionId, {
       sessionUpdate: "agent_thought_chunk",
       messageId: "msg-step",
@@ -85,9 +91,9 @@ function openStepBeforeSteer(peer: AcpPeer, sessionId: string): void {
 function endStepBeforeAnswer(peer: AcpPeer, sessionId: string): void {
   if (steerAt === "tool")
     peer.update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "tool-before", status: "completed" });
-  if (steerAt !== "thinking") return;
+  if (steerAt !== "thinking" && steerAt !== "text") return;
   sayInMessage(peer, sessionId, "msg-step", "Now I read app two.");
-  runStep(peer, sessionId, "tool-step", "completed");
+  if (steerAt === "thinking") runStep(peer, sessionId, "tool-step", "completed");
 }
 
 function finish(peer: AcpPeer, sessionId: string, reply: string): void {

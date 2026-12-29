@@ -2882,7 +2882,9 @@ message that the user sent during the turn is such a note, so the ACP client giv
 request has `fromUser` only for a message of the user in an agent chat or a side thread, so the reply to a
 teammate, a routine or a channel message stays a note. An agent reads the message at its next model step, not when the step
 that runs accepts it. So the reply is the first note after the running tools end, or, when the model still
-writes a step, the first note after the tool calls of that step (`expectSteerReply`). When a step opened less than
+writes a step, the first note after that step (`expectSteerReply`). A step ends with a tool call or, when it calls no
+tool, with a text or a thought that has another message ID (`startsStepAfterSteer`). An agent that sends no message
+IDs gives no sign of that second end, so its reply can stay a note. When a step opened less than
 `ACP_STEP_REQUEST_MS` (1 s) before the steer, OpenBot cannot know which step reads the message, and it shows the
 notes of both. Antigravity ends its open prompt when it takes the message, so there the reply is the first
 note after that end. `scripts/opencode-steer-e2e.ts` and `scripts/antigravity-steer-e2e.ts` check it.
