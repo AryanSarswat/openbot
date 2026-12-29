@@ -799,6 +799,7 @@ try {
   });
   assert.equal(signIn.result.status, "needs_sign_in");
   assert.deepEqual(signIn.signInCards, [row("calendar")?.id]);
+  assert.deepEqual(signIn.added, [row("calendar")?.id], "a new server names the person who added it");
 
   const calendarRow = row("calendar");
   assert.ok(calendarRow);
@@ -828,7 +829,6 @@ try {
   assert.equal(sameName?.status, "check_service");
   assert.match(sameName.next, /^The saved Localhost is localhost:/);
   assert.deepEqual(await foundInSearch("calendar events", "Dot", calendarRow.url), []);
-  assert.deepEqual(signIn.added, [row("calendar")?.id], "a new server names the person who added it");
 
   const taskSignIn = await call(
     "a task that the agent started asks for the Sign in card and names the main chat",
