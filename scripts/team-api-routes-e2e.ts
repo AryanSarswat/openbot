@@ -579,6 +579,7 @@ import {
   EMAIL_TEMPLATE_ROUTES,
   EMAIL_TEMPLATES_CAPABILITY,
 } from "@openbot/contracts/team-protocol/email-v1";
+import { EVENTS_CAPABILITY, EVENTS_ROUTES } from "@openbot/contracts/team-protocol/events-v1";
 import {
   decodeFeedbackWithdrawResult,
   FEEDBACK_WITHDRAW_CAPABILITY,
@@ -1031,6 +1032,7 @@ import {
   WEBHOOK_AGENT_SECRET_ROUTES,
 } from "@openbot/contracts/team-protocol/webhook-agent-secret-v1";
 import { WEBHOOK_DOMAIN_CAPABILITY, WEBHOOK_DOMAIN_ROUTES } from "@openbot/contracts/team-protocol/webhook-domain-v1";
+import { WEBHOOK_NOTION_ROUTES } from "@openbot/contracts/team-protocol/webhook-notion-v1";
 import { WEBHOOK_SENDER_FORMATS_CAPABILITY } from "@openbot/contracts/team-protocol/webhook-sender-formats-v1";
 import {
   WHATSAPP_AGENT_CONNECTOR_CAPABILITY,
@@ -2328,13 +2330,21 @@ const fakeRoutineRunPlaces: TeamApiRoutineRunPlaces = {
 
 let fakeWebhookDomain: string | null = null;
 const fakeEvents: HostEventsApi = {
-  getStatus: unused("events.getStatus"),
+  getStatus: () => Effect.succeed({ supported: true, connected: true, notionVerify: true as const }),
   listRoutines: unused("events.listRoutines"),
   saveRoutine: unused("events.saveRoutine"),
   deleteRoutine: unused("events.deleteRoutine"),
   testRoutine: unused("events.testRoutine"),
   rotateSecret: unused("events.rotateSecret"),
   setSecret: unused("events.setSecret"),
+  verifyNotionWebhook: (input) =>
+    Effect.sync(() => {
+      record("verifyNotionWebhook", input);
+      if (input.action === "cancel") return { state: "idle" as const };
+      if (input.action === "start")
+        return { state: "waiting" as const, expiresAt: new Date(Date.now() + 300_000).toISOString() };
+      return { state: "ready" as const, token: "secret_notion_e2e_token_1234567890" };
+    }),
   giveSecretToAgent: (input) =>
     Effect.sync(() => {
       record("giveSecretToAgent", input);
@@ -24034,6 +24044,53 @@ try {
     WEBHOOK_SENDER_FORMATS_CAPABILITY,
     10,
   );
+
+  {
+    const capabilities = [EVENTS_CAPABILITY];
+    const startJson = { id: "routine-notion", owner: { kind: "agent", id: "agent-ada" }, action: "start" };
+    const pollJson = { id: "routine-notion", owner: { kind: "agent", id: "agent-ada" }, action: "poll" };
+    const cancelJson = { id: "routine-notion", owner: { kind: "agent", id: "agent-ada" }, action: "cancel" };
+    const status = await call("POST", EVENTS_ROUTES.status, { token: adaToken, json: {}, capabilities });
+    check(
+      "events status advertises notionVerify: true without spending a protocol 10 capability",
+      status.status === 200 && isDeepStrictEqual(status.body, { supported: true, connected: true, notionVerify: true }),
+      summary(status),
+    );
+    const unsupported = await call("POST", WEBHOOK_NOTION_ROUTES.verify, { token: adaToken, json: startJson });
+    const member = await call("POST", WEBHOOK_NOTION_ROUTES.verify, { token: bobToken, json: startJson, capabilities });
+    const badAction = await call("POST", WEBHOOK_NOTION_ROUTES.verify, {
+      token: adaToken,
+      json: { id: "routine-notion", owner: { kind: "agent", id: "agent-ada" }, action: "bogus" },
+      capabilities,
+    });
+    check(
+      "webhook-notion verify rejects missing events capability with 400, members with 403, and bad actions with 400",
+      errorIs(unsupported, 400, sourceText("error.backend.eventsUnavailable")) &&
+        member.status === 403 &&
+        badAction.status === 400 &&
+        callsOf("verifyNotionWebhook").length === 0,
+      [summary(unsupported), summary(member), summary(badAction)],
+    );
+    const started = await call("POST", WEBHOOK_NOTION_ROUTES.verify, { token: adaToken, json: startJson, capabilities });
+    const polled = await call("POST", WEBHOOK_NOTION_ROUTES.verify, { token: adaToken, json: pollJson, capabilities });
+    const cancelled = await call("POST", WEBHOOK_NOTION_ROUTES.verify, {
+      token: adaToken,
+      json: cancelJson,
+      capabilities,
+    });
+    check(
+      "an admin starts, polls, and cancels Notion webhook verification with only events-v1 declared by the peer",
+      started.status === 200 &&
+        field(started.body, "state") === "waiting" &&
+        typeof field(started.body, "expiresAt") === "string" &&
+        polled.status === 200 &&
+        isDeepStrictEqual(polled.body, { state: "ready", token: "secret_notion_e2e_token_1234567890" }) &&
+        cancelled.status === 200 &&
+        isDeepStrictEqual(cancelled.body, { state: "idle" }) &&
+        isDeepStrictEqual(callsOf("verifyNotionWebhook"), [[startJson], [pollJson], [cancelJson]]),
+      [summary(started), summary(polled), summary(cancelled)],
+    );
+  }
 
   {
     const capabilities = [WEBHOOK_DOMAIN_CAPABILITY];
