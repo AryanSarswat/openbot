@@ -9870,6 +9870,8 @@ function systemNotice(id: string, itemType: string, text: string): ConversationM
 const ASKS_TO_RESEND = /\bre-?send\b|\bsend\b[^.!?]*\bagain\b|(?:^|[.!?]\s+)(?:try again|retry)\b/iu;
 
 const CONNECTION_ADVICE_KEYS: ReadonlySet<string> = new Set([
+  "error.agent.endpointUnreachable",
+  "error.agent.compactionConnectionLostAddress",
   "error.provider.customEndpointNotFound",
   "error.provider.customEndpointRefused",
   "error.provider.customEndpointCertificate",
