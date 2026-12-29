@@ -985,6 +985,11 @@ export function decodeFileWindowsWork(value: unknown): boolean {
   throw new Error("Invalid file window response.");
 }
 
+export function decodeMicrophoneAllowed(value: unknown): boolean {
+  if (isBoolean(value)) return value;
+  throw new Error("Invalid microphone access response.");
+}
+
 export const decodeHostedSiteList = parsedDecoder(parseHostedSiteList, "hosted site list response");
 export const decodeGitHubConnectorStatus = parsedDecoder(parseGitHubConnectorStatus, "GitHub connector response");
 export const decodeGitHubConnectorRepositories = parsedDecoder(
