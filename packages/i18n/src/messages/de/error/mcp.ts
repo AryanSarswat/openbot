@@ -14,6 +14,8 @@ export const messages = {
     "OpenBot konnte keine Verbindung zum anderen Server herstellen. Prüfe, ob er online ist, und versuche es erneut. Wenn das nicht hilft, bitte den Eigentümer um eine neue Einladung.",
   "error.mcp.invitationNotSaved":
     "OpenBot konnte die Verbindung nicht speichern, und diese Einladung ist jetzt verbraucht. Bitte den Eigentümer des anderen Servers um eine neue.",
+  "error.mcp.invitationServerLimit":
+    "OpenBot hat bereits die maximale Anzahl an MCP-Servern. Entferne einen und verbinde dich dann erneut. Diese Einladung ist noch nicht verbraucht.",
   "error.mcp.linkOwner":
     "Die Server lassen sich nicht verknüpfen. Prüfe, ob beide im selben Eigentümerkonto veröffentlicht sind.",
   "error.mcp.linkCheckFailed": "OpenBot konnte die Serverkonten nicht prüfen. Versuche es später erneut.",

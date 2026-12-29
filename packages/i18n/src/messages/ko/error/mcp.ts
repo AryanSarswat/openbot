@@ -12,6 +12,8 @@ export const messages = {
     "OpenBot에서 다른 서버에 연결할 수 없습니다. 서버가 온라인인지 확인한 후 다시 시도하세요. 문제가 계속되면 소유자에게 새 초대를 요청하세요.",
   "error.mcp.invitationNotSaved":
     "OpenBot에서 연결을 저장할 수 없으며, 이 초대는 이미 사용되었습니다. 다른 서버의 소유자에게 새 초대를 요청하세요.",
+  "error.mcp.invitationServerLimit":
+    "OpenBot의 MCP 서버가 이미 최대 개수입니다. 하나를 삭제한 후 다시 연결하세요. 이 초대는 아직 사용되지 않았습니다.",
   "error.mcp.linkOwner": "서버를 연결할 수 없습니다. 두 서버가 같은 소유자 계정에 게시되었는지 확인하세요.",
   "error.mcp.linkCheckFailed": "OpenBot에서 서버 계정을 확인할 수 없습니다. 나중에 다시 시도하세요.",
   "error.mcp.linkUnavailable": "이 서버는 다른 서버와 연결할 수 없습니다. 먼저 계정에 게시하세요.",

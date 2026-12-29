@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:https";
 import { join, resolve } from "node:path";
+import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import { sourceText } from "@openbot/i18n/source";
 import { userErrorMessage } from "@openbot/user-errors";
 import { Effect } from "effect";
@@ -14,6 +15,7 @@ import { listenLoopbackExact } from "../src/main/listen-loopback";
 import { manageOpenBotMcp } from "../src/main/mcp-management";
 import { OpenBotMcpRemote, redeemOpenBotMcpInvite } from "../src/main/openbot-mcp-remote";
 import { OpenBotMcpServer } from "../src/main/openbot-mcp-server";
+import { mcpServerConfig } from "./mcp-e2e-support";
 import { refusingMcpHost } from "./mcp-link-e2e-support";
 
 const out = resolve(import.meta.dirname, "../.openbot-build/openbot-mcp-remote-e2e");
@@ -179,8 +181,10 @@ async function check(directory: string) {
     verify((await exchange()).status === 400 && issued.length === 2, "A code can issue only one token.");
 
     let saves = true;
+    let savedServers = 0;
     const recipient = new OpenBotMcpServer(join(directory, "recipient"), {
       ...refusingMcpHost,
+      listServers: () => Array.from({ length: savedServers }, () => mcpServerConfig({ id: "saved", name: "saved" })),
       savePeer: () =>
         saves
           ? Effect.succeed([])
@@ -213,6 +217,11 @@ async function check(directory: string) {
     await shows("hello", invalid, "Other text is not an invitation");
     await shows(current.replace("/mcp/invite", "/mcp/invite/"), invalid, "A changed invitation is not an invitation");
     await shows(`https://127.0.0.1:1/mcp/invite#${"a".repeat(43)}`, unreachable, "An offline server is not reachable");
+    const kept = invitation();
+    savedServers = INPUT_LIMITS.mcpServers;
+    await shows(kept, sourceText("error.mcp.invitationServerLimit"), "A full server list keeps the invitation");
+    savedServers -= 1;
+    await shows(kept, "connected", "The kept invitation connects after a server is removed");
     saves = false;
     await shows(invitation(), sourceText("error.mcp.invitationNotSaved"), "A failed save asks for a new invitation");
     await writeFile(join(out, "report.json"), JSON.stringify({ passed: true, checks: report }, null, 2));

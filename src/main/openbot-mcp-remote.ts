@@ -248,6 +248,7 @@ type InvitationFailure =
   | "error.mcp.invitationInvalid"
   | "error.mcp.invitationNotSaved"
   | "error.mcp.invitationRefused"
+  | "error.mcp.invitationServerLimit"
   | "error.mcp.invitationUnreachable";
 
 export const invitationFailure = (key: InvitationFailure) => mcpFailure(new Error(sourceText(key)));

@@ -15,6 +15,8 @@ export const messages = {
     "OpenBot tidak dapat terhubung ke server lain itu. Pastikan server itu online, lalu coba lagi. Jika masalah berlanjut, minta undangan baru kepada pemiliknya.",
   "error.mcp.invitationNotSaved":
     "OpenBot tidak dapat menyimpan koneksi, dan undangan ini sudah terpakai. Minta yang baru kepada pemilik server lain itu.",
+  "error.mcp.invitationServerLimit":
+    "OpenBot sudah memiliki jumlah maksimum server MCP. Hapus satu, lalu hubungkan lagi. Undangan ini belum terpakai.",
   "error.mcp.linkOwner":
     "Server ini tidak dapat ditautkan. Pastikan keduanya dipublikasikan ke akun pemilik yang sama.",
   "error.mcp.linkCheckFailed": "OpenBot tidak dapat memeriksa akun server. Coba lagi nanti.",

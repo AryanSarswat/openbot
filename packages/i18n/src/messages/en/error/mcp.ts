@@ -14,6 +14,8 @@ export const messages = defineMessages("error.mcp", {
     "The connection to the other server failed. Check that it is online, then try again. If this continues, ask its owner for a new invitation.",
   "error.mcp.invitationNotSaved":
     "OpenBot could not save the connection, and this invitation is now used. Ask the owner of the other server for a new one.",
+  "error.mcp.invitationServerLimit":
+    "OpenBot already has the maximum number of MCP servers. Remove one, then connect again. This invitation is not used yet.",
   "error.mcp.linkOwner": "Cannot link these servers. Check that both are published to the same owner account.",
   "error.mcp.linkCheckFailed": "OpenBot could not check the server accounts. Try again later.",
   "error.mcp.linkUnavailable": "This server cannot link with other servers. Publish it to your account first.",

@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { createServer as createNetServer } from "node:net";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type { McpManagementInput, McpManagementState } from "@openbot/contracts/openbot-mcp";
 import { sourceText } from "@openbot/i18n/source";
 import { redactText, registerSecretValue } from "@openbot/logging";
@@ -448,6 +449,8 @@ export class McpAccess {
       if (!redirectUri && !remoteKey) state.config = this.#stdioConfig(grant.name);
     } else if (input.action === "redeem") {
       if (!this.options.savePeer) return yield* invalid();
+      if ((this.options.listServers?.().length ?? 0) >= INPUT_LIMITS.mcpServers)
+        return yield* Effect.fail(invitationFailure("error.mcp.invitationServerLimit"));
       const config = yield* redeemOpenBotMcpInvite(input.invite, `peer-${randomUUID().slice(0, 8)}`);
       yield* this.options
         .savePeer(config)
