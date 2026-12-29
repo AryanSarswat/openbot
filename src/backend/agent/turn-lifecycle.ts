@@ -55,6 +55,7 @@ import { createOpenBotLogger, redactText } from "@openbot/logging";
 import { type CauseCode, classifyFailure, isCauseCode, isForbiddenReply } from "@openbot/telemetry";
 import { classifyUserError, USER_ERROR_MESSAGE_LIMIT, userErrorMessage } from "@openbot/user-errors";
 import { Cause, Deferred, Effect, Exit, Option, Result, Schedule, Schema, Scope } from "effect";
+import { shownFailureDetail } from "../acp-flavor";
 import type { AgentClient, AgentProvider, UnfinishedBackgroundWork } from "../agent-client";
 import type { AgentStore } from "../agent-store";
 import type { BrowserOperationError } from "../browser-effects";
@@ -3023,28 +3024,41 @@ export class TurnLifecycle {
 
   #emitProviderError(agentId: string, threadId: string, message: string, context: FailureContext, link?: string): void {
     const { turnId, provider, causeCode } = context;
-    let displayMessage: string | undefined;
-    if (
-      provider &&
-      turnId &&
-      !this.#limitedTurns.has(turnId) &&
-      !this.#conversation.isRoutineSession(threadId) &&
-      this.#sentAnswers(agentId, turnId, this.#mailbox.findDeliveriesByTurn(agentId, turnId))
-    ) {
-      const publicThreadId = this.#conversation.publicThreadId(agentId, threadId);
-      const snapshot = this.#conversation.ensureSnapshot(agentId, publicThreadId);
-      const answer = latestTurnAnswer(this.#turnAnswers(snapshot, turnId), turnId);
-      if (
-        !this.#conversation.isExecutionThread(publicThreadId) &&
-        !this.#hooks.inMessagingLane(agentId, publicThreadId) &&
-        answer &&
-        isReplyAnswer(answer) &&
-        classifyUserError(message) !== "auth" &&
-        !signInHasExpired(provider, message)
-      )
-        displayMessage = failureAfterReply(provider, causeCode, this.#hooks.redactMcp(message));
-    }
+    const displayMessage =
+      provider && turnId && !this.#limitedTurns.has(turnId)
+        ? this.#liveFailureAfterReply(
+            agentId,
+            threadId,
+            turnId,
+            this.#mailbox.findDeliveriesByTurn(agentId, turnId),
+            provider,
+            causeCode,
+            message,
+          )
+        : undefined;
     this.#hooks.emitError("agent_error", message, agentId, context, link, displayMessage);
+  }
+
+  #liveFailureAfterReply(
+    agentId: string,
+    threadId: string,
+    turnId: string,
+    deliveries: readonly DeliveryContext[],
+    provider: AgentProviderId,
+    cause: CauseCode | undefined,
+    message: string,
+  ): string | undefined {
+    const publicThreadId = this.#conversation.publicThreadId(agentId, threadId);
+    if (
+      this.#conversation.isRoutineSession(threadId) ||
+      this.#conversation.isExecutionThread(publicThreadId) ||
+      this.#hooks.inMessagingLane(agentId, publicThreadId) ||
+      classifyUserError(message) === "auth" ||
+      signInHasExpired(provider, message) ||
+      !this.#sentAnswers(agentId, turnId, deliveries)
+    )
+      return undefined;
+    return failureAfterReply(provider, cause, this.#hooks.redactMcp(message));
   }
 
   #showsRefusedCredential(agentId: string, threadId: string, failover: HeldProviderError): boolean {
@@ -7054,7 +7068,22 @@ export class TurnLifecycle {
         if (laneTaskId !== null && failure !== undefined) {
           this.#hooks.emitFailure({ code: "agent_error", agentId, causeCode: classifyFailure(failure), ...context });
           this.#hooks.taskFailed(laneTaskId, failure);
-        } else this.#hooks.emitError("agent_error", failure, agentId, context);
+        } else {
+          const failedProvider = block?.provider ?? running?.client.provider;
+          const displayMessage =
+            outcome === "failed" && !limited && failure !== undefined && failedProvider !== undefined
+              ? this.#liveFailureAfterReply(
+                  agentId,
+                  threadId,
+                  turnId,
+                  deliveries,
+                  failedProvider,
+                  context?.causeCode ?? failureCause,
+                  failure,
+                )
+              : undefined;
+          this.#hooks.emitError("agent_error", failure, agentId, context, undefined, displayMessage);
+        }
       }
       if (failingSession)
         yield* this.#dropFailingSession(agentId, threadId, running.client.provider, userPictures(deliveries));
@@ -7668,12 +7697,7 @@ export class TurnLifecycle {
           const reason =
             taskTurn && failureCause === "network" && !saysWhyNoBackup ? sourceText("error.kind.network") : error;
           putLine(snapshot.messages, turnFailureNotice(turnId, reason, failedProvider));
-        } else if (
-          ownLane &&
-          latestAssistant &&
-          isReplyAnswer(latestAssistant) &&
-          this.#sentAnswers(agentId, turnId, deliveries)
-        ) {
+        } else if (ownLane && this.#sentAnswers(agentId, turnId, deliveries)) {
           const cause = failover?.context.causeCode ?? compactionFailure?.context.causeCode ?? failureCause;
           const text = redactText(failureAfterReply(failedProvider, cause, error));
           putLine(snapshot.messages, systemNotice(`${turnId}:turn-failure`, TURN_FAILURE_NOTICE_ITEM_TYPE, text));
@@ -9845,16 +9869,43 @@ function systemNotice(id: string, itemType: string, text: string): ConversationM
 
 const ASKS_TO_RESEND = /\bre-?send\b|\bsend\b[^.!?]*\bagain\b|(?:^|[.!?]\s+)(?:try again|retry)\b/iu;
 
+const CONNECTION_ADVICE_KEYS: ReadonlySet<string> = new Set([
+  "error.provider.customEndpointNotFound",
+  "error.provider.customEndpointRefused",
+  "error.provider.customEndpointCertificate",
+  "error.provider.customEndpointRequestNotFound",
+  "error.provider.customEndpointUnreachable",
+  "error.provider.opencodeNetwork",
+  "error.provider.piNetwork",
+]);
+
 function failureAfterReply(providerId: AgentProviderId, cause: CauseCode | undefined, failure: string): string {
   const provider = agentProviderName(providerId);
+  const advice = connectionAdviceAfterReply(failure);
+  if (advice !== null) return advice;
   const kind = classifyUserError(failure);
   if (kind === "interrupted" || kind === "network" || cause === "network")
     return sourceText("status.agent.connectionLostAfterReply", { provider });
   if (cause === "stalled" || cause === "timeout" || kind === "timeout")
     return sourceText("status.agent.stalledAfterReply", { provider });
+  const withReason = ASKS_TO_RESEND.test(userErrorMessage(failure, "")) ? null : reasonAfterReply(failure);
+  return withReason ?? sourceText("status.agent.failedAfterReply", { provider });
+}
+
+function connectionAdviceAfterReply(failure: string): string | null {
+  if (!matchingSourceKeys(failure).some((key) => CONNECTION_ADVICE_KEYS.has(key))) return null;
+  const whole = reasonAfterReply(failure);
+  if (whole !== null) return whole;
+  const [advice = "", detail = ""] = failure.split("\n");
+  const room = USER_ERROR_MESSAGE_LIMIT - sourceText("status.agent.errorAfterReply", { reason: `${advice}\n` }).length;
+  return room > 0 ? reasonAfterReply(`${advice}\n${shownFailureDetail(detail, room)}`) : null;
+}
+
+function reasonAfterReply(failure: string): string | null {
   const reason = userErrorMessage(failure, "");
-  if (!reason || ASKS_TO_RESEND.test(reason)) return sourceText("status.agent.failedAfterReply", { provider });
-  return sourceText("status.agent.errorAfterReply", { reason: redactText(reason) });
+  if (!reason) return null;
+  const text = sourceText("status.agent.errorAfterReply", { reason: redactText(reason) });
+  return text.length <= USER_ERROR_MESSAGE_LIMIT ? text : null;
 }
 
 function totalCredits(jobs: readonly StoppedMediaJob[]): number {
