@@ -70,6 +70,41 @@ interface MuseReadiness {
   accountReady: boolean;
 }
 
+interface LateCheckCase {
+  name: string;
+  withholdsGitHub: boolean;
+  accountReads: number;
+  meetSignOut: (runtime: ProviderRuntime) => Promise<void>;
+}
+
+const LATE_CHECK_CASES: LateCheckCase[] = [
+  {
+    name: "two-failed-turns-at-once",
+    withholdsGitHub: false,
+    accountReads: 1,
+    meetSignOut: async (runtime) => {
+      const client = runtime.currentClient("muse");
+      assert.ok(client instanceof MuseAgentClient, "The Muse client runs.");
+      for (const turnId of ["first", "second"])
+        client.emit("notification", {
+          method: "error",
+          params: { threadId: "thread", turnId, error: { message: "401 Unauthorized" }, willRetry: false },
+        });
+    },
+  },
+  {
+    name: "own-process-of-an-agent-finds-no-account",
+    withholdsGitHub: true,
+    accountReads: 2,
+    meetSignOut: async (runtime) => {
+      const agent = await runCauseEffect(
+        store.createAgent({ name: "Writer", description: "", avatarSeed: "writer", avatarHue: null }),
+      );
+      await assert.rejects(runCauseEffect(runtime.ensureAgentClient({ ...agent, provider: "muse" })));
+    },
+  },
+];
+
 const CASES: Case[] = [
   {
     name: "payment-method",
@@ -100,19 +135,21 @@ const root = await mkdtemp(join(tmpdir(), "openbot-muse-sign-in-reason-e2e-"));
 const executable = join(root, "bin", "muse");
 const saved = { OPENBOT_MUSE_PATH: process.env.OPENBOT_MUSE_PATH, FAKE_MUSE_DIR: process.env.FAKE_MUSE_DIR };
 process.env.OPENBOT_MUSE_PATH = executable;
-const store = new AgentStore(join(root, "profile"), join(root, "home"), new OpenBotDatabase(join(root, "profile")));
+const database = new OpenBotDatabase(join(root, "profile"));
+const store = new AgentStore(join(root, "profile"), join(root, "home"), database);
 const report: {
   passed: boolean;
   cases: { name: string; state?: string; message?: string | null; opened: string[]; error?: string }[];
-  lateAccountCheck: {
+  lateAccountChecks: {
+    name: string;
     afterStart?: MuseReadiness;
-    afterFailedTurns?: MuseReadiness;
-    rechecks?: number;
+    afterSignOut?: MuseReadiness;
+    accountReads?: number;
     error?: string;
-  };
-} = { passed: false, cases: [], lateAccountCheck: {} };
+  }[];
+} = { passed: false, cases: [], lateAccountChecks: [] };
 
-function createRuntime(onMuse: (row: AgentProviderStatus) => void): ProviderRuntime {
+function createRuntime(onMuse: (row: AgentProviderStatus) => void, withholdsGitHub = false): ProviderRuntime {
   return new ProviderRuntime({
     offProviders: BUILT_IN_PROVIDER_DRIVERS.map((driver) => driver.id).filter((id) => id !== "muse"),
     conversation: new ConversationRuntime(
@@ -120,7 +157,7 @@ function createRuntime(onMuse: (row: AgentProviderStatus) => void): ProviderRunt
       () => undefined,
       () => store.list(),
     ),
-    hooks: idleProviderHooks(root),
+    hooks: { ...idleProviderHooks(root), withholdsGitHub: () => withholdsGitHub },
     emit: (event) => {
       if (event.type !== "status") return;
       const row = event.status.providers?.find((candidate) => candidate.id === "muse");
@@ -190,21 +227,22 @@ async function connect(item: Case): Promise<void> {
   }
 }
 
-async function checkLateAccount(): Promise<void> {
-  const dir = join(root, "late-account-check");
+async function checkLateAccount(item: LateCheckCase): Promise<void> {
+  const dir = join(root, item.name);
   const reads = async () => (await readFile(join(dir, "account-reads"), "utf8")).length;
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "case.json"), "{}");
   await writeFile(join(dir, "no-account-answer"), "");
   process.env.FAKE_MUSE_DIR = dir;
-  const result = report.lateAccountCheck;
+  const result: (typeof report.lateAccountChecks)[number] = { name: item.name };
+  report.lateAccountChecks.push(result);
   let signedOut: () => void = () => {};
   const asksForSignIn = new Promise<void>((done) => {
     signedOut = done;
   });
   const runtime = createRuntime((row) => {
     if (result.afterStart && row.state === "sign-in-required") signedOut();
-  });
+  }, item.withholdsGitHub);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Effect.runPromise(runtime.ensureProvider("muse"));
@@ -214,23 +252,17 @@ async function checkLateAccount(): Promise<void> {
 
     await rm(join(dir, "no-account-answer"));
     const readsBefore = await reads();
-    const client = runtime.currentClient("muse");
-    assert.ok(client instanceof MuseAgentClient, "The Muse client runs.");
-    for (const turnId of ["first", "second"])
-      client.emit("notification", {
-        method: "error",
-        params: { threadId: "thread", turnId, error: { message: "401 Unauthorized" }, willRetry: false },
-      });
+    await item.meetSignOut(runtime);
     await Promise.race([
       asksForSignIn,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("A signed-out Muse did not ask for sign-in.")), WAIT_MS);
       }),
     ]);
-    result.afterFailedTurns = museReadiness(runtime);
-    result.rechecks = (await reads()) - readsBefore;
-    assert.equal(result.afterFailedTurns.accountReady, false, "A signed-out Muse is not ready.");
-    assert.equal(result.rechecks, 1, "Two failed turns at once check the account once.");
+    result.afterSignOut = museReadiness(runtime);
+    result.accountReads = (await reads()) - readsBefore;
+    assert.equal(result.afterSignOut.accountReady, false, "A signed-out Muse is not ready.");
+    assert.equal(result.accountReads, item.accountReads, "One recheck reads the shared account.");
   } catch (error) {
     result.error = error instanceof Error ? error.message || String(error) : String(error);
   } finally {
@@ -244,12 +276,15 @@ try {
   await writeFile(executable, FAKE_MUSE);
   await chmod(executable, 0o755);
   for (const item of CASES) await connect(item);
-  await checkLateAccount();
+  await runCauseEffect(store.initialize());
+  for (const item of LATE_CHECK_CASES) await checkLateAccount(item);
   report.passed =
     report.cases.length === CASES.length &&
     report.cases.every((item) => item.error === undefined) &&
-    report.lateAccountCheck.error === undefined;
+    report.lateAccountChecks.length === LATE_CHECK_CASES.length &&
+    report.lateAccountChecks.every((item) => item.error === undefined);
 } finally {
+  database.close();
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;

@@ -4298,12 +4298,12 @@ export class ProviderRuntime implements ProviderPort {
     }).pipe(
       Effect.mapError((failure) => {
         const cause = failure.cause;
-        if (
-          !own.account ||
-          !(cause instanceof ProviderSignInError) ||
-          cause.message !== this.#noAccountMessage(provider)
-        )
+        if (!(cause instanceof ProviderSignInError) || cause.message !== this.#noAccountMessage(provider))
           return failure;
+        if (!own.account) {
+          this.#recheckUnverifiedAccount(provider);
+          return failure;
+        }
         const message = this.#providerAccounts?.foundSignedOut(own.account);
         return message ? new ProviderOperationFailed({ cause: new ProviderSignInError({ message }) }) : failure;
       }),
@@ -6053,7 +6053,7 @@ export class ProviderRuntime implements ProviderPort {
       }
       if (notification.method === "error") {
         this.#reportTurnSignedOut(client, notification.params);
-        this.#recheckUnverifiedAccount(client);
+        this.#recheckUnverifiedAccount(client.provider);
       }
       if (notification.method === CUSTOM_AGENT_MODELS_LISTED) this.#relistLateModels(client);
     });
@@ -6067,8 +6067,7 @@ export class ProviderRuntime implements ProviderPort {
     if (account) this.#providerAccounts?.foundSignedOut(account);
   }
 
-  #recheckUnverifiedAccount(client: AgentClient): void {
-    const { provider } = client;
+  #recheckUnverifiedAccount(provider: AgentProvider): void {
     const shared = this.#clients.get(provider);
     if (!shared || this.#accounts.get(provider)?.type !== "muse-unverified" || this.#accountRechecks.has(provider))
       return;
