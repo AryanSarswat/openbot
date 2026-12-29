@@ -1026,6 +1026,11 @@ still compacts in the turn.
   Claude Code writes parallel tool calls and results as side branches. `tailWithParallelCalls` puts them
   after the last entry of their message: first the calls, then the results, each in file order. OpenBot
   keeps the source session when another side branch, such as a rewound one, follows the cut.
+  A session file can be larger than 1 GB, mostly screenshots. OpenBot thus never keeps its content in
+  memory (#33137). `readClaudeTranscriptOutline` keeps only the IDs, links and short fields of each entry
+  and its place in the file. The SDK copies the outlines, because it changes only these fields. OpenBot
+  then reads each source line again and writes it with the new fields. The entries after the cut use the
+  same method.
 
 Claude Code keeps the skills that an agent opened in the memory of its process, and adds their text
 again after a compaction. A new process, after an idle release or for the background copy, does not
