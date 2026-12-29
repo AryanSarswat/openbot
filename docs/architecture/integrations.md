@@ -544,7 +544,8 @@ the relay, and that another server that names Meta's issuer does not get the app
 
 TradingView registers clients, but it accepts neither a loopback address on its sign-in page nor
 `openbot://` at registration. `RELAY_RETURN_MCP_SERVERS` gives it the same `openbot.run` redirect with a
-client that OpenBot registers. The dialog of a joined server shows that OpenBot waits for the browser
+client that OpenBot registers. NoCFO is in the same list, because its firewall answers 403 to each
+registration, sign-in page and token request that names a loopback address. The dialog of a joined server shows that OpenBot waits for the browser
 only when the listener of that computer has port 28417, and always takes a pasted address.
 When the page returns to a loopback address, or through this redirect, and OpenBot cannot receive it, the
 dialog shows the paste steps and says that the last page does not load (`signInPageReturnsToLoopback`).
@@ -819,7 +820,7 @@ state on each of them.
 To add a connector:
 
 1. Add the IPC contract in `packages/contracts/src/ipc-<name>-connector.ts`, the handlers in
-   `src/main/ipc/<name>-connector-handlers.ts` (read [src/main/ipc/AGENTS.md](../../src/main/ipc/AGENTS.md)),
+   `src/main/ipc/<name>-connector-handlers.ts` (read [src/main/AGENTS.md](../../src/main/AGENTS.md)),
    the preload decoders and the preview mock.
 2. Add the service in `src/main/<name>-connector-service.ts`. Keep its secret in encrypted storage,
    and call `registerSecretValue` on every token before the first log line.
@@ -1250,6 +1251,10 @@ There are three parts:
   shows no `<time datetime>`, so the time comes from the status ID in the post link (an X ID holds its
   creation time). In the reply dialog the post has no link; the script then takes the ID from
   `in_reply_to` in the page address when the address has one.
+  The reply dialog of the earlier app shows a `pic.x.com` text in place of the picture. When the post in
+  the dialog has no picture, the script looks for the same post on the page behind the dialog: by the ID,
+  or by the author and the exact time. It takes the picture links, and the link when it is missing, only
+  when one post matches.
 - **Worker** (`src/background.ts`). It answers the selectors, and keeps each post in a queue
   (`src/x-outbox.ts`, `chrome.storage.local`) until the server has it. Each post keeps one
   `clientMessageId`, and the host answers a repeated id with the first receipt for a day, so a retry

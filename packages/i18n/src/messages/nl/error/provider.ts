@@ -332,6 +332,8 @@ export const messages = {
     "OpenCode Go heeft het verzoek geweigerd. Een nieuwe API-sleutel lost dit niet op. Je OpenCode Go-abonnement is misschien niet actief, of OpenCode Go blokkeert misschien je netwerk: sommige diensten blokkeren vpn's, proxy's of bepaalde landen. Controleer in OpenCode Console of je abonnement actief is, of zet de vpn uit, en probeer het opnieuw. Je kunt ook een ander model kiezen.",
   "error.provider.opencodeGoRefusalReason":
     "OpenCode Go heeft het verzoek geweigerd. Controleer abonnement en API-sleutel in OpenCode Console of kies een ander model.\n{detail}",
+  "error.provider.opencodeAccountRenewalFailed":
+    "OpenCode kon de aanmelding van je OpenCode-account nu niet vernieuwen. Stuur je bericht zo opnieuw. Blijft de fout, controleer dan de internetverbinding van de computer waarop de agent draait.",
   "error.provider.opencodeServiceFailure":
     "OpenCode kon deze beurt niet voltooien, omdat de lokale service is mislukt. Probeer het opnieuw. Blijft de fout, verbind OpenCode dan opnieuw in Instellingen.",
   "error.provider.opencodeStorageFailure":
@@ -359,6 +361,10 @@ export const messages = {
     "Deze chat past niet in het contextvenster van het model. Laad het model in Ollama of LM Studio met een grotere contextlengte, en vul hetzelfde venster in bij de providerinstellingen in OpenBot. Of kies een groter model.",
   "error.provider.customEndpointContextTooSmall":
     "Deze chat past niet in het contextvenster van het model. Vul het echte contextvenster van het model in bij de providerinstellingen in OpenBot, of kies een model met een groter venster.",
+  "error.provider.customEndpointContextOverflow":
+    "De instructies en tools van de agent en deze chat passen niet in het contextvenster van “{provider}”. Laad het model daar met een grotere contextlengte en vul hetzelfde venster in OpenBot in. Of kies een groter model.",
+  "error.provider.contextOverflow":
+    "De instructies en tools van de agent en deze chat passen niet in het contextvenster van het model. Kies een groter model. Draai je het model zelf, dan kun je het ook met een grotere contextlengte laden en hetzelfde venster invullen bij de providerinstellingen in OpenBot.",
   "error.provider.opencodeTokensPerMinuteTooSmall":
     "Het abonnement van de modelaanbieder accepteert maar {limit} tokens per minuut. Dit bericht heeft {requested} tokens nodig, omdat het ook de instructies en tools van de agent bevat. Wachten of een korter bericht lost dit niet op. Kies een ander model, of een groter abonnement in het account van de aanbieder.",
   "error.provider.opencodeFreeLimit":
@@ -397,6 +403,8 @@ export const messages = {
     "Deze chat heeft het contextvenster van het model gevuld, dus het model had geen ruimte meer om te antwoorden. Comprimeer de context of start een nieuwe chat en stuur je bericht opnieuw.",
   "error.provider.opencodeReasoningOverlap":
     "OpenCode kon de redenering van dit model bij dit denkniveau niet lezen. Kies een lager denkniveau of een ander model en stuur je bericht dan opnieuw.",
+  "error.provider.opencodeModelNeedsOtherApi":
+    "Dit model werkt niet via deze aanbieder. Kies een ander model en stuur je bericht daarna opnieuw.\n{detail}",
   "error.provider.opencodeModelNotServed":
     "De modelaanbieder biedt dit model nu niet aan je account aan. Kies een ander model en stuur je bericht daarna opnieuw.",
   "error.provider.opencodeToolFormatRefused":
@@ -532,6 +540,8 @@ export const messages = {
     "Grok kan geen verbinding maken met zijn service. Controleer je internetverbinding en stuur het bericht daarna opnieuw.",
   "error.provider.grokRefused":
     "Het Grok-model heeft dit verzoek geweigerd. Wijzig het verzoek of kies een ander model voor deze agent en probeer het daarna opnieuw.\n{detail}",
+  "error.provider.grokRequestRefused":
+    "De modelprovider heeft deze chat geweigerd. OpenBot heeft een nieuwe Grok-sessie gestart met de chatgeschiedenis. Verschijnt deze fout opnieuw, stuur je bericht dan in een nieuwe thread of kies een ander model.\n{detail}",
   "error.provider.kiroNeedsV3Engine":
     '{provider} kan de tools van deze agent niet gebruiken met de oudere engine. Bewerk deze eigen ACP-agent, voeg "--agent-engine=v3" toe aan het einde van Argumenten en stuur het bericht opnieuw. Hiervoor heb je Kiro CLI 2.36 of nieuwer nodig.',
   "error.provider.antigravityRemoteWindowsSignIn":
@@ -602,6 +612,10 @@ export const messages = {
     "Hermes heeft tijdens dit bericht de verbinding verloren en weet dus niet of het werk klaar is. Controleer wat de agent heeft gedaan voordat je het bericht opnieuw stuurt.",
   "error.provider.hermesModelSwitchFailed":
     "Hermes kon niet naar dat model overschakelen. Controleer de model- en providernaam in je bericht, of kies in de modelkiezer een model voor deze agent.",
+  "error.provider.hermesBackgroundTaskOff":
+    "Hermes kan niet starten omdat de achtergrondtaak ervan in Windows is uitgeschakeld. Open Taakplanner, klik met de rechtermuisknop op de Hermes-taak en kies Inschakelen. Start OpenBot daarna opnieuw.",
+  "error.provider.hermesBackgroundServiceUnavailable":
+    "Hermes kan zijn achtergrondservice niet starten, dus Hermes-agents kunnen nu niet werken. Je andere agents werken nog. Controleer de Hermes-installatie op de computer waarop Hermes draait en start OpenBot daarna opnieuw.",
   "error.provider.copilotThinkingRejected":
     "GitHub Copilot kon dit model niet gebruiken: het model accepteerde de denkinstelling niet. Selecteer een ander model voor deze agent en verstuur je bericht opnieuw.",
   "error.provider.copilotAnswerIncomplete":

@@ -844,6 +844,13 @@ OpenBot unloads a session that has no turn, keeps its identity, and resumes it a
   (`tool_input_schema_max_bytes`) when Codex uses OpenAI models, because they load the tools only when
   they need them. A custom endpoint and Computer Use keep the Codex default: they can get each tool in
   each request. Codex before 0.158.0 ignores the setting (#36206).
+- Codex leaves out an MCP tool when it cannot read the input schema of the tool, for example `items` as a list
+  or `required: true` in a field. It writes this only to its own log, and `mcpServerStatus/list` still lists the
+  tool (#44431). It also leaves out a tool whose `_meta.ui.visibility` has no `model`. `codexLeftOutTools` holds
+  the rule, measured with Codex 0.172.0 to 0.181.0-alpha.34. When a server is ready, OpenBot reads the schemas from
+  that list and names the refused tools in a notice, one time. `test_mcp_server` names both types, each with its
+  reason. OpenBot does not change the schema. When a new Codex reads such a schema,
+  `scripts/codex-code-mode-mcp-e2e.ts` fails: change the rule then.
 - Codex keeps the closed connection of an MCP server that stopped, and sends no event: each later call
   fails with "Transport closed". `CodexAppServerClient` then sends `config/mcpServer/reload` at once.
   Codex connects only the closed servers again, so the session, the healthy servers, their calls in
@@ -943,7 +950,12 @@ the number of turns that supplied a value. A zero count means the value is unkno
 ## Compaction ownership
 
 Codex and Muse complete explicit compaction through turn events. Pi completes it through the request
-response. Claude manages compaction natively. When Claude Code stops a turn with "Autocompact is
+response. Pi knows no context size directly after a compaction, and OpenBot reads the size at the end of a
+turn. `PiAgentClient` thus also reads it one time after the first successful model call that follows a
+compaction or a session load, so `ContextCompaction` does not count the work of a long turn as the result
+of the compaction. `scripts/pi-compaction-no-op-e2e.ts` covers long turns after a compaction.
+
+Claude manages compaction natively. When Claude Code stops a turn with "Autocompact is
 thrashing", OpenBot shows its own text, drops that Claude session, and the next message starts a new
 session with the history handoff. OpenCode also uses turn
 events: `thread/compact/start` sends a bare `/compact` prompt as a turn in the session itself, and the `opencode/compaction` marker
@@ -1194,7 +1206,10 @@ provider for a waiting routine also read the shell again. The version probe and 
 Claude sessions, sign-in and sign-out) start with the resolved `launchPath`: the login-shell
 folders, then OpenBot's own, then the CLI's folder for a system copy. An app that Finder starts can
 then run a `#!/usr/bin/env node` CLI. A CLI that exists but does not start reports whether the
-managed copy or the user's copy failed.
+managed copy or the user's copy failed. For OpenCode, when the managed copy is not on disk and the
+user's copy does not start, the state is `not-installed` and the text offers the download (#44315).
+It stays "could not start" when `OPENBOT_OPENCODE_PATH` is set, when there is no download for the
+computer, and when Windows blocked the managed copy.
 
 A native system Codex with no `codex-code-mode-host` beside it, or in `codex-resources`, is
 `incomplete`: GPT-6 and other code-mode models cannot run tools with it. A launcher is followed to
@@ -1235,8 +1250,10 @@ commit puts back only the missing files in the existing folder, each one through
 and a rename, so it does not rename a folder whose program runs, and the provider update path
 restarts Codex when it is idle. The turn that starts the repair can still fail its commands. Each
 copy gets one repair attempt per run, so a file that an antivirus program removes again does not
-start a download loop; Settings then shows the copy as ready, or the download error and Retry when
-the download failed, and the next start checks it again. `bun run test:provider-runtime-repair`
+start a download loop. When the program itself is gone after that attempt, its phase becomes
+`not-downloaded` with no version, so Settings offers Download and no automatic update starts. When only
+a helper file is gone, Settings shows the copy as ready. When the download failed, it shows the error
+and Retry. The next start checks the copy again. `bun run test:provider-runtime-repair`
 (`test:provider-update-busy` also runs it) checks the repair, the folder that stays, the restart and
 the limit.
 
@@ -1659,6 +1676,14 @@ variable turned this Auto mode off on Grok CLI 1.0.116. `bun run test:grok-auto-
 against a local stand-in model, with no account, and reports in `.openbot-build/grok-auto-mode-e2e/`.
 Run it after a change of the Grok CLI: `GROK_CLI=<path>` selects a version.
 
+Grok keeps an item that the model refuses, such as a tool call with a bad name, in its session and sends it
+again with each message. Grok's own `_x.ai/session/repair` does not remove it (checked on Grok CLI 1.0.122).
+So a Grok HTTP 400 with the cause `invalid_request` is a refused request (`isGrokRefusedRequest` in
+`acp-flavor.ts`), as a general OpenCode refusal is: the turn continues one time in a new session with the chat
+history, and a second refusal shows `error.provider.grokRequestRefused` (#44467). An API key, limit, balance,
+model or context error is not one. When an automatic backup model can take the message, the backup keeps
+priority.
+
 The pinned runtime is OpenCode 2 (`@opencode/cli`). Its platform tarballs carry no licence file, so
 the stage step copies `LICENSE` from the `opencode-ai` tarball that `licensePackage` in
 `native-runtime.lock.json` names. Every OpenCode install on the computer shares
@@ -2036,6 +2061,13 @@ OpenCode 2.6.7). With no saved key, OpenBot adds the plugin `openbot-account-mod
 - When the account's provider is missing, it adds the saved one with its `sourceConnection`. It does so
   only for the same sign-in, account server and workspace, and not when OpenCode reports that the
   sign-in needs the user.
+- OpenCode renews an account sign-in 5 minutes before it ends. When that renewal fails, OpenCode gives a
+  folder that it opens then no Go models, and reads the account again only after 5 to 6 minutes
+  (#44537, OpenCode 2.6.7 and 2.7.0). So when the sign-in does not renew within 5 s, the plugin uses the
+  saved provider for the same connection ID. It asks for the sign-in again every 15 s, 20 times at most,
+  and then compares the account server and workspace and asks the account for Go as usual. The turn
+  still needs the renewal: OpenBot shows `error.provider.opencodeAccountRenewalFailed` when the saved
+  error of the turn names the renewal, and `error.provider.opencodeAuthRequired` after a sign-out.
 - Only the account's own answer deletes the file. A loaded list replaces the saved one. When it adds
   the saved provider, or when Go is missing or hidden after a load, the plugin asks the account
   itself with a limit of 60 s. An answer with no Go, a rule that blocks Go (`provider.use`,
@@ -2685,8 +2717,9 @@ Antigravity 1.3.0 keeps `session/prompt` open until its harness reports
 `STATE_FULLY_IDLE`. A background task can thus keep a turn open after answer text
 arrives. The adapter streams that text at once. A later tool or thought changes
 the same message to commentary. It does not use a quiet period or a usage update
-as proof that the turn ended, with two exceptions, when only shell commands hold the prompt: a complete
-answer in the agent's own chat, and a turn that called `routine_no_update` (`docs/architecture/agents.md`).
+as proof that the turn ended, with three exceptions, when only shell commands hold the prompt: a complete
+answer in the agent's own chat, a turn that called `routine_no_update`, and a channel turn that posted its
+`channel_result` (`docs/architecture/agents.md`).
 
 Stop sends `session/cancel`, ends the local turn, and saves unfinished tool calls
 as interrupted. Before the next message, `session/resume` rebuilds the harness
@@ -2827,6 +2860,14 @@ call with `cline`, as for Gemini. `CLINE_API_KEY` in the environment also signs 
 after that sign-in. `clineFreeModels` (`cline-free-models.ts`) adds the ClinePass and free models of
 Cline's public recommended-models list. Each one sets the session's `provider` option (`cline-pass`
 or `cline`) before the model, and a listed model sets the session's own provider back.
+The CLI's list is a catalog built into it, so it keeps free models that Cline ended.
+`clineRetiredFreeModels` reads Cline's public live catalog. A CLI model whose id ends in `:free` is
+retired when it is in neither that catalog nor the recommended list. Other models stay, because a paid
+model can work without an entry in the catalog. OpenBot keeps the last good catalog. It retires nothing
+before the first good read, or when `CLINE_PROVIDER` selects another provider. A retired model stays in
+the model catalog with the listing `kept`, so an agent that uses it does not move to a paid model. The
+model menus and the MCP tool `list_agent_models` show it only for an agent that uses it, and Settings,
+`list_models` and new agents do not offer it.
 `clineStatePaths` lets a confined process write `~/.cline/data` and protects the global settings,
 the MCP and connector settings, and the cron, task and connector databases there. The agents,
 skills, hooks and plugins in `~/.cline` and `~/Documents/Cline` stay read-only. Cline answers a lost
@@ -3980,6 +4021,15 @@ from the pool. `ProviderAccountPool.strategy` selects how
   account with no usage reading gets the mean room of the read accounts, or 50 when no account has a
   reading. A new agent goes to the account with the largest share. An agent with an account stays on
   it until another account has a share 1.25 times larger, so agents do not move at each reading.
+
+A ChatGPT account with a known Free plan (`PoolCandidate.freePlan`) is open to both strategies only when no
+paid account is open, because Codex gives its `image_gen` tool only to a paid plan. An account with an
+unknown plan counts as paid. The plan comes from `account/read` and Codex's `account/updated`. When a
+Codex client runs on a Free plan or an API key, the turn carries an `<openbot_picture_access>` note
+(`codexPictureAccessNote`), so the agent can say why the tool is missing. The finish check gets the same fact
+(`FinishCheckInput.picturesNeedPaidPlan`), so it does not continue a turn that waits for the choice of the user. A turn that no person
+started (`openBotNoPersonWaits`: a routine, a workflow or another agent) does not get the note, so it keeps the
+normal rule of `openbot.generate_image`.
 
 The pool moves an agent only when a message waits, so an idle agent can stay on a spent account.
 `AgentService.#agentsWithPoolRoom` tells the clients that its next message still runs: a ready member that is

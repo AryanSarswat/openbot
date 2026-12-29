@@ -279,7 +279,11 @@ the person had an earlier unread message, when a message that waits has an earli
 turn. Side threads keep their own marks. The rule is on the host, so older clients also get it. The
 desktop, the web client and the phone show no notification for it and play no completion sound
 (`teammateTurnCompleted` in `packages/team-client/src/agent-notifications.ts`). A prompt, an
-approval, a browser step and a failed turn still notify. If the model reaches capacity, or its
+approval, a browser step and a failed turn still notify. A question that the agent that gave the work can
+answer (`teammateAsked`) shows its card at once, but its notification, phone push and sound wait 30 seconds
+(`TeammateQuestionHold` in `packages/team-client/src/teammate-question-hold.ts`). An answer in that time
+cancels them. When the question leaves its turn or does not reach the other agent, the host removes the mark
+in the next runtime snapshot, and the clients notify at once (#44269). If the model reaches capacity, or its
 provider retries at a rate limit, after it has sent the final result of every teammate request in a
 main chat, the switch to a backup model sets `quiet` on the completion event. The chat keeps the
 error. The backup handles the next request. A final result starts with `Status: done` or
@@ -1387,6 +1391,9 @@ names the agent whose flows changed.
   these turns, for one hour at most (`AgentService.routineLaterTurns`), and hands on the answers of all
   its turns, oldest first. The wait stays in memory: after a restart, Claude background work has ended,
   so the flow hands on the answers that it has. A run with no next agent does not wait.
+  `get_routine_result` of the OpenBot MCP server, which a linked server uses, also gives the answers of all
+  turns, oldest first (`allRunAnswers`). It does not wait: a call before the later turn ends gives the answers
+  so far, or `null`. It leaves out quiet turns and never gives a `forNextAgent` text.
 - In a quiet run, a step can have a result for the next agent and nothing for the user. The prompt of a
   step with a next agent says so, and the agent gives that result to `routine_no_update` in
   `forNextAgent`. The chat stays quiet, and the flow hands the text on
@@ -1527,7 +1534,8 @@ a paused workflow.
   or output takes the only mailbox when the server has one. The board offers email steps only while
   the server has a mailbox. The "Answer new email" template (`workflow-start.tsx`) saves the agent's
   reply as a draft. The "Add node" search also matches the trigger and output type names. While Email is off, the step fails with
-  `error.workflow.emailDisabled`. It has no row in `workflow_output_deliveries`: it sends at most once, and a restart
+  `error.workflow.emailDisabled`. When the email contains a saved secret, OpenBot saves a draft in place of the
+  send and the step fails (see [Workflows in Email](email.md#workflows)). It has no row in `workflow_output_deliveries`: it sends at most once, and a restart
   during the send fails the step as interrupted, so the error asks the user to look in Sent first. A
   graph with an email node has workflow format 5. Export clears a chosen mailbox, and a transfer asks
   for a new link.
@@ -3126,6 +3134,13 @@ any other turn. No wake is planned and the chat shows no waiting row, so a repor
 command is not shown. A later turn with an answer in the agent's own chat plans the wake for it. The held command
 does not hold the next run in that session: a turn with no command of its own ends at its reply.
 
+An accepted `channel_result` is the complete result of a channel task. So the turn that posted it also ends while
+its command runs (`channelResultPosted`, #44434): 3 s after the `usage_update` of the next response, also when that
+response is blank, or after `ACP_QUIET_RUN_SETTLE_MS` with no response. The task completes and the agent that asked gets
+the result. The command runs on, and the report after it is a new turn, so it shows as a new message in the channel.
+A refused `channel_result`, or a message that joins the turn after the result, keeps the turn open. A channel turn that
+only writes its answer as text still waits for its command.
+
 The CLI sends no update while a command runs, also when the command prints. A turn that waits for a command
 thus ends as failed only after 4 hours with no update (`AcpFlavor.awaitedCommandStallMs`, the same time as
 the hold after a turn), and not at the open-step limit of 30 minutes (#41152). This applies only while each open
@@ -3738,7 +3753,10 @@ page, and the chat or the panel shows the Quote action of a chat selection over 
 quote shortcut in the page, adds the text as a quote of the page file, so the chip opens the page in
 the side panel. In the chat, full screen puts the frame's
 box in the top layer with the Popover API, so the frame does not load again; it exits before the app
-opens a dialog for the page. Only the renderer's allowlist of shortcuts (`chat-visual-shortcuts.ts`)
+opens a dialog for the page. The height that the page reports is the height of its root element. A
+popover or dialog that the user opens in the page is in the top layer, outside the root element, so
+the frame script measures it one time when it opens, and the frame is that high until it closes. It
+does not measure a box that opens with no click or key, such as a tooltip. Only the renderer's allowlist of shortcuts (`chat-visual-shortcuts.ts`)
 leaves the page, as a key event on the frame element. Mobile runs the
 page in its own react-native-webview `WebView` (`html-page-view.native.tsx`), in the chat at the agent's
 height with no touches, and on the preview screen. It gets the base styles and the app theme from
@@ -3770,6 +3788,12 @@ A clicked link still opens a new tab. Downloaded bytes have no local asset folde
 joined server has no such files.
 If the registry is full or the HTML exceeds 8 MiB, the client can show the source. Preview handling
 does not change the MIME type of an imported attachment.
+
+The desktop app shows a PDF in Chromium's own viewer. The password dialog of that viewer is 512 px
+wide, but the side panel can be 360 px wide. `fitPdfPasswordPrompt` limits the dialog to the width of
+the viewer with the Chromium CSS variable `--cr-dialog-width`. After an Electron update, open a
+locked PDF in a 360 px panel and check that Submit shows. The web client uses the viewer of the
+browser, which OpenBot cannot change.
 
 The preview state for the server releases the page when the preview closes, changes or is
 disposed of. It also releases pages from obsolete responses. Switching between source and

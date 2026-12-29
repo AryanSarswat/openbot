@@ -42,7 +42,7 @@ import { AGENT_IMPORT_CAPABILITY } from "./agent-import-v1";
 import { AGENT_IMPORT_V2_CAPABILITY } from "./agent-import-v2";
 import { AGENT_INSTALL_CAPABILITY } from "./agent-install-v1";
 import { AGENT_INSTRUCTIONS_CAPABILITY } from "./agent-instructions-v1";
-import { AGENT_MEET_MODEL_CAPABILITY } from "./agent-meet-model-v1";
+import { AGENT_MEET_MODEL_CAPABILITY, AGENT_MEET_TINYASR_CAPABILITY } from "./agent-meet-model-v1";
 import { AGENT_MEMORIES_CAPABILITY } from "./agent-memories-v1";
 import { AGENT_MEMORY_ARCHIVE_CAPABILITY } from "./agent-memory-archive-v1";
 import { AGENT_MEMORY_LIMIT_CAPABILITY } from "./agent-memory-limit-v1";
@@ -302,6 +302,7 @@ import { TEAM_PROMPT_CLOSE_REASON_CAPABILITY } from "./prompt-close-reason-v1";
 import { TEAM_PROMPT_DETAIL_CAPABILITY } from "./prompt-detail-v1";
 import { TEAM_PROMPT_MULTI_SELECT_CAPABILITY } from "./prompt-multi-select-v1";
 import { PROMPT_SUGGESTION_CAPABILITY } from "./prompt-suggestion-v1";
+import { TEAM_PROMPT_TEAMMATE_ASKED_CAPABILITY } from "./prompt-teammate-asked-v1";
 import { PROVIDER_ACCOUNT_CODE_CAPABILITY } from "./provider-account-code-v1";
 import { PROVIDER_ACCOUNT_API_KEYS_CAPABILITY, PROVIDER_ACCOUNT_KEYS_CAPABILITY } from "./provider-account-keys-v1";
 import { PROVIDER_ACCOUNT_MODELS_CAPABILITY } from "./provider-account-models-v1";
@@ -368,6 +369,7 @@ import { ROUTINE_RUN_COMMAND_CAPABILITY } from "./routine-run-command-v1";
 import { ROUTINE_RUN_PLACE_CAPABILITY } from "./routine-run-place-v1";
 import { ROUTINE_THREAD_TURN_CAPABILITY } from "./routine-thread-turn-v1";
 import { ROUTINES_ONCE_CAPABILITY, ROUTINES_ONCE_TIMEZONE_CAPABILITY } from "./routines-once-v1";
+import { GLIDE_CAPABILITY } from "./screen-assistant-v1";
 import { SERVER_AUDIT_CAPABILITY } from "./server-audit-v1";
 import { SERVER_RECAP_CAPABILITY } from "./server-recap-v1";
 import { SERVER_SAFE_MODE_CAPABILITY } from "./server-safe-mode-v1";
@@ -1403,6 +1405,9 @@ const TEAM_CAPABILITY_REGISTRY = [
   [FILE_RANGES_CAPABILITY, V10],
   [DASHBOARD_BUTTONS_CAPABILITY, V10],
   [DASHBOARD_CARD_TABS_CAPABILITY, V10],
+  [TEAM_PROMPT_TEAMMATE_ASKED_CAPABILITY, V10],
+  [AGENT_MEET_TINYASR_CAPABILITY, V10],
+  [GLIDE_CAPABILITY, V10],
 ] as const satisfies readonly (readonly [string, TeamCapabilityPlacement])[];
 
 export const TEAM_CURRENT_CAPABILITIES = TEAM_CAPABILITY_REGISTRY.map(([capability]) => capability);
@@ -1417,6 +1422,7 @@ export type TeamCurrentCapability = (typeof TEAM_CURRENT_CAPABILITIES)[number];
 export const TEAM_CLIENT_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
   SYNC_ONLY_RELOAD_CAPABILITY,
   GEMINI_LIVE_VOICE_EARLY_ANSWERS_CAPABILITY,
+  AGENT_WAITS_EVENTS_CAPABILITY,
   MCP_LINK_CHECK_CAPABILITY,
   SKILL_LONG_LISTS_CAPABILITY,
   CHANNEL_TASK_WAITS_V4_CAPABILITY,
@@ -1431,11 +1437,14 @@ export const TEAM_CLIENT_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string
   AGENT_THREAD_NAMING_CAPABILITY,
   DASHBOARD_BUTTONS_CAPABILITY,
   DASHBOARD_CARD_TABS_CAPABILITY,
+  TEAM_PROMPT_TEAMMATE_ASKED_CAPABILITY,
+  AGENT_MEET_TINYASR_CAPABILITY,
 ]);
 export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
   OUTLOOK_MCP_CAPABILITY,
   AGENT_AUTO_CONTINUE_CAPABILITY,
   STUDIO_APPS_CAPABILITY,
+  EMAIL_BCC_CAPABILITY,
   EMAIL_ORDER_CAPABILITY,
   AGENT_QUIET_START_CAPABILITY,
   AGENT_COMPACTION_SIZE_CAPABILITY,
@@ -1449,6 +1458,8 @@ export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>(
   FILE_RANGES_CAPABILITY,
   EMAIL_DOMAIN_RULES_CAPABILITY,
   OWNER_TRANSFER_CAPABILITY,
+  TEAM_BROWSER_VIEW_FRAME_SIZE_CAPABILITY,
+  LIVE_VOICE_LANGUAGES_CAPABILITY,
 ]);
 export const TEAM_HOST_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CURRENT_CAPABILITIES.filter(
   (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability),

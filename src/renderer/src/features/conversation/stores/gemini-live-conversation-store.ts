@@ -3,6 +3,7 @@ import {
   GEMINI_LIVE_LONG_ANSWER_MARK,
   type GeminiLiveEvent,
   type GeminiLiveLine,
+  LIVE_VOICE_APPROVAL_NOTICE,
   type OpenBotDesktopApi,
 } from "@openbot/contracts/ipc";
 import {
@@ -394,7 +395,8 @@ export function createGeminiLiveConversation(
     const { willContinue, ...whole } = answer;
     if (willContinue === undefined) return [answer];
     const result = answer.response.result;
-    const parts = [...(heldParts.get(answer.id) ?? []), ...(result && !answer.silent ? [result] : [])];
+    const joins = result && !answer.silent && result !== LIVE_VOICE_APPROVAL_NOTICE;
+    const parts = [...(heldParts.get(answer.id) ?? []), ...(joins ? [result] : [])];
     if (willContinue) {
       heldParts.set(answer.id, parts);
       return [];
@@ -964,14 +966,10 @@ export function createGeminiLiveConversation(
     }
   }
 
-  function toggleMute(): void {
-    applyMute(!muted);
-  }
-
   const talk = createTalkControl({
-    modeChanged(push) {
-      if (muted !== push) applyMute(push);
-    },
+    muted: () => muted,
+    applyMute,
+    toggleMute: () => applyMute(!muted),
     pressed() {
       interrupt();
       if (muted) applyMute(false);
@@ -1014,7 +1012,6 @@ export function createGeminiLiveConversation(
     error: () => state.error,
     downloadProgress: () => null,
     levels: () => state.levels,
-    toggleMute,
     interrupt,
   };
 }
