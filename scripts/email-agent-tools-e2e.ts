@@ -43,9 +43,7 @@ import {
   EMAIL_SEND_ACTION_ID,
   EMAIL_SEND_ALWAYS_ACTION_ID,
   EMAIL_TOOL_NAMES,
-  type EmailSendCard,
   emailSendCardSpec,
-  emailSendFailure,
 } from "../src/backend/agent/email-tool";
 import { CodexAppServerClient } from "../src/backend/app-server-client";
 import { runCauseEffect } from "../src/backend/effect-boundary";
@@ -723,16 +721,14 @@ const registry = new AttentionRegistry({
 
 let nextRequest = 1;
 
-function showCard(
-  card: EmailSendCard,
-  letter: EmailSendInput,
-  members: boolean,
-  automaticAfterMs?: number,
-  callLimitMs?: number,
-) {
-  const automatic = automaticAfterMs !== undefined;
-  const spec = emailSendCardSpec(card, automatic ? "automatic" : "ask");
-  assert.ok(spec, "the contract refused the card");
+type PlannedEmail = Extract<Awaited<ReturnType<typeof plan>>, { kind: "confirm" }>;
+
+function showCard(email: PlannedEmail, members: boolean, automaticAfterMs?: number, callLimitMs?: number) {
+  const card = tools.sendCard(AGENT, email, automaticAfterMs !== undefined);
+  assert.ok(card?.spec.type === "confirm", "the contract refused the card");
+  const { spec, confirmed, autoAnswer } = card;
+  const { members: allowed, ...adminOnly } = confirmed;
+  assert.equal(allowed, true);
   const id = nextRequest++;
   registry.surfaceUiBlock(
     client,
@@ -742,26 +738,8 @@ function showCard(
       params: { threadId: THREAD, turnId: `turn-${id}` },
       ...(callLimitMs === undefined ? {} : { detachAfterMs: callLimitMs }),
     },
-    {
-      blockId: `block-${id}`,
-      spec,
-      confirmed: {
-        sendsEmail: true,
-        actionId: EMAIL_SEND_ACTION_ID,
-        ...(members ? { members: true as const } : {}),
-        run: (responder) => (responder?.automatic ? tools.sendWithoutAsking(AGENT, letter) : tools.send(letter)),
-        failure: emailSendFailure,
-        ...(automatic
-          ? {}
-          : {
-              alternative: {
-                actionId: EMAIL_SEND_ALWAYS_ACTION_ID,
-                run: () => tools.sendAndStopAsking(AGENT, letter),
-              },
-            }),
-      },
-    },
-    automatic ? { actionId: EMAIL_SEND_ACTION_ID, afterMs: automaticAfterMs, allowed: true } : undefined,
+    { blockId: `block-${id}`, spec, confirmed: members ? confirmed : adminOnly },
+    autoAnswer && automaticAfterMs !== undefined ? { ...autoAnswer, afterMs: automaticAfterMs } : undefined,
   );
   return { id, spec };
 }
@@ -777,17 +755,7 @@ function cardState(requestId: number) {
 async function showPlanned(args: unknown, afterMs = 20) {
   const result = await plan(args);
   assert.ok(result.kind === "confirm", "the email was not planned");
-  const automatic = await Effect.runPromise(tools.sendsWithoutAsking(AGENT));
-  const card = tools.sendCard(AGENT, result, automatic);
-  assert.ok(card?.spec.type === "confirm", "the contract refused the card");
-  const { spec, confirmed, autoAnswer } = card;
-  const id = nextRequest++;
-  registry.surfaceUiBlock(
-    client,
-    { id, method: "item/tool/call", params: { threadId: THREAD, turnId: `turn-${id}` } },
-    { blockId: `block-${id}`, spec, confirmed },
-    autoAnswer && { ...autoAnswer, afterMs },
-  );
+  const { id, spec } = showCard(result, true, afterMs);
   return { id, spec, shown: JSON.stringify(spec), counts: cardState(id)?.autoAnswer !== undefined };
 }
 
@@ -1081,7 +1049,7 @@ try {
       assert.equal(result.card.text, result.letter.text, "the card shows other text than the email");
       assert.equal(result.note, undefined);
       assert.equal(calls.sent.length, 0, "the plan sent mail");
-      replyCard = showCard(result.card, result.letter, true);
+      replyCard = showCard(result, true);
       assert.ok(uiBlockActionIsPrivileged(replyCard.spec, EMAIL_SEND_ACTION_ID), "Send is not privileged");
       return result.letter;
     },
@@ -1590,7 +1558,7 @@ try {
     if (result.kind !== "confirm") return;
     const many = Array.from({ length: 50 }, (_, index) => `person-${index}-${"x".repeat(40)}@example.test`);
     assert.equal(emailSendCardSpec({ ...result.card, cc: many }), null, "a card hid part of the recipients");
-    const card = showCard(result.card, result.letter, true);
+    const card = showCard(result, true);
     live.sendError = "auth";
     const message = await refusalOf(press(card.id, card.spec, EMAIL_SEND_ACTION_ID, MEMBER));
     assert.equal(message, sourceText("error.email.auth"));
@@ -1614,11 +1582,11 @@ try {
     if (result.kind !== "confirm") return;
     assert.equal(result.letter.from, BILLING.address);
     assert.equal(result.letter.text, "Hi Dana.");
-    const adminOnly = showCard(result.card, result.letter, false);
+    const adminOnly = showCard(result, false);
     const message = await refusalOf(press(adminOnly.id, adminOnly.spec, EMAIL_SEND_ACTION_ID, MEMBER));
     assert.equal(message, sourceText("error.backend.uiBlockActionNotAllowed"));
     await press(adminOnly.id, adminOnly.spec, "cancel");
-    const shared = showCard(result.card, result.letter, true);
+    const shared = showCard(result, true);
     await press(shared.id, shared.spec, EMAIL_SEND_ACTION_ID, MEMBER);
     assert.equal(calls.sent.length, 2);
     assert.equal(calls.sent.at(-1)?.from, BILLING.address);
@@ -1746,7 +1714,7 @@ try {
       if (result.kind !== "confirm") return;
       assert.equal(result.letter.from, alias);
       const before = { sent: calls.sent.length, checks: calls.senderChecks.length };
-      const card = showCard(result.card, result.letter, true);
+      const card = showCard(result, true);
       live.shownSender = shown;
       await press(card.id, card.spec, EMAIL_SEND_ACTION_ID, ADMIN);
       live.shownSender = undefined;
@@ -1771,7 +1739,7 @@ try {
       const result = await plan({ to: ["dana@client.test"], subject: "Copy", text: "Hi." });
       assert.equal(result.kind, "confirm");
       if (result.kind !== "confirm") return;
-      const card = showCard(result.card, result.letter, true);
+      const card = showCard(result, true);
       live.sentCopy = sentCopy;
       await press(card.id, card.spec, EMAIL_SEND_ACTION_ID, ADMIN);
       live.sentCopy = undefined;
@@ -1788,7 +1756,7 @@ try {
     assert.equal(result.kind, "confirm");
     if (result.kind !== "confirm") return;
     const before = calls.sent.length;
-    const card = showCard(result.card, result.letter, true);
+    const card = showCard(result, true);
     assert.equal(card.spec.title, sourceText("status.agent.gmailSend.title"));
     assert.ok(actionIds(card.spec).includes(EMAIL_SEND_ALWAYS_ACTION_ID));
     const memberRefusal = await refusalOf(press(card.id, card.spec, EMAIL_SEND_ALWAYS_ACTION_ID, MEMBER));
@@ -1809,7 +1777,7 @@ try {
     assert.equal(result.kind, "confirm");
     if (result.kind !== "confirm") return;
     const before = calls.sent.length;
-    const card = showCard(result.card, result.letter, true);
+    const card = showCard(result, true);
     live.sendError = "auth";
     const failure = await refusalOf(press(card.id, card.spec, EMAIL_SEND_ALWAYS_ACTION_ID, ADMIN));
     live.sendError = null;
@@ -1826,7 +1794,7 @@ try {
     assert.equal(result.kind, "confirm");
     if (result.kind !== "confirm") return;
     const before = calls.sent.length;
-    const card = showCard(result.card, result.letter, true, 20);
+    const card = showCard(result, true, 20);
     sendsWithoutAsking.clear();
     const state = await waitFor("the end of the countdown", () => {
       const current = cardState(card.id);
@@ -1837,7 +1805,7 @@ try {
     assert.ok(!client.answers.has(card.id), "the agent got an answer");
     await press(card.id, card.spec, "cancel", MEMBER);
     live.lateAnswers = true;
-    const inChat = showCard(result.card, result.letter, true, 20);
+    const inChat = showCard(result, true, 20);
     const released = await waitFor("the end of the wait for a person", () => client.answers.get(inChat.id));
     live.lateAnswers = false;
     assert.ok(released.includes("waiting"), released);
@@ -1853,7 +1821,7 @@ try {
     assert.equal(result.kind, "confirm");
     if (result.kind !== "confirm") return;
     const before = calls.sent.length;
-    const card = showCard(result.card, result.letter, true, 20);
+    const card = showCard(result, true, 20);
     assert.equal(card.spec.title, sourceText("status.agent.gmailSend.automaticTitle"));
     assert.ok(!actionIds(card.spec).includes(EMAIL_SEND_ALWAYS_ACTION_ID));
     assert.equal(cardState(card.id)?.autoAnswer?.actionId, EMAIL_SEND_ACTION_ID);
@@ -1872,7 +1840,7 @@ try {
     assert.equal(result.kind, "confirm");
     if (result.kind !== "confirm") return;
     const before = calls.sent.length;
-    const card = showCard(result.card, result.letter, true, 60_000);
+    const card = showCard(result, true, 60_000);
     await press(card.id, card.spec, EMAIL_SEND_ACTION_ID, MEMBER);
     assert.equal(calls.sent.length, before + 1);
     assert.equal(sentBy(card.id), "person");
@@ -1884,7 +1852,7 @@ try {
     assert.equal(result.kind, "confirm");
     if (result.kind !== "confirm") return;
     const before = calls.sent.length;
-    const card = showCard(result.card, result.letter, true, 60_000);
+    const card = showCard(result, true, 60_000);
     await press(card.id, card.spec, "cancel", MEMBER);
     assert.equal(calls.sent.length, before);
     assert.ok(client.answers.get(card.id)?.includes("cancel"));
@@ -2020,10 +1988,9 @@ try {
   const automaticCard = async (subject: string, afterMs = 20, callLimitMs?: number) => {
     const result = await plan({ to: ["dana@client.test"], subject, text: "News." });
     assert.ok(result.kind === "confirm");
-    const { card, letter } = result;
     return {
       before: { sent: calls.sent.length, tries: calls.tries },
-      ...showCard(card, letter, true, afterMs, callLimitMs),
+      ...showCard(result, true, afterMs, callLimitMs),
     };
   };
   const closedCard = async (requestId: number) => {
@@ -2096,7 +2063,7 @@ try {
     live.stepId = "step-email";
     live.sendError = "auth";
     const answered = answeredSteps.length;
-    const card = showCard(result.card, result.letter, false, 100);
+    const card = showCard(result, false, 100);
     registry.releaseForUserMessage(AGENT, THREAD, `turn-${card.id}`, false);
     assert.equal(registry.workflowStepCard("step-email"), "open");
     await waitFor("the failure to reach the agent", () => answeredSteps.length > answered || undefined);

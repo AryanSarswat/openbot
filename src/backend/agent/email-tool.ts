@@ -1146,7 +1146,7 @@ class EmailSendRefused extends Error {
   }
 }
 
-export function emailSendFailure(cause: unknown): ConfirmedActionFailure | null {
+function emailSendFailure(cause: unknown): ConfirmedActionFailure | null {
   if (!(cause instanceof EmailSendRefused)) return null;
   const { code, message } = cause;
   if (code === "maybe-sent")
