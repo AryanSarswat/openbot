@@ -49,6 +49,12 @@ function vertices(edit: Exclude<CanvasEdit, { kind: "label" }>, size: AssistantI
       { x, y: cy },
       { x: cx, y },
     ];
+  if (kind === "line" && x < x2) {
+    return [
+      { x: x2, y: y2 },
+      { x, y },
+    ];
+  }
   return [
     { x, y },
     { x: x2, y: y2 },

@@ -2315,6 +2315,7 @@ export class ScreenAssistant {
     let mixed = 0;
     let unmarked = false;
     let repairs = 0;
+    let drawingRepairStep = false;
     let sent: SentInput | null = null;
     let withoutEffect = 0;
     let inspectRegion: InspectRegion | undefined;
@@ -2857,6 +2858,11 @@ export class ScreenAssistant {
       }
       const displayAction = plan.actions?.length === 1 && plan.actions[0]?.kind === "display" ? plan.actions[0] : null;
       if (displayAction) {
+        if (drawingRepairStep) {
+          this.#result = "Stay on this display and finish the drawing repair on this window. Do not switch displays.";
+          history.clear();
+          continue;
+        }
         if (!screen) return yield* Effect.fail(new Error(sourceText("error.computerUse.enable")));
         if (this.#lockedApp) {
           this.#queue.length = 0;
@@ -3209,6 +3215,7 @@ export class ScreenAssistant {
           : [];
       if (unchecked && (missing.length || !edits)) {
         const repair = missing.length > 0 && repairs++ < DRAWING_REPAIRS;
+        drawingRepairStep = repair;
         logger.info("Glide did not find an expected change.", { step, missing: missing.length, repair });
         if (edits && target) yield* this.#keepVisiblePart(target);
         if (!repair) this.#queue.length = 0;
@@ -3218,8 +3225,16 @@ export class ScreenAssistant {
             `Unverified edits: ${plan.summary}. Glide sent them, but the picture did not change as expected. Check the latest picture before you draw again.`,
           );
         }
+        const safeLeftX =
+          !activeCrop &&
+          context.window &&
+          context.letterWidth &&
+          context.window.x2 - context.window.x >= Math.round(40 * context.letterWidth)
+            ? Math.min(context.window.x2 - 40, Math.round(context.window.x + 28 * context.letterWidth))
+            : null;
+        const safeLeftNote = safeLeftX !== null ? ` (keep every x and x2 >= ${safeLeftX})` : "";
         this.#result = repair
-          ? `Glide sent these edits: ${plan.summary}. The picture did not change as expected at these parts, in pixels of the earlier picture: ${redactSecrets(editPlaces(missing, canvas, activeCrop))}. A panel of the editor can be over that place while a tool is active. Look at this fresh picture. Draw only the parts that are really missing, clear of panels. Do not draw a visible part again. If a part does not fit there, move it to clear space and keep the drawing correct. If nothing is missing, finish without edits.`
+          ? `Glide sent these edits: ${plan.summary}. The picture did not change as expected at these parts, in pixels of the earlier picture: ${redactSecrets(editPlaces(missing, canvas, activeCrop))}. A panel of the editor can be over that place while a tool is active${safeLeftNote}. Look at this fresh picture. Do not ask the user to draw or move anything, and do not switch displays. Draw only the parts that are really missing yourself, clear of panels${safeLeftNote}. Do not draw a visible part again. If a part does not fit there, move the missing drawing into clear space${safeLeftNote} and keep the drawing correct. If nothing is missing, finish without edits.`
           : edits
             ? `Glide sent these edits: ${plan.summary}. The picture near them did not change as expected. Look at this fresh picture. In one short sentence, say what is drawn now, then ask the user if you should draw the missing part again. No more inputs.`
             : "The expected area did not visibly change after the input. The result is uncertain. Explain what you can see and ask the user how to proceed. No more inputs.";
@@ -3228,6 +3243,7 @@ export class ScreenAssistant {
         history.clear();
         continue;
       }
+      drawingRepairStep = false;
       if (plan.edits && this.#unfinished) {
         this.#drawing = this.#withPart(this.#drawing, this.#unfinished);
         this.#unfinished = null;

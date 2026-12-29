@@ -1190,14 +1190,26 @@ export function assistantPrompt(
     : "";
   const displayRule =
     context.displays && context.displays > 1 && !context.lockedApp
-      ? 'When displays > 1, return mode "continue" with ["display","next"] or ["display","prev"] to move Glide to another monitor.\n'
+      ? 'When displays > 1, return mode "continue" with ["display","next"] or ["display","prev"] only when the user asks to check or switch to another monitor, or a message says a page opened on another display. Never switch displays during drawing or editing repair.\n'
+      : "";
+  const safeLeftX =
+    context.control &&
+    !context.zoomed &&
+    context.window &&
+    context.letterWidth &&
+    context.window.x2 - context.window.x >= Math.round(40 * context.letterWidth)
+      ? Math.min(context.window.x2 - 40, Math.round(context.window.x + 28 * context.letterWidth))
+      : null;
+  const panelRule =
+    safeLeftX !== null
+      ? `In a drawing editor with a left tool panel (such as Excalidraw), keep all new items clear of the left panel: x >= ${safeLeftX}.\n`
       : "";
   const elapsedRule =
     context.elapsedMs !== undefined
       ? "elapsedMs is milliseconds since your last input finished. If a slow app transition is still loading, wait instead of clicking or typing again.\n"
       : "";
   const staticPrefix = `${instructions}\n${access}\nCurrent session. Use update if present to steer or replace the request. The user can say update while you still work. For background speech, a broken phrase or words not meant for you, set update:"ignored" and decide the request as if update is absent. If it adds to or changes the request, set update:"added" and do both parts. If it is a new request or a correction, set update:"replaced" and do only that. For simple questions, reply in at most 12 words. Lead with the answer.`;
-  const dynamicRules = `${history}${zoomedRule}${lockedRule}${displayRule}${elapsedRule}${pointerRule}${spokenRule}${followUpRule}`;
+  const dynamicRules = `${history}${zoomedRule}${lockedRule}${displayRule}${panelRule}${elapsedRule}${pointerRule}${spokenRule}${followUpRule}`;
   const prefix = `${staticPrefix}${GLIDE_STATE_MARKER}${dynamicRules}`;
   const prompt = (items: readonly unknown[], turns = context.recent) =>
     redactSecrets(

@@ -236,7 +236,10 @@ export class TextFieldLeft extends Error {}
 
 function driverFailure({ message }: { message: string }) {
   if (message.startsWith("That window is a system security or consent prompt")) return permissionRequest();
-  if (message.startsWith("Background drag is unavailable"))
+  if (
+    message.startsWith("Background drag is unavailable") ||
+    (message.startsWith("background_unavailable:") && /\bdrag\b/iu.test(message))
+  )
     return new Error(sourceText("error.computerUse.backgroundDrag"));
   logger.warn("The driver refused a Glide action.", { reason: redactSecrets(message).slice(0, 300) });
   return new DriverRefusal(sourceText("error.computerUse.assistantFailed"));

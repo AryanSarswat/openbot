@@ -159,6 +159,7 @@ export function screenAssistantPrompt(provider: AgentSummary["provider"], prompt
 
 const AUTOMATIC_SCREEN_MODELS: readonly Pick<AgentModelOption, "provider" | "id">[] = [
   { provider: "claude", id: "claude-sonnet-5-6" },
+  { provider: "codex", id: "gpt-6.3-astra" },
   { provider: "codex", id: "gpt-6.1-terra" },
   { provider: "antigravity", id: "gemini-4-hydrogen" },
   { provider: "antigravity", id: "gemini-4-carbon" },
