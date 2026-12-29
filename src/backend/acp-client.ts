@@ -4633,6 +4633,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
           continue;
         }
         this.#settleAnswerMarker(thread, turn);
+        this.#keepReplyDuringCommands(thread, turn);
         this.#reportPromptUsage(thread, turn, response);
         response = providerResult(
           yield* this.#sendPrompt(thread, turn, [{ type: "text", text: BACKGROUND_WAKE_NOTE }], params),

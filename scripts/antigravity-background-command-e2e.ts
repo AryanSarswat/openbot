@@ -42,6 +42,7 @@ interface Seen {
   text?: string;
   id?: string;
   phase?: string;
+  kept?: true;
 }
 
 interface Report {
@@ -97,7 +98,8 @@ function record(client: AgentClient, thread: string): Seen[] {
       const text = getString(params.item, "text");
       const id = getString(params.item, "id") ?? "";
       const phase = getString(params.item, "phase") ?? "";
-      if (text) seen.push({ method: "item/completed", text, id, phase });
+      const kept = getRecord(params, "item")?.keptNote === true ? { kept: true as const } : {};
+      if (text) seen.push({ method: "item/completed", text, id, phase, ...kept });
     }
   });
   return seen;
@@ -775,6 +777,37 @@ async function stepAfterReply(promptStaysOpen: boolean): Promise<{ answers: stri
   }
 }
 
+async function replyBeforeUnreportedEnd(): Promise<Seen[]> {
+  const { client, log, thread } = await open("unreported-end", { FAKE_UNREPORTED_END: "1" });
+  const seen = record(client, thread);
+  const turnId = await startTurn(client, thread, false);
+  await waitFor(async () => (await lists(log)) > 0, "the thread waits for its command");
+  await runCauseEffect(
+    client.request(
+      "turn/steer",
+      {
+        threadId: thread,
+        expectedTurnId: turnId,
+        clientUserMessageId: "delivery-steps",
+        steerDuringCommand: true,
+        input: [{ type: "text", text: "Are the orders paid? Answer in steps", text_elements: [] }],
+      },
+      (value) => value,
+    ),
+  );
+  const listedAtReply = await lists(log);
+  await waitFor(async () => (await lists(log)) > listedAtReply + 1, "the thread waits again after the reply");
+  const sessionId = (await readJsonl<LogEntry>(log)).find((entry) => entry.event === "prompt")?.sessionId ?? "";
+  await writeFile(join(finishDir, sessionId), "");
+  await waitFor(() => seen.some((entry) => entry.text === "The command finished."), "the wake prompt gets its report");
+  assert.deepEqual(
+    seen.filter((entry) => entry.kept).map((entry) => entry.text),
+    ["All 12 orders are paid."],
+    "The reply must stay in the chat when the CLI does not report the end of the command.",
+  );
+  return seen;
+}
+
 async function replyDuringCommand(asksAgain: boolean): Promise<{ answers: string[]; notes: string[] }> {
   const name = asksAgain ? "replies-during-command" : "reply-during-command";
   const { service, store, database, log, close } = await openService(name, {});
@@ -935,6 +968,7 @@ try {
     refusedMessageDuringSlowAnswer: () => refusedMessageDuringSlowAnswer("refuse"),
     lateRefusalDuringSlowAnswer: () => refusedMessageDuringSlowAnswer("refuse-late"),
     messageWhileAnswerStreams,
+    replyBeforeUnreportedEnd,
     teammateTurn: teammateTurnDuringCommand,
     quietRun: () => quietRunsDuringCommand("quiet"),
     questionAfterQuietTurn,

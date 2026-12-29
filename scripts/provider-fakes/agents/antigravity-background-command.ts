@@ -25,6 +25,7 @@ const SECOND_COMMAND = "tool-linger-2";
 const LATER_THAN_POLL_MS = 2_300;
 const ownReply = process.env.FAKE_OWN_REPLY === "1";
 const silentWake = process.env.FAKE_SILENT_WAKE === "1";
+const reportsEnd = process.env.FAKE_UNREPORTED_END !== "1";
 const stepAfterReply = process.env.FAKE_STEP_AFTER_REPLY === "1";
 const holdsPrompt = process.env.FAKE_HOLD_PROMPT === "1";
 const chatFiles = process.env.FAKE_CHAT_FILES ?? "";
@@ -360,8 +361,11 @@ serveFakeAcpAgent(
         peer.say(sessionId, "The report is ready.");
         peer.update(sessionId, { sessionUpdate: "usage_update", used: 100, size: 1000 });
         if (stepAfterReply) runLateStep(peer, sessionId);
+      } else if (text.endsWith("steps")) {
+        replyInSteps(peer, sessionId);
       } else if (text.includes("<openbot_background_wake>") && finishedCommand(sessionId)) {
-        peer.update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: COMMAND, status: "completed" });
+        if (reportsEnd)
+          peer.update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: COMMAND, status: "completed" });
         if (!silentWake) peer.say(sessionId, "The command finished.");
       } else if (text.endsWith("status") && session?.commandAt) {
         session.commandAt = null;
