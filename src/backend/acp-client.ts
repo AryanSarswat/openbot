@@ -5232,9 +5232,11 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     )
       return yield* providerFailure(new Error(sourceText("error.backend.steerTurnChanged")));
     const open = turn.lastPrompt ?? (turn.awaitedOwnReply ? thread.outlivingPrompt : null);
-    const { openPrompt, replyEnd, lastActivityAt, replyDuringCommands } = turn;
     const ownReplyEnded = turn.awaitingCommands && turn.ownReply === "ended";
     const running = userSteer ? this.#backgroundCommandIds(turn) : [];
+    if (running.length > 0 && thread.responseEndedAt !== null && !turn.text.trim())
+      this.#keepReplyDuringCommands(thread, turn);
+    const { openPrompt, replyEnd, lastActivityAt, replyDuringCommands } = turn;
     if (running.length) prompt.unshift({ type: "text", text: geminiCommandSteerNote(running.length) });
     const reply = Deferred.makeUnsafe<Result.Result<PromptResponse, ProviderClientOperationError>>();
     turn.continuesWhenCut = false;
@@ -7117,8 +7119,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   #noteTextDuringCommands(turn: AcpTurn, item: ThreadItem, hidden: boolean): void {
     const reply = turn.replyDuringCommands;
     if (reply === null || !item.text?.trim()) return;
-    if (reply.textOpenAtEnd) turn.replyDuringCommands = null;
-    else if (!hidden) reply.lastNote = null;
+    if (!hidden) reply.lastNote = null;
     else if (reply.lastNote === null || !onlyAnnouncesNextStep(item.text)) reply.lastNote = item;
   }
 
@@ -7171,8 +7172,11 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   }
 
   #completeAnswerBeforeWake(thread: AcpThread, turn: AcpTurn): void {
-    if (turn.replyDuringCommands?.textOpenAtEnd && turn.answeredTextLength === 0)
-      turn.answeredTextLength = turn.text.length;
+    const reply = turn.replyDuringCommands;
+    if (reply?.textOpenAtEnd && turn.answeredTextLength === 0) {
+      if (reply.lastNote !== null && onlyAnnouncesNextStep(turn.text)) this.#keepReplyDuringCommands(thread, turn);
+      else turn.answeredTextLength = turn.text.length;
+    }
     const answer = turn.text.slice(0, turn.answeredTextLength);
     const note = turn.text.slice(turn.answeredTextLength);
     if (
@@ -7189,6 +7193,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   }
 
   #endMessage(turn: AcpTurn): void {
+    if (turn.replyDuringCommands?.textOpenAtEnd) turn.replyDuringCommands = null;
     this.#clearMessage(turn);
     turn.answerPaused = false;
     turn.itemId = `${turn.id}:assistant:${turn.messages.length}`;

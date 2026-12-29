@@ -3025,6 +3025,8 @@ That short reply can be only a preamble (#44186). So the client also remembers t
 and `#keepReplyDuringCommands` keeps it in the chat when a command that ran at that time ends, also when a step
 follows the text. When more of these commands still run, the text is kept only if the agent already waits. A
 text that only announces the next step does not replace an earlier one. The notes between stay in the steps.
+The text is kept one time for each message: a note about the first command does not show when a second command
+still runs. When the user sends one more message while the agent waits, the text is kept before that message.
 The rule needs a message that joined the running turn, and `#showsTextBeforeWake` leaves out teammates,
 routines and channels.
 The turn stays open for the remaining results. A daemon does not keep the turn open.
