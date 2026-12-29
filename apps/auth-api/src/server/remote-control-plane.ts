@@ -466,6 +466,22 @@ const ORGANIZATION_MEMBER_PLACE_AVAILABLE_SQL = `(
   OR (SELECT COUNT(*) FROM remote_memberships WHERE host_id = ? AND status = 'active' AND guest = 0) < ?
 )`;
 
+const GUEST_MEMBERSHIPS_SELECT_SQL = `SELECT m.host_id, m.membership_id, m.user_id, h.owner_user_id, sml.member_limit AS custom_member_limit
+   FROM remote_memberships m
+   JOIN remote_hosts h ON h.host_id = m.host_id
+   LEFT JOIN hosted_servers hs ON hs.server_id = h.host_id
+   LEFT JOIN server_member_limits sml
+     ON sml.server_id = h.host_id
+     AND (sml.owner_user_id = h.owner_user_id OR sml.owner_user_id = hs.owner_user_id)`;
+
+interface GuestMembershipRow {
+  host_id: string;
+  membership_id: string;
+  user_id: string;
+  owner_user_id: string;
+  custom_member_limit: number | null;
+}
+
 interface MemberPlace {
   readonly sql: string;
   readonly binds: readonly (string | number)[];
@@ -5150,7 +5166,7 @@ export class RemoteControlPlane {
     for (const membership of memberships.results) {
       const nextGuest =
         organizationOwnerId !== null && holders !== null
-          ? holders.licensed(membership.user_id) && !holders.memberOf(membership.user_id, organizationOwnerId)
+          ? holders.guestOf(membership.user_id, organizationOwnerId)
           : false;
       if (Boolean(membership.guest) === nextGuest) continue;
       const changed = yield* remoteCall(() =>
@@ -5168,13 +5184,7 @@ export class RemoteControlPlane {
 
   readonly #reconcileGuestMemberships = Effect.fn("RemoteControlPlane.reconcileGuestMemberships")(function* (
     this: RemoteControlPlane,
-    memberships: readonly {
-      host_id: string;
-      membership_id: string;
-      user_id: string;
-      owner_user_id: string;
-      custom_member_limit: number | null;
-    }[],
+    memberships: readonly GuestMembershipRow[],
   ): Effect.fn.Return<number, RemoteFailure, RemoteDependencies> {
     if (memberships.length === 0) return 0;
     const dependencies = yield* RemoteDependencies;
@@ -5198,24 +5208,48 @@ export class RemoteControlPlane {
         ownerLicense?.organization !== null &&
         ownerLicense?.organization !== undefined;
       if (organization && !holders.licensed(membership.user_id)) {
-        yield* this.changeMembership(membership.owner_user_id, {
+        const outcome = yield* this.changeMembership(membership.owner_user_id, {
           hostId: membership.host_id,
           membershipId: membership.membership_id,
           revoke: true,
-        });
-        revoked += 1;
+        }).pipe(
+          Effect.as(true),
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              console.warn("remote: guest membership revoke failed", {
+                hostId: membership.host_id,
+                membershipId: membership.membership_id,
+                error: error._tag,
+              });
+              return false;
+            }),
+          ),
+        );
+        if (outcome) revoked += 1;
         continue;
       }
       if (membership.custom_member_limit !== null || holders.memberOf(membership.user_id, membership.owner_user_id)) {
-        const changed = yield* remoteCall(() =>
-          hostRowWrites(dependencies)
-            .prepare(
-              "UPDATE remote_memberships SET guest = 0, updated_at = ? WHERE membership_id = ? AND status = 'active'",
-            )
-            .bind(now, membership.membership_id)
-            .run(),
+        yield* Effect.gen({ self: this }, function* () {
+          const changed = yield* remoteCall(() =>
+            hostRowWrites(dependencies)
+              .prepare(
+                "UPDATE remote_memberships SET guest = 0, updated_at = ? WHERE membership_id = ? AND status = 'active'",
+              )
+              .bind(now, membership.membership_id)
+              .run(),
+          );
+          if (d1Wrote(changed)) yield* this.#hostChanged(membership.host_id, true, "all", "notified-by-caller");
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              console.warn("remote: guest membership update failed", {
+                hostId: membership.host_id,
+                membershipId: membership.membership_id,
+                error: error._tag,
+              });
+            }),
+          ),
         );
-        if (d1Wrote(changed)) yield* this.#hostChanged(membership.host_id, true, "all", "notified-by-caller");
       }
     }
     return revoked;
@@ -5229,23 +5263,10 @@ export class RemoteControlPlane {
     const memberships = yield* remoteCall(() =>
       hostTruthPrimary(dependencies, dependencies.database)
         .prepare(
-          `SELECT m.host_id, m.membership_id, m.user_id, h.owner_user_id, sml.member_limit AS custom_member_limit
-             FROM remote_memberships m
-             JOIN remote_hosts h ON h.host_id = m.host_id
-             LEFT JOIN hosted_servers hs ON hs.server_id = h.host_id
-             LEFT JOIN server_member_limits sml
-               ON sml.server_id = h.host_id
-               AND (sml.owner_user_id = h.owner_user_id OR sml.owner_user_id = hs.owner_user_id)
-            WHERE m.user_id = ? AND m.status = 'active' AND m.role <> 'owner' AND m.guest = 1`,
+          `${GUEST_MEMBERSHIPS_SELECT_SQL} WHERE m.user_id = ? AND m.status = 'active' AND m.role <> 'owner' AND m.guest = 1`,
         )
         .bind(userId)
-        .all<{
-          host_id: string;
-          membership_id: string;
-          user_id: string;
-          owner_user_id: string;
-          custom_member_limit: number | null;
-        }>(),
+        .all<GuestMembershipRow>(),
     );
     yield* this.#reconcileGuestMemberships(memberships.results);
   });
@@ -5263,24 +5284,12 @@ export class RemoteControlPlane {
         const memberships = yield* remoteCall(() =>
           hostTruthPrimary(dependencies, dependencies.database)
             .prepare(
-              `SELECT m.host_id, m.membership_id, m.user_id, h.owner_user_id, sml.member_limit AS custom_member_limit
-                 FROM remote_memberships m
-                 JOIN remote_hosts h ON h.host_id = m.host_id
-                 LEFT JOIN hosted_servers hs ON hs.server_id = h.host_id
-                 LEFT JOIN server_member_limits sml
-                   ON sml.server_id = h.host_id
-                   AND (sml.owner_user_id = h.owner_user_id OR sml.owner_user_id = hs.owner_user_id)
+              `${GUEST_MEMBERSHIPS_SELECT_SQL}
                 WHERE m.status = 'active' AND m.role <> 'owner' AND m.guest = 1 AND m.membership_id > ?
                 ORDER BY m.membership_id LIMIT ?`,
             )
             .bind(cursor, batchSize)
-            .all<{
-              host_id: string;
-              membership_id: string;
-              user_id: string;
-              owner_user_id: string;
-              custom_member_limit: number | null;
-            }>(),
+            .all<GuestMembershipRow>(),
         );
         if (memberships.results.length === 0) break;
         checked += memberships.results.length;
@@ -6831,7 +6840,7 @@ export class RemoteControlPlane {
     }
     const holders = yield* this.#licenseHolders([person.id]);
     const member = holders.memberOf(person.id, ownerId);
-    const guest = holders.licensed(person.id) && !member;
+    const guest = holders.guestOf(person.id, ownerId);
     const place = this.#memberPlace(rules, hostId, person.id, guest);
     yield* this.#requireMemberPlace(place);
     if (member || guest) return place;
@@ -6853,7 +6862,7 @@ export class RemoteControlPlane {
     const holders = yield* licenseHoldersOfEmail(dependencies.database, email, now).pipe(
       Effect.mapError(() => new RemoteOperationError({})),
     );
-    const guest = holders.licensed(email) && !holders.memberOf(email, rules.organizationOwnerId);
+    const guest = holders.guestOf(email, rules.organizationOwnerId);
     yield* this.#requireMemberPlace(this.#memberPlace(rules, hostId, "", guest));
     if (holders.licensed(email)) return;
     const activeInvites = yield* remoteCall(() =>
@@ -6898,7 +6907,7 @@ export class RemoteControlPlane {
     const ownerId = rules.organizationOwnerId;
     if (ownerId === null || ownerId === userId) return "member";
     const holders = yield* this.#licenseHolders([userId]);
-    if (holders.licensed(userId) && !holders.memberOf(userId, ownerId)) {
+    if (holders.guestOf(userId, ownerId)) {
       const place = this.#memberPlace(rules, hostId, userId, true);
       return (yield* this.#memberPlaceAvailable(place)) ? "guest" : null;
     }

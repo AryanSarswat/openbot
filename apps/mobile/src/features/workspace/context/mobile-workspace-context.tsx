@@ -1045,11 +1045,14 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
       const previousById = new Map(serversRef.current.map((server) => [server.id, server]));
       for (const host of hosts) {
         const previous = previousById.get(host.hostId);
-        if (previous && (previous.organization !== host.organization || previous.hosted !== host.hosted)) {
+        const orgChanged = previous && (previous.organization !== host.organization || previous.hosted !== host.hosted);
+        if (orgChanged) {
           presenceSignatures.current.delete(host.hostId);
           organizationMemberCountSignatures.current.delete(host.hostId);
           void queryClient.invalidateQueries({ queryKey: queryKeys.serverMembers(queryScope, host.hostId) });
-          if (organizationExcludesGuests(host)) refreshOrganizationMemberCount(host.hostId);
+        }
+        if (organizationExcludesGuests(host) && (confirmed || orgChanged)) {
+          refreshOrganizationMemberCount(host.hostId);
         }
       }
       setServers((current) => {

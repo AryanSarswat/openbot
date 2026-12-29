@@ -6,13 +6,13 @@ import { type BillingError, type BillingOperationError, billingCall, OPEN_STATUS
 export const SEAT_BUYER_SQL = `INSERT INTO license_seats(owner_user_id, seat, email, created_at)
   SELECT u.id, 1, u.email, ?3 FROM users u
    WHERE u.id = ?1 AND u.deleted_at IS NULL
-     AND NOT EXISTS (SELECT 1 FROM licenses WHERE stripe_subscription_id = ?2)
+     AND NOT EXISTS (SELECT 1 FROM licenses WHERE stripe_subscription_id = ?2 AND status IN ${OPEN_STATUSES_SQL})
      AND NOT EXISTS (SELECT 1 FROM license_seats WHERE owner_user_id = ?1)`;
 
 export const TRIM_SURPLUS_SEATS_SQL = `DELETE FROM license_seats
   WHERE owner_user_id = ?1
     AND (SELECT COUNT(*) FROM license_seats keep WHERE keep.owner_user_id = ?1 AND keep.seat <= license_seats.seat) > ?2
-    AND NOT EXISTS (SELECT 1 FROM licenses WHERE stripe_subscription_id = ?3)
+    AND NOT EXISTS (SELECT 1 FROM licenses WHERE stripe_subscription_id = ?3 AND status IN ${OPEN_STATUSES_SQL})
     AND NOT EXISTS (SELECT 1 FROM licenses WHERE user_id = ?1 AND status IN ${OPEN_STATUSES_SQL})
   RETURNING email`;
 
@@ -189,12 +189,7 @@ export const assignSeat = Effect.fn("LicenseSeats.assign")(function* (
     database.prepare(ASSIGN_SEAT_SQL).bind(ownerId, email, now, preferred).first<{ seat: number }>(),
   );
   if (inserted !== null) return "assigned";
-  const seated = yield* billingCall(() =>
-    database
-      .prepare("SELECT 1 AS seated FROM license_seats WHERE owner_user_id = ? AND email = ?")
-      .bind(ownerId, email)
-      .first<{ seated: number }>(),
-  );
+  const seated = yield* licenseSeatRow(database, ownerId, email);
   return seated ? "already_assigned" : "full";
 });
 
