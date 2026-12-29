@@ -1595,6 +1595,13 @@ The session keeps the user's message and the tool results, so the note repeats n
 set the model of a session that OpenCode opened for a subagent: when the agent continues such a
 subagent, the agent gets the error as the subagent's result.
 
+Linux refuses to start a process when one variable has 131,072 bytes or more (`spawn E2BIG`), and many
+models of custom endpoints make `OPENCODE_CONFIG_CONTENT` that large (#43900). Above 120,000 bytes,
+`openCodeConfigEnv` puts the config in `OPENCODE_CONFIG_CONTENT_PART_<n>` variables, and
+`OPENCODE_CONFIG_CONTENT` holds only their `{env:…}` references. OpenCode 1 and 2 insert such a value as raw
+text before they read the JSON, so the config keeps its place in the order. A `{file:…}` reference does not
+work: OpenCode escapes the file text as a JSON string.
+
 On Windows, OpenCode picks PowerShell 7 first and accepts its Microsoft Store alias in `WindowsApps`.
 Its process service (`@opencode/pty` 0.6.0) starts that alias only some of the time: Windows refuses it
 with error 5 while another process of the Store package runs (anomalyco/opencode#64803). When `pwsh` on

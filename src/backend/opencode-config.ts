@@ -164,6 +164,8 @@ export function openCodeAgentConfig(mediaSignIn: boolean, userExperimental: Sche
 
 const OPENCODE_CONFIG_ENV = "OPENCODE_CONFIG_CONTENT";
 
+const MAX_CONFIG_VARIABLE_BYTES = 120_000;
+
 export const OPENCODE_GO_PROVIDER = "opencode-go";
 
 const OPENCODE_GO_ADVICE = "OpenCode listed no model. Add an OpenCode Go key to continue.";
@@ -394,13 +396,30 @@ export function clearedInheritedOpenCodeKeyEnv(apiKey: string | null): Record<st
   return apiKey && process.env.OPENCODE_API_KEY?.trim() ? { OPENCODE_API_KEY: "" } : {};
 }
 
+function withAsciiOnly(json: string): string {
+  return json.replace(/[\u0080-\uffff]/g, (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+function configVariables(json: string): Record<string, string> {
+  if (Buffer.byteLength(json) <= MAX_CONFIG_VARIABLE_BYTES) return { [OPENCODE_CONFIG_ENV]: json };
+  const text = withAsciiOnly(json);
+  const parts = Array.from({ length: Math.ceil(text.length / MAX_CONFIG_VARIABLE_BYTES) }, (_, index) => ({
+    name: `${OPENCODE_CONFIG_ENV}_PART_${index + 1}`,
+    value: text.slice(index * MAX_CONFIG_VARIABLE_BYTES, (index + 1) * MAX_CONFIG_VARIABLE_BYTES),
+  }));
+  return {
+    [OPENCODE_CONFIG_ENV]: parts.map(({ name }) => `{env:${name}}`).join(""),
+    ...Object.fromEntries(parts.map(({ name, value }) => [name, value])),
+  };
+}
+
 export function openCodeConfigEnv(
   base: OpenCodeConfigBase,
   source: CustomProviderSource,
   apiKey: string | null,
   plugins: OpenCodePluginAddresses = {},
 ): Record<string, string> {
-  return { [OPENCODE_CONFIG_ENV]: JSON.stringify(mergeOpenCodeConfig(base, source(), apiKey, plugins)) };
+  return configVariables(JSON.stringify(mergeOpenCodeConfig(base, source(), apiKey, plugins)));
 }
 
 const OPENCODE_PROVIDER_NAMES: Readonly<Record<string, string>> = {
