@@ -82,9 +82,7 @@ export const messages = {
   "agent.screenAsk.live.displayDetail":
     "כל עוד הגישה פעילה, OpenBot יכול לבדוק במחשב שלך אם חלו שינויים במסך הזה, גם בין משימות. במהלך משימה, OpenBot יכול לשלוח לשרת ולמודל כמה תמונות של המסך כולו. הוא יכול ללחוץ, להקליד ולפתוח יישומים. כשהמיקרופון פועל, הוא משתמש בשירות ההכתבה שבחרת. סגירת לוח הבקרה מסיימת את הגישה.",
   "agent.screenAsk.live.shortcut": "אפשר לומר או להקליד בקשה מכל יישום. לחיצה נוספת על הקיצור תסגור את Glide.",
-  "agent.screenAsk.live.finding": "מאתר את היעד",
   "agent.screenAsk.live.drawing": "מצייר על המסך",
-  "agent.screenAsk.live.checking": "בודק את המסך",
   "agent.screenAsk.live.heard": "כן, אני שומע אותך.",
   "agent.screenAsk.live.lockedApp": "מצב פרטי: נעול ל-{app}.",
   "agent.screenAsk.live.lockedAppOther": "המצב הפרטי נעול ל-{app}. חזור אליה או אמור בטל נעילה.",

@@ -89,7 +89,7 @@ export type ReportContext = Pick<Report, "surface" | "app_version" | "platform" 
 export const ANALYTICS_GENERATIONS = {
   desktop_host: 35,
   desktop: 20,
-  web: 7,
+  web: 8,
   mobile: 10,
 } as const satisfies Record<Report["surface"], number>;
 
@@ -230,6 +230,7 @@ export function classifyFailure(error: unknown): CauseCode {
     )
   )
     return "authentication";
+  if (/\bError 402, Message: |\bprepayment credits are depleted\b/iu.test(message)) return "billing";
   if (/\b(?:QUOTA_EXHAUSTED|quota (?:pool )?exhausted)\b/iu.test(message)) return "usage_limit";
   if (
     /\b(?:rate[ _-]?limit(?:ed|ing|_error|_exceeded)?|too many requests|RESOURCE_EXHAUSTED|resource has been exhausted)\b/iu.test(

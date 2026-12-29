@@ -12,9 +12,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot מטפל בבקשות אחרות. יש לנסות שוב בעוד רגע.",
   "error.computerUse.overloaded": "המודל עמוס כרגע. יש לנסות שוב בעוד רגע.",
   "error.computerUse.offline": "אין גישה למודל. יש לבדוק את החיבור לאינטרנט.",
-  "error.computerUse.findTarget":
-    "יש לאפשר גישה למסך כדי למצוא את הפריט הזה. אפשר גם להזיז את הסמן אליו ולומר ״Mark here״.",
-  "error.computerUse.markPosition": "יש לבחור נקודה במסך הזה, מחוץ ללוח.",
   "error.computerUse.permissionRequest": "יש לבדוק את בקשת ההרשאה של המערכת. OpenBot עצר ורוקן את התור.",
   "error.computerUse.queueFull": "התור מלא. יש להמתין לסיום הטיפול בבקשה.",
   "error.computerUse.enable": "כדי לשלוט ביישומים, יש להפעיל את השליטה במחשב ב־OpenBot ולאפשר גישה למסך.",

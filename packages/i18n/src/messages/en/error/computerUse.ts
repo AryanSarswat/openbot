@@ -11,9 +11,6 @@ export const messages = defineMessages("error.computerUse", {
   "error.computerUse.busy": "OpenBot is busy with other requests. Try again in a moment.",
   "error.computerUse.overloaded": "The model is busy right now. Try again in a moment.",
   "error.computerUse.offline": "I can't reach the model. Check the internet connection.",
-  "error.computerUse.findTarget":
-    "Allow screen access to find that item. You can also move your pointer to it and say “Mark here”.",
-  "error.computerUse.markPosition": "Choose a point on this display, outside the panel.",
   "error.computerUse.permissionRequest": "Review the system permission request. OpenBot stopped and cleared the queue.",
   "error.computerUse.queueFull": "The queue is full. Wait for a request to finish.",
   "error.computerUse.enable": "Enable Computer Use in OpenBot and allow screen access to control apps.",

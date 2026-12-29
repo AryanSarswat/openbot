@@ -80,9 +80,7 @@ export const messages = {
   "agent.screenAsk.live.displayDetail":
     "عند السماح بالوصول، يمكن لـ OpenBot التحقق من التغييرات على هذه الشاشة محليًا على جهازك، حتى بين المهام. أثناء المهمة، يمكن لـ OpenBot إرسال صور متكررة لهذه الشاشة بالكامل إلى الخادم والنموذج. ويمكنه النقر والكتابة وفتح التطبيقات. يستخدم الميكروفون خدمة الإملاء التي حددتها عند تشغيله. أغلق لوحة التحكم لإنهاء الوصول.",
   "agent.screenAsk.live.shortcut": "قل طلبك أو اكتبه من أي تطبيق. اضغط على الاختصار مرة أخرى لإغلاق Glide.",
-  "agent.screenAsk.live.finding": "جارٍ تحديد الهدف",
   "agent.screenAsk.live.drawing": "جارٍ الرسم على الشاشة",
-  "agent.screenAsk.live.checking": "جارٍ فحص الشاشة",
   "agent.screenAsk.live.heard": "نعم، أسمعك.",
   "agent.screenAsk.live.lockedApp": "الوضع الخاص: مقفل على {app}.",
   "agent.screenAsk.live.lockedAppOther": "الوضع الخاص مقفل على {app}. ارجع إليه أو قل إلغاء القفل.",

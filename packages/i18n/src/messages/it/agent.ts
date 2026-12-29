@@ -88,9 +88,7 @@ export const messages = {
     "Finché l’accesso è attivo, OpenBot può controllare sul tuo computer se questa schermata cambia, anche tra un’attività e l’altra. Durante un’attività, OpenBot può inviare più immagini di questo schermo intero al server e al modello. Può fare clic, scrivere e aprire app. Il microfono attivo usa il tuo servizio di dettatura. Chiudi il controllo per terminare l’accesso.",
   "agent.screenAsk.live.shortcut":
     "Detta o scrivi una richiesta da qualsiasi app. Premi di nuovo la scorciatoia per chiudere Glide.",
-  "agent.screenAsk.live.finding": "Ricerca dell’obiettivo",
   "agent.screenAsk.live.drawing": "Disegno sullo schermo",
-  "agent.screenAsk.live.checking": "Controllo dello schermo",
   "agent.screenAsk.live.heard": "Sì, ti sento.",
   "agent.screenAsk.live.lockedApp": "Modalità privata: bloccata su {app}.",
   "agent.screenAsk.live.lockedAppOther": "La modalità privata è bloccata su {app}. Torna lì o di' sblocca.",

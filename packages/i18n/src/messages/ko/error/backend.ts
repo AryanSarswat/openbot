@@ -489,6 +489,8 @@ export const messages = {
     "GitHub가 응답하지 않아 {provider}이(가) GitHub 도구를 가져올 수 없었어요. 마켓플레이스, 앱에서 GitHub를 열고, 요청하면 다시 연결하세요. 그런 다음 새 채팅을 시작해 다시 시도하세요.",
   "error.backend.computerUseNotStarted":
     "{provider}이(가) 컴퓨터 제어를 시작하지 못해서 지금은 에이전트가 다른 앱을 사용할 수 없어요. 새 채팅을 시작해서 다시 시도하세요. 다시 실패하면 OpenBot을 다시 시작하고 설정, 컴퓨터 제어에서 설정 상태를 확인하세요.",
+  "error.backend.codexAutoReviewRequired":
+    "조직의 Codex 정책에 따라 자동 검토가 필수예요. 이 에이전트의 작업은 Codex가 승인하거나 거부하므로 OpenBot이 먼저 묻지 않아요.",
   "error.backend.mcpOAuthProxyUnavailable":
     "OpenBot이 이 서버용 로컬 로그인 연결을 시작할 수 없었어요. OpenBot을 다시 시작한 후 시도해 주세요.",
   "error.backend.mcpOAuthSignInNeeded":
@@ -498,6 +500,8 @@ export const messages = {
   "error.backend.mcpOAuthScopeUnavailable":
     "이 요청에는 OpenBot Google 로그인이 줄 수 있는 것보다 더 많은 접근 권한이 MCP 서버에 필요해요. 로그인은 다른 도구를 위해 유지되며, 다시 로그인해도 이 권한을 받을 수 없어요. 사용자는 앱 자체(예: 해당 웹 페이지)에서 이 작업을 하거나, OpenBot에서 이 서버용 자체 로그인 앱을 저장할 수 있어요.",
   "error.backend.mcpServerUnreachable": "OpenBot이 서버에 연결할 수 없었어요. URL과 네트워크를 확인하세요.",
+  "error.backend.mcpServerUnreachableAt":
+    "OpenBot을 실행하는 컴퓨터가 {host}에 연결할 수 없었어요. 그 컴퓨터의 방화벽, VPN, 프록시, DNS 필터가 이 주소를 차단하지 않는지 확인하세요.",
   "error.backend.mcpServerCertificateUntrusted":
     "OpenBot이 이 서버의 보안 인증서를 신뢰하지 않아요. OpenBot을 실행하는 컴퓨터가 이 인증서를 신뢰하는지 확인하세요. OpenBot을 시작한 후에 신뢰하도록 설정했다면, 그 컴퓨터에서 OpenBot을 종료하고 다시 여세요.",
   "error.backend.mcpLocalServerOff":
@@ -542,6 +546,10 @@ export const messages = {
   "error.backend.dashboardChart": "카드의 차트가 올바르지 않아요.",
   "error.backend.dashboardContent": "카드 제목이나 내용이 비어 있거나 너무 길어요.",
   "error.backend.dashboardRefresh": "자동 업데이트에는 명령과 10초에서 1일 사이의 간격이 필요해요.",
+  "error.backend.dashboardTabLimit": "대시보드에는 탭을 {limit}개까지만 둘 수 있습니다.",
+  "error.backend.dashboardTabGone": "탭이 없거나 이미 삭제되었습니다.",
+  "error.backend.dashboardTabAccess":
+    "이 탭에는 사용할 수 없는 에이전트의 카드가 있습니다. 관리자에게 변경을 요청하세요.",
   "error.backend.dashboardPageLimit": "대시보드에는 페이지를 {limit}개까지만 둘 수 있어요.",
   "error.backend.dashboardPageGone": "페이지가 없거나 이미 삭제되었어요.",
   "error.backend.dashboardPagePublishUnavailable": "페이지를 게시하려면 OpenBot에 로그인하세요.",
@@ -712,6 +720,7 @@ export const messages = {
   "error.backend.taskOpenLimitReached":
     "이 에이전트에는 열린 작업이 {count}개 있어요. 작업 하나를 닫은 후 다른 작업을 시작하거나 여세요.",
   "error.backend.taskRemoteUnsupported": "작업은 이 컴퓨터의 에이전트에서만 사용할 수 있어요.",
+  "error.backend.taskFollowUpFailed": "“{title}”에서 {time} UTC에 보낸 후속 메시지를 처리하지 못했습니다. {reason}",
   "error.backend.taskMessageFailed": "OpenBot이 작업에 메시지를 보낼 수 없었어요. 나중에 다시 시도하세요.",
   "error.backend.taskStartFailed": "OpenBot이 작업을 시작할 수 없었어요. 대신 이 턴에서 작업을 처리하세요.",
   "error.backend.uiBlockActionRunning": "OpenBot이 아직 처리 중입니다. 끝날 때까지 기다리세요.",

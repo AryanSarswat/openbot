@@ -12,9 +12,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot は他の依頼を処理中です。しばらくしてからもう一度お試しください。",
   "error.computerUse.overloaded": "モデルが混み合っています。しばらくしてからもう一度お試しください。",
   "error.computerUse.offline": "モデルに接続できません。インターネット接続を確認してください。",
-  "error.computerUse.findTarget":
-    "この項目を見つけるには、画面へのアクセスを許可してください。項目にポインタを合わせて「Mark here」と言うこともできます。",
-  "error.computerUse.markPosition": "この画面でパネルの外側にある点を選んでください。",
   "error.computerUse.permissionRequest":
     "システムの許可要求を確認してください。OpenBot は処理を停止し、キューを空にしました。",
   "error.computerUse.queueFull": "キューがいっぱいです。リクエストが完了するまでお待ちください。",

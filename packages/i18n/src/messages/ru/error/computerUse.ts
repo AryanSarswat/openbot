@@ -13,9 +13,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot занят другими запросами. Повторите попытку чуть позже.",
   "error.computerUse.overloaded": "Модель сейчас перегружена. Повторите попытку чуть позже.",
   "error.computerUse.offline": "Нет связи с моделью. Проверьте подключение к интернету.",
-  "error.computerUse.findTarget":
-    "Разрешите доступ к экрану, чтобы найти этот элемент. Можно также навести на него указатель и сказать «Mark here».",
-  "error.computerUse.markPosition": "Выберите точку на этом экране за пределами панели.",
   "error.computerUse.permissionRequest":
     "Проверьте системный запрос разрешений. OpenBot остановил задачу и очистил очередь.",
   "error.computerUse.queueFull": "Очередь заполнена. Дождитесь завершения одного из запросов.",

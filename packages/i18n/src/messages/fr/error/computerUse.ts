@@ -13,9 +13,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot traite d’autres demandes. Réessayez dans un instant.",
   "error.computerUse.overloaded": "Le modèle est surchargé pour le moment. Réessayez dans un instant.",
   "error.computerUse.offline": "Impossible de joindre le modèle. Vérifiez la connexion internet.",
-  "error.computerUse.findTarget":
-    "Autorisez l’accès à l’écran pour trouver cet élément. Vous pouvez aussi placer le pointeur dessus et dire « Mark here ».",
-  "error.computerUse.markPosition": "Choisissez un point sur cet écran, en dehors du panneau.",
   "error.computerUse.permissionRequest":
     "Vérifiez la demande d’autorisation du système. OpenBot s’est arrêté et a vidé la file.",
   "error.computerUse.queueFull": "La file est pleine. Attendez la fin d’une demande.",

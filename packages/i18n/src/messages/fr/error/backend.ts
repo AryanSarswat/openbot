@@ -525,6 +525,8 @@ export const messages = {
     "{provider} n’a pas pu obtenir les outils GitHub, car GitHub n’a pas répondu. Ouvrez GitHub dans Marketplace, Apps, et reconnectez-le s’il vous le demande. Commencez ensuite une nouvelle discussion pour réessayer.",
   "error.backend.computerUseNotStarted":
     "{provider} n’a pas pu démarrer Computer Use, donc les agents ne peuvent pas utiliser d’autres apps pour le moment. Commencez une nouvelle discussion pour réessayer. Si cela échoue encore, redémarrez OpenBot et vérifiez la configuration dans Réglages, Computer Use.",
+  "error.backend.codexAutoReviewRequired":
+    "La politique Codex de votre organisation exige la vérification automatique. Codex approuve ou refuse les actions de cet agent, donc OpenBot ne vous demande pas votre accord avant.",
   "error.backend.mcpOAuthProxyUnavailable":
     "OpenBot n’a pas pu démarrer sa connexion locale de connexion pour ce serveur. Redémarrez OpenBot, puis réessayez.",
   "error.backend.mcpOAuthSignInNeeded":
@@ -534,6 +536,8 @@ export const messages = {
   "error.backend.mcpOAuthScopeUnavailable":
     "Le serveur MCP a besoin de plus d’accès pour cette requête que la connexion Google d’OpenBot ne peut en donner. La connexion est conservée pour les autres outils, et une nouvelle connexion ne peut pas donner cet accès. L’utilisateur peut faire cette action dans l’app elle-même, par exemple sur sa page web, ou enregistrer sa propre app de connexion pour ce serveur dans OpenBot.",
   "error.backend.mcpServerUnreachable": "OpenBot n’a pas pu joindre le serveur. Vérifiez l’URL et votre réseau.",
+  "error.backend.mcpServerUnreachableAt":
+    "L’ordinateur qui exécute OpenBot n’a pas pu se connecter à {host}. Vérifiez qu’un pare-feu, un VPN, un proxy ou un filtre DNS de cet ordinateur ne bloque pas cette adresse.",
   "error.backend.mcpServerCertificateUntrusted":
     "OpenBot ne fait pas confiance au certificat de sécurité de ce serveur. Vérifiez que l’ordinateur qui exécute OpenBot lui fait confiance. Si vous l’avez approuvé après le démarrage d’OpenBot, quittez OpenBot sur cet ordinateur et rouvrez-le.",
   "error.backend.mcpLocalServerOff":
@@ -582,6 +586,10 @@ export const messages = {
   "error.backend.dashboardContent": "Le titre ou le contenu de la carte est vide ou trop long.",
   "error.backend.dashboardRefresh":
     "La mise à jour automatique nécessite une commande et un intervalle de 10 secondes à 1 jour.",
+  "error.backend.dashboardTabLimit": "Le tableau de bord ne peut contenir que {limit} onglets.",
+  "error.backend.dashboardTabGone": "L’onglet n’existe pas ou est déjà supprimé.",
+  "error.backend.dashboardTabAccess":
+    "Cet onglet contient des cartes d’agents que vous ne pouvez pas utiliser. Demandez à un administrateur de le modifier.",
   "error.backend.dashboardPageLimit": "Le Tableau de bord ne peut contenir que {limit} pages.",
   "error.backend.dashboardPageGone": "La page n’existe pas ou a déjà été retirée.",
   "error.backend.dashboardPagePublishUnavailable": "Connectez-vous à OpenBot pour publier une page.",
@@ -767,6 +775,7 @@ export const messages = {
   "error.backend.taskOpenLimitReached":
     "Cet agent a {count} tâches ouvertes. Fermez une tâche, puis lancez-en ou ouvrez-en une autre.",
   "error.backend.taskRemoteUnsupported": "Les tâches sont disponibles uniquement pour les agents de cet ordinateur.",
+  "error.backend.taskFollowUpFailed": "Le suivi de {time} UTC dans « {title} » a échoué. {reason}",
   "error.backend.taskMessageFailed": "OpenBot n’a pas pu envoyer le message à la tâche. Réessayez plus tard.",
   "error.backend.taskStartFailed": "OpenBot n’a pas pu lancer la tâche. Faites plutôt le travail dans ce tour.",
   "error.backend.uiBlockActionRunning": "OpenBot est encore en train de le faire. Attends la fin.",

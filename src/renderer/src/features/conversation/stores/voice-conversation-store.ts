@@ -67,6 +67,7 @@ const WORD = /[\p{L}\p{N}]/u;
 const SILENT_RECORDING_MS = 4_000;
 const TURN_MAXIMUM_SECONDS = 120;
 const RESTART_QUIET_MS = 600;
+const QUIET_SPEECH_MAXIMUM_MS = 30_000;
 const RECORDING_SLICE_MS = 1_200;
 const SILENT_MICROPHONE_MS = 8_000;
 const SILENT_HOLD_MICROPHONE_MS = 1_500;
@@ -163,6 +164,7 @@ interface Turn extends Recording {
   interruption: InterruptionCheck | undefined;
   timers: Array<ReturnType<typeof setInterval>>;
   spoke: boolean;
+  quietSpeechAt: number;
   roomNoise: boolean;
 }
 
@@ -672,6 +674,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       timers: [],
       startedAt: performance.now(),
       spoke: false,
+      quietSpeechAt: Number.NEGATIVE_INFINITY,
       roomNoise: false,
       heldCheck: undefined,
     };
@@ -698,6 +701,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     current.recorder = recorder;
     current.chunks = chunks;
     current.startedAt = performance.now();
+    current.quietSpeechAt = Number.NEGATIVE_INFINITY;
     recorder.addEventListener("dataavailable", (event) => {
       if (event.data.size > 0) chunks.push(event.data);
     });
@@ -797,14 +801,25 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
           draft.speaking = current.spoke;
         });
         silentFor = loudness >= SPEECH_LOUDNESS ? 0 : silentFor + LEVEL_INTERVAL_MS;
-        if (
-          !current.spoke &&
-          !talk.holding() &&
-          !current.interruption?.checking() &&
-          silentFor >= RESTART_QUIET_MS &&
-          performance.now() - current.startedAt >= SILENT_RECORDING_MS
-        )
-          restartRecording(current);
+        const restartWhenQuiet = () => {
+          if (
+            !current.spoke &&
+            !talk.holding() &&
+            !current.interruption?.checking() &&
+            silentFor >= RESTART_QUIET_MS &&
+            performance.now() - current.startedAt >= SILENT_RECORDING_MS &&
+            !keepsQuietSpeech(current)
+          )
+            restartRecording(current);
+        };
+        if (current.interruption && canHoldQuietSpeech(current)) {
+          const { recorder } = current;
+          current.interruption.checkQuietSpeech(current.startedAt, (speech) => {
+            if (turn !== current || current.recorder !== recorder || !canHoldQuietSpeech(current)) return;
+            if (speech) current.quietSpeechAt = performance.now();
+            restartWhenQuiet();
+          });
+        } else restartWhenQuiet();
         const replying = step === "waiting" && reading() !== null;
         const interruption = replying && !talk.push() ? current.interruption : undefined;
         const speechCheck = talk.push() ? undefined : current.speechCheck;
@@ -865,6 +880,19 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
         )
           checkHeldWords(current);
       }, LEVEL_INTERVAL_MS),
+    );
+  }
+
+  function canHoldQuietSpeech(current: Turn): boolean {
+    return step === "listening" && !talk.push() && !current.spoke;
+  }
+
+  function keepsQuietSpeech(current: Turn): boolean {
+    const now = performance.now();
+    return (
+      canHoldQuietSpeech(current) &&
+      now - current.startedAt < QUIET_SPEECH_MAXIMUM_MS &&
+      now - current.quietSpeechAt < Math.max(SILENT_RECORDING_MS, turnEndSilenceMs)
     );
   }
 

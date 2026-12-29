@@ -13,9 +13,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot sta gestendo altre richieste. Riprova tra poco.",
   "error.computerUse.overloaded": "Il modello è occupato in questo momento. Riprova tra poco.",
   "error.computerUse.offline": "Non riesco a raggiungere il modello. Controlla la connessione a internet.",
-  "error.computerUse.findTarget":
-    "Consenti l’accesso allo schermo per trovare questo elemento. Puoi anche spostare il puntatore su di esso e dire «Mark here».",
-  "error.computerUse.markPosition": "Scegli un punto su questo schermo, fuori dal pannello.",
   "error.computerUse.permissionRequest":
     "Controlla la richiesta di autorizzazione del sistema. OpenBot si è fermato e ha svuotato la coda.",
   "error.computerUse.queueFull": "La coda è piena. Attendi il completamento di una richiesta.",

@@ -25,7 +25,6 @@ export {
 export const SCREEN_ASSISTANT_TEXT = 4_000;
 export const SCREEN_REPLY_REGION_LIMIT = 64;
 export const SCREEN_ASSISTANT_QUEUE_LIMIT = 12;
-export const SCREEN_ASSISTANT_REPEAT_LIMIT = 300;
 
 export type ScreenAssistantCommand =
   | { kind: "say"; text: string; voice?: true; utteranceId?: number }

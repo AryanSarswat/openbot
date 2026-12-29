@@ -111,6 +111,7 @@ export function ScreenAskHost() {
       if (target && target.serverId !== activeServer()?.id) return;
       setWatch(target);
     });
+    const stopTaken = port.onShortcutTaken(() => screenShortcut.configured("taken", null));
     const stopFocus = port.onFocusChat(({ serverId, agentId }) => {
       if (serverId !== activeServer()?.id || !selectAgent(agentId, MAIN_THREAD_ID)) return;
       if (conversations[agentId]?.windowMode === "around") void loadLatestAgentMessages(agentId);
@@ -118,6 +119,7 @@ export function ScreenAskHost() {
     return () => {
       generation++;
       unsubscribe();
+      stopTaken();
       stopFocus();
       void port.configure(null).catch(() => undefined);
     };

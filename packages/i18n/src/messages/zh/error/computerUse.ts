@@ -12,8 +12,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot 正在处理其他请求。请稍后再试。",
   "error.computerUse.overloaded": "模型当前繁忙。请稍后再试。",
   "error.computerUse.offline": "无法连接到模型。请检查网络连接。",
-  "error.computerUse.findTarget": "请允许访问屏幕以查找该项目。你也可以将指针移到该项目上，然后说“Mark here”。",
-  "error.computerUse.markPosition": "请在此屏幕上选择面板以外的一个点。",
   "error.computerUse.permissionRequest": "请查看系统权限请求。OpenBot 已停止任务并清空队列。",
   "error.computerUse.queueFull": "队列已满。请等待一个请求完成。",
   "error.computerUse.enable": "要控制应用，请在 OpenBot 中启用电脑操作并允许访问屏幕。",

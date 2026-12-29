@@ -85,9 +85,7 @@ export const messages = {
     "Erişim açıkken OpenBot, görevler arasında bile bilgisayarınızda bu ekrandaki değişiklikleri kontrol edebilir. OpenBot görev sırasında tüm ekranın görüntülerini sunucuya ve modele birden fazla kez gönderebilir. Tıklayabilir, yazabilir ve uygulamaları açabilir. Mikrofon açıkken seçtiğiniz dikte hizmeti kullanılır. Erişimi sonlandırmak için denetimi kapatın.",
   "agent.screenAsk.live.shortcut":
     "Herhangi bir uygulamada isteğinizi söyleyin veya yazın. Glide’ı kapatmak için kısayola tekrar basın.",
-  "agent.screenAsk.live.finding": "Hedef aranıyor",
   "agent.screenAsk.live.drawing": "Ekrana çiziliyor",
-  "agent.screenAsk.live.checking": "Ekran kontrol ediliyor",
   "agent.screenAsk.live.heard": "Evet, seni duyabiliyorum.",
   "agent.screenAsk.live.lockedApp": "Gizli mod: {app} uygulamasına kilitlendi.",
   "agent.screenAsk.live.lockedAppOther": "Gizli mod {app} uygulamasına kilitli. Oraya dönün veya kilidi aç deyin.",

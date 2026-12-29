@@ -12,9 +12,6 @@ export const messages = {
   "error.computerUse.busy": "ينفّذ OpenBot طلبات أخرى الآن. أعد المحاولة بعد قليل.",
   "error.computerUse.overloaded": "النموذج مشغول الآن. أعد المحاولة بعد قليل.",
   "error.computerUse.offline": "تعذّر الوصول إلى النموذج. تحقّق من الاتصال بالإنترنت.",
-  "error.computerUse.findTarget":
-    "اسمح بالوصول إلى الشاشة للعثور على هذا العنصر. يمكنك أيضًا تحريك المؤشر إليه وقول «Mark here».",
-  "error.computerUse.markPosition": "اختر نقطة على هذه الشاشة خارج اللوحة.",
   "error.computerUse.permissionRequest": "راجع طلب الإذن من النظام. توقف OpenBot وأفرغ قائمة الانتظار.",
   "error.computerUse.queueFull": "قائمة الانتظار ممتلئة. انتظر حتى يكتمل أحد الطلبات.",
   "error.computerUse.enable": "للتحكم في التطبيقات، فعّل استخدام الكمبيوتر في OpenBot واسمح بالوصول إلى الشاشة.",

@@ -12,9 +12,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot sedang memproses permintaan lain. Coba lagi sebentar lagi.",
   "error.computerUse.overloaded": "Model sedang sibuk. Coba lagi sebentar lagi.",
   "error.computerUse.offline": "Model tidak dapat dihubungi. Periksa koneksi internet.",
-  "error.computerUse.findTarget":
-    "Izinkan akses layar untuk menemukan item itu. Anda juga dapat mengarahkan penunjuk ke item itu dan mengucapkan “Mark here”.",
-  "error.computerUse.markPosition": "Pilih titik di layar ini, di luar panel.",
   "error.computerUse.permissionRequest": "Tinjau permintaan izin sistem. OpenBot berhenti dan mengosongkan antrean.",
   "error.computerUse.queueFull": "Antrean penuh. Tunggu hingga satu permintaan selesai.",
   "error.computerUse.enable":

@@ -87,9 +87,7 @@ export const messages = {
     "Tant que l’accès est actif, OpenBot peut détecter les changements sur cet écran en local sur votre ordinateur, même entre deux tâches. Pendant une tâche, OpenBot peut envoyer plusieurs images de cet écran entier au serveur et au modèle. Il peut cliquer, saisir du texte et ouvrir des applications. Le microphone activé utilise votre service de dictée. Fermez la commande pour mettre fin à l’accès.",
   "agent.screenAsk.live.shortcut":
     "Dictez ou saisissez une demande depuis n’importe quelle application. Utilisez à nouveau le raccourci pour fermer Glide.",
-  "agent.screenAsk.live.finding": "Recherche de la cible",
   "agent.screenAsk.live.drawing": "Dessin à l’écran",
-  "agent.screenAsk.live.checking": "Vérification de l’écran",
   "agent.screenAsk.live.heard": "Oui, je vous entends.",
   "agent.screenAsk.live.lockedApp": "Mode privé : verrouillé sur {app}.",
   "agent.screenAsk.live.lockedAppOther":

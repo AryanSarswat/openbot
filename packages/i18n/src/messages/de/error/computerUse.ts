@@ -12,9 +12,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot bearbeitet gerade andere Anfragen. Versuche es gleich noch einmal.",
   "error.computerUse.overloaded": "Das Modell ist gerade ausgelastet. Versuche es gleich noch einmal.",
   "error.computerUse.offline": "Das Modell ist nicht erreichbar. Prüfe die Internetverbindung.",
-  "error.computerUse.findTarget":
-    "Erlaube den Bildschirmzugriff, um dieses Element zu finden. Du kannst auch den Mauszeiger dorthin bewegen und „Mark here“ sagen.",
-  "error.computerUse.markPosition": "Wähle auf diesem Bildschirm einen Punkt außerhalb des Bedienfelds.",
   "error.computerUse.permissionRequest":
     "Prüfe die Berechtigungsanfrage des Systems. OpenBot hat angehalten und die Warteschlange geleert.",
   "error.computerUse.queueFull": "Die Warteschlange ist voll. Warte, bis eine Anfrage abgeschlossen ist.",

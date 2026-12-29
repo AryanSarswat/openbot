@@ -437,6 +437,8 @@ export const messages = {
     "{provider} 无法获取 GitHub 工具，因为 GitHub 没有响应。请在 市场、应用 中打开 GitHub，如果它提示，请重新连接。然后开始新的聊天再试一次。",
   "error.backend.computerUseNotStarted":
     "{provider} 无法启动 Computer Use，所以智能体现在无法使用其他应用。请开始新的聊天再试一次。如果再次失败，请重启 OpenBot，并在 设置、Computer Use 中检查设置。",
+  "error.backend.codexAutoReviewRequired":
+    "你所在组织的 Codex 策略要求自动审核。该助手的操作由 Codex 批准或拒绝，因此 OpenBot 不会事先询问你。",
   "error.backend.mcpOAuthProxyUnavailable": "OpenBot 无法为该服务器启动本地登录连接。请重启 OpenBot 后重试。",
   "error.backend.mcpOAuthSignInNeeded": "该 MCP 服务器的登录已结束。用户必须在 OpenBot 中重新登录。",
   "error.backend.mcpOAuthRenewalFailed":
@@ -444,6 +446,8 @@ export const messages = {
   "error.backend.mcpOAuthScopeUnavailable":
     "该 MCP 服务器处理这个请求需要的访问权限超出了 OpenBot Google 登录能提供的范围。登录会为其他工具保留，重新登录也无法获得该权限。用户可以在该应用本身中完成这个操作，例如在其网页上，或在 OpenBot 中为该服务器保存自己的登录应用。",
   "error.backend.mcpServerUnreachable": "OpenBot 无法连接该服务器。请检查 URL 和你的网络。",
+  "error.backend.mcpServerUnreachableAt":
+    "运行 OpenBot 的计算机无法连接到 {host}。请确认该计算机上的防火墙、VPN、代理或 DNS 过滤器没有阻止此地址。",
   "error.backend.mcpServerCertificateUntrusted":
     "OpenBot 不信任该服务器的安全证书。请确认运行 OpenBot 的电脑信任此证书。如果你是在 OpenBot 启动后才信任它的，请在那台电脑上退出 OpenBot，然后重新打开。",
   "error.backend.mcpLocalServerOff":
@@ -487,6 +491,9 @@ export const messages = {
   "error.backend.dashboardChart": "卡片上的图表无效。",
   "error.backend.dashboardContent": "卡片标题或内容为空或过长。",
   "error.backend.dashboardRefresh": "自动更新需要一个命令，以及 10 秒到 1 天之间的间隔。",
+  "error.backend.dashboardTabLimit": "仪表板最多只能有 {limit} 个标签页。",
+  "error.backend.dashboardTabGone": "该标签页不存在或已被删除。",
+  "error.backend.dashboardTabAccess": "此标签页包含你无法使用的智能体的卡片。请让管理员更改它。",
   "error.backend.dashboardPageLimit": "仪表板最多只能有 {limit} 个页面。",
   "error.backend.dashboardPageGone": "页面不存在或已被移除。",
   "error.backend.dashboardPagePublishUnavailable": "请登录 OpenBot 以发布页面。",
@@ -641,6 +648,7 @@ export const messages = {
   "error.backend.taskUnfinishedLimit": "该助手已有 {count} 个未完成的任务。请等其中一个结束后再启动新任务。",
   "error.backend.taskOpenLimitReached": "该助手已有 {count} 个未关闭的任务。请先关闭一个任务，再开始或打开另一个。",
   "error.backend.taskRemoteUnsupported": "任务仅适用于这台电脑上的助手。",
+  "error.backend.taskFollowUpFailed": "“{title}”中 UTC {time} 的后续消息处理失败。{reason}",
   "error.backend.taskMessageFailed": "OpenBot 无法将消息发送给该任务，请稍后重试。",
   "error.backend.taskStartFailed": "OpenBot 无法开始该任务。请改为在这一轮中完成这项工作。",
   "error.backend.uiBlockActionRunning": "OpenBot 仍在执行此操作。请等待完成。",

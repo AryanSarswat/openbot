@@ -76,6 +76,7 @@ import {
   type SemanticMatch,
   SNAPSHOT_ELEMENTS_INCOMPLETE_NOTE,
   SNAPSHOT_EMPTY_PAGE_NOTE,
+  SNAPSHOT_OVERLAY_KEPT_NOTE,
   type SnapshotTarget,
   semanticAxMatches,
   type TargetCandidateText,
@@ -100,7 +101,7 @@ import {
   skipGoneFrame,
   stringValue,
 } from "./browser-cdp-values";
-import { type DetectedChallenge, detectChallenge } from "./browser-challenge";
+import { type DetectedChallenge, detectChallenge, PICTURE_VENDOR } from "./browser-challenge";
 import {
   type ChoiceOption,
   formatIsoDate,
@@ -182,8 +183,6 @@ const SELECT_RELOAD_UNKNOWN =
   "The page reloaded before select_option reached the requested option, so the page can now be for another option. Take a snapshot to check the page before you continue.";
 const SELECT_RELOAD_OUT_OF_REACH =
   "The page reloads after each change of this select, so select_option could not reach the requested selection. The select now shows another selection. Use evaluate to select the options and send one change event.";
-const SELECT_RELOAD_OTHER_OPTION =
-  "The page reloaded after the select changed, and the select now shows another option. Call select_option again on the new page.";
 const FIND_REQUESTED_OPTION = `(select, requested) => {
   const options = Array.from(select.options);
   const samePlace = options.length === requested.optionCount ? options[requested.index] : undefined;
@@ -191,6 +190,48 @@ const FIND_REQUESTED_OPTION = `(select, requested) => {
     (requested.uniqueValue || (option.label || option.text) === requested.label));
   if (matches.length === 0 || matches.includes(samePlace)) return samePlace;
   return matches.find(option => option.selected) ?? matches[0];
+}`;
+const FIND_EXACT_REQUESTED_OPTION = `(select, requested) => {
+  const option = (${FIND_REQUESTED_OPTION})(select, requested);
+  const exact = option?.value === requested.value &&
+    (requested.uniqueValue || (option.label || option.text) === requested.label);
+  return exact ? option : undefined;
+}`;
+const SELECT_KEY_CORRECTION_MS = 2_000;
+const WATCH_SELECT_KEY = `function(requested) {
+  const startIndex = this.selectedIndex;
+  const armedAt = performance.now();
+  const view = this.ownerDocument.defaultView;
+  const watch = { changed: false };
+  const land = event => {
+    const fromKey = event.isTrusted && performance.now() - armedAt < ${SELECT_KEY_CORRECTION_MS};
+    if (watch.changed || (event.currentTarget !== this && (!fromKey || this.selectedIndex === startIndex))) return;
+    watch.changed = true;
+    const option = (${FIND_EXACT_REQUESTED_OPTION})(this, requested);
+    if (fromKey && option && !option.selected && !option.matches(':disabled')) option.selected = true;
+  };
+  const targets = [view, this];
+  for (const target of targets) for (const type of ['input', 'change']) target.addEventListener(type, land, true);
+  watch.stop = () => {
+    for (const target of targets) for (const type of ['input', 'change']) target.removeEventListener(type, land, true);
+  };
+  globalThis.openbotSelectWatch = watch;
+  return startIndex;
+}`;
+const READ_SELECT_KEY = `function() {
+  const watch = globalThis.openbotSelectWatch;
+  globalThis.openbotSelectWatch = undefined;
+  watch.stop();
+  return watch.changed;
+}`;
+const SET_REQUESTED_OPTION = `function(requested) {
+  const option = (${FIND_EXACT_REQUESTED_OPTION})(this, requested);
+  if (!option) throw new Error('Requested select option is no longer available.');
+  if (this.matches(':disabled') || option.matches(':disabled')) throw new Error('A requested option is disabled.');
+  if (option.selected) return;
+  option.selected = true;
+  this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  this.dispatchEvent(new Event('change', { bubbles: true }));
 }`;
 const WAIT_TIMEOUT_MS = 30_000;
 const BROWSER_LOCATION_DEFAULT_ACCURACY = 50;
@@ -628,6 +669,11 @@ export interface BrowserDialogOwner {
   turnId: string;
 }
 
+interface SignInDialogWait {
+  readonly stillBlocked: () => boolean;
+  readonly closed: (dialog: BrowserDialog) => void;
+}
+
 interface DialogWatch {
   owner: BrowserDialogOwner;
   opened: Deferred.Deferred<BrowserDialog>;
@@ -635,23 +681,28 @@ interface DialogWatch {
 
 const DIALOG_MESSAGE_LIMIT = 2_000;
 const PERSON_ACTIVATION_MS = 5_000;
+const SIGN_IN_DIALOG_ANSWER_MS = 5_000;
 const CANCEL_DIALOGS_EVENT = "-cancel-dialogs";
 const RUN_DIALOG_EVENT = "-run-dialog";
 const DIALOG_CLOSED_ERROR = "This dialog is closed. A person answered it, or the page closed it. Read the tab again.";
 const DIALOG_FOR_PERSON_ERROR = "Only a person can answer this dialog in the tab. Ask the user to answer it.";
 
-function selectKeyPath(plan: DynamicRecord, enabledIndices: number[], desiredIndex: number): number[] {
-  const startIndex = isNumber(plan.selectedIndex) ? plan.selectedIndex : -1;
-  const cycleIndices = Array.isArray(plan.typeaheadCycleIndices) ? plan.typeaheadCycleIndices.filter(isNumber) : [];
-  if (cycleIndices.length > 0) {
-    const cycleFromStart = [
-      ...cycleIndices.filter((index) => index > startIndex),
-      ...cycleIndices.filter((index) => index <= startIndex),
-    ];
-    return cycleFromStart.slice(0, cycleFromStart.indexOf(desiredIndex) + 1);
-  }
-  const path = enabledIndices.slice(0, enabledIndices.indexOf(desiredIndex) + 1);
-  return path.length > 1 && path[0] === startIndex ? path.slice(1) : path;
+const TYPEAHEAD_LETTERS = new Intl.Collator("en", { sensitivity: "base", usage: "search" });
+const LEADING_INVISIBLE_MARK = /^\s*\p{Cf}/u;
+
+function firstVisibleLetter(label: string): string {
+  return Array.from(label.replace(/^[\s\p{Cf}]+/u, ""))[0] ?? "";
+}
+
+function oneLetterReaches(labels: string[], enabledIndices: number[], startIndex: number, desiredIndex: number) {
+  const desiredLabel = labels[desiredIndex] ?? "";
+  const letter = firstVisibleLetter(desiredLabel);
+  if (letter === "" || startIndex < 0 || LEADING_INVISIBLE_MARK.test(desiredLabel)) return null;
+  const cycle = enabledIndices.filter(
+    (index) => TYPEAHEAD_LETTERS.compare(firstVisibleLetter(labels[index] ?? ""), letter) === 0,
+  );
+  const first = cycle.find((index) => index > startIndex) ?? cycle[0];
+  return first === desiredIndex ? letter : null;
 }
 
 interface RequestedOption {
@@ -734,6 +785,7 @@ export class BrowserCdpEngine {
     submission: "on_input" | "enter" | "click",
     submitTarget: BrowserTarget | undefined,
     singlePassword: boolean,
+    codeFields: number,
   ): Effect.fn.Return<
     {
       enter: (
@@ -842,35 +894,69 @@ export class BrowserCdpEngine {
         const typedPasswords: boolean[] = [];
         let newPassword = false;
         let servedByWorker = false;
-        for (const node of inputs) {
+        for (const [index, node] of inputs.entries()) {
           const kind = yield* this.#callOnNode(
             send,
             node.backendNodeId,
-            `function() {
+            `function(boxIndex, boxCount) {
               ${FIELD_NAME_SCRIPT}
               ${CODE_FIELD_WORDS_SCRIPT}
               const codeWord = /totp|\\b(?:otp|2fa|twofa|mfa)+(?:code|token|pin)?\\b|\\bauthenticator\\b|\\bauthentication ?(?:app|code)\\b|\\bone ?time ?(?:code|password|passcode|pin)\\b|\\bverification ?code\\b|\\btwo ?(?:factor|step)\\b|\\bmulti ?factor\\b/;
-              const otherInput = (node) => [...node.querySelectorAll('input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="submit"], [type="button"], [type="image"], [type="reset"])')].some((element) => element !== this && element.checkVisibility({ visibilityProperty: true }));
+              const visibleInputs = (node) => [...node.querySelectorAll('input:not([type="hidden"], [type="checkbox"], [type="radio"], [type="submit"], [type="button"], [type="image"], [type="reset"])')].filter((element) => element.checkVisibility({ visibilityProperty: true }));
+              const otherInput = (node) => visibleInputs(node).some((element) => element !== this);
               const authenticatorText = () => { for (let node = this.form ?? this.parentElement; node && node !== this.ownerDocument.body && node !== this.ownerDocument.documentElement; node = node.parentElement) { if (node !== this.form && otherInput(node)) return false; const text = words(node.innerText ?? ''); if (/\\be ?mail(?:ed)?\\b|\\bsms\\b|\\btext (?:message|messaged)\\b|\\btexted\\b/.test(text) || translated.message.test(text)) return false; if (/\\bauthenticator\\b|\\bauthentication ?app\\b|\\btotp\\b/.test(text) || translated.authenticatorApp.test(text)) return true; if (node.matches('dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]') || node.querySelector('h1, h2, h3, h4, h5, h6, [role="heading"]')) return false; } return false; };
               const isDialog = (node) => node.matches('dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]');
-              const textOutsideLinks = (node) => { const texts = []; const walker = this.ownerDocument.createTreeWalker(node, NodeFilter.SHOW_TEXT); while (walker.nextNode()) { const parent = walker.currentNode.parentElement; if (parent.checkVisibility({ visibilityProperty: true }) && !parent.closest('a[href]:not([role="tab"], [aria-selected], [aria-current])')) texts.push(walker.currentNode.data); } return words(texts.join(' ')); };
+              const textOutside = (node, skipped) => { const texts = []; const walker = this.ownerDocument.createTreeWalker(node, NodeFilter.SHOW_TEXT); while (walker.nextNode()) { const parent = walker.currentNode.parentElement; if (parent.checkVisibility({ visibilityProperty: true }) && !parent.closest(skipped)) texts.push(walker.currentNode.data); } return words(texts.join(' ')); };
+              const notSelected = ':not([role="tab"], [aria-selected], [aria-current])';
+              const textOutsideLinks = (node) => textOutside(node, 'a[href]' + notSelected);
+              const textOutsideControls = (node) => textOutside(node, [...['a[href]', 'button', '[role="button"]'].map((control) => control + notSelected), '[aria-selected="false"]'].join());
               const codeSent = (text) => /\\be ?mailed\\b|\\binbox\\b|\\bsms\\b|\\bwhats ?app\\b|\\btext (?:messages?|messaged|you|me)\\b|\\btexted\\b|\\bsent\\b/.test(text) || translated.message.test(text);
               const otherCode = (text) => /\\be ?mail\\b|\\b(?:re)?send\\b|\\bphone\\b|\\bcall(?:ed|ing)?\\b|\\bpin\\b|\\bcaptcha\\b/.test(text);
               const backupCode = (text) => /\\bback ?up\\b|\\brecovery\\b/.test(text);
               const englishFactor = (text) => /\\b(?:second|2nd|multi) ?factor\\b|\\b(?:two|2) ?(?:factor|step)\\b|\\bauthentication ?app\\b/.test(text);
               const otherFactor = (text) => (/\\bauthenticator\\b|\\btotp\\b|\\b(?:2fa|mfa)\\b/.test(text) || translated.authenticatorApp.test(text)) && !translated.otherField.test(text);
               const secondFactorText = () => { let found = false; for (let node = this.form ?? this.parentElement; node && node !== this.ownerDocument.documentElement; node = node.parentElement) { const text = words(node.innerText ?? ''); if (codeSent(text)) return false; if (!found) { if (node === this.ownerDocument.body || otherInput(node)) return false; const ownText = textOutsideLinks(node); if (otherCode(text) || backupCode(ownText)) return false; found = englishFactor(ownText) || otherFactor(ownText); if (!found && node.querySelector('h1, h2, h3, h4, h5, h6, [role="heading"]')) return false; } if (isDialog(node)) return found; } return found; };
+              const namesApp = (text) => /\\bauthenticator\\b|\\bauthentication ?app\\b|\\btotp\\b/.test(text) || translated.authenticatorApp.test(text);
+              const phoneCode = (text) => /\\bphone\\b|\\bcall(?:ed|ing)?\\b|\\bvoice\\b/.test(text.replace(/\\b(?:app|authenticator)(?: [a-z]+)? (?:on|in|from) (?:your|the)(?: [a-z]+)? phone\\b|\\bphone (?:s|open (?:your|the|an)) (?:authenticator|authentication)\\b/g, ' '));
+              const calledUser = (text) => /\\bcalled\\b|\\bcalling you|\\b(?:phone|voice) call\\b/.test(text);
+              const codeResent = (text) => /\\bre ?send\\b|\\bsend (?:it |(?:the |a )?(?:new )?code )?again\\b/.test(text);
+              const newCodeControl = (node) => [...node.querySelectorAll('a[href], button, [role="button"]')].some((control) => control.checkVisibility({ visibilityProperty: true }) && /\\bnew code\\b/.test(words(control.innerText ?? '')));
+              const digitBoxText = () => {
+                let node = this.parentElement;
+                while (node && visibleInputs(node).length < boxCount) node = node.parentElement;
+                if (!node || visibleInputs(node).length !== boxCount || visibleInputs(node)[boxIndex] !== this) return false;
+                let app = false;
+                let factor = false;
+                for (; node && node !== this.ownerDocument.documentElement; node = node.parentElement) {
+                  const text = words(node.innerText ?? '');
+                  const ownText = textOutsideControls(node);
+                  const searching = !app && !factor;
+                  app ||= namesApp(ownText);
+                  if (codeSent(app ? ownText : text) || codeResent(text) || newCodeControl(node) || calledUser(ownText)) return false;
+                  if (backupCode(ownText) || /\\bpin\\b|\\bcaptcha\\b/.test(ownText)) return false;
+                  if (searching) {
+                    if (node === this.ownerDocument.body || visibleInputs(node).length !== boxCount) return false;
+                    if (phoneCode(ownText) || translated.recovery.test(ownText) || (!app && otherCode(text))) return false;
+                    factor = englishFactor(ownText) || otherFactor(ownText);
+                    if (!app && !factor && node.querySelector('h1, h2, h3, h4, h5, h6, [role="heading"]')) return false;
+                  }
+                  if (isDialog(node)) break;
+                }
+                return app || factor;
+              };
               const autocomplete = (this.getAttribute('autocomplete') ?? '').toLowerCase().split(/\\s+/);
               const passwordNamed = /pass(?!code)|pwd/.test(named.replace(/\\bone ?time ?password\\b/g, ' ')) || autocomplete.some((token) => token === 'current-password' || token === 'new-password');
               const codeNamed = this.type === 'password' ? codeWord.test(named) && !passwordNamed : ['text', 'tel', 'number'].includes(this.type) && (codeWord.test(named) || ((/\\b(?:pass)?code\\b/.test(named) || translated.code.test(named)) && !translated.message.test(named) && !translated.otherField.test(named) && (translated.authenticatorApp.test(named) || authenticatorText())));
-              const secondFactorField = () => this.getRootNode() === this.ownerDocument && ['text', 'tel', 'number'].includes(this.type) && this.maxLength >= 6 && this.maxLength <= 8 && !passwordNamed && !/captcha|\\bpin|pin\\b|answer/.test(named) && !translated.message.test(named) && !translated.otherField.test(named) && secondFactorText();
-              const oneTimeCode = autocomplete.includes('one-time-code') || ((codeNamed || secondFactorField()) && !/backup|recovery|mail|phone|sms|name|label|promo|coupon|voucher|discount|gift|invite|referral|zip|postal|country|card|cvc|cvv|csc/.test(named.replace(/\\bfloating ?label/g, ' ')));
+              const unnamedField = () => this.getRootNode() === this.ownerDocument && ['text', 'tel', 'number'].includes(this.type) && !passwordNamed && !/captcha|\\bpin|pin\\b|answer/.test(named) && !translated.message.test(named) && !translated.otherField.test(named);
+              const secondFactorField = () => this.maxLength >= 6 && this.maxLength <= 8 && unnamedField() && secondFactorText();
+              const digitBox = () => boxCount >= 4 && this.maxLength !== 0 && this.maxLength <= boxCount && unnamedField() && digitBoxText();
+              const oneTimeCode = autocomplete.includes('one-time-code') || ((codeNamed || secondFactorField() || digitBox()) && !/backup|recovery|mail|phone|sms|name|label|promo|coupon|voucher|discount|gift|invite|referral|zip|postal|country|card|cvc|cvv|csc/.test(named.replace(/\\bfloating ?label/g, ' ')));
               const shown = (element) => element.checkVisibility({ visibilityProperty: true });
               const formInputs = [...(this.form?.elements ?? [])].filter((element) => element.localName === 'input' && element !== this);
               const hiddenPassword = this.type === 'password' && !shown(this) && formInputs.some((element) => ['text', 'email', 'tel'].includes(element.type) && !element.disabled && !element.readOnly && shown(element)) && !formInputs.some((element) => element.type === 'password' && shown(element));
               return { password: this.type === 'password' || (this.type === 'text' && !['', 'none'].includes(getComputedStyle(this).getPropertyValue('-webkit-text-security'))), oneTimeCode, hiddenPassword, typedPassword: this.type === 'password', network: ${LOADED_FROM_NETWORK} };
             }`,
-            [],
+            [index - (inputs.length - codeFields), codeFields],
             node.sessionId,
             node.contextId,
           );
@@ -1365,6 +1451,7 @@ export class BrowserCdpEngine {
   #cancelDialogBox = false;
   #dialogsReleased = false;
   #acceptsPageAlert: ((message: string) => boolean) | undefined;
+  #signInDialogWait: SignInDialogWait | undefined;
   #personInputAt = Number.NEGATIVE_INFINITY;
   #highlightSessionId: string | undefined;
   readonly #uploadDocumentIds = new Set<string>();
@@ -1485,6 +1572,21 @@ export class BrowserCdpEngine {
     return yield* this.#readSnapshot(context, false);
   });
 
+  #findChallenge(send: SendCommand) {
+    return detectChallenge(
+      this.#contents,
+      send,
+      this.#pageFrames().map((frame) => frame.targetId),
+    );
+  }
+
+  readonly hasPictureAnswer = Effect.fn("BrowserCdp.hasPictureAnswer")(function* (this: BrowserCdpEngine) {
+    const challenge = yield* this.#leaseEffect((send) => this.#findChallenge(send)).pipe(
+      Effect.catch(() => Effect.succeed(null)),
+    );
+    return challenge?.answered === true;
+  });
+
   readonly #readSnapshot = Effect.fn("BrowserCdp.readSnapshot")(function* (
     this: BrowserCdpEngine,
     context: SnapshotContext,
@@ -1512,17 +1614,9 @@ export class BrowserCdpEngine {
             ],
             { concurrency: "unbounded" },
           );
+        const findChallenge = () => this.#findChallenge(send);
         let [metrics, [parsed, focus], challenge, settle] = yield* Effect.all(
-          [
-            send("Page.getLayoutMetrics"),
-            collect(),
-            detectChallenge(
-              this.#contents,
-              send,
-              this.#pageFrames().map((frame) => frame.targetId),
-            ),
-            probeSettle(send),
-          ],
+          [send("Page.getLayoutMetrics"), collect(), findChallenge(), probeSettle(send)],
           { concurrency: "unbounded" },
         );
         const isBlank = (page: typeof parsed) =>
@@ -1555,11 +1649,7 @@ export class BrowserCdpEngine {
             return yield* browserFailure(new Error(SNAPSHOT_NAVIGATED_MESSAGE));
           navigationGeneration = this.#navigationGeneration;
           if (drawn) [parsed, focus] = drawn;
-          challenge = yield* detectChallenge(
-            this.#contents,
-            send,
-            this.#pageFrames().map((frame) => frame.targetId),
-          );
+          challenge = yield* findChallenge();
         }
         const busyWait = settle?.busy === true && this.#settleTimedOutDocument !== documentGeneration;
         const emptyWait =
@@ -1574,7 +1664,7 @@ export class BrowserCdpEngine {
           context.deadline - Date.now() - SETTLE_RESERVE_MS,
         );
         if (
-          challenge === null &&
+          (challenge === null || challenge.vendor === PICTURE_VENDOR) &&
           !parsed.controlsIncomplete &&
           (busyWait || emptyWait) &&
           settleBudget > 0 &&
@@ -1587,6 +1677,7 @@ export class BrowserCdpEngine {
           if (navigationGeneration === this.#navigationGeneration) {
             const [settledParsed, settledFocus] = yield* collect();
             if (!settledParsed.controlsIncomplete) [parsed, focus] = [settledParsed, settledFocus];
+            challenge = yield* findChallenge();
           }
         }
         if (navigationGeneration !== this.#navigationGeneration) {
@@ -1625,13 +1716,17 @@ export class BrowserCdpEngine {
           text: read.text,
           elements: read.elements,
           truncated: read.truncated,
-          ...(parsed.controlsIncomplete ? { elementsNote: SNAPSHOT_ELEMENTS_INCOMPLETE_NOTE } : {}),
+          ...(parsed.controlsIncomplete
+            ? { elementsNote: SNAPSHOT_ELEMENTS_INCOMPLETE_NOTE }
+            : parsed.overlayCut
+              ? { elementsNote: SNAPSHOT_OVERLAY_KEPT_NOTE }
+              : {}),
           ...(emptyPage && challenge === null ? { emptyPageNote: SNAPSHOT_EMPTY_PAGE_NOTE } : {}),
           focus,
           diagnostics: context.diagnostics,
           actions: context.actions,
         };
-        boundSerializedSnapshot(snapshot);
+        boundSerializedSnapshot(snapshot, read.keep);
         const retainedRefs = new Set(snapshot.elements.map((element) => element.ref));
         const previousTargets = this.#targets;
         const previousRevision = this.#lastSnapshot?.revision;
@@ -1656,7 +1751,7 @@ export class BrowserCdpEngine {
           : parsed.hasFrame
             ? "iframe"
             : "low-semantic-coverage";
-        return { snapshot: this.#cardScrub.snapshot(snapshot), recommendImage, imageReason, challenge };
+        return { snapshot: this.#cardScrub.snapshot(snapshot, read.keep), recommendImage, imageReason, challenge };
       }),
     );
   });
@@ -2229,7 +2324,6 @@ export class BrowserCdpEngine {
             return {
               kind: 'select',
               multiple: this.multiple,
-              listBox: this.size > 1,
               selectedIndex: this.selectedIndex,
               options: Array.from(this.options, (option, index) => ({
                 index,
@@ -2323,24 +2417,9 @@ export class BrowserCdpEngine {
         if (firstDesiredIndex === undefined || desiredIndices.some((index) => !enabledIndices.includes(index))) {
           return yield* browserFailure(new Error("Select target returned an invalid option plan."));
         }
-        const desiredLabel = options[firstDesiredIndex]?.label ?? "";
-        const desiredInitial = Array.from(desiredLabel)[0]?.toLocaleLowerCase() ?? "";
-        const typeaheadCycleIndices =
-          desiredInitial === ""
-            ? []
-            : enabledIndices.filter((index) =>
-                (options[index]?.label ?? "").toLocaleLowerCase().startsWith(desiredInitial),
-              );
         const plan = {
           multiple: inspected.multiple,
-          listBox: inspected.listBox === true,
-          desiredIndices,
-          desiredLabel,
           selectedIndex: inspected.selectedIndex,
-          typeaheadCycleIndices,
-          enabledIndices,
-          labels: options.map((option) => option.label),
-          values: options.map((option) => option.value),
           id: inspected.id,
           name: inspected.name,
           topFrame: inspected.topFrame,
@@ -2366,16 +2445,12 @@ export class BrowserCdpEngine {
             ? this.#documentGeneration !== documentGeneration
             : this.#frameDocumentGeneration !== frameDocumentGeneration;
         const committed = Effect.suspend(() => (navigated() ? selectGone : Effect.succeed(false)));
-        const path = plan.multiple ? desiredIndices : selectKeyPath(plan, enabledIndices, firstDesiredIndex);
         const reloadedSelect = {
           id: isString(plan.id) ? plan.id : "",
           name: isString(plan.name) ? plan.name : "",
           multiple: plan.multiple,
           inTopFrame,
-          reachedByRepeat:
-            !plan.multiple && Array.isArray(plan.typeaheadCycleIndices) && plan.typeaheadCycleIndices.length > 0,
         };
-        const valueAt = (index: number) => optionValues[index] ?? "";
         reload = {
           navigated,
           committed,
@@ -2384,9 +2459,8 @@ export class BrowserCdpEngine {
               send,
               reloadedSelect,
               {
-                values: desiredIndices.map(valueAt),
-                passedValues: path.slice(0, -1).map(valueAt),
-                reached: reachedRequested || path.length === 1,
+                values: desiredIndices.map((index) => optionValues[index] ?? ""),
+                reached: reachedRequested || (plan.multiple && desiredIndices.length === 1),
               },
               selectGone,
               deadline,
@@ -2394,66 +2468,59 @@ export class BrowserCdpEngine {
         };
         yield* send("DOM.focus", { backendNodeId: resolved.backendNodeId }, resolved.sessionId);
         if (!plan.multiple) {
-          const cycleIndices = Array.isArray(plan.typeaheadCycleIndices)
-            ? plan.typeaheadCycleIndices.filter(isNumber)
-            : [];
-          if (!isString(plan.desiredLabel) || !isNumber(plan.selectedIndex)) {
+          if (!isNumber(plan.selectedIndex)) {
             return yield* browserFailure(new Error("Select target returned an invalid keyboard navigation plan."));
           }
-          const selectedIndex = plan.selectedIndex;
-          const targetRank = enabledIndices.indexOf(firstDesiredIndex);
-          if (firstDesiredIndex !== selectedIndex && cycleIndices.length > 0) {
-            const targetCycleRank = cycleIndices.indexOf(firstDesiredIndex);
-            if (targetCycleRank < 0) {
-              return yield* browserFailure(new Error("Select target returned an invalid typeahead navigation plan."));
-            }
-            const initial = Array.from(plan.desiredLabel)[0];
-            if (!initial) return yield* browserFailure(new Error("Select target returned an empty typeahead key."));
-            yield* this.#callOnNode(
-              send,
-              resolved.backendNodeId,
-              "function() { this.blur(); }",
-              [],
-              resolved.sessionId,
-            );
-            yield* send("DOM.focus", { backendNodeId: resolved.backendNodeId }, resolved.sessionId);
+          if (firstDesiredIndex !== plan.selectedIndex) {
             const center = recordValue(plan.center);
-            let presses = 0;
-            for (let reads = 0; reads <= 2 * cycleIndices.length + 1; reads++) {
-              const state = yield* this.#callOnNode(
+            const followReplacedSelect = Effect.gen({ self: this }, function* () {
+              const connected = yield* this.#callOnNode(
                 send,
                 selectNodeId,
-                `function(requested) {
-                  return { connected: this.isConnected, reached: (${FIND_REQUESTED_OPTION})(this, requested)?.selected === true };
-                }`,
+                "function() { return this.isConnected; }",
+                [],
+                resolved.sessionId,
+              );
+              if (connected === true) return;
+              const replacement = yield* this.#replacementSelectEffect(
+                send,
+                labels,
+                numberValue(center?.x),
+                numberValue(center?.y),
+                resolved.sessionId,
+              );
+              if (replacement === null) return;
+              selectNodeId = replacement;
+              yield* send("DOM.focus", { backendNodeId: selectNodeId }, resolved.sessionId);
+            });
+            const letter = oneLetterReaches(labels, enabledIndices, plan.selectedIndex, firstDesiredIndex);
+            const changedByKey =
+              letter !== null &&
+              (yield* this.#pressSelectLetterEffect(
+                send,
+                selectNodeId,
+                {
+                  letter,
+                  requested: requestedOptions[0],
+                  startIndex: plan.selectedIndex,
+                  onPress: () => (reachedRequested = true),
+                },
+                resolved.sessionId,
+                deadline,
+              ));
+            if (!changedByKey) {
+              yield* followReplacedSelect;
+              yield* browserSync(() => assertBeforeDeadline(deadline));
+              yield* this.#callOnNode(
+                send,
+                selectNodeId,
+                SET_REQUESTED_OPTION,
                 [requestedOptions[0]],
                 resolved.sessionId,
               );
-              if (recordValue(state)?.connected !== true) {
-                const replacement = yield* this.#replacementSelectEffect(
-                  send,
-                  labels,
-                  numberValue(center?.x),
-                  numberValue(center?.y),
-                  resolved.sessionId,
-                );
-                if (replacement === null) break;
-                selectNodeId = replacement;
-                yield* send("DOM.focus", { backendNodeId: selectNodeId }, resolved.sessionId);
-                continue;
-              }
-              reachedRequested = recordValue(state)?.reached === true;
-              if (reachedRequested || presses === cycleIndices.length) break;
-              yield* browserSync(() => assertBeforeDeadline(deadline));
-              yield* dispatchTextKey(send, initial, resolved.sessionId);
-              presses++;
+              reachedRequested = true;
             }
-          } else if (firstDesiredIndex !== selectedIndex && (plan.listBox === true || process.platform !== "darwin")) {
-            yield* dispatchShortcut(send, "Home", resolved.sessionId);
-            for (let index = 0; index < targetRank; index++) {
-              if (yield* committed) break;
-              yield* dispatchShortcut(send, "ArrowDown", resolved.sessionId);
-            }
+            yield* followReplacedSelect;
           }
         } else {
           const additiveModifiers = process.platform === "darwin" ? ["Meta"] : ["Control"];
@@ -2505,18 +2572,14 @@ export class BrowserCdpEngine {
             const current = requestedIndices[position];
             return current === undefined || current < 0 ? index : current;
           });
-          const unreachable =
-            !plan.multiple && plan.desiredLabel === ""
-              ? " An option with no label can only be reached by keyboard where a closed select honours arrow keys, which macOS does not."
-              : "";
           return yield* browserFailure(
             new Error(
-              `Native select interaction did not produce the requested selection (expected ${expectedIndices.join(",")}, got ${selectedIndices.join(",")}).${unreachable}`,
+              `Native select interaction did not produce the requested selection (expected ${expectedIndices.join(",")}, got ${selectedIndices.join(",")}).`,
             ),
           );
         }
         reachedRequested = true;
-        return path.length > 1 && inTopFrame && navigated() ? ("reloaded" as const) : undefined;
+        return desiredIndices.length > 1 && inTopFrame && navigated() ? ("reloaded" as const) : undefined;
       }).pipe(
         Effect.catch((failure) =>
           (reload?.committed ?? Effect.succeed(false)).pipe(
@@ -3716,6 +3779,30 @@ export class BrowserCdpEngine {
     this.#acceptsPageAlert = accepts;
   }
 
+  closeUnansweredSignInDialogs(wait: SignInDialogWait): () => void {
+    this.#signInDialogWait = wait;
+    return () => {
+      if (this.#signInDialogWait !== wait) return;
+      this.#signInDialogWait = undefined;
+      this.#releaseIdleDebugger();
+    };
+  }
+
+  readonly #closeUnansweredSignInDialog = Effect.fn("BrowserCdp.closeUnansweredSignInDialog")(function* (
+    this: BrowserCdpEngine,
+    dialog: BrowserDialog,
+    wait: SignInDialogWait,
+  ) {
+    yield* Effect.sleep(SIGN_IN_DIALOG_ANSWER_MS);
+    if (this.#dialog?.id !== dialog.id || !wait.stillBlocked()) return;
+    yield* this.#sendDialogAnswer(dialog.id, dialog.type === "alert");
+    wait.closed(dialog);
+  });
+
+  #dialogMessage(text: unknown): string {
+    return redactText(this.#cardScrub.text(stringValue(text))).slice(0, DIALOG_MESSAGE_LIMIT);
+  }
+
   #notePersonInput(): void {
     if (this.#activeLeases === 0) this.#personInputAt = Date.now();
   }
@@ -3734,8 +3821,7 @@ export class BrowserCdpEngine {
       return false;
     if (Date.now() - this.#personInputAt < PERSON_ACTIVATION_MS) return false;
     if (!isDynamicRecord(info) || info.dialogType !== "alert" || typeof reply !== "function") return false;
-    const message = redactText(this.#cardScrub.text(stringValue(info.messageText))).slice(0, DIALOG_MESSAGE_LIMIT);
-    if (!this.#acceptsPageAlert(message)) return false;
+    if (!this.#acceptsPageAlert(this.#dialogMessage(info.messageText))) return false;
     reply(true, "");
     return true;
   }
@@ -3760,13 +3846,20 @@ export class BrowserCdpEngine {
     const dialog: BrowserDialog = {
       id: randomUUID(),
       type,
-      message: redactText(this.#cardScrub.text(stringValue(params.message))).slice(0, DIALOG_MESSAGE_LIMIT),
+      message: this.#dialogMessage(params.message),
       agent,
     };
     this.#dialog = { ...dialog, owner: agent ? watch.owner : undefined };
     this.#dialogBoxPending = true;
     for (const current of this.#dialogWatches) Deferred.doneUnsafe(current.opened, Effect.succeed(dialog));
     this.#signalDialogChange();
+    if (this.#signInDialogWait)
+      Effect.runFork(
+        this.#closeUnansweredSignInDialog(dialog, this.#signInDialogWait).pipe(
+          Effect.ignore,
+          Effect.forkIn(this.#scope),
+        ),
+      );
   }
 
   #dialogClosed(): void {
@@ -3790,7 +3883,8 @@ export class BrowserCdpEngine {
       !this.#retainDebugger &&
       !this.#location &&
       !this.#dialog &&
-      this.#dialogWatches.size === 0
+      this.#dialogWatches.size === 0 &&
+      !this.#signInDialogWait
     );
   }
 
@@ -4843,6 +4937,10 @@ export class BrowserCdpEngine {
     return !this.#contents.isDestroyed() && !this.#documentReady();
   }
 
+  get documentGeneration(): number {
+    return this.#documentGeneration;
+  }
+
   #documentReady(): boolean {
     return this.#readyDocument === this.#documentGeneration || !this.#contents.isLoading();
   }
@@ -5301,7 +5399,7 @@ export class BrowserCdpEngine {
           if (hiddenInputUse(this) === 'secret') return { visibleText: ${ELEMENT_TEXT_EXPRESSION}, hiddenInput: 'secret' };
           if (!ancestorsShown(this)) return null;
           const visible = this.getClientRects().length > 0 && !hides(this);
-          if (!visible && (outsideModal(this) || this.localName !== 'input' || this.type !== 'file' || this.disabled)) return null;
+          if (!visible && (outsideModal(this) || parentVeiled(this) || this.localName !== 'input' || this.type !== 'file' || this.disabled)) return null;
           return { visibleText: ${ELEMENT_TEXT_EXPRESSION}, hiddenInput: visible ? null : 'upload' };
         }`,
           [],
@@ -5575,6 +5673,25 @@ export class BrowserCdpEngine {
     }).pipe(Effect.ensuring(send("Runtime.releaseObject", { objectId }, sessionId).pipe(Effect.ignore)));
   });
 
+  readonly #pressSelectLetterEffect = Effect.fn("BrowserCdp.pressSelectLetter")(function* (
+    this: BrowserCdpEngine,
+    send: SendCommand,
+    backendNodeId: number,
+    key: { letter: string; requested: RequestedOption | undefined; startIndex: number; onPress: () => void },
+    sessionId: string | undefined,
+    deadline: number | undefined,
+  ): Effect.fn.Return<boolean, BrowserOperationError> {
+    yield* this.#callOnNode(send, backendNodeId, "function() { this.blur(); }", [], sessionId);
+    yield* send("DOM.focus", { backendNodeId }, sessionId);
+    yield* browserSync(() => assertBeforeDeadline(deadline));
+    const selectedIndex = yield* this.#callOnNode(send, backendNodeId, WATCH_SELECT_KEY, [key.requested], sessionId);
+    if (selectedIndex === key.startIndex) {
+      key.onPress();
+      yield* dispatchTextKey(send, key.letter, sessionId);
+    }
+    return (yield* this.#callOnNode(send, backendNodeId, READ_SELECT_KEY, [], sessionId)) === true;
+  });
+
   readonly #replacementSelectEffect = Effect.fn("BrowserCdp.replacementSelect")(function* (
     this: BrowserCdpEngine,
     send: SendCommand,
@@ -5613,8 +5730,8 @@ export class BrowserCdpEngine {
   readonly #confirmReloadedSelectEffect = Effect.fn("BrowserCdp.confirmReloadedSelect")(function* (
     this: BrowserCdpEngine,
     send: SendCommand,
-    select: { id: string; name: string; multiple: boolean; inTopFrame: boolean; reachedByRepeat: boolean },
-    requested: { values: string[]; passedValues: string[]; reached: boolean },
+    select: { id: string; name: string; multiple: boolean; inTopFrame: boolean },
+    requested: { values: string[]; reached: boolean },
     selectGone: Effect.Effect<boolean>,
     deadline: number | undefined,
   ): Effect.fn.Return<void, BrowserOperationError> {
@@ -5644,15 +5761,12 @@ export class BrowserCdpEngine {
       selectedValues.every((value, position) => value === requested.values[position])
     )
       return;
-    const partValues = select.multiple ? requested.values : requested.passedValues;
     const postedOnTheWay =
+      select.multiple &&
       selectedValues !== null &&
       selectedValues.length > 0 &&
-      selectedValues.every((value) => partValues.includes(value));
-    if (postedOnTheWay)
-      return yield* browserFailure(
-        new Error(select.reachedByRepeat ? SELECT_RELOAD_OTHER_OPTION : SELECT_RELOAD_OUT_OF_REACH),
-      );
+      selectedValues.every((value) => requested.values.includes(value));
+    if (postedOnTheWay) return yield* browserFailure(new Error(SELECT_RELOAD_OUT_OF_REACH));
     if (!requested.reached) return yield* browserFailure(new Error(SELECT_RELOAD_UNKNOWN));
     this.#actionNote = SELECT_RELOAD_UNCONFIRMED;
   });
@@ -5811,7 +5925,9 @@ export class BrowserCdpEngine {
         return result;
       });
     return yield* Effect.gen({ self: this }, function* () {
-      if ((this.#dialogWatches.size > 0 || this.#viewDialogWatches > 0) && this.#ownsDebugger && !this.#pageEnabled) {
+      const watchesDialogs =
+        this.#dialogWatches.size > 0 || this.#viewDialogWatches > 0 || this.#signInDialogWait !== undefined;
+      if (watchesDialogs && this.#ownsDebugger && !this.#pageEnabled) {
         yield* send("Page.enable");
         this.#pageEnabled = true;
       }

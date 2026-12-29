@@ -12,9 +12,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot obsługuje teraz inne prośby. Spróbuj ponownie za chwilę.",
   "error.computerUse.overloaded": "Model jest teraz zajęty. Spróbuj ponownie za chwilę.",
   "error.computerUse.offline": "Nie mogę połączyć się z modelem. Sprawdź połączenie z internetem.",
-  "error.computerUse.findTarget":
-    "Zezwól na dostęp do ekranu, aby znaleźć ten element. Możesz też przesunąć na niego wskaźnik i powiedzieć „Mark here”.",
-  "error.computerUse.markPosition": "Wybierz punkt na tym ekranie, poza panelem.",
   "error.computerUse.permissionRequest":
     "Sprawdź prośbę systemu o uprawnienia. OpenBot zatrzymał zadanie i wyczyścił kolejkę.",
   "error.computerUse.queueFull": "Kolejka jest pełna. Poczekaj na zakończenie jednego z poleceń.",

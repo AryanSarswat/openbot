@@ -12,8 +12,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot กำลังทำคำขออื่นอยู่ ลองอีกครั้งในอีกสักครู่",
   "error.computerUse.overloaded": "ขณะนี้โมเดลไม่ว่าง ลองอีกครั้งในอีกสักครู่",
   "error.computerUse.offline": "เชื่อมต่อโมเดลไม่ได้ ตรวจสอบการเชื่อมต่ออินเทอร์เน็ต",
-  "error.computerUse.findTarget": "อนุญาตให้เข้าถึงหน้าจอเพื่อค้นหารายการนี้ หรือเลื่อนตัวชี้ไปที่รายการแล้วพูดว่า “Mark here”",
-  "error.computerUse.markPosition": "เลือกจุดบนหน้าจอนี้ที่อยู่นอกแผงควบคุม",
   "error.computerUse.permissionRequest": "ตรวจสอบคำขอสิทธิ์ของระบบ OpenBot หยุดทำงานและล้างคิวแล้ว",
   "error.computerUse.queueFull": "คิวเต็ม โปรดรอให้คำขอหนึ่งเสร็จสิ้น",
   "error.computerUse.enable": "หากต้องการควบคุมแอป ให้เปิดการใช้คอมพิวเตอร์ใน OpenBot แล้วอนุญาตให้เข้าถึงหน้าจอ",

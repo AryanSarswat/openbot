@@ -77,9 +77,7 @@ export const messages = {
   "agent.screenAsk.live.displayDetail":
     "允许访问期间，即使在任务之间，OpenBot 也可以在你的电脑上检查此屏幕的变化。执行任务时，OpenBot 可以多次将整个屏幕的图像发送给服务器和模型，还可以点击、输入文字和打开应用。麦克风开启时会使用你设置的听写服务。关闭控制面板即可结束访问。",
   "agent.screenAsk.live.shortcut": "在任意应用中说出或输入请求。再次按快捷键即可关闭 Glide。",
-  "agent.screenAsk.live.finding": "正在查找目标",
   "agent.screenAsk.live.drawing": "正在屏幕上绘制",
-  "agent.screenAsk.live.checking": "正在检查屏幕",
   "agent.screenAsk.live.heard": "是的，我能听到你说话。",
   "agent.screenAsk.live.lockedApp": "隐私模式：已锁定到 {app}。",
   "agent.screenAsk.live.lockedAppOther": "隐私模式已锁定到 {app}。请切回该应用，或说解除锁定。",

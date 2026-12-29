@@ -7,6 +7,7 @@ import {
   type ComputerUseCursorPoint,
   type ComputerUseHighlightPlacement,
   type DashboardWindowTarget,
+  type DynamicIslandNotchSize,
   type EmailWindowTarget,
   type HostStatus,
   IPC_ENDPOINTS,
@@ -51,7 +52,6 @@ import { keepOnlyCopiedPicture } from "./chat-image-clipboard";
 import type { HighlightDisplay } from "./computer-use-highlight-window";
 import type { PermissionGuide } from "./computer-use-permission-help-window";
 import { shouldShowDevelopmentWindow } from "./development-profile";
-import { dynamicIslandNotchSizeForDisplay } from "./dynamic-island-window";
 import { filePreviewPages } from "./file-preview-pages";
 import { type InterfaceSizeService, type InterfaceSizeStep, interfaceSizeShortcut } from "./interface-size-service";
 import { withLocalHostSummary } from "./ipc/team-handlers";
@@ -87,7 +87,7 @@ import { sendToRenderer } from "./renderer-ipc";
 import { isTrustedRendererUrl } from "./trusted-renderer";
 import type { StartWindowState } from "./unattended-update-policy";
 import type { UpdateService } from "./update-service";
-import { followWindowGlass, glassWindowOptions } from "./window-appearance";
+import { followNativeFrameTheme, followWindowGlass, glassWindowOptions } from "./window-appearance";
 import { followWindowButtonSide, WINDOW_BUTTON_INSET } from "./window-buttons";
 
 const MAIN_WINDOW_DARK_BACKGROUND = "#0b0d0e";
@@ -396,6 +396,7 @@ export function createMainWindowController({
     });
     hideMenuBar(window);
     followWindowGlass(window, MAIN_WINDOW_DARK_BACKGROUND);
+    followNativeFrameTheme(window);
 
     window.once("ready-to-show", async () => {
       await earlyEntryHold?.released;
@@ -583,6 +584,7 @@ export function createMainWindowController({
     });
     hideMenuBar(window);
     followWindowGlass(window, MAIN_WINDOW_DARK_BACKGROUND);
+    followNativeFrameTheme(window);
     window.once("ready-to-show", () => window.show());
     window.on("closed", options.onClosed);
     keepDockWhileWindowShows(window);
@@ -898,7 +900,7 @@ function attachAppInput(
       return;
     }
     event.preventDefault();
-    setImmediate(() => void Effect.runPromise(services.browser.close(tabId)).catch(() => undefined));
+    setImmediate(() => void Effect.runPromise(services.browser.close(tabId, "person")).catch(() => undefined));
   });
   window.webContents.on("context-menu", (event, params) => {
     const items = chatContextMenuItems({
@@ -1488,18 +1490,23 @@ export function loadScreenAskRenderer(window: BrowserWindow): Promise<void> {
   return window.loadURL(url.toString());
 }
 
-export function loadAgentDockRenderer(window: BrowserWindow): Promise<void> {
+export function loadAgentDockRenderer(window: BrowserWindow, fitWindow: boolean): Promise<void> {
   const url = helperRendererUrl("agent-dock");
+  if (fitWindow) url.searchParams.set("fit-window", "true");
   return window.loadURL(url.toString());
 }
 
-export function loadDynamicIslandRenderer(window: BrowserWindow, display: Display, variant: AppVariant): Promise<void> {
+export function loadDynamicIslandRenderer(
+  window: BrowserWindow,
+  display: Display,
+  variant: AppVariant,
+  notch: DynamicIslandNotchSize | undefined,
+): Promise<void> {
   const displayMode = process.platform === "darwin" && display.internal ? "notch" : "island";
   const url = helperRendererUrl("dynamic-island");
   url.searchParams.set("display", displayMode);
   if (display.internal) url.searchParams.set("built-in", "true");
   url.searchParams.set("variant", variant);
-  const notch = dynamicIslandNotchSizeForDisplay(display, process.platform);
   if (notch) {
     url.searchParams.set("notch-width", String(notch.width));
     url.searchParams.set("notch-height", String(notch.height));

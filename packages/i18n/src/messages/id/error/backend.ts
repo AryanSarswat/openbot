@@ -513,6 +513,8 @@ export const messages = {
     "{name} di ChatGPT meminta Anda masuk lagi. Hubungkan kembali {name} di ChatGPT, lalu tanya agen lagi.",
   "error.backend.mcpAppAutoReview":
     "Aplikasi ChatGPT ini tidak berjalan jika agen menggunakan izin Tanya dulu atau Akses penuh. Aplikasi memerlukan peninjauan persetujuan otomatis Codex yang belum didukung OpenBot. Coba pilih Hanya ruang kerja untuk Akses di pengaturan agen, lalu tanya agen lagi.",
+  "error.backend.codexAutoReviewRequired":
+    "Kebijakan Codex organisasi Anda mewajibkan peninjauan otomatis. Codex menyetujui atau menolak tindakan agen ini, jadi OpenBot tidak bertanya kepada Anda lebih dulu.",
   "error.backend.mcpServerSignInPage":
     "Server MCP {name} meminta Anda masuk di halaman web. OpenBot tidak membuka halaman ini atas permintaan server sehingga permintaan ditolak. Buka {name} di Marketplace > Aplikasi dan masuk, lalu tanya agen lagi.",
   "error.backend.mcpServerRequestDeclined":
@@ -540,6 +542,8 @@ export const messages = {
   "error.backend.mcpApprovalUnavailable":
     "Aplikasi ini meminta persetujuan pengguna untuk tindakan ini, tetapi agen belum dapat menampilkan permintaan persetujuan. Tidak ada perubahan. Pengguna dapat melakukan tindakan ini langsung di aplikasi, misalnya di halaman webnya.",
   "error.backend.mcpServerUnreachable": "OpenBot gagal menghubungi server. Periksa URL dan jaringan Anda.",
+  "error.backend.mcpServerUnreachableAt":
+    "Komputer yang menjalankan OpenBot tidak dapat terhubung ke {host}. Pastikan firewall, VPN, proksi, atau filter DNS di komputer itu tidak memblokir alamat ini.",
   "error.backend.mcpServerCertificateUntrusted":
     "OpenBot tidak memercayai sertifikat keamanan server ini. Pastikan komputer yang menjalankan OpenBot memercayainya. Jika Anda baru memercayai sertifikat setelah OpenBot dimulai, tutup OpenBot di komputer itu dan buka kembali.",
   "error.backend.mcpLocalServerOff":
@@ -585,6 +589,10 @@ export const messages = {
   "error.backend.dashboardChart": "Bagan pada kartu tidak valid.",
   "error.backend.dashboardContent": "Judul atau isi kartu kosong atau terlalu panjang.",
   "error.backend.dashboardRefresh": "Pembaruan otomatis memerlukan perintah dan interval antara 10 detik dan 1 hari.",
+  "error.backend.dashboardTabLimit": "Dasbor hanya dapat memuat {limit} tab.",
+  "error.backend.dashboardTabGone": "Tab tidak ada atau sudah dihapus.",
+  "error.backend.dashboardTabAccess":
+    "Tab ini berisi kartu dari agen yang tidak dapat Anda gunakan. Minta admin untuk mengubahnya.",
   "error.backend.dashboardPageLimit": "Dasbor hanya dapat memuat {limit} halaman.",
   "error.backend.dashboardPageGone": "Halaman tidak ada atau sudah dihapus.",
   "error.backend.dashboardPagePublishUnavailable": "Masuk ke OpenBot untuk memublikasikan halaman.",
@@ -778,6 +786,7 @@ export const messages = {
   "error.backend.taskOpenLimitReached":
     "Agen ini memiliki {count} tugas terbuka. Tutup satu tugas, lalu mulai atau buka tugas lain.",
   "error.backend.taskRemoteUnsupported": "Tugas hanya tersedia untuk agen di komputer ini.",
+  "error.backend.taskFollowUpFailed": "Tindak lanjut pukul {time} UTC di “{title}” gagal. {reason}",
   "error.backend.taskMessageFailed": "OpenBot gagal mengirim pesan ke tugas. Coba lagi nanti.",
   "error.backend.taskStartFailed": "OpenBot gagal memulai tugas. Kerjakan tugasnya dalam giliran ini.",
   "error.backend.uiBlockActionRunning": "OpenBot masih mengerjakannya. Tunggu hingga selesai.",

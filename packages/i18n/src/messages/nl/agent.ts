@@ -87,9 +87,7 @@ export const messages = {
     "Zolang de toegang actief is, kan OpenBot dit scherm op je computer op wijzigingen controleren, ook tussen taken door. Tijdens een taak kan OpenBot herhaaldelijk beelden van dit hele scherm naar de server en het model sturen. OpenBot kan klikken, typen en apps openen. De microfoon gebruikt je dicteerservice als hij aanstaat. Sluit de bediening om de toegang te beëindigen.",
   "agent.screenAsk.live.shortcut":
     "Spreek of typ een verzoek vanuit elke app. Druk opnieuw op de sneltoets om Glide te sluiten.",
-  "agent.screenAsk.live.finding": "Doel zoeken",
   "agent.screenAsk.live.drawing": "Op het scherm tekenen",
-  "agent.screenAsk.live.checking": "Scherm controleren",
   "agent.screenAsk.live.heard": "Ja, ik hoor je.",
   "agent.screenAsk.live.lockedApp": "Privémodus: vergrendeld op {app}.",
   "agent.screenAsk.live.lockedAppOther": "Privémodus is vergrendeld op {app}. Ga terug of zeg ontgrendelen.",

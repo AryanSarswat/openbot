@@ -25,6 +25,7 @@ function acceleratorFor(shortcut: GlobalShortcutKey): string {
 }
 
 interface RegisteredShortcut {
+  shortcut: GlobalShortcutKey;
   accelerator: string;
   lock: number | null;
 }
@@ -81,8 +82,18 @@ export class DesktopShortcut {
     } finally {
       if (!registered && lock !== null) closeSync(lock);
     }
-    this.#replaceShortcut({ accelerator, lock });
+    this.#replaceShortcut({ shortcut, accelerator, lock });
     return "on";
+  }
+
+  releaseIfHeldByAnotherApp(): boolean {
+    const current = this.#registered;
+    if (process.platform !== "darwin" || !current) return false;
+    const { shortcuts, shortcutInUse } = this.#options;
+    shortcuts.unregister(current.accelerator);
+    if (!shortcutInUse(current.shortcut) && shortcuts.register(current.accelerator, this.#activate)) return false;
+    this.#replaceShortcut(null);
+    return true;
   }
 
   #replaceShortcut(next: RegisteredShortcut | null): void {

@@ -78,9 +78,7 @@ export const messages = {
   "agent.screenAsk.live.displayDetail":
     "ขณะที่เปิดสิทธิ์เข้าถึง OpenBot สามารถตรวจสอบการเปลี่ยนแปลงบนหน้าจอนี้ในคอมพิวเตอร์ของคุณได้ แม้ในช่วงระหว่างงาน ระหว่างทำงาน OpenBot สามารถส่งภาพหน้าจอนี้ทั้งจอไปยังเซิร์ฟเวอร์และโมเดลได้หลายครั้ง รวมถึงคลิก พิมพ์ และเปิดแอปได้ เมื่อเปิดไมโครโฟน ระบบจะใช้บริการป้อนข้อความด้วยเสียงที่คุณเลือก ปิดแผงควบคุมเพื่อสิ้นสุดการเข้าถึง",
   "agent.screenAsk.live.shortcut": "พูดหรือพิมพ์คำขอจากแอปใดก็ได้ กดปุ่มลัดอีกครั้งเพื่อปิด Glide",
-  "agent.screenAsk.live.finding": "กำลังค้นหาเป้าหมาย",
   "agent.screenAsk.live.drawing": "กำลังวาดบนหน้าจอ",
-  "agent.screenAsk.live.checking": "กำลังตรวจสอบหน้าจอ",
   "agent.screenAsk.live.heard": "ได้ยินคุณชัดเจน",
   "agent.screenAsk.live.lockedApp": "โหมดส่วนตัว: ล็อกไว้ที่ {app}",
   "agent.screenAsk.live.lockedAppOther": "โหมดส่วนตัวล็อกไว้ที่ {app} สลับกลับไปที่แอปนั้นหรือพูดว่าปลดล็อก",

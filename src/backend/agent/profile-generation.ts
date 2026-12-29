@@ -27,7 +27,7 @@ import {
 } from "../protocol";
 import { extractJsonObject, StructuredOutputError } from "../structured-output";
 import { isBalanceDiagnostic, isPlanLimitDiagnostic, reportedRetryAfter } from "./provider-diagnostics";
-import { USAGE_LIMIT_METHOD } from "./usage-limit-gate";
+import { readUsageLimitReset, USAGE_LIMIT_METHOD, type UsageLimitReset } from "./usage-limit-gate";
 
 const logger = createOpenBotLogger("profile-generation");
 
@@ -40,7 +40,12 @@ const CANCELLED_MESSAGE = sourceText("error.agent.profileEndpointsChanged");
 
 export class GenerationUsageLimitError extends Schema.TaggedError<GenerationUsageLimitError>()(
   "GenerationUsageLimitError",
-  { resetsAt: Schema.NullOr(Schema.Number), creditsRefused: Schema.Boolean, cause: Schema.Defect() },
+  {
+    resetsAt: Schema.NullOr(Schema.Number),
+    creditsRefused: Schema.Boolean,
+    spendLimit: Schema.optionalKey(Schema.Boolean),
+    cause: Schema.Defect(),
+  },
 ) {}
 
 export class ProfileGenerationFailed extends Schema.TaggedError<ProfileGenerationFailed>()("ProfileGenerationFailed", {
@@ -521,7 +526,7 @@ const profileCompletion = Effect.fnUntraced(function* (
     const answers = new Map<string, string>();
     const commentary = new Set<string>();
     const answer = () => [...answers.values()].join("");
-    let limit: { resetsAt: number | null; creditsRefused: boolean } | null = null;
+    let limit: (UsageLimitReset & { creditsRefused: boolean }) | null = null;
     const finish = (effect: Effect.Effect<string, ProfileGenerationFailed | GenerationUsageLimitError>) => {
       cleanup();
       resume(effect);
@@ -549,7 +554,7 @@ const profileCompletion = Effect.fnUntraced(function* (
       }
       if (notification.method === USAGE_LIMIT_METHOD) {
         limit = {
-          resetsAt: isRecord(params) && typeof params.resetsAt === "number" ? params.resetsAt : null,
+          ...readUsageLimitReset(params),
           creditsRefused: isRecord(params) && params.creditsRefused === true,
         };
       }
@@ -609,8 +614,7 @@ const profileCompletion = Effect.fnUntraced(function* (
           finish(
             Effect.fail(
               new GenerationUsageLimitError({
-                resetsAt: limit.resetsAt,
-                creditsRefused: limit.creditsRefused,
+                ...limit,
                 cause: providerFailure(sourceText("error.agent.profileFailed"), provider),
               }),
             ),

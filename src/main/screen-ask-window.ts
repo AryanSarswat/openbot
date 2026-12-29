@@ -76,6 +76,7 @@ interface ScreenAskOptions extends DesktopShortcutOptions {
     getDisplayNearestPoint(point: Point): ScreenAskDisplay;
     getAllDisplays?: () => ScreenAskDisplay[];
   };
+  hasScreenAccess: () => boolean;
   captureDisplay: (
     displayId: string,
     live?: boolean,
@@ -108,6 +109,7 @@ interface SelectionWindow {
   closeAfterSend: boolean;
   abort: AbortController;
   target: ScreenAskTarget | null;
+  openedByShortcut: boolean;
   imageSize?: Pick<ScreenAskImage, "width" | "height">;
   session?:
     | (ScreenAskSession & { kind: "area" })
@@ -170,6 +172,7 @@ function selectionWindow(window: BrowserWindow, display: ScreenAskDisplay, claim
     closeAfterSend: false,
     abort: new AbortController(),
     target: null,
+    openedByShortcut: false,
     confirming: false,
     capturing: false,
     shown: false,
@@ -258,14 +261,19 @@ export class ScreenAskWindowController {
   #talkHold: TalkHold | null = null;
   #talkKeyWatch: TalkKeyWatch | null = null;
   #standbyFailed = false;
+  #accessHelpShown = false;
   #destroyed = false;
   readonly #followed = new WeakSet<BrowserWindow>();
   #permissionShown = false;
 
   constructor(options: ScreenAskOptions) {
     this.#options = options;
-    this.#shortcut = new DesktopShortcut(options, () => this.#activate("askScreen"));
-    this.#modeShortcut = new DesktopShortcut(options, () => this.#activate("screenMode"));
+    const activate = (command: keyof ScreenShortcutStatuses) => {
+      if (process.platform === "darwin") setImmediate(() => this.#activate(command));
+      else this.#activate(command);
+    };
+    this.#shortcut = new DesktopShortcut(options, () => activate("askScreen"));
+    this.#modeShortcut = new DesktopShortcut(options, () => activate("screenMode"));
     this.#shortcut.onChange(() => this.#shortcutChanged());
     this.#modeShortcut.onChange(() => this.#shortcutChanged());
   }
@@ -425,8 +433,18 @@ export class ScreenAskWindowController {
       if (this.#startTalkHold(quick)) return;
       if (quick) this.dismissMode("shortcut");
       else this.openMode(undefined, "shortcut");
-    } else if (current && !quick && (current.session || !current.target)) this.close();
-    else this.open();
+      return;
+    }
+    if (current && !quick && (current.session || !current.target)) {
+      this.close();
+      return;
+    }
+    if (this.#shortcut.releaseIfHeldByAnotherApp()) {
+      sendToRenderer(this.#options.getMainWindow(), IPC_ENDPOINTS.screenAsk.shortcutTaken);
+      return;
+    }
+    if (this.#options.hasScreenAccess()) this.#accessHelpShown = false;
+    if (!this.#accessHelpShown) this.open(undefined, true);
   }
 
   #startTalkHold(quick: boolean): boolean {
@@ -566,8 +584,8 @@ export class ScreenAskWindowController {
     for (const listener of this.#shortcutListeners) listener();
   }
 
-  open(target?: ChatWindowTarget): void {
-    this.#open(target, false);
+  open(target?: ChatWindowTarget, byShortcut = false): void {
+    this.#open(target, false, "in_app", byShortcut);
   }
 
   openMode(target?: GlideTarget, entryPoint: GlideEntryPoint = "in_app"): void {
@@ -575,7 +593,12 @@ export class ScreenAskWindowController {
     this.#open(undefined, true, entryPoint);
   }
 
-  #open(target: ChatWindowTarget | undefined, quick: boolean, entryPoint: GlideEntryPoint = "in_app"): void {
+  #open(
+    target: ChatWindowTarget | undefined,
+    quick: boolean,
+    entryPoint: GlideEntryPoint = "in_app",
+    byShortcut = false,
+  ): void {
     const workspace = this.#workspace;
     if (!this.available || !workspace || (quick ? !this.modeAvailable : !workspace.agentId)) return;
     if (
@@ -597,6 +620,7 @@ export class ScreenAskWindowController {
         !quick && target && workspace.agentId ? { ...workspace, agentId: target.agentId } : workspace,
         quick,
         entryPoint,
+        byShortcut,
       );
     } catch {
       this.close("error");
@@ -604,7 +628,12 @@ export class ScreenAskWindowController {
     }
   }
 
-  #start(workspace: ScreenAskConfiguration, quick: boolean, entryPoint: GlideEntryPoint = "in_app"): void {
+  #start(
+    workspace: ScreenAskConfiguration,
+    quick: boolean,
+    entryPoint: GlideEntryPoint = "in_app",
+    byShortcut = false,
+  ): void {
     if (!quick && (this.#draft?.serverId !== workspace.serverId || this.#draft.agentId !== workspace.agentId))
       this.#clearDraft();
     this.#used = true;
@@ -620,6 +649,7 @@ export class ScreenAskWindowController {
     if (!resume) this.#waiting = null;
     this.#selection = entry;
     entry.display = display;
+    entry.openedByShortcut = byShortcut;
     entry.deadline = setTimeout(() => this.#fail(entry, "window"), STARTUP_LIMIT_MS);
     if (quick) {
       const topInset = menuBarHeight(display);
@@ -830,6 +860,7 @@ export class ScreenAskWindowController {
       return;
     }
     if (this.#selection !== entry) return;
+    if (reason === "permission" && entry.openedByShortcut) this.#accessHelpShown = true;
     if (entry.session?.kind === "quick") {
       this.#emitGlideSession({
         action: "failed",

@@ -13,9 +13,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot şu anda başka isteklerle meşgul. Kısa bir süre sonra tekrar deneyin.",
   "error.computerUse.overloaded": "Model şu anda meşgul. Kısa bir süre sonra tekrar deneyin.",
   "error.computerUse.offline": "Modele ulaşılamıyor. İnternet bağlantısını kontrol edin.",
-  "error.computerUse.findTarget":
-    "Bu öğeyi bulmak için ekran erişimine izin verin. Ayrıca işaretçiyi öğenin üzerine getirip “Mark here” diyebilirsiniz.",
-  "error.computerUse.markPosition": "Bu ekranda panelin dışında bir nokta seçin.",
   "error.computerUse.permissionRequest": "Sistemin izin isteğini kontrol edin. OpenBot durdu ve sırayı temizledi.",
   "error.computerUse.queueFull": "Sıra dolu. Bir isteğin tamamlanmasını bekleyin.",
   "error.computerUse.enable":

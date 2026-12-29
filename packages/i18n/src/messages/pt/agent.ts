@@ -84,9 +84,7 @@ export const messages = {
     "Enquanto o acesso estiver ativo, o OpenBot poderá verificar se há mudanças nesta tela no seu computador, mesmo entre tarefas. Durante uma tarefa, o OpenBot pode enviar várias imagens de toda esta tela ao servidor e ao modelo. Ele pode clicar, digitar e abrir aplicativos. O microfone usa seu serviço de ditado quando está ligado. Feche o controle para encerrar o acesso.",
   "agent.screenAsk.live.shortcut":
     "Fale ou digite um pedido em qualquer aplicativo. Pressione o atalho novamente para fechar o Glide.",
-  "agent.screenAsk.live.finding": "Procurando o alvo",
   "agent.screenAsk.live.drawing": "Desenhando na tela",
-  "agent.screenAsk.live.checking": "Verificando a tela",
   "agent.screenAsk.live.heard": "Sim, consigo ouvir você.",
   "agent.screenAsk.live.lockedApp": "Modo privado: bloqueado em {app}.",
   "agent.screenAsk.live.lockedAppOther": "O modo privado está bloqueado em {app}. Volte para ele ou diga desbloquear.",

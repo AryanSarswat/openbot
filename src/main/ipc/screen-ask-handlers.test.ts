@@ -184,6 +184,7 @@ function consentWindow(topInset = 0, watchTalkKey?: () => () => boolean) {
     assistantSupported: supported,
     createAssistant,
     screen: { getDisplayNearestPoint: () => display, getCursorScreenPoint: () => ({ x: 2, y: 2 }) },
+    hasScreenAccess: () => true,
     shortcuts: { register: vi.fn(), unregister: vi.fn(), isRegistered: vi.fn(() => false) },
     shortcutInUse: () => false,
     holdShortcut: () => null,

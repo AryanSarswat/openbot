@@ -12,9 +12,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot이 다른 요청을 처리하고 있습니다. 잠시 후 다시 시도해 주세요.",
   "error.computerUse.overloaded": "지금은 모델이 바쁩니다. 잠시 후 다시 시도해 주세요.",
   "error.computerUse.offline": "모델에 연결할 수 없습니다. 인터넷 연결을 확인해 주세요.",
-  "error.computerUse.findTarget":
-    "이 항목을 찾으려면 화면 접근을 허용하세요. 항목 위로 포인터를 옮기고 “Mark here”라고 말해도 됩니다.",
-  "error.computerUse.markPosition": "이 화면에서 패널 밖의 지점을 선택하세요.",
   "error.computerUse.permissionRequest":
     "시스템 권한 요청을 확인하세요. OpenBot이 작업을 중지하고 대기열을 비웠습니다.",
   "error.computerUse.queueFull": "대기열이 가득 찼습니다. 요청이 하나 완료될 때까지 기다리세요.",

@@ -95,6 +95,7 @@ export function createVoiceSessions() {
     },
     activeChat,
     release(): void {
+      setActiveChat(null);
       end();
     },
   };

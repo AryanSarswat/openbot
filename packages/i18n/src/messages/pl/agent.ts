@@ -85,9 +85,7 @@ export const messages = {
     "Gdy dostęp jest włączony, OpenBot może sprawdzać zmiany na tym ekranie lokalnie na Twoim komputerze, także między zadaniami. Podczas zadania OpenBot może wielokrotnie wysyłać obrazy całego ekranu do serwera i modelu. Może klikać, wpisywać tekst i otwierać aplikacje. Włączony mikrofon korzysta z Twojej usługi dyktowania. Zamknij panel, aby zakończyć dostęp.",
   "agent.screenAsk.live.shortcut":
     "Powiedz lub wpisz polecenie w dowolnej aplikacji. Użyj skrótu ponownie, aby zamknąć Glide.",
-  "agent.screenAsk.live.finding": "Szukanie celu",
   "agent.screenAsk.live.drawing": "Rysowanie na ekranie",
-  "agent.screenAsk.live.checking": "Sprawdzanie ekranu",
   "agent.screenAsk.live.heard": "Tak, słyszę Cię.",
   "agent.screenAsk.live.lockedApp": "Tryb prywatny: zablokowany na {app}.",
   "agent.screenAsk.live.lockedAppOther": "Tryb prywatny jest zablokowany na {app}. Wróć do niej lub powiedz odblokuj.",

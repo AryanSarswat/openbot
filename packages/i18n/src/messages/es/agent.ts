@@ -85,9 +85,7 @@ export const messages = {
     "Mientras tenga acceso, OpenBot puede comprobar en tu equipo si hay cambios en esta pantalla, incluso entre tareas. Durante una tarea, OpenBot puede enviar varias imágenes de toda esta pantalla al servidor y al modelo. Puede hacer clic, escribir y abrir aplicaciones. El micrófono usa tu servicio de dictado cuando está activo. Cierra el control para finalizar el acceso.",
   "agent.screenAsk.live.shortcut":
     "Di o escribe tu solicitud desde cualquier aplicación. Pulsa de nuevo el atajo para cerrar Glide.",
-  "agent.screenAsk.live.finding": "Buscando el objetivo",
   "agent.screenAsk.live.drawing": "Dibujando en la pantalla",
-  "agent.screenAsk.live.checking": "Revisando la pantalla",
   "agent.screenAsk.live.heard": "Sí, te oigo.",
   "agent.screenAsk.live.lockedApp": "Modo privado: bloqueado en {app}.",
   "agent.screenAsk.live.lockedAppOther": "El modo privado está bloqueado en {app}. Vuelve a esa app o di desbloquear.",

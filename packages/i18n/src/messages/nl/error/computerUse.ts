@@ -13,9 +13,6 @@ export const messages = {
   "error.computerUse.busy": "OpenBot is bezig met andere verzoeken. Probeer het zo opnieuw.",
   "error.computerUse.overloaded": "Het model is nu bezet. Probeer het zo opnieuw.",
   "error.computerUse.offline": "Ik kan het model niet bereiken. Controleer de internetverbinding.",
-  "error.computerUse.findTarget":
-    "Geef toegang tot het scherm om dit onderdeel te vinden. Je kunt ook de aanwijzer erop zetten en ‘Mark here’ zeggen.",
-  "error.computerUse.markPosition": "Kies een punt op dit scherm buiten het paneel.",
   "error.computerUse.permissionRequest":
     "Controleer het toestemmingsverzoek van het systeem. OpenBot is gestopt en heeft de wachtrij gewist.",
   "error.computerUse.queueFull": "De wachtrij is vol. Wacht tot een verzoek is voltooid.",
