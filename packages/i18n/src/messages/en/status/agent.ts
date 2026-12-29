@@ -52,6 +52,7 @@ export const messages = defineMessages("status.agent", {
     "Skipped: the last run waits for free capacity on the computer that runs OpenBot",
   "status.agent.routineSkippedRunWaitsProvider": "Skipped: the last run waits for the provider to start",
   "status.agent.routineSkippedUsageLimit": "Skipped: usage limit reached",
+  "status.agent.routineSkippedTooLate": "Skipped: the next time slot came before this run could start",
   "status.agent.routineSkippedNotRunning": "Skipped: OpenBot was not running",
   "status.agent.routineSkippedFailures": "Skipped: the last runs failed, so OpenBot runs this routine less often",
   "status.agent.routinePausedNotice": "OpenBot paused the routine “{name}” because its runs kept failing.",
@@ -90,9 +91,13 @@ export const messages = defineMessages("status.agent", {
   "status.agent.modelSwitchCauseGeminiSignInRefused": "Google did not accept the Gemini sign-in for this request.",
   "status.agent.modelSwitchCauseGeminiKeyRefused": "Gemini refused the saved API key.",
   "status.agent.modelSwitchCauseGeminiVerification": "Google must verify your account before Gemini can answer.",
+  "status.agent.modelSwitchCauseGeminiLocation":
+    "Google does not let Gemini work from the network location of the computer that runs this agent.",
   "status.agent.modelSwitchedForNoAnswer": "{previous} ended the turn with no answer. Switched to {model}.",
   "status.agent.modelSwitchedForSpentBalance":
     "{previous} has no credits left. Switched to {model}. To use it again, add credits and then select it.",
+  "status.agent.modelSwitchedForSpentKey":
+    "Your saved Gemini API key has no credits left. Switched to {model}. The key is used instead of your Google plan. Add credits to the key, or remove the key in Settings to use your Google plan. Then select {previous} again.",
   "status.agent.modelSwitchedForDisabledAccount":
     "Google disabled this Google account for Gemini. Switched to {model}. To ask Google to enable the account again: {link}",
   "status.agent.modelSwitchedForNoLicense":

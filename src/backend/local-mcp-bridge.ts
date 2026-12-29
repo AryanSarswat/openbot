@@ -17,6 +17,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { isString } from "@openbot/contracts/runtime-values";
 import { Deferred, Effect, Exit } from "effect";
+import { ChunkedServerResponse } from "./chunked-server-response";
 import { runCauseEffect } from "./effect-boundary";
 import { type McpOperationError, mcpCall, mcpFailure, mcpResult, mcpSync } from "./mcp-effects";
 import { type DynamicToolResult, isRecord, PROVIDER_STOPPED_WAITING } from "./protocol";
@@ -58,6 +59,7 @@ export interface LocalMcpSession {
   setThreadId(threadId: string): void;
   linkChildSession(sessionId: string): void;
   reached(): boolean;
+  reachedNone(): boolean;
   dropped(sentAt: number, limitMs: number): boolean;
   unlistedSince(sentAt: number): boolean;
   listedWithin(from: number, limitMs: number): boolean;
@@ -286,6 +288,7 @@ export class LocalMcpBridge {
       },
       linkChildSession: (sessionId) => member.linkChildSession(sessionId),
       reached: () => routes.every((route) => route.reached),
+      reachedNone: () => routes.every((route) => !route.reached),
       dropped: (sentAt, limitMs) => {
         const now = Date.now();
         let dropped = false;
@@ -425,7 +428,10 @@ export class LocalMcpBridge {
       mcpSync(() =>
         this.#countTraffic(
           keepIdleConnections(
-            createServer((request, response) => void runCauseEffect(this.#handle(request, response))),
+            createServer(
+              { ServerResponse: ChunkedServerResponse },
+              (request, response) => void runCauseEffect(this.#handle(request, response)),
+            ),
           ),
         ),
       ),

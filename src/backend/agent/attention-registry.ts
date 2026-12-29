@@ -139,6 +139,7 @@ import {
   apiKeyPromptResult,
   apiKeyWaitingResult,
   approvalPermissions,
+  browserTakeoverBlocksTools,
   browserTakeoverError,
   browserTakeoverExpiredResult,
   browserTakeoverLateNotes,
@@ -152,6 +153,7 @@ import {
   closedQuestionTitle,
   codexAppReconnectText,
   codexAppSignInKey,
+  codexAsksItself,
   commandText,
   confirmedActionPromptResult,
   DENIAL_NOTE_ID_PREFIX,
@@ -166,6 +168,7 @@ import {
   lateAnswerText,
   locationPromptResult,
   MCP_TOOL_CONSENT_ALLOW_ONCE,
+  mcpAnswersWithinChoices,
   mcpElicitationQuestions,
   mcpElicitationResult,
   mcpToolCallConsent,
@@ -235,6 +238,7 @@ interface PendingPrompt {
   sendTried?: boolean;
   autoAnswer?: { state: UiBlockAutoAnswer; timer: ReturnType<typeof setTimeout> };
   detach?: { target: LateAnswerTarget; timer?: ReturnType<typeof setTimeout> };
+  expiry?: ReturnType<typeof setTimeout>;
   detached?: LateAnswerTarget;
   detachedAt?: number;
   heldForOwner?: true;
@@ -401,6 +405,7 @@ export type LateAnswerKind = "answer" | "takeover";
 export interface LateAnswerTarget {
   taskId?: string;
   untilNextRun?: true;
+  requestTurnId?: string;
 }
 
 export interface SurfacedUiBlock {
@@ -1624,9 +1629,20 @@ export class AttentionRegistry {
       if (Object.keys(answers).some((id) => !questionIds.has(id))) {
         throw new Error(sourceText("error.backend.promptAnswerMismatch"));
       }
+      const mcpAnswers =
+        pending.responseKind === "mcp-elicitation"
+          ? mcpAnswersWithinChoices(pending.params, pending.questions, answers)
+          : answers;
       const typedOutsideChoices =
-        !pending.detached && !pending.uiBlock && answersOutsideChoices(pending.params, answers);
-      const typedTarget = typedOutsideChoices ? this.#lateAnswerTarget(pending.agentId, pending.publicThreadId) : null;
+        mcpAnswers === null ||
+        (!pending.detached && !pending.uiBlock && answersOutsideChoices(pending.params, answers));
+      const typedText = typedOutsideChoices
+        ? lateAnswerText(
+            pending.questions.filter((question) => !question.isSecret),
+            answers,
+          )
+        : "";
+      const typedTarget = typedText ? this.#lateAnswerTarget(pending.agentId, pending.publicThreadId) : null;
       if (typedOutsideChoices && !typedTarget)
         throw new UnlistedPromptAnswer(sourceText("error.backend.promptChoiceOnly"));
       const uiBlockResponse = pending.uiBlock ? uiBlockAnswer(pending.uiBlock.spec, answers, responder) : null;
@@ -1658,7 +1674,9 @@ export class AttentionRegistry {
                   : pending.responseKind === "dynamic-tool"
                     ? dynamicPromptResult(pending.questions, answers, responder?.teammate)
                     : pending.responseKind === "mcp-elicitation"
-                      ? mcpElicitationResult(pending.params, answers)
+                      ? mcpAnswers
+                        ? mcpElicitationResult(pending.params, mcpAnswers)
+                        : expiredPromptResult("mcp-elicitation")
                       : {
                           answers: Object.fromEntries(
                             Object.entries(answers).map(([id, values]) => [
@@ -1677,6 +1695,7 @@ export class AttentionRegistry {
       this.#prompts.delete(input.requestId);
       clearTimeout(pending.autoAnswer?.timer);
       clearTimeout(pending.detach?.timer);
+      clearTimeout(pending.expiry);
       if (!responder?.teammate && !responder?.automatic) {
         this.#routineQuestionsSince.delete(closedQuestionKey(pending.agentId, pending.publicThreadId));
         this.#personAnsweredPrompt?.(input.requestId, answers);
@@ -1713,10 +1732,9 @@ export class AttentionRegistry {
             preview,
           );
         } else {
-          const resolution = answeredByTeammate(
-            answeredPromptResolution(pending.questions, answers),
-            responder?.teammate,
-          );
+          const resolution: AgentPromptResolution = mcpAnswers
+            ? answeredByTeammate(answeredPromptResolution(pending.questions, mcpAnswers), responder?.teammate)
+            : { status: "cancelled", closedBy: "message" };
           this.#resolvePersistedPrompt(pending, resolution);
           this.#showWelcomeAnswer(pending, resolution, responder);
         }
@@ -1739,13 +1757,7 @@ export class AttentionRegistry {
               : lateAnswerText(pending.questions, answers) || skippedLateAnswerText(pending.questions, answers);
       if (pending.detached && lateAnswer)
         this.#sendLateAnswer(pending.agentId, pending.detached, lateAnswer, responder?.sender);
-      if (typedTarget)
-        this.#sendLateAnswer(
-          pending.agentId,
-          typedTarget,
-          lateAnswerText(pending.questions, answers),
-          responder?.sender,
-        );
+      if (typedTarget) this.#sendLateAnswer(pending.agentId, typedTarget, typedText, responder?.sender);
       this.#emitRuntimeSnapshot();
     });
   }).bind(this);
@@ -2020,10 +2032,11 @@ export class AttentionRegistry {
     }
   }
 
-  browserTakeoverBlocks(agentId: string, threadId: string, tabId: string | undefined): boolean {
-    return [...this.#takeovers.values()].some(
+  browserTakeoverBlock(agentId: string, threadId: string, tabId: string | undefined): string | undefined {
+    const blocking = [...this.#takeovers.values()].find(
       ({ request }) => request.agentId === agentId && (request.tabId === tabId || request.threadId === threadId),
     );
+    return blocking && browserTakeoverBlocksTools(blocking.request.reason);
   }
 
   readonly respondToBrowserTakeover = Effect.fn("AttentionRegistry.respondToBrowserTakeover")(
@@ -3747,7 +3760,7 @@ export class AttentionRegistry {
 
     const messageId = this.#persistQuestionPrompt(agentId, publicThreadId, turnId, request.id, questions);
     this.#expireDetachedInChat(agentId, publicThreadId, turnId);
-    this.#publishPrompt({
+    const pending: PendingPrompt = {
       client,
       id: request.id,
       responseKind: "mcp-elicitation",
@@ -3757,7 +3770,10 @@ export class AttentionRegistry {
       turnId,
       messageId,
       questions,
-    });
+    };
+    if (!questions.some((question) => question.isSecret) && !codexAsksItself(params))
+      pending.expiry = setTimeout(() => this.#expireUnanswered(request.id, pending), this.#userAnswerLimitMs);
+    this.#publishPrompt(pending);
   }
 
   clearForTurn(threadId: string, turnId: string, completed: boolean): void {
@@ -4092,7 +4108,9 @@ export class AttentionRegistry {
   }
 
   #targetUntilNextRun(pending: PendingPrompt): LateAnswerTarget | null {
-    return mayWaitAfterRoutineRun(pending) ? this.#routineAnswerTarget(pending.agentId, pending.publicThreadId) : null;
+    if (!mayWaitAfterRoutineRun(pending)) return null;
+    const target = this.#routineAnswerTarget(pending.agentId, pending.publicThreadId);
+    return target && { ...target, requestTurnId: pending.turnId };
   }
 
   #keepUntilNextRun(requestId: RequestId, pending: PendingPrompt): boolean {
@@ -4159,6 +4177,13 @@ export class AttentionRegistry {
     );
   }
 
+  #expireUnanswered(requestId: RequestId, pending: PendingPrompt): void {
+    if (this.#prompts.get(requestId) !== pending || pending.saving || pending.detached) return;
+    this.#routines.markRunningForTurn(pending.turnId);
+    this.#expirePrompt(requestId, pending);
+    this.#emitRuntimeSnapshot();
+  }
+
   #expirePrompt(requestId: RequestId, pending: PendingPrompt, persist = true): void {
     this.#closePrompt(
       requestId,
@@ -4183,6 +4208,7 @@ export class AttentionRegistry {
     this.#prompts.delete(requestId);
     clearTimeout(pending.autoAnswer?.timer);
     clearTimeout(pending.detach?.timer);
+    clearTimeout(pending.expiry);
     this.#emitInputResolved("prompt", requestId, pending.agentId);
     if (pending.client.running && !pending.detached) {
       try {

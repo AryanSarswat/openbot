@@ -8,8 +8,6 @@ export const messages = {
   "mobile.server.remoteDesktop.unlockPrompt": "Ontgrendel om de computer te bedienen",
   "mobile.server.remoteDesktop.connecting": "Verbinden met de computer…",
   "mobile.server.remoteDesktop.unsupported": "Deze server kan zijn scherm niet delen. Werk OpenBot bij op de computer.",
-  "mobile.server.remoteDesktop.notReady":
-    "Extern bureaublad is niet ingesteld op deze computer. Stel het in via Instellingen in OpenBot op de computer.",
   "mobile.server.remoteDesktop.offline": "De server is niet verbonden. Probeer het opnieuw als hij online is.",
   "mobile.server.remoteDesktop.appUpdate": "Werk de app bij om een computer te bedienen.",
   "mobile.server.remoteDesktop.streamNotReady": "De computer heeft zijn scherm niet verstuurd. Probeer het opnieuw.",
@@ -523,6 +521,8 @@ export const messages = {
   "mobile.server.library.fileType": "Bestandstype",
   "mobile.server.library.emptyTitle": "Nog geen bestanden",
   "mobile.server.library.emptyBody": "Bestanden die je bijvoegt en bestanden die agents maken, verschijnen hier.",
+  "mobile.server.library.leftOut":
+    "Sommige bestanden worden niet getoond. De bibliotheek toont maximaal {limit} bestanden.",
   "mobile.server.library.noMatches": "Geen overeenkomende bestanden",
   "mobile.server.library.showInChat": "Toon in chat",
   "mobile.server.library.share": "Delen",
@@ -1670,6 +1670,8 @@ export const messages = {
   "mobile.server.planLimits.notReported": "Geen gebruiksgegevens",
   "mobile.server.planLimits.readFailed": "Gebruik niet leesbaar",
   "mobile.server.planLimits.sameAccount": "Zelfde account als {name}",
+  "mobile.server.planLimits.accountsLeftOut":
+    "Andere mensen kunnen deze chat openen, dus sommige accounts staan hier niet. ‘Abonnementslimieten’ boven de agentenlijst toont alle accounts die je kunt zien.",
   "mobile.server.planLimits.more": "+{number}",
   "mobile.server.planLimits.window.limit": "Limiet",
   "mobile.server.planLimits.window.weekly": "Wekelijks",

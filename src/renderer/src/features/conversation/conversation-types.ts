@@ -36,6 +36,8 @@ import type {
   UpdateCustomProviderInput,
   WorkspaceDirectory,
 } from "@openbot/contracts/ipc";
+import type { UiBlockState } from "@openbot/contracts/ui-blocks";
+import type { BackupModelCalls } from "@openbot/team-client/backup-model-copies";
 import type {
   AgentMessage,
   AgentProfile,
@@ -102,6 +104,7 @@ export type BrowserTakeoverRequest = Extract<AgentEvent, { type: "browser-takeov
 export type PromptAnswerOptions = {
   onError?: ((cause: unknown) => void) | undefined;
   skipped?: boolean | undefined;
+  state?: UiBlockState | undefined;
 };
 export type PromptAnswer = (answers: Record<string, string[]>, callbacks?: PromptAnswerOptions) => Promise<boolean>;
 
@@ -187,6 +190,8 @@ export interface ConversationProps {
   agent: AgentProfile | undefined;
   agents: AgentProfile[];
   mentionAgents?: AgentProfile[] | undefined;
+  namedAgents?: AgentProfile[] | undefined;
+  canOpenAgent?: ((agentId: string) => boolean) | undefined;
   availableRoutineIds?: readonly string[] | undefined;
   routines?: readonly RoutineFields[] | undefined;
   modelOptions: ClientAgentModelOption[];
@@ -215,6 +220,7 @@ export interface ConversationProps {
   settingsRequest: AgentSettingsRequest | null;
   messageFocusRequest: { agentId: string; messageId: string; nonce: number } | null;
   queue: QueueSnapshot | undefined;
+  channelWork?: { channelId: string; channelName: string } | null | undefined;
   waits?: readonly AgentWait[] | undefined;
   threads?: ConversationThreads | undefined;
   browserTabs: BrowserTab[];
@@ -273,7 +279,7 @@ export interface ConversationProps {
   onOpenChannel?: ((channelId: string) => void) | undefined;
   onLoadOlder?: (() => void) | undefined;
   onLoadLatest?: (() => Promise<void>) | undefined;
-  onRestAtLatest?: ((stillAtLatest: () => boolean, oldestMessageInView: string | undefined) => void) | undefined;
+  onRestAtLatest?: ((stillAtLatest: () => boolean, oldestMessageInView: string) => void) | undefined;
   onSentMessageMissing?:
     | ((agentId: string, messageIds: readonly string[], sentSince: number) => Promise<readonly string[]>)
     | undefined;
@@ -289,7 +295,10 @@ export interface ConversationProps {
   mediaApproval?: MediaApprovalControls | undefined;
   agentAutoApproves?: boolean | undefined;
   remoteBackupModelsLoaded?: boolean | undefined;
+  backupModelCalls?: BackupModelCalls | undefined;
   remotePlanCardLoaded?: boolean | undefined;
+  remoteAutoContinueLoaded?: boolean | undefined;
+  remoteCompactionSizeLoaded?: boolean | undefined;
   remoteBuiltinMemoryLoaded?: boolean | undefined;
   remoteComputerUseLoaded?: boolean | undefined;
   remoteNewChatLoaded?: boolean | undefined;
@@ -323,7 +332,13 @@ export interface ConversationProps {
 
 export type AgentSendMessageResult =
   | { messageId: string }
-  | { error: string; reference?: string | null; connectionDrop?: true; notDelivered?: true };
+  | {
+      error: string;
+      reference?: string | null;
+      connectionDrop?: true;
+      notDelivered?: true;
+      deliveryUncertain?: boolean;
+    };
 
 export type SendMessageResult = AgentSendMessageResult | { unconfirmed: true };
 

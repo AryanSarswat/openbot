@@ -35,6 +35,7 @@ export const messages = {
     "Atlandı: son çalıştırma, OpenBot'u çalıştıran bilgisayarda boş kapasite bekliyor",
   "status.agent.routineSkippedRunWaitsProvider": "Atlandı: son çalıştırma, sağlayıcının başlamasını bekliyor",
   "status.agent.routineSkippedUsageLimit": "Atlandı: kullanım sınırına ulaşıldı",
+  "status.agent.routineSkippedTooLate": "Atlandı: bu çalıştırma başlayamadan bir sonraki zaman geldi",
   "status.agent.routineSkippedNotRunning": "Atlandı: OpenBot çalışmıyordu",
   "status.agent.routineSkippedFailures":
     "Atlandı: son çalıştırmalar başarısız oldu, bu yüzden OpenBot bu rutini daha seyrek çalıştırıyor",
@@ -77,9 +78,13 @@ export const messages = {
   "status.agent.modelSwitchCauseGeminiKeyRefused": "Gemini kayıtlı API anahtarını reddetti.",
   "status.agent.modelSwitchCauseGeminiVerification":
     "Gemini'nin yanıt verebilmesi için Google'ın hesabınızı doğrulaması gerekiyor.",
+  "status.agent.modelSwitchCauseGeminiLocation":
+    "Google, bu ajanı çalıştıran bilgisayarın ağ konumundan Gemini'nin çalışmasına izin vermiyor.",
   "status.agent.modelSwitchedForNoAnswer": "{previous} turu yanıt vermeden bitirdi. {model} modeline geçildi.",
   "status.agent.modelSwitchedForSpentBalance":
     "{previous} için kredi kalmadı. {model} modeline geçildi. Yeniden kullanmak için kredi ekleyin ve sonra seçin.",
+  "status.agent.modelSwitchedForSpentKey":
+    "Kayıtlı Gemini API anahtarınızda kredi kalmadı. {model} modeline geçildi. Anahtar, Google planınızın yerine kullanılıyor. Anahtara kredi ekleyin ya da Google planınızı kullanmak için Ayarlar'da anahtarı kaldırın. Sonra {previous} modelini yeniden seçin.",
   "status.agent.modelSwitchedForDisabledAccount":
     "Google, bu Google hesabını Gemini için devre dışı bıraktı. {model} modeline geçildi. Google’dan hesabı yeniden etkinleştirmesini istemek için: {link}",
   "status.agent.modelSwitchedForNoLicense":

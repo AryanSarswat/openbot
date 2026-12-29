@@ -9,8 +9,6 @@ export const messages = {
   "mobile.server.remoteDesktop.connecting": "컴퓨터에 연결하는 중…",
   "mobile.server.remoteDesktop.unsupported":
     "이 서버는 화면을 공유할 수 없어요. 컴퓨터에서 OpenBot을 업데이트해 주세요.",
-  "mobile.server.remoteDesktop.notReady":
-    "이 컴퓨터에 원격 데스크톱이 설정되지 않았어요. 컴퓨터의 OpenBot 설정에서 설정해 주세요.",
   "mobile.server.remoteDesktop.offline": "서버가 연결되지 않았어요. 서버가 온라인이 되면 다시 시도해 주세요.",
   "mobile.server.remoteDesktop.appUpdate": "컴퓨터를 제어하려면 앱을 업데이트해 주세요.",
   "mobile.server.remoteDesktop.streamNotReady": "컴퓨터가 화면을 보내지 않았어요. 다시 시도해 주세요.",
@@ -507,6 +505,7 @@ export const messages = {
   "mobile.server.library.fileType": "파일 형식",
   "mobile.server.library.emptyTitle": "아직 파일이 없어요",
   "mobile.server.library.emptyBody": "첨부한 파일과 에이전트가 만든 파일이 여기에 표시돼요.",
+  "mobile.server.library.leftOut": "일부 파일은 표시되지 않아요. 라이브러리에는 파일이 최대 {limit}개까지 표시돼요.",
   "mobile.server.library.noMatches": "일치하는 파일이 없어요",
   "mobile.server.library.showInChat": "채팅에서 보기",
   "mobile.server.library.share": "공유",
@@ -1629,6 +1628,8 @@ export const messages = {
   "mobile.server.planLimits.notReported": "사용량 정보 없음",
   "mobile.server.planLimits.readFailed": "사용량을 읽지 못함",
   "mobile.server.planLimits.sameAccount": "{name}과(와) 같은 계정",
+  "mobile.server.planLimits.accountsLeftOut":
+    "다른 사람도 이 채팅을 열 수 있어서 일부 계정은 여기에 표시되지 않습니다. 에이전트 목록 위의 ‘요금제 한도’에는 내가 볼 수 있는 모든 계정이 표시됩니다.",
   "mobile.server.planLimits.more": "+{number}",
   "mobile.server.planLimits.window.limit": "한도",
   "mobile.server.planLimits.window.weekly": "주간",

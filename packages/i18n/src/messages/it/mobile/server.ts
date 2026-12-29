@@ -9,8 +9,6 @@ export const messages = {
   "mobile.server.remoteDesktop.connecting": "Connessione al computer…",
   "mobile.server.remoteDesktop.unsupported":
     "Questo server non può condividere il suo schermo. Aggiorna OpenBot sul computer.",
-  "mobile.server.remoteDesktop.notReady":
-    "Il desktop remoto non è configurato su questo computer. Configuralo in OpenBot sul computer, in Impostazioni.",
   "mobile.server.remoteDesktop.offline": "Il server non è connesso. Riprova quando è online.",
   "mobile.server.remoteDesktop.appUpdate": "Aggiorna l’app per controllare un computer.",
   "mobile.server.remoteDesktop.streamNotReady": "Il computer non ha inviato il suo schermo. Riprova.",
@@ -535,6 +533,7 @@ export const messages = {
   "mobile.server.library.fileType": "Tipo di file",
   "mobile.server.library.emptyTitle": "Ancora nessun file",
   "mobile.server.library.emptyBody": "I file che alleghi e quelli creati dagli agenti compaiono qui.",
+  "mobile.server.library.leftOut": "Alcuni file non sono visualizzati. La libreria mostra fino a {limit} file.",
   "mobile.server.library.noMatches": "Nessun file corrispondente",
   "mobile.server.library.showInChat": "Mostra nella chat",
   "mobile.server.library.share": "Condividi",
@@ -1714,6 +1713,8 @@ export const messages = {
   "mobile.server.planLimits.notReported": "Nessuna lettura dell'utilizzo",
   "mobile.server.planLimits.readFailed": "Impossibile leggere l’utilizzo",
   "mobile.server.planLimits.sameAccount": "Stesso account di {name}",
+  "mobile.server.planLimits.accountsLeftOut":
+    "Altre persone possono aprire questa chat, quindi alcuni account non sono mostrati qui. “Limiti del piano”, sopra l’elenco degli agenti, mostra tutti gli account che puoi vedere.",
   "mobile.server.planLimits.more": "+{number}",
   "mobile.server.planLimits.window.limit": "Limite",
   "mobile.server.planLimits.window.weekly": "Settimanale",

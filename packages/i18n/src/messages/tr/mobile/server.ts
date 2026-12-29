@@ -8,8 +8,6 @@ export const messages = {
   "mobile.server.remoteDesktop.unlockPrompt": "Bilgisayarı kontrol etmek için kilidi açın",
   "mobile.server.remoteDesktop.connecting": "Bilgisayara bağlanılıyor…",
   "mobile.server.remoteDesktop.unsupported": "Bu sunucu ekranını paylaşamıyor. Bilgisayardaki OpenBot'u güncelleyin.",
-  "mobile.server.remoteDesktop.notReady":
-    "Bu bilgisayarda uzak masaüstü kurulmamış. Bilgisayardaki OpenBot'ta Ayarlar'dan kurun.",
   "mobile.server.remoteDesktop.offline": "Sunucu bağlı değil. Çevrim içi olduğunda tekrar deneyin.",
   "mobile.server.remoteDesktop.appUpdate": "Bir bilgisayarı kontrol etmek için uygulamayı güncelleyin.",
   "mobile.server.remoteDesktop.streamNotReady": "Bilgisayar ekranını göndermedi. Tekrar deneyin.",
@@ -527,6 +525,7 @@ export const messages = {
   "mobile.server.library.fileType": "Dosya türü",
   "mobile.server.library.emptyTitle": "Henüz dosya yok",
   "mobile.server.library.emptyBody": "Eklediğiniz dosyalar ve ajanların oluşturduğu dosyalar burada gösterilir.",
+  "mobile.server.library.leftOut": "Bazı dosyalar gösterilmiyor. Kitaplık en fazla {limit} dosya gösterir.",
   "mobile.server.library.noMatches": "Eşleşen dosya yok",
   "mobile.server.library.showInChat": "Sohbette göster",
   "mobile.server.library.share": "Paylaş",
@@ -1686,6 +1685,8 @@ export const messages = {
   "mobile.server.planLimits.notReported": "Kullanım verisi yok",
   "mobile.server.planLimits.readFailed": "Kullanım okunamadı",
   "mobile.server.planLimits.sameAccount": "{name} ile aynı hesap",
+  "mobile.server.planLimits.accountsLeftOut":
+    "Bu sohbeti başka kişiler de açabilir, bu yüzden bazı hesaplar burada gösterilmiyor. Ajan listesinin üstündeki “Plan limitleri” görebildiğin tüm hesapları gösterir.",
   "mobile.server.planLimits.more": "+{number}",
   "mobile.server.planLimits.window.limit": "Limit",
   "mobile.server.planLimits.window.weekly": "Haftalık",

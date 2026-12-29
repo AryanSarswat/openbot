@@ -666,6 +666,51 @@ async function runCaptchaAfterPasswordScenario(browser: BrowserHost): Promise<vo
   if (!passed) throw new Error(`The CAPTCHA image after a password was wrong: ${JSON.stringify(results)}`);
 }
 
+async function runLetterCodeScenario(browser: BrowserHost): Promise<void> {
+  const code = "a7K9Q2";
+  const results: { path: string; method: string; passed: boolean; submitted: string; agentGetsCode: boolean }[] = [];
+  for (const [method, letters, outcome, typed, path] of [
+    ["otp", true, "page-stayed", code, "wrong-code"],
+    ["otp", true, "submitted", code, "wrong-code?capitals"],
+    ["authenticator", undefined, "refused", "", "wrong-code"],
+  ] as const) {
+    const tab = await runCauseEffect(
+      browser.open(`https://authentication.openbot.test/${path}`, "secret-thread", "secret-agent"),
+    );
+    try {
+      const contents = await presentedContentsAt(tab.url);
+      const handoff = await runCauseEffect(
+        browser.prepareSecret(
+          secretCall("submit_secret", `secret-letters-${method}`, {
+            tabId: tab.id,
+            method,
+            digits: 6,
+            targets: [{ kind: "css", selector: "#sms-code" }],
+            submission: "click",
+            submitTarget: { kind: "css", selector: "#sms-continue" },
+          }),
+        ),
+      );
+      const submitted = await runCauseEffect(handoff.submit(code, false)).catch(() => "refused");
+      handoff.cancel();
+      const received = z.string().parse(await contents.executeJavaScript("window.receivedCode ?? ''", true));
+      const agentGets = JSON.stringify([await runCauseEffect(browser.snapshot(tab.id)), handoff.pageAlert()]);
+      const agentGetsCode = agentGets.toLowerCase().includes(code.toLowerCase());
+      const passed =
+        handoff.request.letters === letters && submitted === outcome && received === typed && !agentGetsCode;
+      results.push({ path, method, passed, submitted, agentGetsCode });
+    } finally {
+      await runCauseEffect(browser.close(tab.id));
+    }
+  }
+  const passed = results.every((result) => result.passed);
+  await writeJsonReport(".openbot-build/browser-secret-letter-code.json", {
+    status: passed ? "passed" : "issues_found",
+    results,
+  });
+  if (!passed) throw new Error(`A code with letters was handled wrongly: ${JSON.stringify(results)}`);
+}
+
 async function runStayedCodeScenario(browser: BrowserHost): Promise<void> {
   const tab = await runCauseEffect(
     browser.open("https://authentication.openbot.test/wrong-code", "secret-thread", "secret-agent"),
@@ -1201,7 +1246,7 @@ export async function runSecretHandoffScenario(
       return new Response(
         `<!doctype html><body>
         <label>SMS code<input id="sms-code" autocomplete="one-time-code" inputmode="numeric"></label>
-        <button id="sms-continue" onclick="document.querySelector('#sms-answer').textContent = 'Wrong code'">Continue</button>
+        <button id="sms-continue" onclick="window.receivedCode = document.querySelector('#sms-code').value; document.querySelector('#sms-answer').textContent = 'Wrong code'; ${url.searchParams.has("capitals") ? "document.querySelector('#sms-answer').textContent += ' ' + receivedCode.toUpperCase(); alert('Wrong code ' + receivedCode.toUpperCase());" : ""}">Continue</button>
         <p id="sms-answer"></p></body>`,
         { headers: { "Content-Type": "text/html" } },
       );
@@ -1411,6 +1456,7 @@ export async function runSecretHandoffScenario(
       await runTranslatedCodeFieldScenario(browser);
       await runSecondFactorFieldScenario(browser);
       await runStayedCodeScenario(browser);
+      await runLetterCodeScenario(browser);
       await runCaptchaAfterPasswordScenario(browser);
     }
     if (downloadsRoot && runs("recording")) await runRecordingScenario(browser, downloadsRoot);
@@ -2114,10 +2160,18 @@ export async function runSecretHandoffScenario(
       await runCauseEffect(browser.close(stuckTab.id));
     }
     const lostResults: Record<string, { passed: boolean; [detail: string]: boolean | number | string }> = {};
-    for (const ending of ["after-fill", "after-fill-online", "during-fill"] as const) {
+    for (const ending of [
+      "after-fill",
+      "after-fill-online",
+      "during-fill",
+      "fragment-after-fill",
+      "fragment-after-fill-online",
+    ] as const) {
       lostPageOffline = false;
+      const fragment = ending.startsWith("fragment-") ? "#/sign-up" : "";
+      const staysOffline = ending.endsWith("after-fill");
       const lostTab = await runCauseEffect(
-        browser.open("https://authentication.openbot.test/lost", "secret-thread", "secret-agent"),
+        browser.open(`https://authentication.openbot.test/lost${fragment}`, "secret-thread", "secret-agent"),
       );
       try {
         const lostContents = contentsAt(lostTab.url);
@@ -2139,7 +2193,7 @@ export async function runSecretHandoffScenario(
         if (ending !== "during-fill") {
           await runCauseEffect(handoff.submit("fixture-password-118204", true)).catch(() => undefined);
           protectedAfterFill = title() === "Secure authentication";
-          lostPageOffline = ending === "after-fill";
+          lostPageOffline = staysOffline;
           await runCauseEffect(browser.beginTakeover(lostTab.id));
           browser.endTakeover(lostTab.id, true);
           const recovered = browser.takeoverRecovery(lostTab.id);
@@ -2160,6 +2214,7 @@ export async function runSecretHandoffScenario(
         while (title() === "Secure authentication" && Date.now() < deadline)
           await new Promise((resolve) => setTimeout(resolve, 50));
         const released = title() !== "Secure authentication";
+        const address = lostContents.getURL();
         const snapshotWorks = await runCauseEffect(browser.snapshot(lostTab.id)).then(
           () => true,
           () => false,
@@ -2175,12 +2230,14 @@ export async function runSecretHandoffScenario(
           ending === "during-fill" ||
           (protectedAfterFill === true &&
             recovery?.agentSnapshotAtOnce === true &&
-            recovery.cleared === (ending === "after-fill"));
+            recovery.cleared === staysOffline &&
+            address === (staysOffline ? "about:blank" : lostTab.url));
         lostResults[ending] = {
           passed: released && snapshotWorks && closed === true && recoveryPassed,
           protectedAfterFill,
           recoveryCleared: recovery === undefined ? "none" : recovery.cleared,
           agentSnapshotAtOnce: recovery?.agentSnapshotAtOnce ?? "none",
+          address,
           reloadAttempts: lostPageLoads - loadsBefore,
           released,
           snapshotWorks,
@@ -2191,6 +2248,7 @@ export async function runSecretHandoffScenario(
       }
     }
     lostPageOffline = false;
+    await runFragmentAddressViewCase(browser);
     const heldTab = await runCauseEffect(
       browser.open("https://authentication.openbot.test/lost", "secret-thread", "secret-agent"),
     );
@@ -2249,6 +2307,80 @@ export async function runSecretHandoffScenario(
   } finally {
     protocol.unhandle("https");
   }
+}
+
+async function runFragmentAddressViewCase(browser: BrowserHost): Promise<void> {
+  const results: Record<string, { passed: boolean; [detail: string]: boolean | number | string }> = {};
+  for (const [name, path] of [
+    ["failed-entry", "/lost"],
+    ["page-shows-password", "/stuck"],
+  ] as const) {
+    const tab = await runCauseEffect(
+      browser.open(`https://authentication.openbot.test${path}#/sign-up`, "secret-thread", "secret-agent"),
+    );
+    try {
+      const contents = contentsAt(tab.url);
+      const secret = "fixture-fragment-password-7315";
+      const handoff = await runCauseEffect(
+        browser.prepareSecret(
+          secretCall("submit_secret", `fragment-${name}`, {
+            tabId: tab.id,
+            method: "password",
+            targets: [{ kind: "css", selector: "#password" }],
+            submission: "on_input",
+          }),
+        ),
+      );
+      if (name === "failed-entry")
+        await contents.executeJavaScript("document.querySelector('#password').id = 'rendered-again'", true);
+      const submission = await runCauseEffect(handoff.submit(secret, false)).catch(() => "failed" as const);
+      let documents = 0;
+      contents.on("did-navigate", (_event, url) => {
+        if (url === tab.url) documents += 1;
+      });
+      await runCauseEffect(browser.beginTakeover(tab.id));
+      const view = await runCauseEffect(browser.startView(tab.id, () => {})).then(
+        async (stop) => {
+          await runCauseEffect(stop());
+          return "shown";
+        },
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      const password = await contents.executeJavaScript("document.querySelector('#password')?.value ?? null", true);
+      browser.endTakeover(tab.id);
+      const recovery = browser.takeoverRecovery(tab.id);
+      if (recovery) await runCauseEffect(recovery);
+      const snapshot = await runCauseEffect(browser.snapshot(tab.id));
+      const canGoBack = browser.listTabs().find((item) => item.id === tab.id)?.canGoBack === true;
+      results[name] = {
+        passed:
+          submission === (name === "failed-entry" ? "failed" : "submitted") &&
+          view === "shown" &&
+          documents === 1 &&
+          password === "" &&
+          snapshot.url === tab.url &&
+          snapshot.elements.length > 0 &&
+          !JSON.stringify(snapshot).includes(secret) &&
+          !canGoBack,
+        submission,
+        view,
+        documents,
+        formIsEmpty: password === "",
+        addressAfterCancel: snapshot.url,
+        elementsAfterCancel: snapshot.elements.length,
+        canGoBack,
+      };
+    } finally {
+      await runCauseEffect(browser.close(tab.id));
+    }
+  }
+  const report = {
+    status: Object.values(results).every((result) => result.passed) ? "passed" : "issues_found",
+    ...results,
+  };
+  await writeJsonReport(".openbot-build/browser-secret-fragment-address.json", report);
+  if (report.status !== "passed")
+    throw new Error(`A sign-in page with a # in its address did not load again: ${JSON.stringify(report)}`);
 }
 
 async function runResendPasswordCase(browser: BrowserHost, leaks: () => number): Promise<void> {

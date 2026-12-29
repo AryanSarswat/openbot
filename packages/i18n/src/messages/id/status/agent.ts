@@ -49,6 +49,7 @@ export const messages = {
     "Dilewati karena pelaksanaan terakhir menunggu kapasitas kosong di komputer yang menjalankan OpenBot",
   "status.agent.routineSkippedRunWaitsProvider": "Dilewati karena pelaksanaan terakhir menunggu penyedia dimulai",
   "status.agent.routineSkippedUsageLimit": "Dilewati karena batas penggunaan tercapai",
+  "status.agent.routineSkippedTooLate": "Dilewati karena jadwal berikutnya tiba sebelum pelaksanaan ini dapat dimulai",
   "status.agent.routineSkippedNotRunning": "Dilewati karena OpenBot tidak berjalan",
   "status.agent.routineSkippedFailures":
     "Dilewati karena beberapa pelaksanaan terakhir gagal, jadi OpenBot lebih jarang menjalankan rutinitas ini",
@@ -90,9 +91,13 @@ export const messages = {
   "status.agent.modelSwitchCauseGeminiKeyRefused": "Gemini menolak kunci API yang tersimpan.",
   "status.agent.modelSwitchCauseGeminiVerification":
     "Google harus memverifikasi akun Anda sebelum Gemini dapat menjawab.",
+  "status.agent.modelSwitchCauseGeminiLocation":
+    "Google tidak mengizinkan Gemini bekerja dari lokasi jaringan komputer yang menjalankan agen ini.",
   "status.agent.modelSwitchedForNoAnswer": "{previous} mengakhiri giliran tanpa jawaban. Beralih ke {model}.",
   "status.agent.modelSwitchedForSpentBalance":
     "Kredit {previous} habis. Beralih ke {model}. Untuk menggunakannya lagi, tambahkan kredit lalu pilih kembali.",
+  "status.agent.modelSwitchedForSpentKey":
+    "Kredit kunci API Gemini yang tersimpan habis. Beralih ke {model}. Kunci tersebut digunakan sebagai pengganti paket Google Anda. Tambahkan kredit ke kunci, atau hapus kunci di Pengaturan untuk menggunakan paket Google Anda. Lalu pilih kembali {previous}.",
   "status.agent.modelSwitchedForDisabledAccount":
     "Google menonaktifkan akun Google ini untuk Gemini. Beralih ke {model}. Untuk meminta Google mengaktifkan kembali akun ini: {link}",
   "status.agent.modelSwitchedForNoLicense":

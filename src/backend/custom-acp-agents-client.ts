@@ -37,6 +37,7 @@ import {
 import { agentLaunchPath } from "./cli";
 import { causeHelpers } from "./effect-boundary";
 import { isDeniedWriteLine, WORKSPACE_ONLY_HINT, withWorkspaceOnlyHint } from "./process-confinement";
+import { ProcessLimitStartError } from "./process-limit-start";
 import {
   type AppServerNotification,
   type AppServerRequest,
@@ -292,6 +293,8 @@ export class CustomAcpAgentsClient extends EventEmitter<ClientEvents> implements
     this.#running = true;
   }
 
+  failedStartWasUnsent = (): boolean => true;
+
   markTurnsStoppedForShutdown(): void {
     for (const child of this.#sessionChildren()) child.markTurnsStoppedForShutdown?.();
   }
@@ -433,6 +436,25 @@ export class CustomAcpAgentsClient extends EventEmitter<ClientEvents> implements
     const release = held?.child.releaseThread?.bind(held.child);
     if (held && release) yield* release(held.sessionId, resumes).pipe(toProviderClientOperationError);
   });
+
+  readonly stopBackgroundWork = Effect.fn("CustomAcp.stopBackgroundWork")(function* (
+    this: CustomAcpAgentsClient,
+    externalThreadId: string,
+  ) {
+    const held = this.#sessions.get(externalThreadId);
+    const stopWork = held?.child.stopBackgroundWork?.bind(held.child);
+    if (held && stopWork) yield* stopWork(held.sessionId).pipe(toProviderClientOperationError);
+  });
+
+  wakesAfterBackgroundWork(externalThreadId: string): Effect.Effect<boolean, ProviderClientOperationError> {
+    const held = this.#sessions.get(externalThreadId);
+    return held?.child.wakesAfterBackgroundWork?.(held.sessionId) ?? Effect.succeed(false);
+  }
+
+  waitsOnBackgroundSubagent(externalThreadId: string): Effect.Effect<boolean, ProviderClientOperationError> {
+    const held = this.#sessions.get(externalThreadId);
+    return held?.child.waitsOnBackgroundSubagent?.(held.sessionId) ?? Effect.succeed(false);
+  }
 
   readonly deleteThread = Effect.fn("CustomAcp.deleteThread")(function* (
     this: CustomAcpAgentsClient,
@@ -797,7 +819,8 @@ export class CustomAcpAgentsClient extends EventEmitter<ClientEvents> implements
   }
 
   #redactError<E>(error: E): E | Error {
-    if (!(error instanceof Error) || error instanceof WindowsBlockedStartError) return error;
+    if (!(error instanceof Error)) return error;
+    if (error instanceof WindowsBlockedStartError || error instanceof ProcessLimitStartError) return error;
     const message = this.#redact(error.message);
     return message === error.message ? error : new Error(message);
   }

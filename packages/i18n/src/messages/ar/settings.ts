@@ -460,13 +460,17 @@ export const messages = {
     "عرض شعار OpenBot والتحية عند عدم وجود حالة نشطة. على شاشة ذات نتوء، حرّك المؤشر إلى النتوء لرؤيتهما.",
   "settings.notch.displays.title": "العرض على شاشات إضافية",
   "settings.notch.displays.description": "عرض Dynamic Island على الشاشات الخارجية المتصلة.",
+  "settings.notch.position.title": "الموضع",
+  "settings.notch.position.description": "اسحب الجزيرة إلى أي مكان على الشاشة.",
+  "settings.notch.position.reset": "إعادة تعيين",
   "settings.notch.haptics.title": "الاستجابة اللمسية",
   "settings.notch.haptics.description": "استخدام لوحة التتبع Force Touch لتأكيد التفاعلات مع Dynamic Island.",
   "settings.notch.servers.title": "الخوادم",
   "settings.notch.servers.description": "اختر الخوادم التي تعرض عناصر في الجزيرة.",
   "settings.notch.servers.later": "عرض الخوادم التي تضيفها لاحقًا",
   "settings.notch.size.title": "الحجم",
-  "settings.notch.size.description": "على شاشة ذات نتوء، لا تكون الجزيرة أصغر من النتوء أبدًا.",
+  "settings.notch.size.description":
+    "على شاشة ذات نتوء، لا تكون الجزيرة أصغر من النتوء أبدًا. عند أصغر عرض، تبقى داخل النتوء ولا تعرض الحالة إلا عند فتحها.",
   "settings.notch.size.reset": "إعادة التعيين إلى الافتراضي",
   "settings.notch.size.width": "العرض",
   "settings.notch.size.height": "الارتفاع",
@@ -1181,7 +1185,8 @@ export const messages = {
   "settings.voice.languages.description":
     "تظهر النماذج التي تعرف هذه اللغات جيدًا أولًا، كمقترحة. ويتوقع صوت Codex المباشر أيضًا سماع هذه اللغات.",
   "settings.voice.languages.edit": "تعديل اللغات المفضلة",
-  "settings.voice.languages.dialogDescription": "يقترح OpenBot نماذج الكلام التي تعرف هذه اللغات أفضل من غيرها.",
+  "settings.voice.languages.dialogDescription":
+    "يقترح OpenBot نماذج الكلام التي تعرف هذه اللغات أفضل من غيرها. ويتوقع صوت Codex المباشر أيضًا سماع هذه اللغات.",
   "settings.voice.languages.search": "ابحث عن لغات",
   "settings.voice.languages.chosen": "لغاتك",
   "settings.voice.languages.all": "كل اللغات",

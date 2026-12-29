@@ -9,8 +9,6 @@ export const messages = {
   "mobile.server.remoteDesktop.connecting": "Подключение к компьютеру…",
   "mobile.server.remoteDesktop.unsupported":
     "Этот сервер не может показать свой экран. Обновите OpenBot на компьютере.",
-  "mobile.server.remoteDesktop.notReady":
-    "Удалённый рабочий стол не настроен на этом компьютере. Настройте его в OpenBot на компьютере, в разделе «Настройки».",
   "mobile.server.remoteDesktop.offline": "Сервер не подключён. Повторите попытку, когда он будет в сети.",
   "mobile.server.remoteDesktop.appUpdate": "Обновите приложение, чтобы управлять компьютером.",
   "mobile.server.remoteDesktop.streamNotReady": "Компьютер не передал изображение экрана. Повторите попытку.",
@@ -589,6 +587,7 @@ export const messages = {
   "mobile.server.library.fileType": "Тип файла",
   "mobile.server.library.emptyTitle": "Файлов пока нет",
   "mobile.server.library.emptyBody": "Здесь появятся файлы, которые вы прикрепляете, и файлы, которые создают агенты.",
+  "mobile.server.library.leftOut": "Некоторые файлы не показаны. Библиотека показывает до {limit} файлов.",
   "mobile.server.library.noMatches": "Подходящих файлов нет",
   "mobile.server.library.showInChat": "Показать в чате",
   "mobile.server.library.share": "Поделиться",
@@ -1834,6 +1833,8 @@ export const messages = {
   "mobile.server.planLimits.notReported": "Нет данных об использовании",
   "mobile.server.planLimits.readFailed": "Не удалось прочитать данные",
   "mobile.server.planLimits.sameAccount": "Тот же аккаунт, что и {name}",
+  "mobile.server.planLimits.accountsLeftOut":
+    "Этот чат могут открыть другие люди, поэтому некоторые аккаунты здесь не показаны. «Лимиты тарифа» над списком агентов показывают все аккаунты, которые вам видны.",
   "mobile.server.planLimits.more": "+{number}",
   "mobile.server.planLimits.window.limit": "Лимит",
   "mobile.server.planLimits.window.weekly": "Неделя",

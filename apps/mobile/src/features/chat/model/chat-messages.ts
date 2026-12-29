@@ -8,6 +8,8 @@ import {
   liftsVisualBlock,
   narrationKey,
   showsNarration,
+  steerAnswerNoteIds,
+  type TurnTimelineEntry,
 } from "@openbot/contracts/conversation-narration";
 import { sortConversationMessages } from "@openbot/contracts/conversation-order";
 import { itemTypeCountsAsUnread } from "@openbot/contracts/conversation-read";
@@ -39,7 +41,6 @@ import type {
   VideoGenerationInfo,
 } from "@openbot/contracts/ipc";
 import {
-  type AccountUsage,
   AGENT_INSTRUCTIONS_CHANGE_ITEM_TYPE,
   CONVERSATION_MEMORY_CHANGES_ITEM_TYPE,
   CONVERSATION_PLAN_ITEM_TYPE,
@@ -73,6 +74,7 @@ import {
   signInFailureProvider,
   skillConversationEvent,
   skillSuggestionEvent,
+  type UsageReading,
   usageReadingEvent,
 } from "@openbot/contracts/ipc";
 import { OUTLOOK_MCP_PLUGINS } from "@openbot/contracts/outlook-mcp";
@@ -156,7 +158,7 @@ export type ChatMessage =
   | { id: string; kind: "plan-stopped"; text: string }
   | { id: string; kind: "app-suggestion"; appId: string }
   | { id: string; kind: "proactivity-setting" }
-  | { id: string; kind: "usage-reading"; usage: AccountUsage }
+  | { id: string; kind: "usage-reading"; usage: UsageReading }
   | { id: string; kind: "mcp-sign-in"; mcpServerId: string }
   | { id: string; kind: "skill-suggestion"; suggestion: SkillSuggestionEvent; saved: boolean }
   | { id: string; kind: "dashboard-page"; action: DashboardPageEventAction; pageId: string; title: string }
@@ -388,6 +390,19 @@ export interface ProgressUpdates {
 
 const NO_ASIDE_NOTES: ReadonlySet<string> = new Set();
 
+function turnTimelineEntry(message: ConversationMessage): TurnTimelineEntry[] {
+  const turnId = message.turnId;
+  if (!turnId || message.delivery?.status === "queued" || message.delivery?.status === "cancelled") return [];
+  const { id, createdAt, turnStartedAt } = message;
+  if (message.author === "user" || message.exchange?.direction === "incoming") {
+    const fromPerson = !message.exchange && !message.routine;
+    return [{ kind: "input", turnId, id, createdAt, turnStartedAt, steered: message.steered === true, fromPerson }];
+  }
+  if (message.author !== "assistant" || message.itemType !== "commentary") return [];
+  const streaming = message.status === "streaming";
+  return [{ kind: "note", turnId, createdAt, id, text: message.text, streaming }];
+}
+
 function shownProgressUpdate(
   message: ConversationMessage,
   progressUpdates: ProgressUpdates,
@@ -413,11 +428,9 @@ function shownUpdate(
   progressUpdates: ProgressUpdates | undefined,
   provider: AgentProviderRef | undefined,
   shown: Set<string>,
-  asidesWithLaterNote: ReadonlySet<string> = NO_ASIDE_NOTES,
 ): boolean {
   return (
-    (progressUpdates !== undefined &&
-      shownProgressUpdate(message, progressUpdates, provider, shown, asidesWithLaterNote)) ||
+    (progressUpdates !== undefined && shownProgressUpdate(message, progressUpdates, provider, shown, NO_ASIDE_NOTES)) ||
     shownVisualUpdate(message, shown)
   );
 }
@@ -461,6 +474,20 @@ function answerTimes(messages: Iterable<ConversationMessage>): ReadonlyMap<strin
 function beforeAnswer(message: ConversationMessage, answered: ReadonlyMap<string, string>): boolean {
   const answer = message.turnId ? answered.get(message.turnId) : undefined;
   return !answer || message.createdAt <= answer;
+}
+
+function shownAgentChatUpdate(
+  message: ConversationMessage,
+  answered: ReadonlyMap<string, string>,
+  progressUpdates: ProgressUpdates | undefined,
+  shown: Set<string>,
+  asidesWithLaterNote: ReadonlySet<string>,
+): boolean {
+  return (
+    (progressUpdates !== undefined &&
+      shownProgressUpdate(message, progressUpdates, progressUpdates.provider(undefined), shown, asidesWithLaterNote)) ||
+    (beforeAnswer(message, answered) && shownVisualUpdate(message, shown))
+  );
 }
 
 function progressBubble(id: string, message: ConversationMessage): Extract<ChatMessage, { kind: "message" }> {
@@ -869,6 +896,7 @@ function sameSortFields(before: ConversationMessage | undefined, after: Conversa
     before.createdAt === after.createdAt &&
     before.author === after.author &&
     before.itemType === after.itemType &&
+    before.steered === after.steered &&
     before.exchange?.direction === after.exchange?.direction
   );
 }
@@ -912,6 +940,7 @@ export function projectChatMessages(
   const asidesWithLaterNote = progressUpdates
     ? claudeAsideNotesWithLaterNote(sorted.map((message) => message.id))
     : NO_ASIDE_NOTES;
+  const steerAnswers = progressUpdates ? NO_ASIDE_NOTES : steerAnswerNoteIds(sorted.flatMap(turnTimelineEntry));
   const replacedIds = replacedConversationPlans(
     sorted.map((message) => ({
       id: message.id,
@@ -1086,14 +1115,8 @@ export function projectChatMessages(
         result.push(thinking);
       }
       const update =
-        beforeAnswer(message, answered) &&
-        shownUpdate(
-          message,
-          progressUpdates,
-          progressUpdates?.provider(undefined),
-          shownNotes(key),
-          asidesWithLaterNote,
-        );
+        shownAgentChatUpdate(message, answered, progressUpdates, shownNotes(key), asidesWithLaterNote) ||
+        (steerAnswers.has(message.id) && showsNarration(message.text, shownNotes(key)));
       thinking.steps.push({
         id: message.id,
         text: cleanedStepText(message),
@@ -1392,23 +1415,22 @@ export function progressUpdateIds(
   const ordered = channelAuthor ? messages : sortedConversationMessages(messages);
   const answered = answerTimes(ordered);
   const shownNotes = turnShownNotes(ordered);
-  const asidesWithLaterNote = channelAuthor
-    ? NO_ASIDE_NOTES
-    : claudeAsideNotesWithLaterNote(ordered.map((message) => message.id));
+  const asidesWithLaterNote = claudeAsideNotesWithLaterNote(ordered.map((message) => message.id));
+  const showsUpdate = (message: ConversationMessage) => {
+    const shown = shownNotes(message.turnId ?? message.id);
+    if (!channelAuthor) return shownAgentChatUpdate(message, answered, progressUpdates, shown, asidesWithLaterNote);
+    return (
+      beforeAnswer(message, answered) &&
+      shownUpdate(message, progressUpdates, progressUpdates.provider(channelAuthor(message)), shown)
+    );
+  };
   for (const message of ordered)
     if (
       message.author === "assistant" &&
       message.itemType === "commentary" &&
       !message.routine &&
       message.text.trim() &&
-      beforeAnswer(message, answered) &&
-      shownUpdate(
-        message,
-        progressUpdates,
-        progressUpdates.provider(channelAuthor?.(message)),
-        shownNotes(message.turnId ?? message.id),
-        asidesWithLaterNote,
-      )
+      showsUpdate(message)
     )
       ids.add(message.id);
   const kept: ReadonlySet<string> =
@@ -1964,7 +1986,7 @@ function projectChannelMessage(
   }
   const plan = entry.author.kind === "agent" ? projectPlan(entry.message, replaced) : null;
   if (plan) return { ...plan, id: entry.id };
-  if (entry.author.kind === "agent" && entry.message.itemType === "commentary" && !entry.superseded) {
+  if (entry.author.kind === "agent" && entry.message.itemType === "commentary") {
     if (progress) return { ...progressBubble(entry.id, entry.message), speaker: entry.author };
     return {
       id: entry.id,
@@ -2015,10 +2037,8 @@ function channelNotesForWaitingCards(
     const start = newest(
       turn.filter((entry) => entry.author.kind === "member" || entry.message.questionPrompt?.resolution),
     );
-    const notes = turn.flatMap(({ author, message, superseded }) =>
-      author.kind === "agent" && !superseded && message.itemType === "commentary" && message.status !== "streaming"
-        ? [message]
-        : [],
+    const notes = turn.flatMap(({ author, message }) =>
+      author.kind === "agent" && message.itemType === "commentary" && message.status !== "streaming" ? [message] : [],
     );
     for (const note of notesForWaitingCard(notes, start?.createdAt, answeredCard)) shown.add(note.id);
   }
@@ -2026,7 +2046,7 @@ function channelNotesForWaitingCards(
 }
 
 export function projectChannelMessages(
-  messages: ChannelMessage[],
+  messages: readonly ChannelMessage[],
   tasks: readonly ChannelTask[],
   memberId: string | null,
   localize: (text: string) => string,
@@ -2049,7 +2069,6 @@ export function projectChannelMessages(
     const shown = shownNotes(entry.message.turnId ?? entry.message.id);
     return (
       entry.author.kind === "agent" &&
-      !entry.superseded &&
       entry.message.itemType === "commentary" &&
       beforeAnswer(entry.message, answered) &&
       (shownUpdate(entry.message, progressUpdates, progressUpdates?.provider(entry.author.id), shown) ||

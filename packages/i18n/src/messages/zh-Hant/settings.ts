@@ -387,13 +387,17 @@ export const messages = {
     "沒有活動狀態時，顯示 OpenBot 徽標和問候語。在有劉海的顯示器上，將指標移到劉海即可看到。",
   "settings.notch.displays.title": "在其他螢幕上也顯示",
   "settings.notch.displays.description": "在連線的外部顯示器上也顯示靈動島。",
+  "settings.notch.position.title": "位置",
+  "settings.notch.position.description": "可將靈動島拖動到螢幕上的任意位置。",
+  "settings.notch.position.reset": "重置",
   "settings.notch.haptics.title": "觸感回饋",
   "settings.notch.haptics.description": "用 Force Touch 觸控板確認靈動島上的操作。",
   "settings.notch.servers.title": "顯示哪些伺服器",
   "settings.notch.servers.description": "選擇在靈動島中顯示事項的伺服器。",
   "settings.notch.servers.later": "顯示你之後新增的伺服器",
   "settings.notch.size.title": "大小",
-  "settings.notch.size.description": "在有劉海的顯示器上，靈動島不會比劉海更小。",
+  "settings.notch.size.description":
+    "在有劉海的顯示器上，靈動島不會比劉海更小。寬度設為最小時，靈動島會留在劉海內，只在你開啟時顯示狀態。",
   "settings.notch.size.reset": "還原為預設值",
   "settings.notch.size.width": "寬",
   "settings.notch.size.height": "高",
@@ -1006,7 +1010,8 @@ export const messages = {
   "settings.voice.languages.description":
     "最擅長這些語言的模型會作為推薦，顯示在最前面。Codex 即時語音也會按這些語言來聽。",
   "settings.voice.languages.edit": "編輯首選語言",
-  "settings.voice.languages.dialogDescription": "OpenBot 會推薦最擅長這些語言的語音模型。",
+  "settings.voice.languages.dialogDescription":
+    "OpenBot 會推薦最擅長這些語言的語音模型。Codex 即時語音也會按這些語言來聽。",
   "settings.voice.languages.search": "搜尋語言",
   "settings.voice.languages.chosen": "你的語言",
   "settings.voice.languages.all": "所有語言",

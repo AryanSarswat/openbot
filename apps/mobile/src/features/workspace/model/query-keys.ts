@@ -22,6 +22,8 @@ type AgentRecordPart =
   | "task-limit"
   | "new-chat"
   | "plan-card"
+  | "auto-continue"
+  | "compaction-size"
   | "email-send"
   | "builtin-memory"
   | "memory-source"
@@ -38,6 +40,8 @@ export const AGENT_SETTINGS_PARTS: readonly string[] = [
   "task-limit",
   "new-chat",
   "plan-card",
+  "auto-continue",
+  "compaction-size",
   "email-send",
   "builtin-memory",
   "memory-source",
@@ -202,6 +206,7 @@ export const queryKeys = {
   ],
   serverUpdate: (scope: QueryScope, serverId: string) => ["server-update", ...scope, serverId],
   serverStorage: (scope: QueryScope, serverId: string) => ["server-storage", ...scope, serverId],
+  serverLibraryFiles: (scope: QueryScope, serverId: string) => ["server-storage", ...scope, serverId, "library"],
   serverLibraryFolders: (scope: QueryScope, serverId: string) => ["server-library-folders", ...scope, serverId],
   skillLibrary: (scope: QueryScope, serverId: string) => ["skill-library", ...scope, serverId],
   serverDashboard: (scope: QueryScope, serverId: string) => ["server-dashboard", ...scope, serverId],

@@ -916,10 +916,10 @@ try {
   });
 
   await step("a routine question stays after its run only when the provider stops the call (#41902)", async () => {
-    const lateAnswers: { taskId?: string | undefined; text: string }[] = [];
+    const lateAnswers: { taskId?: string | undefined; requestTurnId?: string | undefined; text: string }[] = [];
     const routineCards = limitedRegistry(() => null, {
       routineAnswerTarget: () => ({ taskId: "routine-task", untilNextRun: true }),
-      sendLateAnswer: (_agentId, target, text) => lateAnswers.push({ taskId: target.taskId, text }),
+      sendLateAnswer: (_agentId, { taskId, requestTurnId }, text) => lateAnswers.push({ taskId, requestTurnId, text }),
     });
     const showQuestion = (turnId: string, isSecret = false) => {
       const id = nextRequest;
@@ -986,7 +986,9 @@ try {
     routineCards.clearForTurn(THREAD, "routine-2", true);
     assert.equal(open().length, 1, "a call that the provider stopped closed the question");
     await runCauseEffect(routineCards.respondToPrompt({ requestId: stoppedId, answers: { q1: ["Pro"] } }));
-    assert.deepEqual(lateAnswers, [{ taskId: "routine-task", text: "> Which plan?\n\nPro" }]);
+    assert.deepEqual(lateAnswers, [
+      { taskId: "routine-task", requestTurnId: "routine-2", text: "> Which plan?\n\nPro" },
+    ]);
 
     const heldId = showQuestion("routine-3");
     const chatCards = limitedRegistry(() => ({}));
@@ -1132,7 +1134,7 @@ try {
     const answer = answerOf(await callOn(expiring, "request_takeover", "turn-expiry-1"));
     assert.equal(answer.status, "waiting");
     expiring.clearForTurn(THREAD, "turn-expiry-1", true);
-    assert.equal(expiring.browserTakeoverBlocks(AGENT, THREAD, "tab-new"), true, "the released card did not lock");
+    assert.match(expiring.browserTakeoverBlock(AGENT, THREAD, "tab-new") ?? "", /select “I’m done” on that card/u);
     await withinFiveSeconds(inputChecked, "the released card was never checked for expiry");
     await Promise.resolve();
     assert.equal(expiring.runtimeAttention().pendingBrowserTakeovers.length, 1, "the card closed on a user at work");
@@ -1140,9 +1142,14 @@ try {
     assert(inputAt !== undefined);
     assert(Date.now() - inputAt >= USER_ANSWER_LIMIT_MS, "the card closed before the limit after the last input");
     assert.equal(expiring.runtimeAttention().pendingBrowserTakeovers.length, 0, "the card stayed open");
-    assert.equal(expiring.browserTakeoverBlocks(AGENT, THREAD, "tab-new"), false, "the chat stayed locked");
-    assert.equal(expiring.browserTakeoverBlocks(AGENT, THREAD, TAB), false, "the tab stayed locked");
+    assert.equal(expiring.browserTakeoverBlock(AGENT, THREAD, "tab-new"), undefined, "the chat stayed locked");
+    assert.equal(expiring.browserTakeoverBlock(AGENT, THREAD, TAB), undefined, "the tab stayed locked");
     assert.equal(releasedAnswers.length, late, "the expiry started a new turn for the agent");
+    await callOn(expiring, "request_takeover", "turn-blocked", undefined, { reason: "sign-in-blocked" });
+    const signInBlocked = expiring.browserTakeoverBlock(AGENT, "thread-other", TAB) ?? "";
+    assert.match(signInBlocked, /select “Sign in on this computer” on the card/u);
+    assert.doesNotMatch(signInBlocked, /select “I’m done”/u);
+    expiring.clearForTurn(THREAD, "turn-blocked", false);
     assert(limitedLog.includes(`expired-end:${TAB}`), "the takeover of the tab did not end");
     return { answer, resolved: expiryEvents.filter((event) => event.type === "browser-takeover-resolved").length };
   });

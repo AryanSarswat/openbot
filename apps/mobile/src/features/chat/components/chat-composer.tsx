@@ -107,7 +107,7 @@ import { addPastedFiles, ComposerPasteTarget, type PastedFiles } from "./compose
 import type { ComposerVoice } from "./composer-voice";
 import { ScanCropEditor } from "./scan-crop-editor";
 import type { ChatAttachments, ScanCrop } from "./use-chat-attachments";
-import type { ComposerDictation } from "./use-composer-dictation";
+import { type ComposerDictation, showNoWordsNotice } from "./use-composer-dictation";
 import { VoiceCallBar } from "./voice-call-bar";
 
 const MAX_INPUT_LINES = 5;
@@ -120,6 +120,7 @@ const CONTROL_SIZE = 40;
 const TOOLBAR_PADDING = 8;
 const CONTROL_GAP = 4;
 const REST_TEXT_GAP = 10;
+const SUGGESTION_HINT_GAP = 8;
 const REST_CONTROL_SCALE = 0.8;
 
 const VOICE_BUTTON_SIZE = 64;
@@ -777,6 +778,10 @@ export const ChatComposer = memo(function ChatComposer({
     if (draft !== null) latestTextRef.current = draft;
     const { blocked, attachments } = draftState.current;
     const empty = attachments === 0 && !latestTextRef.current.trim();
+    if (empty && draft !== null && !deferredExit.current && !stateSheetOpen() && showNoWordsNotice()) {
+      inputRef.current?.blur();
+      return false;
+    }
     if (empty || blocked || draft === null) {
       editAfterDictation.current = !empty || !deferredExit.current;
       return empty && !stateSheetOpen();
@@ -1236,6 +1241,7 @@ export const ChatComposer = memo(function ChatComposer({
                         position: "absolute",
                         left: FIELD_INSET,
                         right: trailingInset,
+                        maxWidth: rowTextWidth,
                         top: 0,
                         bottom: 0,
                         justifyContent: "center",
@@ -1265,7 +1271,14 @@ export const ChatComposer = memo(function ChatComposer({
                           <NativeText
                             numberOfLines={1}
                             className="font-sans"
-                            style={{ flexShrink: 0, marginStart: 8, color: String(muted), fontSize: 13, opacity: 0.7 }}
+                            style={{
+                              flexShrink: 0,
+                              maxWidth: rowTextWidth - SUGGESTION_HINT_GAP,
+                              marginStart: SUGGESTION_HINT_GAP,
+                              color: String(muted),
+                              fontSize: 13,
+                              opacity: 0.7,
+                            }}
                           >
                             {t("mobile.chat.composer.suggestionUse")}
                           </NativeText>

@@ -104,6 +104,14 @@ and hashes the archive; OpenBot never extracts it. Remote support is additive th
 MP4 attachments use the MP3 and MOV contract with `video/mp4`. Remote support is additive through
 the `mp4-attachments` capability, because a host with only `media-attachments` refuses MP4.
 
+A video of a joined server loads only when the user presses Play. Before that, the desktop app and the
+web client show a poster: `GET /v1/attachments/:id/preview?poster=1` gives a JPEG of the first frame,
+with a long side of at most 768 px. The host makes it on the first request (`src/main/video-poster.ts`)
+in a hidden, sandboxed window that can load only that file, one video at a time, and keeps it with the
+picture copies in `attachment-previews/`. The route needs `attachment-preview-v1`. It has no
+capability name of its own, because the protocol 10 host list is full: an older host answers 415 for a
+video, as it does for a video that the host cannot decode, and the client then shows no poster.
+
 SVG attachments are stored as `image/svg+xml` with `kind: "file"` and `previewKind: "image"`. The
 type comes from the file extension. Providers take only raster image blocks, so delivery sends the
 path as a mention and the agent reads the SVG text. The attachment schemes serve SVG with a `sandbox`
@@ -132,12 +140,23 @@ set `otherChatWorking` while a turn in another chat uses the tab, including the 
 calls. This hint also covers the last 2 minutes of recent use. It does not lock the tab.
 A channel or messaging thread uses only its own tabs. Other chats cannot see those tabs.
 Any chat also uses the tabs that a person tags with @ in it (`sharedThreadIds`).
+When an agent has tabs that the chat cannot use, `list_tabs` and `status` add `otherChatTabs` and a note.
+In the main chat and side threads, the note tells the agent to ask for the @ tag. The @ list of a channel
+has no browser tabs and a messaging app has no @ list, so there the note tells the agent to open the
+address that the user gave, or to offer to open the page again or to continue in its own chat.
 `request_takeover`, `submit_secret` and `list_logins` use the same check (`toolCanUseTab`).
 
-When a person takes control of a tab, calls to that tab wait for release. The same applies to
-`open`, `list_tabs` and `status` for the owner, a chat that shares the tab, a turn that used the tab,
-or a tab without a thread. Other chats can still open and list their own tabs. The host omits the
-held tab and its download notes from their results.
+When a person takes control of a tab, calls to that tab wait for release, for at most 10 minutes
+(`USER_CONTROL_WAIT_MS`). The same applies to `open`, `list_tabs` and `status` for the owner, a chat
+that shares the tab, a turn that used the tab, or a tab without a thread. Other chats can still open
+and list their own tabs. The host omits the held tab and its download notes from their results.
+
+The limit counts from the first wait of the turn, also when the provider ends a call earlier and the
+agent calls again. At the limit the call returns `user-control-held`. The agent tells the user what it
+needs and ends its turn. The person keeps the tab. In that turn, later calls to the tab return the same
+result at once, and `open`, `list_tabs` and `status` no longer wait. A later turn waits again. The limit
+also covers `submit_secret`. Without it, a forgotten "Take over" kept a turn on "working" for hours
+(#30394).
 
 An element reference includes its revision, frame target and node ID. If the agent sends only
 the first number, the tool explains how to copy the full reference. It sends no input to the page.
@@ -166,6 +185,20 @@ text is already in the field. The check also reads each frame element that holds
 because a frame in another process can keep its active element after the page takes focus.
 `bun run test:browser --scenario=typing-focus` covers it and writes
 `.openbot-build/browser-typing-focus.json`.
+
+Targeted typing in a rich-text field sends each character as a key, also a character that is not on a
+US keyboard, such as Korean or Japanese. A Google editor reads keys, and can lose a word that goes in as
+one insert with no key events: a selected Google Sheets cell lost the first word, and the tool reported
+success (#43143). This text still goes in as one insert, or as one paste when it has a line break:
+
+- Text with a bracket or a quote, because a code editor completes it.
+- Text over 500 characters, because each key takes about 3 ms. The limit is 128 characters for text that
+  a US keyboard can type.
+- Runs of Thai, Hindi, Arabic and other scripts with combining marks. TinyMCE mixes up a composition at
+  the end of its content, so targeted typing does not use one.
+
+Inputs and text areas get keys only for the characters of a US keyboard, up to 128 characters.
+`bun run test:browser --scenario=typing-at-focus` covers it.
 
 Typing with no target sends keys to the focus, and a line break is an Enter key press. That lets one
 call fill the rows of a canvas grid. When the focus is a text field that the user can see, text with a
@@ -654,8 +687,11 @@ entire call, including the final snapshot, and cannot exceed 30 seconds.
 
 The tool accepts native `textarea` elements and `input` elements of type `text`, `search`, `tel`,
 `url` or `email` in the main frame. It rejects the request before typing if any reference is
-missing or repeated. It also rejects hidden, disabled, read-only and `contenteditable` elements,
-nested frames, password fields and autocomplete hints for passwords, one-time codes or cards.
+missing or repeated. It also rejects hidden, disabled and `contenteditable` elements, nested
+frames, password fields and autocomplete hints for passwords, one-time codes or cards.
+Some sign-in pages keep a field read-only until it gets focus. So the tool checks for read-only
+only after it focuses the field. A field that stays read-only gets no text and stops the request
+with `invalid_target`. The result is `partial` when earlier fields already have their text.
 HTML attributes cannot identify all secrets or predict the effects of typing. Use secure input
 or browser takeover for authentication, payments and decisions that need a person.
 
@@ -667,7 +703,7 @@ The engine uses one CDP lease and one place in the tab queue for the complete op
    A change in the navigation generation or document node detects a reload at the same URL.
    Stop if the target changed. Never search for a substitute.
 3. Use CDP to emulate focus on the page. After the focus handlers run, check the target again
-   before sending trusted input. Read the native value to confirm each edit. The tool does not
+   before sending trusted input. Refuse a field that is still read-only. Read the native value to confirm each edit. The tool does not
    request OS focus, click, press Enter, submit, navigate or run caller scripts.
 4. Let the page settle once. Take one bounded semantic snapshot. Check the host policy again
    before returning it. Release the handles and the lease when the work ends.
@@ -1306,6 +1342,8 @@ response. The secret travels through a dedicated typed IPC endpoint or the optio
 `browser-secret-handoff` Team API capability, never a prompt answer or provider tool argument.
 Frozen protocol projections continue to show ordinary takeover to older clients. Current codecs
 carry validated metadata beside those projections. There is no database schema change.
+The host sets the optional `letters` field on an `otp` request: the card then takes letters and digits
+and keeps the typed case. Without the field, and for `authenticator`, the card takes digits only.
 
 When an entry stops, the page goes to the user. If the user then selects "I'm done", the result keeps
 the reason why the entry stopped, and also says that the user finished the step and if the tab moved to
@@ -1372,7 +1410,8 @@ as the page, it ignores the part after `#`, which a browser does not send to a s
 in through a hidden frame this way. It reads the full address when agent code ran on the site of the
 frame, and it checks each redirect, because a redirect keeps the part after `#`. The saved-login fill
 uses the same rule. Otherwise it loads the current
-URL with GET to replace the document without replaying a form POST. Failure retains protection and falls back to takeover. A new document releases it and
+URL with GET to replace the document without replaying a form POST. For an address with a `#` part, Chromium only
+moves inside the page, so OpenBot opens `about:blank` first; that blank step does not release the protection. Failure retains protection and falls back to takeover. A new document releases it and
 clears navigation history; manual takeover
 completion alone cannot release it. Secrets are not retried. Authentication inside unsupported frames,
 unclear OAuth account selection, a CAPTCHA that the agent could not solve,

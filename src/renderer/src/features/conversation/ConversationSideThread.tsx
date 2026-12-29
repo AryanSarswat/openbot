@@ -39,13 +39,14 @@ import { nearWalletApi, useNearPaymentApproval } from "./near-payment-approval";
 import { ownChatColor } from "./own-chat-color";
 import { createPlacedPages } from "./placed-pages";
 import { createProjectedAgentMessages } from "./projected-agent-messages";
+import { useThreadWebhookRoutineCard } from "./RoutineWebhookChatCard";
 import { threadReadingPlaces } from "./reading-places";
 import { useThreadSettingLinkCard } from "./SettingLinkChatCard";
 import { SideThreadModelPicker } from "./SideThreadModelPicker";
 import { composerUploadFiles } from "./stores/attachment-upload-store";
 import { createThreadQuestionCard } from "./ThreadQuestionCard";
 import { linesUntilTrace } from "./turn-step-lines";
-import { createTurnSteps } from "./turn-steps";
+import { createTurnAnswers, createTurnSteps, sameList } from "./turn-steps";
 import { createTurnStreamHold } from "./turn-stream-hold";
 import { useTurnTrace } from "./turn-trace";
 import { useThreadUsageReadingCard } from "./UsageReadingChatCard";
@@ -90,7 +91,6 @@ export function ConversationSideThread(props: {
     copiedMessageId,
     branchThread,
     messagePins,
-    changeMarkerActions,
     openWaitingAgent,
     shownSubagentId,
     toggleSubagentPanel,
@@ -121,7 +121,9 @@ export function ConversationSideThread(props: {
   const thread = (): SideThread | undefined => threads()?.side.thread(props.threadId);
   const item = () =>
     (props.teammate ? threads()?.header.threads : threads()?.side.tabs)?.find((tab) => tab.id === props.threadId);
-  const awaiting = createMemo(() => threadAwaitingReplies(thread()?.task, view.agents, view.agentWaits, view.queue));
+  const awaiting = createMemo(() =>
+    threadAwaitingReplies(thread()?.task, view.namedAgents ?? view.agents, view.agentWaits, view.queue),
+  );
   const threadResults = createMemo(() => {
     const leadId = view.agent?.id;
     return props.teammate && leadId ? teammateThreadResults(props.threadId, leadId, view.messages, view.queue) : [];
@@ -158,10 +160,20 @@ export function ConversationSideThread(props: {
   const streamHeld = createTurnStreamHold(() => thread()?.task.activeTurnId);
   const showAcpNotes = useShowAcpNotes();
   const threadProvider = () => thread()?.task.model?.provider ?? agent()?.provider;
-  const shownMessages = createMemo(() =>
-    view.responseStyle === "natural"
-      ? naturalThreadRows(messages, threadProvider(), streamHeld, showAcpNotes(), thread()?.channel !== undefined)
-      : classicThreadRows(messages, threadProvider(), thread()?.channel !== undefined),
+  const answerTexts = createTurnAnswers(() => messages);
+  const shownMessages = createMemo(
+    () =>
+      view.responseStyle === "natural"
+        ? naturalThreadRows(
+            messages,
+            threadProvider(),
+            streamHeld,
+            showAcpNotes(),
+            thread()?.channel !== undefined,
+            answerTexts,
+          )
+        : classicThreadRows(messages, threadProvider(), thread()?.channel !== undefined, answerTexts),
+    { equals: sameList },
   );
   const placedPages = createPlacedPages(
     shownMessages,
@@ -272,6 +284,9 @@ export function ConversationSideThread(props: {
   const settingLinkCard = useThreadSettingLinkCard();
   const usageReadingCard = useThreadUsageReadingCard();
   const dashboardPageCard = useThreadDashboardPageCard();
+  const { webhookRoutineCard, threadMarkerActions } = useThreadWebhookRoutineCard(() =>
+    props.teammate ? [] : messages,
+  );
   const paymentRecordCard = useThreadNearPaymentCard();
   const visualReplyCard = useThreadVisualReplyCard(draftKey, undefined, () => props.threadId);
   const questionCard = createThreadQuestionCard({
@@ -371,6 +386,8 @@ export function ConversationSideThread(props: {
             agent={current().agent}
             channel={channelChat(current().thread)}
             agents={view.agents}
+            namedAgents={view.namedAgents}
+            canOpenAgent={view.canOpenAgent}
             messages={shownMessages()}
             placedPages={placedPages()}
             skills={forOwnThread(installedSkills)}
@@ -406,7 +423,7 @@ export function ConversationSideThread(props: {
             downloads={attachmentDownloads}
             onSend={(text) => sendSide(current().thread, text)}
             onStop={() => current().thread.onStop()}
-            onOpenLink={(url) => void openExternalMessageUrl(url, { fromThread: true })}
+            onOpenLink={(url, options) => void openExternalMessageUrl(url, { ...options, fromThread: true })}
             mailLinks
             onOpenFile={(kind, agentId, path, asWritten, cutPath) =>
               fromThread(() => openThreadFile(kind, agentId, path, asWritten, cutPath))
@@ -414,7 +431,7 @@ export function ConversationSideThread(props: {
             onSelectAgent={view.onSelectAgent}
             onOpenWaitingAgent={openWaitingAgent}
             onOpenWaitingChannel={view.onOpenChannel}
-            changeMarkerActions={forOwnThread(() => changeMarkerActions)}
+            changeMarkerActions={forOwnThread(() => threadMarkerActions)}
             onPreview={(attachment) => fromThread(() => void previewAttachment(attachment))}
             onAttachmentAction={(attachment, action) => fromThread(() => attachmentAction(attachment, action))}
             remoteContent={remoteChatContent.enabled(view.server?.id ?? LOCAL_SERVER_ID)}
@@ -449,6 +466,7 @@ export function ConversationSideThread(props: {
               forOwnThread(() => settingLinkCard(message)) ??
               usageReadingCard(message) ??
               dashboardPageCard(message) ??
+              webhookRoutineCard(message) ??
               paymentRecordCard(message) ??
               questionCard(message)
             }

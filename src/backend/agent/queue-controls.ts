@@ -26,6 +26,7 @@ import { steerNote } from "./developer-instructions";
 import { type DrainScheduler, REMOVED_ENDPOINT_MESSAGE, type TurnInputHooks } from "./drain-scheduler";
 import type { MailboxSync } from "./mailbox-sync";
 import { personWritesInMcpTask } from "./mcp-task-access";
+import { isLanguageSample, userLanguageSample } from "./openbot-personality";
 import type { ProviderRuntime } from "./provider-runtime";
 import { quietTeammateTurnDelivery } from "./routine-quiet-runs";
 import type { RoutineScheduler } from "./routine-scheduler";
@@ -84,6 +85,7 @@ export class QueueControls {
       return yield* new QueueOperationFailed({ cause: new Error(sourceText("error.backend.useChannelTaskControls")) });
     const sender = this.#mailbox.getDelivery(deliveryId)?.delivery.sender;
     yield* this.#mailbox.cancel(agentId, deliveryId).pipe(toQueueOperationFailed);
+    yield* this.#drain.withdrawLimitWaitNotes(deliveryId, agentId);
     this.#mailboxSync.emitQueue(agentId);
     this.#drain.scheduleDrain(agentId);
     if (sender?.kind === "agent") this.#drain.scheduleDrain(sender.agentId);
@@ -108,6 +110,7 @@ export class QueueControls {
     agentId: string,
     input: QueueEditRequest,
     sender?: ConversationMessageSender,
+    shownAttachments?: number,
   ): Effect.fn.Return<QueueSnapshot, QueueOperationFailed> {
     const finished = yield* queueStep(() =>
       this.#mailbox.finishedQueueEditAction(agentId, input.deliveryId, input.editId),
@@ -170,6 +173,7 @@ export class QueueControls {
             input.attachmentDraftIds,
             input.editId,
             sender,
+            shownAttachments,
           )
           .pipe(toQueueOperationFailed);
         const snapshot = this.#conversation.snapshot(agentId);
@@ -190,6 +194,7 @@ export class QueueControls {
     this: QueueControls,
     input: UpdateQueuedMessageInput,
     sender?: ConversationMessageSender,
+    shownAttachments?: number,
   ): Effect.fn.Return<void, QueueOperationFailed> {
     if (this.#hooks.channelAssignment(input.deliveryId))
       return yield* new QueueOperationFailed({ cause: new Error(sourceText("error.backend.useChannelTaskControls")) });
@@ -202,6 +207,7 @@ export class QueueControls {
         input.attachmentDraftIds,
         undefined,
         sender,
+        shownAttachments,
       )
       .pipe(toQueueOperationFailed);
     const snapshot = this.#conversation.snapshot(input.agentId);
@@ -329,6 +335,10 @@ export class QueueControls {
         ),
       );
     const pastedTexts = yield* readPastedTexts([context]);
+    const sampleUserText =
+      context.delivery.sender.kind === "user" &&
+      isLanguageSample(context.delivery.text) &&
+      !this.#mailbox.messagingOrigin(input.deliveryId);
     const separatesCommand =
       context.delivery.sender.kind === "user" &&
       client.runsTypedCommand !== undefined &&
@@ -352,10 +362,12 @@ export class QueueControls {
           threadId: session,
           expectedTurnId: turnId,
           clientUserMessageId: input.deliveryId,
+          ...(sampleUserText ? { userLanguageSample: userLanguageSample(context.delivery.text) } : {}),
           ...((provider === "codex" || provider === "antigravity") && userSteer && note
             ? { steerDuringCommand: true }
             : {}),
           ...(provider === "claude" && busyModeSteer && !userSteer ? { waitsForRunningTools: true } : {}),
+          ...(provider === "claude" && this.#hooks.spoken(input.deliveryId) ? { speaksReply: true } : {}),
           input: [
             ...(note ? [{ type: "text" as const, text: note }] : []),
             ...deliveryPromptInput(context, {
@@ -365,6 +377,7 @@ export class QueueControls {
                   : undefined,
               agentNames: agentNamesById(this.#store.list()),
               snapshot,
+              latestTurnId: (deliveryId) => this.#mailbox.getDelivery(deliveryId)?.delivery.turnId ?? null,
               referencedMessage: this.#conversation.messageRepliedToByUser(snapshot, context.delivery),
               routineRun: routineRun ?? this.#routines.linkedRunForDelivery(input.deliveryId),
               skippedRoutineRuns: routineRun ? this.#routines.skippedBefore(routineRun) : null,
@@ -398,6 +411,7 @@ export class QueueControls {
               tags: this.#hooks.tagReferences(agent.id, publicThreadId),
               liveVoice: this.#hooks.liveVoiceRelayed(input.deliveryId),
               personInMcpTask: personWritesInMcpTask(this.#mailbox, context.delivery),
+              spoken: this.#hooks.spoken(input.deliveryId),
               fromChrome: this.#hooks.fromChrome(input.deliveryId),
               appChrome: this.#hooks.appChrome(agent.id, publicThreadId, [
                 ...this.#mailbox.findDeliveriesByTurn(agent.id, turnId),
@@ -438,7 +452,10 @@ export class QueueControls {
     if (forgottenWaits.length > 0) yield* this.#routines.rememberForgottenWaits(input.deliveryId, forgottenWaits);
     const steering = this.#mailbox.getDelivery(input.deliveryId)?.delivery;
     const joinedTurn = steering?.status === "starting" && steering.turnId === turnId;
-    if (joinedTurn) yield* this.#mailbox.markRunning(input.deliveryId, turnId).pipe(toQueueOperationFailed);
+    if (joinedTurn) {
+      yield* this.#mailbox.markRunning(input.deliveryId, turnId).pipe(toQueueOperationFailed);
+      yield* this.#drain.withdrawLimitWaitNotes(input.deliveryId, agent.id);
+    }
     yield* queueStep(() => {
       const current = liveSnapshot();
       if (

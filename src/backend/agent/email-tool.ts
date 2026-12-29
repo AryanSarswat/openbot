@@ -62,6 +62,7 @@ import { EMAIL_ERROR_KEYS } from "@openbot/user-errors/email";
 import { Effect, Predicate, Result } from "effect";
 import { z } from "zod";
 import { richerHtmlText, withoutLeadingMimeHeaders } from "../mail-text";
+import type { AgentAppLinks } from "./app-links";
 import { type OpenBotToolResponse, openBotToolFailure, openBotToolResult } from "./openbot-tool-result";
 
 export interface AgentEmailFailure {
@@ -79,7 +80,7 @@ export interface AgentEmail {
   settings(): Effect.Effect<EmailSettings, AgentEmailFailure>;
   overview(): Effect.Effect<EmailOverview, AgentEmailFailure>;
   list(input: EmailListInput): Effect.Effect<EmailListPage, AgentEmailFailure>;
-  thread(input: EmailThreadInput): Effect.Effect<EmailThread, AgentEmailFailure>;
+  thread(input: EmailThreadInput, requireReplies?: boolean): Effect.Effect<EmailThread, AgentEmailFailure>;
   apply(change: EmailChange): Effect.Effect<EmailApplyResult, AgentEmailFailure>;
   send(input: EmailSendInput): Effect.Effect<EmailSendResult, AgentEmailFailure>;
   saveDraft(input: EmailDraftInput): Effect.Effect<EmailDraftResult, AgentEmailFailure>;
@@ -373,12 +374,7 @@ export interface EmailToolContext {
   requestedByAdministrator: () => boolean;
 }
 
-export interface AgentEmailLinks {
-  serverId: string;
-  webOrigin: string;
-}
-
-function threadLink(email: AgentEmail, target: AgentEmailLinks, handle: Handle) {
+function threadLink(email: AgentEmail, target: AgentAppLinks, handle: Handle) {
   const ref = handle.refs.at(-1);
   if (!ref) return Effect.succeed(null);
   return email.messageLink({ accountId: handle.accountId, ref }).pipe(
@@ -396,7 +392,7 @@ export class AgentEmailTools {
 
   constructor(
     readonly email: () => AgentEmail | null,
-    readonly links: () => AgentEmailLinks | null = () => null,
+    readonly links: () => AgentAppLinks | null = () => null,
   ) {}
 
   readonly handle = Effect.fn("AgentEmailTools.handle")(function* (
@@ -833,7 +829,7 @@ export class AgentEmailTools {
         const found = overview.accounts.find((entry) => entry.id === handle.accountId);
         if (!found) return fail(UNKNOWN_ID);
         account = found;
-        const thread = yield* email.thread({ accountId: account.id, refs: handle.refs, drafts: true });
+        const thread = yield* email.thread({ accountId: account.id, refs: handle.refs, drafts: true }, true);
         const messages = thread.messages.filter((message) => message.draft !== true);
         const incoming = [...messages].reverse().find((message) => !message.outgoing);
         const last = messages.at(-1);
