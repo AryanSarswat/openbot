@@ -2186,6 +2186,11 @@ if (!hasSingleInstanceLock) {
       service.on("creditMedia", (report) => built.analytics.handleCreditMedia(report));
       service.on("contextCompaction", (report) => built.analytics.handleContextCompaction(report));
       built.browser.onSiteVisited((visit) => built.analytics.handleSiteVisit(visit));
+      const stopGlideAnalytics = built.screenAsk?.onGlideAnalytics({
+        onSession: (report) => built.analytics.handleGlideSession(report),
+        onRequest: (report) => built.analytics.handleGlideRequest(report),
+      });
+      if (stopGlideAnalytics) teardown.push(0, "glide analytics listener", stopGlideAnalytics);
       host.on("changed", onHostChanged);
       if (!runsAsServer) {
         service.on("liveVoice", forwardVoiceLiveEvent);
@@ -2357,13 +2362,15 @@ if (!hasSingleInstanceLock) {
       );
       const canAskScreen = (mode: "area" | "quick") =>
         mode === "quick" ? (built.screenAsk?.hasWorkspace ?? false) : (built.screenAsk?.hasAgent ?? false);
-      const openScreen = (mode: "area" | "quick") => {
+      const openScreen = (mode: "area" | "quick", entryPoint: "menu" | "tray") => {
         if (!canAskScreen(mode)) reopenMainWindow();
-        else if (mode === "quick") built.screenAsk?.openMode();
+        else if (mode === "quick") built.screenAsk?.openMode(undefined, entryPoint);
         else built.screenAsk?.open();
       };
-      const askScreen = built.screenAsk?.available ? () => openScreen("area") : null;
-      const screenMode = built.screenAsk?.available ? () => openScreen("quick") : null;
+      const askScreenMenu = built.screenAsk?.available ? () => openScreen("area", "menu") : null;
+      const screenModeMenu = built.screenAsk?.available ? () => openScreen("quick", "menu") : null;
+      const askScreenTray = built.screenAsk?.available ? () => openScreen("area", "tray") : null;
+      const screenModeTray = built.screenAsk?.available ? () => openScreen("quick", "tray") : null;
       const applyMenu = () =>
         configureApplicationMenu(
           service,
@@ -2374,8 +2381,8 @@ if (!hasSingleInstanceLock) {
           workingAgents,
           quitGuard,
           quitFor,
-          askScreen,
-          screenMode,
+          askScreenMenu,
+          screenModeMenu,
         );
       applyMenu();
       backgroundTray = createBackgroundTray({
@@ -2403,8 +2410,8 @@ if (!hasSingleInstanceLock) {
             : null,
         translate: language.translate,
         open: () => reopenMainWindow(),
-        askScreen,
-        screenMode,
+        askScreen: askScreenTray,
+        screenMode: screenModeTray,
         canUseScreenMode: () => built.screenAsk?.modeAvailable ?? false,
         quit: () => quitFor("tray"),
         stopRemoteControl: () => {

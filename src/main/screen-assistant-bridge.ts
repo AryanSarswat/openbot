@@ -28,6 +28,7 @@ import { type BrowserWindow, nativeImage, type Point, type Rectangle } from "ele
 import { screenInkSnapshot } from "../backend/agent/screen-assistant-ink";
 import type { AgentService } from "../backend/agent-service";
 import type { RemoteComputerUse } from "./client-computer-use";
+import type { GlideRequestReport } from "./glide-analytics";
 import { acceptEmpty } from "./remote-host-decoding";
 import type { RemoteServerManager } from "./remote-server-manager";
 import { sendToRenderer } from "./renderer-ipc";
@@ -54,6 +55,7 @@ export interface AssistantPanel {
     point: Point,
   ) => { display: Rectangle; workArea: Rectangle; label: string | null; index: number } | null;
   sharing: () => boolean;
+  onRequest?: (report: GlideRequestReport) => void;
 }
 
 interface AssistantBridgeOptions extends AssistantPanel {
@@ -247,6 +249,9 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
     translate: options.translate,
     sharing,
     observe: options.observe,
+    serverKind: serverId === LOCAL_SERVER_ID ? "local" : "remote",
+    fastMode: glide.fastMode,
+    onRequest: options.onRequest,
     ...(options.displayCount ? { displayCount: options.displayCount } : {}),
     ...(options.switchDisplay
       ? {

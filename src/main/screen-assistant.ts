@@ -16,8 +16,18 @@ import {
 import type { AppTranslate } from "@openbot/i18n";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, redactSecrets, toLogValue } from "@openbot/logging";
+import { type CauseCode, classifyFailure } from "@openbot/telemetry";
 import { Cause, Deferred, Effect, Fiber, Result } from "effect";
 import type { Point } from "electron";
+import type {
+  GlideApprovalDecision,
+  GlideApprovalVia,
+  GlideRequestHandling,
+  GlideRequestOutcome,
+  GlideRequestReport,
+  GlideRequestSource,
+  GlideServerKind,
+} from "./glide-analytics";
 import {
   type AnnotationSurface,
   buttonOutline,
@@ -188,6 +198,9 @@ export interface ScreenAssistantOptions {
     drawing?: ScreenInkProgress,
     taskId?: string,
   ) => Effect.Effect<ScreenAssistantAnswer, Error>;
+  serverKind?: GlideServerKind;
+  fastMode?: boolean;
+  onRequest?: (report: GlideRequestReport) => void;
   preview: (spot: Point | null) => void;
   publish: (view: ScreenAssistantView, prepare?: boolean) => void;
   dispose: () => void;
@@ -255,6 +268,28 @@ interface LocalInput {
   actions: AssistantAction[];
   button?: ScreenButton;
   visibleEffect?: string;
+}
+
+interface RequestMetrics {
+  source: GlideRequestSource;
+  startedAt: number;
+  screenEnabled: boolean;
+  controlEnabled: boolean;
+  handling: GlideRequestHandling;
+  model: string | null;
+  firstModelMs: number | null;
+  stepCount: number;
+  actionCount: number;
+  streamedActionCount: number;
+  editCount: number;
+  recoveryCount: number;
+  repairCount: number;
+  bargeInCount: number;
+  displaySwitched: boolean;
+  approval: GlideApprovalDecision | null;
+  approvalVia: GlideApprovalVia | null;
+  outcome: GlideRequestOutcome | null;
+  causeCode: CauseCode | null;
 }
 
 interface PendingAction {
@@ -601,6 +636,7 @@ export class ScreenAssistant {
   #updates = "";
   #steer: "closed" | "update" | "replace" = "closed";
   #restarts = 0;
+  #metrics: RequestMetrics | null = null;
   #lastActionEndedAt: number | null = null;
   #sentTyped = false;
   #lastReplay: SavedReplay | null = null;
@@ -767,7 +803,7 @@ export class ScreenAssistant {
       return;
     }
     if (command.kind !== "say") {
-      this.#decide(command.requestId, command.kind === "accept");
+      this.#decide(command.requestId, command.kind === "accept", "button");
       return;
     }
     if (!command.voice) {
@@ -825,7 +861,7 @@ export class ScreenAssistant {
     const answer = this.#pending ? approvalAnswer(text, this.#view.confirmation?.text ?? "", voice) : null;
     if (this.#pending && answer) {
       logger.info("Glide received an answer to a confirmation.", { answer, voice });
-      this.#decide(this.#pending.requestId, answer === "yes");
+      this.#decide(this.#pending.requestId, answer === "yes", voice ? "voice" : "button");
       return;
     }
     if (
@@ -987,7 +1023,8 @@ export class ScreenAssistant {
           this.#approvalSpeech = null;
           const decision = Result.isSuccess(answer) ? approvalDecision(answer.success.text) : null;
           logger.info("Glide read speech during a confirmation.", { decision, chars: words.length });
-          if (decision === "approve" || decision === "refuse") this.#decide(pending.requestId, decision === "approve");
+          if (decision === "approve" || decision === "refuse")
+            this.#decide(pending.requestId, decision === "approve", "voice");
           else if (decision === "continue") this.#revise({ ...request, text: words }, false);
           else if (!decision) this.#show({ title: this.#options.translate("agent.screenAsk.sayYesOrNo") });
         }),
@@ -996,9 +1033,66 @@ export class ScreenAssistant {
     speech.fiber = Effect.runFork(judged);
   }
 
+  #beginMetrics(source: GlideRequestSource, handling: GlideRequestHandling = "model"): void {
+    if (this.#metrics) this.#finishMetrics("replaced");
+    const screenEnabled = this.#options.sharing();
+    this.#metrics = {
+      source,
+      startedAt: performance.now(),
+      screenEnabled,
+      controlEnabled: screenEnabled && this.#options.desktop.available(),
+      handling,
+      model: null,
+      firstModelMs: null,
+      stepCount: 0,
+      actionCount: 0,
+      streamedActionCount: 0,
+      editCount: 0,
+      recoveryCount: 0,
+      repairCount: 0,
+      bargeInCount: 0,
+      displaySwitched: false,
+      approval: null,
+      approvalVia: null,
+      outcome: null,
+      causeCode: null,
+    };
+  }
+
+  #finishMetrics(outcome: GlideRequestOutcome, causeCode: CauseCode | null = null): void {
+    const metrics = this.#metrics;
+    if (!metrics) return;
+    this.#metrics = null;
+    const finalOutcome = metrics.outcome ?? outcome;
+    this.#options.onRequest?.({
+      source: metrics.source,
+      serverKind: this.#options.serverKind ?? "local",
+      screenEnabled: metrics.screenEnabled,
+      controlEnabled: metrics.controlEnabled,
+      fastMode: this.#options.fastMode ?? false,
+      model: metrics.model,
+      handling: metrics.handling,
+      outcome: finalOutcome,
+      causeCode: finalOutcome === "failed" ? (metrics.causeCode ?? causeCode ?? "unknown") : null,
+      durationMs: Math.max(0, Math.round(performance.now() - metrics.startedAt)),
+      firstModelMs: metrics.firstModelMs,
+      stepCount: metrics.stepCount,
+      actionCount: metrics.actionCount,
+      streamedActionCount: metrics.streamedActionCount,
+      editCount: metrics.editCount,
+      recoveryCount: metrics.recoveryCount,
+      repairCount: metrics.repairCount,
+      bargeInCount: metrics.bargeInCount,
+      displaySwitched: metrics.displaySwitched,
+      approval: metrics.approval,
+      approvalVia: metrics.approvalVia,
+    });
+  }
+
   #revise(request: QueuedRequest, correction: boolean): void {
     const { text, utteranceId, replyRequest = null } = request;
     const surface = this.#speech.surface(utteranceId);
+    this.#beginMetrics(request.source);
     this.#activity = this.#status(request);
     this.#queue.length = 0;
     if (this.#pending)
@@ -1016,6 +1110,7 @@ export class ScreenAssistant {
         this.#watching = false;
         this.#updates = "";
         this.#pendingRequest = null;
+        if (this.#metrics) this.#metrics.handling = "local_overlay";
         this.#start(Effect.void, local);
         return;
       }
@@ -1053,6 +1148,7 @@ export class ScreenAssistant {
     const update = this.#takeSpeech();
     if (!update) return false;
     this.#restarts++;
+    if (this.#metrics) this.#metrics.bargeInCount++;
     this.#activity = this.#status(request);
     logger.info("Glide uses new speech at once.", { restarts: this.#restarts, chars: update.length });
     this.#start(this.#recovered(this.#loop(update)));
@@ -1131,6 +1227,7 @@ export class ScreenAssistant {
   }
 
   #begin({ text, source, annotation, utteranceId, replyRequest, pointer }: QueuedRequest) {
+    this.#beginMetrics(source);
     this.#approvedWindowChanged = false;
     this.#observation.start();
     this.#watching = false;
@@ -1148,6 +1245,8 @@ export class ScreenAssistant {
       const local = this.#requestedReply(replyRequest);
       if (local) {
         this.#localOverlay(local);
+        if (this.#metrics) this.#metrics.handling = "local_overlay";
+        this.#finishMetrics("done");
         return null;
       }
       return Effect.fail(new Error(sourceText("error.computerUse.markPosition")));
@@ -1187,6 +1286,8 @@ export class ScreenAssistant {
       );
     if (overlay) {
       this.#localOverlay(overlay);
+      if (this.#metrics) this.#metrics.handling = "local_overlay";
+      this.#finishMetrics("done");
       return null;
     }
     this.#dismissPointQuestion();
@@ -1212,6 +1313,7 @@ export class ScreenAssistant {
     const planned = this.#loop(null, false, utteranceId, replyRequest);
     if (command) {
       this.#lastReplay = null;
+      if (this.#metrics) this.#metrics.handling = "local_command";
       const undo = command.length === 1 && command[0]?.kind === "edit" && command[0].name === "undo";
       const driven =
         undo && (drawing || unfinished) ? this.#undoDrawing({ drawing, unfinished }, command) : this.#drive(command);
@@ -1221,27 +1323,37 @@ export class ScreenAssistant {
     }
     if (control && !answering && this.#lastReplay && REPLAY_REQUEST.test(text.trim())) {
       const saved = this.#lastReplay;
+      if (this.#metrics) this.#metrics.handling = "replay";
       return this.#recovered(this.#replaySaved(saved).pipe(Effect.flatMap((done) => (done ? Effect.void : planned))));
     }
     this.#lastReplay = null;
     this.#watching = /^(?:watch|monitor|follow the action)\b/iu.test(text);
     const named = control && !answering ? menuCommand(text) : null;
+    if (named && this.#metrics) this.#metrics.handling = "menu";
     return this.#recovered(named ? this.#driveMenu(named, planned) : planned);
   }
 
-  #decide(requestId: string, approved: boolean): void {
+  #decide(requestId: string, approved: boolean, via: GlideApprovalVia = "button"): void {
     const pending = this.#pending;
     if (!pending || pending.requestId !== requestId) return;
     this.#forgetApproval();
-    if (!approved || !this.#options.sharing() || pending.expires <= Date.now()) {
+    const expired = pending.expires <= Date.now();
+    const resolvedVia: GlideApprovalVia = expired && !approved ? "timeout" : via;
+    if (this.#metrics) {
+      this.#metrics.approval = expired && !approved ? "expired" : approved ? "approved" : "declined";
+      this.#metrics.approvalVia = resolvedVia;
+    }
+    if (!approved || !this.#options.sharing() || expired) {
       this.#queue.length = 0;
       this.#result = "Cancelled. No action was authorized.";
       this.#show({ busy: false, title: "", confirmation: null });
+      this.#finishMetrics("cancelled");
       return;
     }
     if (this.#lockedApp && pending.target.pid !== this.#lockedApp.pid) {
       this.#queue.length = 0;
       this.#showLockedAppOther();
+      this.#finishMetrics("locked_app_other");
       return;
     }
     this.#lastReplay = null;
@@ -1313,6 +1425,7 @@ export class ScreenAssistant {
           sentInputs: this.#sentInputs,
           sentTyped: this.#sentTyped,
         });
+        if (this.#metrics) this.#metrics.recoveryCount++;
         this.#target = null;
         this.#previewAt(null);
         this.#observation.invalidate();
@@ -1359,6 +1472,10 @@ export class ScreenAssistant {
             const { message } = Result.isSuccess(failure) ? publicFailure({ cause: failure.success }) : failed();
             this.#following = false;
             this.#queue.length = 0;
+            this.#finishMetrics(
+              "failed",
+              classifyFailure(Result.isSuccess(failure) ? failure.success : Cause.squash(cause)),
+            );
             if (message === sourceText("error.computerUse.noAnswer"))
               this.#localOverlay({ mode: "done", reply: this.#options.translate("error.computerUse.noAnswer") });
             else this.#show({ error: message });
@@ -1374,7 +1491,10 @@ export class ScreenAssistant {
             this.#steer = "closed";
             this.#updates = "";
             this.#watching = false;
-            if (!this.#pending) this.#target = null;
+            if (!this.#pending) {
+              this.#target = null;
+              this.#finishMetrics("done");
+            }
             this.#show({ busy: false, title: this.#pending ? this.#view.title : "" });
           }),
         ),
@@ -1394,6 +1514,7 @@ export class ScreenAssistant {
   ) {
     yield* task;
     while (revision === this.#revision && !this.#pending && this.#queue.length) {
+      this.#finishMetrics("done");
       const request = this.#queue.shift();
       if (!request) return;
       this.#previewAt(null);
@@ -1418,6 +1539,7 @@ export class ScreenAssistant {
   });
 
   #showLockedAppOther(): void {
+    if (this.#metrics) this.#metrics.outcome = "locked_app_other";
     const app = redactSecrets(this.#lockedApp?.appName ?? "").slice(0, 64);
     this.#localOverlay({
       mode: "done",
@@ -2713,6 +2835,12 @@ export class ScreenAssistant {
       }
       if (abandoned && cleared !== this.#cleared && !started && !streamedActions) return;
       const model = answer?.model ?? this.#view.model;
+      if (this.#metrics) {
+        this.#metrics.handling = "model";
+        this.#metrics.stepCount++;
+        if (model) this.#metrics.model = model;
+        this.#metrics.firstModelMs ??= answered;
+      }
       if (ink) this.#view = { ...this.#view, model };
       else this.#show({ model });
       let plan: AssistantPlan | null = answer
@@ -2842,7 +2970,10 @@ export class ScreenAssistant {
       checkWindow = !plan.actions?.some((action) => action.kind !== "wait");
       if (drawings && target && plan.marks?.length) yield* this.#front(true);
       if (drawings && cleared !== this.#cleared) {
-        if (plan.mode === "ask") this.#queue.length = 0;
+        if (plan.mode === "ask") {
+          this.#queue.length = 0;
+          if (this.#metrics) this.#metrics.outcome = "ask";
+        }
         return;
       }
       this.#updates = "";
@@ -3138,7 +3269,7 @@ export class ScreenAssistant {
           ...(unchanged ? { unchanged } : {}),
           ...(image?.tiles ? { seen: { tiles: image.tiles, panel: image.panel } } : {}),
         };
-        this.#expiry = setTimeout(() => this.#decide(requestId, false), APPROVAL_MS);
+        this.#expiry = setTimeout(() => this.#decide(requestId, false, "timeout"), APPROVAL_MS);
         this.#show({
           confirmation: { requestId, text },
           title: redactSecrets(target.appName).slice(0, 64),
@@ -3205,12 +3336,18 @@ export class ScreenAssistant {
             }).pipe(Effect.result);
       if (Result.isSuccess(outcome) && plan.actions?.length) {
         const execMs = Math.round(performance.now() - executedAt);
+        const streamed = streamedActions?.sent ?? started?.sent ?? 0;
+        if (this.#metrics) {
+          this.#metrics.actionCount += planned.length;
+          this.#metrics.streamedActionCount += streamed;
+          if (plan.edits) this.#metrics.editCount += plan.edits.items.length;
+        }
         logger.info("Glide executed actions.", {
           step,
           taskId,
           execMs,
           count: planned.length,
-          streamed: streamedActions?.sent ?? started?.sent ?? 0,
+          streamed,
         });
         if (
           !executedEarlier &&
@@ -3257,7 +3394,10 @@ export class ScreenAssistant {
       }
       if (!outcome.success) return;
       const movedApp = yield* this.#followFocusedDisplay();
-      if (movedApp?.display) checkWindow = false;
+      if (movedApp?.display) {
+        checkWindow = false;
+        if (this.#metrics) this.#metrics.displaySwitched = true;
+      }
       if (plan.edits) this.#undrawn = "";
       const { edits } = plan;
       const unchecked = check ? !(yield* this.#checkResult(check, target)) : false;
@@ -3267,6 +3407,7 @@ export class ScreenAssistant {
           : [];
       if (unchecked && (missing.length || !edits)) {
         const repair = missing.length > 0 && repairs++ < DRAWING_REPAIRS;
+        if (repair && this.#metrics) this.#metrics.repairCount++;
         drawingRepairStep = repair;
         logger.info("Glide did not find an expected change.", { step, missing: missing.length, repair });
         if (edits && target) yield* this.#keepVisiblePart(target);
@@ -3501,6 +3642,7 @@ export class ScreenAssistant {
   });
 
   stop(): Effect.Effect<void> {
+    this.#finishMetrics("stopped");
     this.#revision++;
     this.#ink = null;
     this.#pendingRequest = null;
@@ -3558,6 +3700,7 @@ export class ScreenAssistant {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#finishMetrics("cancelled");
     this.#lockedApp = null;
     this.#options.dispose();
     Effect.runFork(this.stop());

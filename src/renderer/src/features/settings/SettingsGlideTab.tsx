@@ -31,6 +31,7 @@ import { TalkKeyRecorder } from "@openbot/ui/features/settings/TalkKeyRecorder";
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { desktopAnalytics } from "../../analytics";
 import { modeShortcut, screenShortcut, selectionShortcut } from "../../global-shortcut-preference";
 import { shortcutEnvironment, useShortcutOverrides } from "../../keyboard-shortcut-preference";
 import { useAgents } from "../agents/agents-context";
@@ -122,7 +123,13 @@ function GlideModelSettings(props: { selectMount?: HTMLElement | undefined }): J
               text={modelText}
               label={t("settings.glide.model.title")}
               mount={props.selectMount}
-              onChange={(model) => changeGlidePreferences({ model: model === AUTOMATIC_MODEL ? null : model })}
+              onChange={(model) => {
+                changeGlidePreferences({ model: model === AUTOMATIC_MODEL ? null : model });
+                desktopAnalytics.track("glide_settings_action", {
+                  setting: "model",
+                  model: model === AUTOMATIC_MODEL ? "automatic" : model,
+                });
+              }}
             />
           </ItemActions>
         </Item>
@@ -130,7 +137,10 @@ function GlideModelSettings(props: { selectMount?: HTMLElement | undefined }): J
           <SwitchField
             data-settings-row="settings.glide.fastMode.title"
             checked={preferences().fastMode}
-            onChange={(fastMode) => changeGlidePreferences({ fastMode })}
+            onChange={(fastMode) => {
+              changeGlidePreferences({ fastMode });
+              desktopAnalytics.track("glide_settings_action", { setting: "fast_mode", on: fastMode });
+            }}
             label={t("settings.glide.fastMode.title")}
             description={t("settings.glide.fastMode.description")}
           />
@@ -192,6 +202,7 @@ function GlidePermissions(): JSX.Element {
   async function openPermission(permission: MacPermissionId): Promise<void> {
     if (busy()) return;
     setBusy(permission);
+    desktopAnalytics.track("computer_use_action", { action: "permission_opened", permission });
     try {
       show(await computerUsePort().computerUse.openPermissionPane(permission));
     } catch {
@@ -203,6 +214,7 @@ function GlidePermissions(): JSX.Element {
   async function openMicrophone(): Promise<void> {
     if (busy()) return;
     setBusy("microphone");
+    desktopAnalytics.track("glide_settings_action", { setting: "microphone_permission" });
     try {
       showMicrophone(await screenAskPort().screenAsk.requestMicrophone());
     } catch {
@@ -273,7 +285,10 @@ export function SettingsGlideTab(props: {
             screenAsk={screenShortcut.settings()}
             screenMode={modeShortcut.settings()}
             readSelection={selectionShortcut.settings()}
-            onChange={(key) => modeShortcut.change(key)}
+            onChange={(key) => {
+              modeShortcut.change(key);
+              desktopAnalytics.track("glide_settings_action", { setting: "shortcut" });
+            }}
           />
           <Item data-settings-row="settings.glide.talkKey.title" class="settings-modal-row">
             <ItemContent>
@@ -283,7 +298,10 @@ export function SettingsGlideTab(props: {
             <ItemActions>
               <TalkKeyRecorder
                 binding={talkKey()}
-                onChange={(key) => setVoiceTalkKey(key, talkKey().platform, "glide")}
+                onChange={(key) => {
+                  setVoiceTalkKey(key, talkKey().platform, "glide");
+                  desktopAnalytics.track("glide_settings_action", { setting: "talk_key" });
+                }}
               />
             </ItemActions>
           </Item>
@@ -308,14 +326,21 @@ export function SettingsGlideTab(props: {
                 text={(value) => t(INPUT_LABEL[glideInput(value)])}
                 label={t("settings.glide.start.input.title")}
                 mount={props.selectMount}
-                onChange={(value) => changeGlidePreferences({ input: glideInput(value) })}
+                onChange={(value) => {
+                  const input = glideInput(value);
+                  changeGlidePreferences({ input });
+                  desktopAnalytics.track("glide_settings_action", { setting: "input", input_mode: input });
+                }}
               />
             </ItemActions>
           </Item>
           <SwitchField
             data-settings-row="settings.glide.start.screen.title"
             checked={preferences().screen}
-            onChange={(screen) => changeGlidePreferences({ screen })}
+            onChange={(screen) => {
+              changeGlidePreferences({ screen });
+              desktopAnalytics.track("glide_settings_action", { setting: "screen", on: screen });
+            }}
             label={t("settings.glide.start.screen.title")}
             description={t("settings.glide.start.screen.description")}
           />
@@ -336,7 +361,11 @@ export function SettingsGlideTab(props: {
                 text={(value) => t(sizeLabel(value))}
                 label={t("settings.glide.replySize.title")}
                 mount={props.selectMount}
-                onChange={(value) => changeGlidePreferences({ replySize: Number(value) })}
+                onChange={(value) => {
+                  const replySize = Number(value);
+                  changeGlidePreferences({ replySize });
+                  desktopAnalytics.track("glide_settings_action", { setting: "reply_size", reply_size: replySize });
+                }}
               />
             </ItemActions>
           </Item>
@@ -352,14 +381,20 @@ export function SettingsGlideTab(props: {
                 text={(value) => t(colorLabel(value))}
                 label={t("settings.glide.replyColor.title")}
                 mount={props.selectMount}
-                onChange={(value) => changeGlidePreferences({ replyColor: value === AUTOMATIC_COLOR ? null : value })}
+                onChange={(value) => {
+                  changeGlidePreferences({ replyColor: value === AUTOMATIC_COLOR ? null : value });
+                  desktopAnalytics.track("glide_settings_action", { setting: "reply_color" });
+                }}
               />
             </ItemActions>
           </Item>
           <SwitchField
             data-settings-row="settings.glide.speakReplies.title"
             checked={preferences().speakReplies === true}
-            onChange={(speakReplies) => changeGlidePreferences({ speakReplies })}
+            onChange={(speakReplies) => {
+              changeGlidePreferences({ speakReplies });
+              desktopAnalytics.track("glide_settings_action", { setting: "speak_replies", on: speakReplies });
+            }}
             label={t("settings.glide.speakReplies.title")}
             description={t("settings.glide.speakReplies.description")}
           />

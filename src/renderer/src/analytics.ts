@@ -17,6 +17,8 @@ import {
   type AppInfo,
   AUTOMATIC_UPDATE_REFUSALS,
   type CentralAuthUser,
+  GLIDE_INPUTS,
+  type GlideInput,
   isAgentModel,
   type ServerConnectionState,
   SPEECH_VOICES,
@@ -159,6 +161,19 @@ const HELP_DESTINATIONS = [
   "changelog",
   "credits-explainer",
   "credit-prices",
+] as const;
+
+const GLIDE_SETTINGS_KEYS = [
+  "model",
+  "fast_mode",
+  "input",
+  "screen",
+  "reply_size",
+  "reply_color",
+  "speak_replies",
+  "shortcut",
+  "talk_key",
+  "microphone_permission",
 ] as const;
 
 const GAME_STUDIO_ACTIONS = [
@@ -467,6 +482,13 @@ interface DesktopAnalyticsEvents {
     failure_code?: string;
   };
   computer_use_action: { action: "permission_opened"; permission: "screen-recording" | "accessibility" };
+  glide_settings_action: {
+    setting: (typeof GLIDE_SETTINGS_KEYS)[number];
+    input_mode?: GlideInput;
+    on?: boolean;
+    model?: AgentModelId | "automatic";
+    reply_size?: number;
+  };
   help_link_opened: {
     destination: (typeof HELP_DESTINATIONS)[number];
   };
@@ -617,6 +639,7 @@ const EVENT_PROPERTY_ALLOWLIST = {
   mobile_connect_action: ["action", "result", "failure_code"],
   connector_action: ["connector", "action", "result", "failure_code"],
   computer_use_action: ["action", "permission"],
+  glide_settings_action: ["setting", "input_mode", "on", "model", "reply_size"],
   help_link_opened: ["destination"],
   channel_action: ["action", "result", "failure_code"],
   server_transfer_action: ["action", "result", "failure_code"],
@@ -799,6 +822,7 @@ const EVENT_ENUMS: Partial<Record<AnalyticsEventName, Readonly<Record<string, re
   game_studio_action: { problem: GAME_STUDIO_PROBLEMS },
   first_morning_action: { group: FIRST_MORNING_GROUPS },
   credits_card_action: { card: ["hold", "approval"], media_kind: ["image", "video"] },
+  glide_settings_action: { setting: GLIDE_SETTINGS_KEYS, input_mode: GLIDE_INPUTS },
 };
 
 const PROPERTY_ENUMS: Readonly<Record<string, readonly string[]>> = {
@@ -911,7 +935,10 @@ function sanitizeDesktopProperty(
   if (key === "action") return safeEnum(value, EVENT_ACTIONS[name]);
   if (key === "provider" || key === "preferred_provider") return safeEnum(value, AGENT_PROVIDERS);
   if (key === "reasoning_effort") return safeEnum(value, AGENT_REASONING_EFFORTS);
-  if (key === "model" || key === "to_model") return isAgentModel(value) ? reportedModel(value) : undefined;
+  if (key === "model" || key === "to_model") {
+    if (name === "glide_settings_action" && value === "automatic") return value;
+    return isAgentModel(value) ? reportedModel(value) : undefined;
+  }
   if (key === "attachment_kinds") {
     if (!Array.isArray(value)) return undefined;
     return [...new Set(value.filter((item) => safeEnum(item, ATTACHMENT_KINDS) !== undefined))];
@@ -931,6 +958,7 @@ function sanitizeDesktopProperty(
     return isString(value) && /^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/u.test(value) ? value : undefined;
   }
   if (key === "attachment_count" || key === "goal_count" || key === "agent_count") return safeInteger(value, 0, 100);
+  if (key === "reply_size") return safeInteger(value, 10, 128);
   if (key === "delivery_count") return safeInteger(value, 0, 1_000);
   if (key === "result_count") return safeInteger(value, 0, 1_000_000);
   if (key === "turn_count") return safeInteger(value, 0, 100_000);
@@ -952,6 +980,7 @@ function sanitizeDesktopProperty(
       "goal_typed",
       "resumed",
       "in_setup",
+      "on",
     ].includes(key)
   ) {
     return isBoolean(value) ? value : undefined;

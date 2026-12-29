@@ -436,7 +436,7 @@ approval, queue, routine, workflow, Proactivity, team, server opening time, brow
 provider, voice transcription, voice conversation, spoken reply, voice model download, spoken reply setting,
 reaction, Hosted Site, hosted server offer, hosted server plans, plan and member limits, license,
 contact sales, provider usage limit, agent template, phone connection, connector, Computer Use
-permission, help link, channel, server export and import, Usage view, and confirmed
+permission, Glide session, Glide request, Glide settings, help link, channel, server export and import, Usage view, and confirmed
 application-version-change actions. Plans and license events send the plan, billing interval,
 currency, where the plans were opened, and whether a license user count went up or down; they do
 not send a price, a payment detail or a Stripe ID. Onboarding events send which of the offered
@@ -457,7 +457,11 @@ the text of an item, a name, a mailbox or a calendar, and it records nothing for
 model, reasoning effort, application version, operating system, and coarse failure codes. Voice events
 send only lengths, times, counts, the chosen voice (for example `F1`), whether the server is local or
 remote, and whether speech recognition runs on the computer or in the cloud. They never send what
-the user said, the reply, a transcript, or audio.
+the user said, the reply, a transcript, or audio. Glide events send only session entry point, close
+reason, consent and approval outcomes, input mode, display and action counts, step timings, handling
+kind, allowlisted provider and model, coarse cause codes, and setting names. They never send speech,
+typed requests, prompts, replies, screenshots, app names, window titles, URLs, coordinates, shortcut
+keys, or local IDs.
 
 The production browser client at `/app` on `https://openbot.run` records the same product events
 as the desktop app, with the same limits, and labels them as web. When its **Link analytics to my

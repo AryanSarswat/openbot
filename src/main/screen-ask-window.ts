@@ -9,6 +9,7 @@ import {
   type GlobalShortcutStatus,
   IPC_ENDPOINTS,
   isScreenAskImage,
+  LOCAL_SERVER_ID,
   type ScreenAskChat,
   type ScreenAskConfiguration,
   type ScreenAskDraft,
@@ -29,6 +30,14 @@ import { Deferred, Effect } from "effect";
 import type { BrowserWindow, Display, Point, Rectangle } from "electron";
 import type { ScreenCaptureFailed } from "../backend/agent/screen-capture";
 import { DesktopShortcut, type DesktopShortcutOptions } from "./desktop-shortcut";
+import type {
+  GlideAnalyticsObserver,
+  GlideCloseReason,
+  GlideEntryPoint,
+  GlideRequestReport,
+  GlideServerKind,
+  GlideSessionReport,
+} from "./glide-analytics";
 import { forceActivateX11Window } from "./linux-x11-activation";
 import { letPointerThrough } from "./pointer-forwarding-gate";
 import { sendToRenderer } from "./renderer-ipc";
@@ -111,6 +120,19 @@ interface SelectionWindow {
   ignoringPointer?: boolean;
   shown: boolean;
   deadline: ReturnType<typeof setTimeout> | undefined;
+  glideStats?: GlideSessionStats;
+}
+
+interface GlideSessionStats {
+  entryPoint: GlideEntryPoint;
+  startedAt: number;
+  opened: boolean;
+  serverKind: GlideServerKind;
+  requestCount: number;
+  voiceRequestCount: number;
+  typedRequestCount: number;
+  failedRequestCount: number;
+  stopCount: number;
 }
 
 interface TalkHold {
@@ -229,6 +251,7 @@ export class ScreenAskWindowController {
   readonly #shortcut: DesktopShortcut;
   readonly #modeShortcut: DesktopShortcut;
   readonly #shortcutListeners = new Set<() => void>();
+  readonly #glideObservers = new Set<GlideAnalyticsObserver>();
   #standby: ReturnType<typeof setTimeout> | undefined;
   #used = false;
   #modeShown = true;
@@ -292,6 +315,27 @@ export class ScreenAskWindowController {
     return () => this.#shortcutListeners.delete(listener);
   }
 
+  onGlideAnalytics(observer: GlideAnalyticsObserver): () => void {
+    this.#glideObservers.add(observer);
+    return () => this.#glideObservers.delete(observer);
+  }
+
+  #emitGlideSession(report: GlideSessionReport): void {
+    for (const observer of this.#glideObservers) observer.onSession(report);
+  }
+
+  #emitGlideRequest(entry: SelectionWindow, report: GlideRequestReport): void {
+    const stats = entry.glideStats;
+    if (stats) {
+      stats.requestCount++;
+      if (report.source === "voice") stats.voiceRequestCount++;
+      else stats.typedRequestCount++;
+      if (report.outcome === "failed") stats.failedRequestCount++;
+      else if (report.outcome === "stopped") stats.stopCount++;
+    }
+    for (const observer of this.#glideObservers) observer.onRequest(report);
+  }
+
   get available(): boolean {
     return this.#options.available && !this.#destroyed;
   }
@@ -313,7 +357,8 @@ export class ScreenAskWindowController {
           : !current && this.#workspace?.agents.some((agent) => !agents.has(agent.id));
       const screenTurnedOff = this.#workspace?.glide.screen && !workspace?.glide.screen;
       const seesScreen = this.#selection.session?.kind === "quick" && this.#selection.session.workspace.glide.screen;
-      if (workspace?.serverId !== this.#workspace?.serverId || removed || (screenTurnedOff && seesScreen)) this.close();
+      if (workspace?.serverId !== this.#workspace?.serverId || removed || (screenTurnedOff && seesScreen))
+        this.close("config_changed");
     }
     if (workspace?.serverId !== this.#workspace?.serverId) {
       this.#discardWaiting();
@@ -321,7 +366,7 @@ export class ScreenAskWindowController {
     }
     this.#workspace = workspace;
     if (!this.modeAvailable) this.#discardClosing();
-    if (!this.modeAvailable && this.#selection?.session?.kind === "quick") this.close();
+    if (!this.modeAvailable && this.#selection?.session?.kind === "quick") this.close("config_changed");
     const main = this.#options.getMainWindow();
     if (main && !this.#followed.has(main)) {
       this.#followed.add(main);
@@ -378,8 +423,8 @@ export class ScreenAskWindowController {
     const quick = current?.session?.kind === "quick";
     if (command === "screenMode") {
       if (this.#startTalkHold(quick)) return;
-      if (quick) this.dismissMode();
-      else this.openMode();
+      if (quick) this.dismissMode("shortcut");
+      else this.openMode(undefined, "shortcut");
     } else if (current && !quick && (current.session || !current.target)) this.close();
     else this.open();
   }
@@ -389,7 +434,7 @@ export class ScreenAskWindowController {
     const held = this.#workspace?.glide.input === "push" && shortcut ? this.#options.holdShortcut(shortcut) : null;
     if (!held) return false;
     this.#cancelGlobalTalkKey();
-    if (!quick) this.openMode();
+    if (!quick) this.openMode(undefined, "hold");
     if (this.#selection?.session?.kind !== "quick") return true;
     this.#talkHold = {
       held,
@@ -412,7 +457,7 @@ export class ScreenAskWindowController {
       return;
     }
     if (!hold.opened) {
-      this.dismissMode();
+      this.dismissMode("shortcut");
       return;
     }
     this.#sendTalk(false);
@@ -525,12 +570,12 @@ export class ScreenAskWindowController {
     this.#open(target, false);
   }
 
-  openMode(target?: GlideTarget): void {
+  openMode(target?: GlideTarget, entryPoint: GlideEntryPoint = "in_app"): void {
     if (target && target.serverId !== this.#workspace?.serverId) return;
-    this.#open(undefined, true);
+    this.#open(undefined, true, entryPoint);
   }
 
-  #open(target: ChatWindowTarget | undefined, quick: boolean): void {
+  #open(target: ChatWindowTarget | undefined, quick: boolean, entryPoint: GlideEntryPoint = "in_app"): void {
     const workspace = this.#workspace;
     if (!this.available || !workspace || (quick ? !this.modeAvailable : !workspace.agentId)) return;
     if (
@@ -548,14 +593,18 @@ export class ScreenAskWindowController {
     }
     if (current) this.close();
     try {
-      this.#start(!quick && target && workspace.agentId ? { ...workspace, agentId: target.agentId } : workspace, quick);
+      this.#start(
+        !quick && target && workspace.agentId ? { ...workspace, agentId: target.agentId } : workspace,
+        quick,
+        entryPoint,
+      );
     } catch {
-      this.close();
+      this.close("error");
       this.#options.reportFailure("window");
     }
   }
 
-  #start(workspace: ScreenAskConfiguration, quick: boolean): void {
+  #start(workspace: ScreenAskConfiguration, quick: boolean, entryPoint: GlideEntryPoint = "in_app"): void {
     if (!quick && (this.#draft?.serverId !== workspace.serverId || this.#draft.agentId !== workspace.agentId))
       this.#clearDraft();
     this.#used = true;
@@ -582,6 +631,17 @@ export class ScreenAskWindowController {
         glide,
       };
       entry.session = { kind: "quick", serverId, workspace: activeWorkspace, includeScreen: false };
+      entry.glideStats = {
+        entryPoint,
+        startedAt: performance.now(),
+        opened: false,
+        serverKind: serverId === LOCAL_SERVER_ID ? "local" : "remote",
+        requestCount: 0,
+        voiceRequestCount: 0,
+        typedRequestCount: 0,
+        failedRequestCount: 0,
+        stopCount: 0,
+      };
       entry.panelSize = glide.input === "type" ? "typing" : true;
       entry.window.setBounds(glideBounds(display, entry.panelSize), false);
       entry.window.setMovable(false);
@@ -655,21 +715,39 @@ export class ScreenAskWindowController {
     clearTimeout(entry.deadline);
     entry.shown = true;
     if (entry.session?.kind !== "quick") return;
+    const stats = entry.glideStats;
+    if (stats && !stats.opened) {
+      stats.opened = true;
+      stats.startedAt = performance.now();
+      const glide = entry.session.workspace.glide;
+      this.#emitGlideSession({
+        action: "opened",
+        entryPoint: stats.entryPoint,
+        inputMode: glide.input,
+        screenEnabled: glide.screen,
+        serverKind: stats.serverKind,
+        displayCount: this.#options.screen.getAllDisplays?.().length ?? 1,
+        fastMode: glide.fastMode,
+        speakReplies: glide.speakReplies === true,
+        modelSource: glide.model ? "selected" : "auto",
+        model: glide.model,
+      });
+    }
     if (this.#talkHold) this.#sendTalk(true);
     this.#syncTalkKeyWatch();
     this.#scheduleStandby(GLIDE_STANDBY_DELAY_MS);
   }
 
-  dismissMode(): void {
+  dismissMode(reason: GlideCloseReason = "user"): void {
     const entry = this.#selection;
     if (entry?.session?.kind !== "quick") return;
     if (entry.snapshot) {
-      this.close();
+      this.close(reason);
       return;
     }
     const { window } = entry;
     const id = ++this.#closeNumber;
-    this.#forget();
+    this.#forget(reason);
     window.setIgnoreMouseEvents(true);
     this.#closing = {
       window,
@@ -752,7 +830,14 @@ export class ScreenAskWindowController {
       return;
     }
     if (this.#selection !== entry) return;
-    this.close();
+    if (entry.session?.kind === "quick") {
+      this.#emitGlideSession({
+        action: "failed",
+        failureReason: reason,
+        serverKind: entry.session.serverId === LOCAL_SERVER_ID ? "local" : "remote",
+      });
+    }
+    this.close("error");
     this.#options.reportFailure(reason);
   }
 
@@ -932,6 +1017,7 @@ export class ScreenAskWindowController {
           !entry.window.isDestroyed() &&
           entry.window.isVisible() &&
           this.modeAvailable,
+        onRequest: (report) => this.#emitGlideRequest(entry, report),
       });
     }
     return entry.assistant;
@@ -952,7 +1038,9 @@ export class ScreenAskWindowController {
     )
       return false;
     const session = entry.session;
+    const serverKind: GlideServerKind = session.serverId === LOCAL_SERVER_ID ? "local" : "remote";
     if (!enabled) {
+      if (session.includeScreen) this.#emitGlideSession({ action: "screen_consent", decision: "revoked", serverKind });
       entry.assistant?.close();
       entry.assistant = undefined;
       entry.session = { ...session, includeScreen: false };
@@ -969,6 +1057,13 @@ export class ScreenAskWindowController {
       return false;
     if (session.includeScreen) return true;
     const approved = savedApproval || (yield* this.#confirm(entry, null, workspace.serverName, null));
+    if (!savedApproval) {
+      this.#emitGlideSession({
+        action: "screen_consent",
+        decision: approved ? "approved" : "declined",
+        serverKind,
+      });
+    }
     if (!approved || entry !== this.#selection || entry.session !== session || !this.modeAvailable) return false;
     entry.assistant?.close();
     entry.assistant = undefined;
@@ -1111,6 +1206,14 @@ export class ScreenAskWindowController {
     if (kind !== "quick" || failureReason(reason) !== "permission") return reason;
     if (!this.#permissionShown) {
       this.#permissionShown = true;
+      const entry = this.#selection;
+      if (entry?.session?.kind === "quick") {
+        this.#emitGlideSession({
+          action: "failed",
+          failureReason: "permission",
+          serverKind: entry.session.serverId === LOCAL_SERVER_ID ? "local" : "remote",
+        });
+      }
       this.#options.reportFailure("permission");
     }
     return sourceText("error.agent.screenPermissionForUser");
@@ -1173,7 +1276,7 @@ export class ScreenAskWindowController {
         return;
       }
     }
-    this.interrupt();
+    this.interrupt("display_changed");
   }
 
   #followWorkArea(entry: SelectionWindow): void {
@@ -1184,7 +1287,7 @@ export class ScreenAskWindowController {
     });
     if (!sameDisplay(display, entry.display)) return;
     if (menuBarHeight(display) !== menuBarHeight(entry.display)) {
-      this.interrupt();
+      this.interrupt("display_changed");
       return;
     }
     entry.display = display;
@@ -1194,7 +1297,7 @@ export class ScreenAskWindowController {
     else entry.window.setBounds(glideBounds(display, size), false);
   }
 
-  interrupt(): void {
+  interrupt(reason: GlideCloseReason = "display_changed"): void {
     this.#discardClosing();
     const entry = this.#selection;
     if (!entry) {
@@ -1205,7 +1308,7 @@ export class ScreenAskWindowController {
       this.#clearDraft();
       entry.closeAfterSend = true;
       entry.window.hide();
-    } else this.close();
+    } else this.close(reason);
   }
 
   setSending(sending: boolean): void {
@@ -1300,7 +1403,7 @@ export class ScreenAskWindowController {
     sendToRenderer(entry.window, IPC_ENDPOINTS.screenAsk.replies, replies);
   }
 
-  #forget(): void {
+  #forget(closeReason: GlideCloseReason = "user"): void {
     const entry = this.#selection;
     this.#clearDraft();
     this.#endTalkHold();
@@ -1310,6 +1413,22 @@ export class ScreenAskWindowController {
     entry?.abort.abort();
     if (entry?.shortcutPreview === "recording") this.#options.onShortcutRecording(false);
     entry?.assistant?.close();
+    if (entry?.session?.kind === "quick" && entry.glideStats?.opened) {
+      const stats = entry.glideStats;
+      this.#emitGlideSession({
+        action: "closed",
+        closeReason,
+        inputMode: this.#workspace?.glide.input ?? entry.session.workspace.glide.input,
+        screenEnabled: entry.session.includeScreen,
+        serverKind: stats.serverKind,
+        durationMs: Math.max(0, Math.round(performance.now() - stats.startedAt)),
+        requestCount: stats.requestCount,
+        voiceRequestCount: stats.voiceRequestCount,
+        typedRequestCount: stats.typedRequestCount,
+        failedRequestCount: stats.failedRequestCount,
+        stopCount: stats.stopCount,
+      });
+    }
     if (entry?.shortcutPreview && this.available) {
       const restored = this.#shortcut.configure(this.#workspace?.shortcut ?? null);
       if (restored === "taken") this.#shortcut.configure(null);
@@ -1320,10 +1439,10 @@ export class ScreenAskWindowController {
     this.#scheduleStandby();
   }
 
-  close(): void {
+  close(reason: GlideCloseReason = "user"): void {
     this.#discardClosing();
     const window = this.#selection?.window;
-    this.#forget();
+    this.#forget(reason);
     if (window && !window.isDestroyed()) window.destroy();
   }
 
@@ -1335,7 +1454,8 @@ export class ScreenAskWindowController {
     this.#shortcut.destroy();
     this.#modeShortcut.destroy();
     this.#shortcutListeners.clear();
-    this.close();
+    this.close("app_quit");
+    this.#glideObservers.clear();
   }
 }
 
