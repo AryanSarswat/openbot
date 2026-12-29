@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type AgentProviderId, agentProviderName, KEY_ONLY_PROVIDERS } from "@openbot/contracts/agent-providers";
-import { isNarrationItemId } from "@openbot/contracts/conversation-narration";
+import { isNarrationItemId, isSameClaudeNote } from "@openbot/contracts/conversation-narration";
 import { sortConversationMessages } from "@openbot/contracts/conversation-order";
 import { isStudioProject } from "@openbot/contracts/game-studio";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
@@ -2738,6 +2738,15 @@ export class TurnLifecycle {
     this.#steerToolNote(client, threadId, turnId, kind, note(getString(item, "server"), getString(item, "tool")));
   }
 
+  #withSavedNoteId(agentId: string, threadId: string, item: DynamicRecord): DynamicRecord {
+    const { id } = item;
+    if (item.phase !== "commentary" || !isString(id)) return item;
+    const saved = this.#conversation
+      .ensureSnapshot(agentId, threadId)
+      .messages.find((message) => isSameClaudeNote(message.id, id));
+    return saved ? { ...item, id: saved.id } : item;
+  }
+
   #steerToolNote(client: AgentClient, threadId: string, turnId: string, kind: ToolNoteKind, text: string): void {
     const running = this.#runningTurns.get(turnId);
     if (!running || running.toolNotes.has(kind)) return;
@@ -4215,7 +4224,9 @@ export class TurnLifecycle {
         const item: DynamicRecord =
           reported.beforeWake === true && this.#showsTextBeforeWake(agentId, threadId, turnId)
             ? { ...reported, phase: TEXT_BEFORE_WAKE_ITEM_TYPE }
-            : reported;
+            : source.provider === "claude"
+              ? this.#withSavedNoteId(agentId, threadId, reported)
+              : reported;
         if (notification.method === "item/completed" && source.provider === "codex") {
           this.#noteToolView(source, threadId, turnId, item);
           this.soundFiles.note(agentId, item);

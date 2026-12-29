@@ -17,6 +17,7 @@ import { HttpError } from "../src/main/team-api/http-error";
 import { routeRunnerChoices } from "../src/main/team-api/route-runner-choices";
 import { readJsonLines } from "./complete-lines";
 import { answerMcp, json, mcpServerConfig, rpcRequest } from "./mcp-e2e-support";
+import { claudeProgram, claudeTranscript } from "./provider-fakes/claude-program";
 import { fakeCodexProgram } from "./provider-fakes/codex-app-server";
 import { idleAgentBrowser, listenLocally, providerExited } from "./provider-fakes/host";
 import { check, type Link, newLink, RUNNER_ID, report, runnerWorld, setLink, until } from "./runner-e2e-world";
@@ -87,6 +88,50 @@ const whenReleased = (step, run) => {
     }`,
   });
 
+const claudeCli = (root: string) =>
+  claudeProgram({
+    version: "2.1.329",
+    onMessage: `if (message.request?.subtype === "initialize") {
+      write({ type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { commands: [], agents: [], output_style: "default", available_output_styles: ["default"], models: [{ value: "claude-opus-5-6", displayName: "Claude Opus 5.6", description: "Test model" }], account: { email: "claude@example.com", subscriptionType: "max" } } } });
+      continue;
+    }`,
+    body: `if (args[0] === "auth") {
+  process.stdout.write(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "claude@example.com", subscriptionType: "max" }));
+  process.exit(0);
+}
+${claudeTranscript(root)}
+const root = ${JSON.stringify(root)};
+const log = (entry) => fs.appendFileSync(root + "/codex.jsonl", JSON.stringify(entry) + "\\n");
+const usage = { input_tokens: 1, output_tokens: 1 };
+const say = (message, content) =>
+  write(frame({ type: "assistant", uuid: randomUUID(), message: { id: "msg_" + randomUUID(), type: "message", role: "assistant", model: "claude-opus-5-6", content, stop_reason: null, usage }, user_message_uuid: message.uuid }));
+const state = (message, state) => write(frame({ type: "command_lifecycle", uuid: randomUUID(), command_uuid: message.uuid, state }));
+const end = (messages, result) =>
+  write(frame({ type: "result", subtype: "success", is_error: false, result, uuid: randomUUID(), user_message_uuid: messages[0].uuid, user_message_uuids: messages.map(({ uuid }) => uuid), terminal_reason: "completed", duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage, permission_denials: [] }));
+const whenReleased = (run) => (fs.existsSync(root + "/release-note") ? run() : setTimeout(() => whenReleased(run), 15));
+let noted = null;
+const turn = (message) => {
+  const text = JSON.stringify(message.message);
+  if (noted) {
+    log({ step: "joined" });
+    state(message, "queued");
+    say(noted, [{ type: "text", text: "I read the log first." }, { type: "tool_use", id: "toolu_note", name: "Bash", input: { command: "true" } }]);
+    return whenReleased(() => {
+      write(frame({ type: "user", uuid: randomUUID(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_note", content: "ok" }] } }));
+      state(message, "started");
+      say(message, [{ type: "text", text: "Both are done." }]);
+      end([noted, message], "Both are done.");
+    });
+  }
+  if (text.includes("STEP:noted")) {
+    noted = message;
+    return log({ step: "noted" });
+  }
+  say(message, [{ type: "text", text: "Done." }]);
+  end([message], "Done.");
+};`,
+  });
+
 interface FakeEntry {
   readonly pid?: number;
   readonly cwd?: string;
@@ -111,18 +156,23 @@ function closing(close: () => Promise<void>): () => Promise<void> {
   return once;
 }
 
-async function newWorld(name: string, beforeCli?: () => Promise<void>, variables: Record<string, string> = {}) {
+async function newWorld(
+  name: string,
+  beforeCli?: () => Promise<void>,
+  variables: Record<string, string> = {},
+  agentProvider: "codex" | "claude" = "codex",
+) {
   const world = await runnerWorld(name, {
     enabled: () => true,
     role: () => "owner",
-    program,
+    program: agentProvider === "claude" ? claudeCli : program,
     variables,
     ...(beforeCli ? { beforeCli } : {}),
   });
   const userHome = join(world.root, "home");
   process.env.HOME = userHome;
   process.env.CODEX_HOME = join(userHome, ".codex");
-  process.env.OPENBOT_CODEX_PATH = world.cli;
+  process.env[agentProvider === "claude" ? "OPENBOT_CLAUDE_PATH" : "OPENBOT_CODEX_PATH"] = world.cli;
   mkdirSync(process.env.CODEX_HOME, { recursive: true });
   const [{ AgentService: Service }, { AgentStore }, { MailboxStore }, { OpenBotDatabase }] = await Promise.all([
     import("../src/backend/agent-service"),
@@ -169,8 +219,8 @@ async function newWorld(name: string, beforeCli?: () => Promise<void>, variables
       },
       browser: idleAgentBrowser,
       ...(providerIdleRelease ? { providerIdleRelease } : {}),
-      preferredProvider: "codex",
-      offProviders: AGENT_PROVIDERS.filter((provider) => provider !== "codex"),
+      preferredProvider: agentProvider,
+      offProviders: AGENT_PROVIDERS.filter((provider) => provider !== agentProvider),
       timezone: () => "UTC",
       personCanAdminister: (personId) => personId === PERSON.id,
       channelRemotePerson: (personId) => personId === MEMBER.id,
@@ -756,6 +806,43 @@ async function steeredTeammate(): Promise<void> {
   await world.close();
 }
 
+async function noteBeforeJoinedMessage(): Promise<void> {
+  const world = await newWorld("agents-noted", undefined, {}, "claude");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  await send(first.agents, agent.id, "STEP:noted");
+  await waitFor("the turn", () => world.starts("noted").length === 1);
+  await send(first.agents, agent.id, "Also check the second file.");
+  await waitFor("the message in the turn", () => world.starts("joined").length === 1);
+  const NOTE = "I read the log first.";
+  await chatSays(first.agents, agent.id, NOTE);
+  await waitFor("the message to be saved in the turn", () =>
+    first.agents
+      .listQueue(agent.id)
+      .deliveries.some((delivery) => delivery.text.includes("second file") && delivery.status === "running"),
+  );
+  const notes = async (agents: AgentService) =>
+    (await runCauseEffect(agents.readConversation(agent.id))).messages.filter((message) => message.text === NOTE);
+  const [before] = await notes(first.agents);
+  check(
+    "Claude writes a note before it reads the joined message",
+    before?.id.includes(":before:") === true,
+    before?.id,
+  );
+  await first.close();
+  setLink(first.link, false);
+  const second = await world.openHome();
+  world.release("note");
+  await chatSays(second.agents, agent.id, "Both are done.");
+  await waitForIdle(second.agents, agent.id);
+  const after = (await notes(second.agents)).map((message) => message.id);
+  check("the note shows one time after a restart", after.length === 1 && after[0] === before?.id, after);
+  check("the joined message reaches Claude one time", world.starts("joined").length === 1);
+  await second.close();
+  await world.close();
+}
+
 async function failures(): Promise<void> {
   const world = await newWorld("agents-failures");
   const first = await world.openHome();
@@ -1283,6 +1370,7 @@ const scenarios = {
   quietCommand,
   limits,
   steeredTeammate,
+  noteBeforeJoinedMessage,
   homeThread,
   signedOutChannel,
   homeUpdate,

@@ -33,6 +33,14 @@ export function claudeNoteBeforeSteersOwner(turnId: string, unreadSteerIds: read
   return `${turnId}:narration:before:${named.join(".")}`;
 }
 
+function withoutUnreadSteers(noteId: string): string {
+  return noteId.replace(CLAUDE_NOTE_BEFORE_STEERS_ID, ":narration:");
+}
+
+export function isSameClaudeNote(firstId: string, secondId: string): boolean {
+  return withoutUnreadSteers(firstId) === withoutUnreadSteers(secondId);
+}
+
 export function isNarrationItemId(id: string | undefined, provider: AgentProviderRef | undefined): boolean {
   if (id === undefined) return false;
   if (NARRATION_ITEM_ID.test(id)) return true;

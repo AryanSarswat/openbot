@@ -64,6 +64,8 @@ when the home did not read the end.
   - `continues`: the message goes back to the queue and is sent again with the same ID. `RunAttach`
     knows that ID from the journal. It does not send the message to the CLI, but answers from the
     journal and then follows the live output. So the CLI never gets a message twice.
+    The ID of a Claude note can name messages that Claude had not read yet, which the replay does not
+    know. Home keeps the ID of the saved note (`isSameClaudeNote`), so the note shows one time.
   - `ended`: the process is gone, or the chat moved to another computer. The usual recovery applies.
 - **Tool calls:** a call that the runner had sent to the old home, with no answer, gets an "uncertain
   result" error, because it can have taken effect. A call that was not sent goes to the new home.
