@@ -166,6 +166,7 @@ import { CHATGPT_FREE_PLAN, type PoolCandidate } from "./provider-account-pool";
 import type { ProviderAccountStore, StoredProviderAccount } from "./provider-account-store";
 import { defaultUsageModel, ownAccountNotice, ProviderAccountFailed, ProviderAccounts } from "./provider-accounts";
 import {
+  type CodexMcpFailureKind,
   codexMcpFailureKind,
   createAcpRequestEchoReader,
   isAcpHandlerDiagnostic,
@@ -610,7 +611,9 @@ export class ProviderRuntime implements ProviderPort {
   readonly #mcpHandoff: McpHandoffLog;
   readonly #redactMcp: (text: string) => string;
   readonly #reportMcpSignIn: ((provider: AgentProvider, server: string, signInText: string) => void) | null;
-  readonly #recordMcpStartFailure: ((config: McpServerConfig) => void) | null;
+  readonly #recordMcpStartFailure: ((config: McpServerConfig, codexKind?: CodexMcpFailureKind) => void) | null;
+  readonly #recordCodexMcpStart: ((config: McpServerConfig) => void) | null;
+  readonly #reportRefusedMcpToolList: ((server: string, text: string) => void) | null;
   readonly #mcpAwaitsSignIn: ((config: McpServerConfig) => boolean) | null;
   readonly #configRevisions = new WeakMap<AgentClient, number>();
   readonly #codexMcpKeys = new WeakMap<AgentClient, Map<string, string>>();
@@ -757,7 +760,9 @@ export class ProviderRuntime implements ProviderPort {
     mcpHandoff?: McpHandoffLog;
     redactMcp: (text: string) => string;
     reportMcpSignIn?: (provider: AgentProvider, server: string, signInText: string) => void;
-    recordMcpStartFailure?: (config: McpServerConfig) => void;
+    recordMcpStartFailure?: (config: McpServerConfig, codexKind?: CodexMcpFailureKind) => void;
+    recordCodexMcpStart?: (config: McpServerConfig) => void;
+    reportRefusedMcpToolList?: (server: string, text: string) => void;
     mcpAwaitsSignIn?: (config: McpServerConfig) => boolean;
     accounts?: ProviderAccountStore;
     idleRelease?: ProviderIdleRelease;
@@ -785,6 +790,8 @@ export class ProviderRuntime implements ProviderPort {
     this.#redactMcp = options.redactMcp;
     this.#reportMcpSignIn = options.reportMcpSignIn ?? null;
     this.#recordMcpStartFailure = options.recordMcpStartFailure ?? null;
+    this.#recordCodexMcpStart = options.recordCodexMcpStart ?? null;
+    this.#reportRefusedMcpToolList = options.reportRefusedMcpToolList ?? null;
     this.#mcpAwaitsSignIn = options.mcpAwaitsSignIn ?? null;
     this.#codexLogin = new CodexLoginFlow({
       bundledExecutable: () => this.#bundledExecutables.codex,
@@ -6533,6 +6540,7 @@ export class ProviderRuntime implements ProviderPort {
     const threadId = getString(params, "threadId");
     const conversation = threadId && this.#conversation.isChatSession(threadId) ? threadId : null;
     if (status === "ready") {
+      if (config && client.provider === "codex") this.#recordCodexMcpStart?.(config);
       if (server && conversation) this.#forgetMcpServerFailures(client.provider, server, conversation);
       if (server && threadId) this.#reportLeftOutMcpTools(client, server, threadId, key);
       return;
@@ -6548,7 +6556,7 @@ export class ProviderRuntime implements ProviderPort {
       this.#reportGitHubToolsFailure(client.provider);
     if (config?.id === COMPUTER_USE_MCP_SERVER_ID) this.#reportComputerUseFailure(client.provider);
     if (!config || !server) return;
-    this.#recordMcpStartFailure?.(config);
+    this.#recordMcpStartFailure?.(config, client.provider === "codex" ? codexMcpFailureKind(message) : undefined);
     const signIn =
       getString(params, "failureReason") === "reauthenticationRequired" ||
       isMcpSignInDiagnostic(message) ||
@@ -7271,6 +7279,7 @@ export class ProviderRuntime implements ProviderPort {
     }
     const text = sourceText(MCP_PROVIDER_FAILURE_TEXT[kind], { provider: agentProviderName(provider), name: server });
     if (kind === "sign_in" && this.#reportMcpSignIn) this.#reportMcpSignIn(provider, server, text);
+    else if (kind === "refused_list" && this.#reportRefusedMcpToolList) this.#reportRefusedMcpToolList(server, text);
     else this.#emitError("mcp_server_not_started", text);
   }
 
