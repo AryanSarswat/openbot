@@ -16,7 +16,7 @@ const IMPORTANT_USAGE_SCRIPT = [
   "}",
 ].join("\n");
 
-const importantBytesByPath = new Map<string, { at: number; bytes: number | null }>();
+const purgeableBytesByPath = new Map<string, { at: number; bytes: number | null }>();
 
 function runImportantUsageScript(path: string): Effect.Effect<string, Error> {
   return Effect.callback<string, Error>((resume) => {
@@ -39,21 +39,24 @@ function byteCount(output: string): number | null {
   return Number.isSafeInteger(bytes) ? bytes : null;
 }
 
-export const readVolumeFreeSpace = Effect.fn("VolumeFreeSpace.importantUsage")(function* (path: string) {
+export const readPurgeableBytes = Effect.fn("VolumeFreeSpace.purgeable")(function* (
+  path: string,
+  rawFreeBytes: number,
+) {
   if (process.platform !== "darwin") return null;
   const now = Date.now();
-  const cached = importantBytesByPath.get(path);
+  const cached = purgeableBytesByPath.get(path);
   if (cached && now - cached.at < CACHE_MS) return cached.bytes;
-  const bytes = yield* runImportantUsageScript(path).pipe(
+  const importantBytes = yield* runImportantUsageScript(path).pipe(
     Effect.map(byteCount),
     Effect.catch(() => Effect.succeed(null)),
   );
-  if (importantBytesByPath.size >= CACHE_LIMIT) importantBytesByPath.clear();
-  importantBytesByPath.set(path, { at: now, bytes });
+  const bytes = importantBytes === null ? null : Math.max(0, importantBytes - rawFreeBytes);
+  if (purgeableBytesByPath.size >= CACHE_LIMIT) purgeableBytesByPath.clear();
+  purgeableBytesByPath.set(path, { at: now, bytes });
   return bytes;
 });
 
-export function availableBytes(rawFreeBytes: number, totalBytes: number, importantBytes: number | null): number {
-  if (importantBytes === null) return rawFreeBytes;
-  return Math.min(totalBytes, Math.max(rawFreeBytes, importantBytes));
+export function availableBytes(rawFreeBytes: number, totalBytes: number, purgeableBytes: number | null): number {
+  return Math.min(totalBytes, rawFreeBytes + (purgeableBytes ?? 0));
 }

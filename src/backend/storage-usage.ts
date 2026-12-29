@@ -33,7 +33,7 @@ import { yieldToEventLoop } from "./effect-boundary";
 import type { MailboxStore, MailboxStoredFile } from "./mailbox-store";
 import { StoredStateFailure, storedIO, storedSync } from "./stored-state-effects";
 import type { UserFilesBytes } from "./user-files-bytes";
-import { availableBytes, readVolumeFreeSpace } from "./volume-free-space";
+import { availableBytes, readPurgeableBytes } from "./volume-free-space";
 import type { WorkflowFileOwner } from "./workflows/workflow-file-owners";
 
 interface StorageRoots {
@@ -202,10 +202,10 @@ export const diskSpace = Effect.fn("StorageUsage.diskSpace")((path: string) =>
       const freeBytes = safeBytes(filesystem.bavail * filesystem.bsize);
       const totalBytes = safeBytes(filesystem.blocks * filesystem.bsize);
       if (freeBytes === null || totalBytes === null) return Effect.succeed<StorageDisk>({ freeBytes, totalBytes });
-      return readVolumeFreeSpace(path).pipe(
+      return readPurgeableBytes(path, freeBytes).pipe(
         Effect.map(
-          (importantBytes): StorageDisk => ({
-            freeBytes: availableBytes(freeBytes, totalBytes, importantBytes),
+          (purgeableBytes): StorageDisk => ({
+            freeBytes: availableBytes(freeBytes, totalBytes, purgeableBytes),
             totalBytes,
           }),
         ),

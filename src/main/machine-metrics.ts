@@ -3,7 +3,7 @@ import { readFile, statfs } from "node:fs/promises";
 import { cpus, freemem, totalmem } from "node:os";
 import type { MachineMetrics } from "@openbot/contracts/ipc";
 import { Deferred, Effect } from "effect";
-import { availableBytes, readVolumeFreeSpace } from "../backend/volume-free-space";
+import { availableBytes, readPurgeableBytes } from "../backend/volume-free-space";
 import { isMemoryLow, readCgroupRoot, readLinuxMemory } from "./server-memory";
 
 const VM_STAT_TIMEOUT_MS = 5_000;
@@ -172,10 +172,10 @@ const readDisk = Effect.fn("MachineMetrics.disk")((path: string) =>
       const totalBytes = filesystem.blocks * filesystem.bsize;
       if (![usedBytes, freeBytes, totalBytes].every((value) => Number.isSafeInteger(value) && value >= 0))
         return Effect.succeed(null);
-      return readVolumeFreeSpace(path).pipe(
-        Effect.map((importantBytes): DiskReading => {
-          if (importantBytes === null) return { usedBytes, freeBytes, totalBytes };
-          const available = availableBytes(freeBytes, totalBytes, importantBytes);
+      return readPurgeableBytes(path, freeBytes).pipe(
+        Effect.map((purgeableBytes): DiskReading => {
+          if (purgeableBytes === null) return { usedBytes, freeBytes, totalBytes };
+          const available = availableBytes(freeBytes, totalBytes, purgeableBytes);
           return { usedBytes: totalBytes - available, freeBytes: available, totalBytes };
         }),
       );
