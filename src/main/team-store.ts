@@ -1007,6 +1007,9 @@ export class TeamStore {
       delete owner.passwordSalt;
       delete owner.passwordHash;
       delete owner.formerIds;
+      if (joined?.licensed) owner.licensed = true;
+      else delete owner.licensed;
+      delete owner.guest;
       owner.id = ownerId;
       owner.accountId = user.id;
       owner.email = email;

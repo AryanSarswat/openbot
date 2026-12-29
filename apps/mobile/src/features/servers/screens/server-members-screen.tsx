@@ -61,9 +61,7 @@ export function ServerMembersScreen() {
         }
         title={
           activeMembers
-            ? memberLimit === null
-              ? t("mobile.server.roles.memberCount", { count: countedMembers?.length ?? 0 })
-              : t("mobile.server.members.limitCount", { count: countedMembers?.length ?? 0, limit: memberLimit })
+            ? t("mobile.server.members.limitCount", { count: countedMembers?.length ?? 0, limit: memberLimit })
             : undefined
         }
       >

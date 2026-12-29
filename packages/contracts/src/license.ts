@@ -275,7 +275,7 @@ export interface LicenseState {
 }
 
 export function licenseOrganizations(state: LicenseState | null | undefined): string[] {
-  return (state?.coveredBy ?? []).flatMap((coverage) => coverage.organization ?? []);
+  return [...new Set((state?.coveredBy ?? []).flatMap((coverage) => coverage.organization ?? []))];
 }
 
 export interface LicenseCheckoutRequest {
@@ -323,7 +323,8 @@ export function readOrganizationName(value: unknown): string | null {
 
 export function normalizeOrganizationName(value: string): string | null {
   const name = visibleOrganizationName(value);
-  return name.length > 0 && name.length <= ORGANIZATION_NAME_MAX_LENGTH ? name : null;
+  const length = [...name].length;
+  return length > 0 && length <= ORGANIZATION_NAME_MAX_LENGTH ? name : null;
 }
 
 export function parseOrganizationRequest(value: unknown): OrganizationRequest | null {

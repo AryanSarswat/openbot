@@ -360,10 +360,14 @@ export class RemoteEventRefresh {
     return voices ? withAgentVoiceChange(chatColored, voices.get(agent.id) ?? NO_AGENT_VOICE) : chatColored;
   }
 
-  withMemberExtras<Member extends TeamMemberSummary>(serverId: string, members: Member[]): Member[] {
+  withMemberChatColors<Member extends TeamMemberSummary>(serverId: string, members: Member[]): Member[] {
     const chatColors = this.#memberChatColors.get(serverId);
+    return chatColors ? members.map((member) => withChatColor(member, chatColors.get(member.id))) : members;
+  }
+
+  withMemberExtras<Member extends TeamMemberSummary>(serverId: string, members: Member[]): Member[] {
+    const colored = this.withMemberChatColors(serverId, members);
     const licensed = this.#memberLicensed.get(serverId);
-    const colored = chatColors ? members.map((member) => withChatColor(member, chatColors.get(member.id))) : members;
     return licensed ? withMemberLicensed(colored, licensed) : colored;
   }
 

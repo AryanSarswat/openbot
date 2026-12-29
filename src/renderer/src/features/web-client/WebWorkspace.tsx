@@ -2160,6 +2160,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     () => licenseCalls,
     () => billingOpen() || accountSettingsVisible(),
     trackLicenseEvent,
+    () => props.accountId,
   );
   const referralCalls = createWebReferralCalls(props.accountFetch);
   const creditsCalls = createWebCreditsCalls(props.accountFetch);

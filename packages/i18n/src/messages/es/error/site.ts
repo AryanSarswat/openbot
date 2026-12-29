@@ -41,7 +41,7 @@ export const messages = {
       "Este servidor alcanzó su límite de {count} sitios activos. Para publicar otro sitio, elimina un sitio o usa un servidor en la nube con un plan que tenga más sitios.",
   },
   "error.site.sharedLimitLicensed":
-    "Los servidores de tu cuenta sin plan comparten sus sitios activos, y todos están en uso. Para publicar un sitio aquí, elimina un sitio de uno de estos servidores o usa un servidor en la nube con un plan que tenga más sitios. Una cuenta con licencia también tiene más sitios.",
+    "Los servidores de tu cuenta sin plan comparten sus sitios activos, y todos están en uso. Para publicar un sitio aquí, elimina un sitio de uno de estos servidores o usa un servidor en la nube con un plan que tenga más sitios.",
   "error.site.accountLimit":
     "Tu cuenta tiene el número máximo de sitios activos en todos sus servidores: {count}. Para publicar otro sitio, elimina un sitio.",
   "error.site.unlinkedLimit": {

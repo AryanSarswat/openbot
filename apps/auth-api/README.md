@@ -324,7 +324,7 @@ that ends later does not change the row. It tries one email up to three times an
 uncertain send. The Worker needs migration `0118_billing_payment_reminders.sql` before it starts.
 
 License emails (the first payment, a failed renewal payment, the end of a license, a seat for a person,
-and the notice about seats) go from
+and removing a seat from a person) go from
 `EMAIL_LICENSE_FROM`. The SMTP account must be allowed to send as that address: on Private Email,
 make it an alias of the `EMAIL_SMTP_USERNAME` mailbox. An empty value uses `EMAIL_FROM`, as production
 does. A reply goes to `EMAIL_LICENSE_REPLY_TO` (`licenses@openbot.run` in production), or to the

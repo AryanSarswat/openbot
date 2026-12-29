@@ -10,7 +10,7 @@ import type {
   OrganizationRequest,
 } from "@openbot/contracts/license";
 import { classifyFailure } from "@openbot/telemetry";
-import { createStore } from "solid-js";
+import { createEffect, createStore, untrack } from "solid-js";
 import { currentText } from "../../text";
 import { toast } from "../../toast";
 import { createStripeReturnLoad } from "./billing-store";
@@ -66,6 +66,7 @@ export function createLicenseStore(
   calls: () => LicenseCalls | undefined,
   isActive: () => boolean,
   track?: (event: LicenseStoreEvent) => void,
+  accountId?: () => string | null | undefined,
 ) {
   const [state, setState] = createStore<LicenseStoreState>({
     loading: false,
@@ -74,6 +75,7 @@ export function createLicenseStore(
     pending: null,
     license: null,
   });
+  let revision = 0;
   const load = createStripeReturnLoad({
     available: () => calls() !== undefined,
     isActive,
@@ -83,14 +85,17 @@ export function createLicenseStore(
         if (loading) draft.error = null;
       }),
     loadOnce: async () => {
+      const current = ++revision;
       try {
         const api = calls();
         if (!api) return;
         const license = await api.getState();
+        if (current !== revision) return;
         setState((draft) => {
           draft.license = license;
         });
       } catch (error) {
+        if (current !== revision) return;
         setState((draft) => {
           const text = currentText();
           draft.error = text.errorMessage(error, text.t("billing.license.loadFailed"));
@@ -99,6 +104,23 @@ export function createLicenseStore(
     },
   });
 
+  if (accountId) {
+    let previousAccount = untrack(accountId);
+    createEffect(accountId, (currentAccount) => {
+      if (currentAccount === previousAccount) return;
+      previousAccount = currentAccount;
+      revision += 1;
+      setState((draft) => {
+        draft.loading = false;
+        draft.error = null;
+        draft.actionError = null;
+        draft.pending = null;
+        draft.license = null;
+      });
+      if (untrack(isActive) && currentAccount) void load();
+    });
+  }
+
   async function run(
     action: LicenseAction,
     event: Omit<LicenseStoreEvent, "result">,
@@ -106,12 +128,15 @@ export function createLicenseStore(
   ) {
     const api = calls();
     if (!api || state.pending) return false;
+    const started = revision;
     setState((draft) => {
       draft.pending = action;
       draft.actionError = null;
     });
     try {
       const license = await call(api);
+      if (started !== revision) return false;
+      revision += 1;
       if (license) {
         setState((draft) => {
           draft.license = license;
@@ -122,6 +147,7 @@ export function createLicenseStore(
       track?.({ ...event, result: "succeeded" });
       return true;
     } catch (error) {
+      if (started !== revision) return false;
       track?.({ ...event, result: "failed" });
       const text = currentText();
       const message = text.errorMessage(error, text.t("billing.license.actionFailed"));
@@ -137,9 +163,11 @@ export function createLicenseStore(
         });
       return false;
     } finally {
-      setState((draft) => {
-        draft.pending = null;
-      });
+      if (started <= revision) {
+        setState((draft) => {
+          draft.pending = null;
+        });
+      }
     }
   }
 

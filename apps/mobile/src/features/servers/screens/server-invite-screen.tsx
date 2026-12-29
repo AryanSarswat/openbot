@@ -147,15 +147,13 @@ export function ServerInviteScreen() {
           : t("mobile.server.members.oneTimeCreated", { date: format.date(created.expiresAt, EXPIRY_FORMAT) })
     : null;
 
+  const inviteBlocked = membersFull && (server.organization === undefined || server.hosted === true);
+
   return (
     <SettingsContent>
       <SheetSaveAction
         dirty={method !== "email" || email.trim() !== ""}
-        canSave={
-          (method !== "email" || Boolean(normalizedEmail)) &&
-          !permanentLimitReached &&
-          (!membersFull || (server.organization !== undefined && server.hosted !== true))
-        }
+        canSave={(method !== "email" || Boolean(normalizedEmail)) && !permanentLimitReached && !inviteBlocked}
         pending={action.isPending}
         label={method === "email" ? t("mobile.server.members.send") : t("mobile.server.members.create")}
         pendingLabel={t("mobile.server.members.inviting")}
@@ -164,6 +162,18 @@ export function ServerInviteScreen() {
       <SettingsSection title={t("mobile.server.members.inviteWith")}>
         {(["email", "link", "permanent"] as const).map((choice) => {
           const Icon = METHOD_TEXT[choice].icon;
+          const supportingText =
+            server.organization !== undefined
+              ? choice === "email"
+                ? t("mobile.server.organization.emailHint")
+                : choice === "permanent"
+                  ? `${t("mobile.server.members.permanentHint", { limit: INPUT_LIMITS.maxPermanentInvites })} ${t("mobile.server.organization.linkHint")}`
+                  : t("mobile.server.organization.linkHint")
+              : choice === "email"
+                ? t("mobile.server.members.emailHint")
+                : choice === "permanent"
+                  ? t("mobile.server.members.permanentHint", { limit: INPUT_LIMITS.maxPermanentInvites })
+                  : t("mobile.server.members.linkHint");
           return (
             <SettingsRow
               key={choice}
@@ -171,19 +181,7 @@ export function ServerInviteScreen() {
               disabled={action.isPending}
               disclosure={false}
               leading={<Icon size={20} color={muted} />}
-              supportingText={
-                server.organization !== undefined
-                  ? t(
-                      choice === "email"
-                        ? "mobile.server.organization.emailHint"
-                        : "mobile.server.organization.linkHint",
-                    )
-                  : choice === "email"
-                    ? t("mobile.server.members.emailHint")
-                    : choice === "permanent"
-                      ? t("mobile.server.members.permanentHint", { limit: INPUT_LIMITS.maxPermanentInvites })
-                      : t("mobile.server.members.linkHint")
-              }
+              supportingText={supportingText}
               trailing={choice === method ? <Check size={18} color={accent} /> : null}
               onPress={() => choose(choice)}
             >
@@ -208,13 +206,13 @@ export function ServerInviteScreen() {
             if (inviteFailure !== undefined) setInviteFailure(undefined);
           }}
           onSubmitEditing={() => {
-            if (normalizedEmail && !membersFull && !action.isPending) invite();
+            if (normalizedEmail && !inviteBlocked && !action.isPending) invite();
           }}
         />
       ) : null}
       <SettingsSection
         footer={
-          membersFull && memberLimit !== null
+          inviteBlocked
             ? server.planRaisesMemberLimit === true
               ? t(
                   server.role === "owner" ? "mobile.server.members.planFull" : "mobile.server.members.planFullAskOwner",
@@ -224,9 +222,7 @@ export function ServerInviteScreen() {
             : permanentLimitReached
               ? t("mobile.server.members.permanentLimit")
               : activeMembers
-                ? memberLimit === null
-                  ? t("mobile.server.roles.memberCount", { count: activeMembers.length })
-                  : t("mobile.server.members.limitCount", { count: countedMembers?.length ?? 0, limit: memberLimit })
+                ? t("mobile.server.members.limitCount", { count: countedMembers?.length ?? 0, limit: memberLimit })
                 : undefined
         }
       >

@@ -49,9 +49,9 @@ table, IPC channel or product string, or when a term in the code disagrees with 
   Do not show "seat" or "Premium" in the product; the license agreement keeps "Seat". A **place** is room for a member on a server
   (`memberLimit`). The things that a person buys are the "Starter license" and the "Team license".
 - **organization**: the named group owned by a Team license buyer. The buyer assigns licenses to people by email,
-  and the buyer's self-hosted servers belong to the organization. A person can belong to many organizations.
-  A licensed person from another organization can join as a guest. Guests do not use a self-hosted organization
-  server's member place.
+  and the buyer's servers without a custom member limit belong to the organization. A person can belong to many
+  organizations. A licensed person from another organization can join as a guest. Guests do not use a self-hosted
+  organization server's member place.
 - **server**: a joined team server (`ServerSummary`, `servers:*`), the local Team API host
   (`HostStatus`, `host:*`, `src/main/team-api-server.ts`), the account API (`apps/auth-api`,
   `auth:*`), or an MCP server (`createSdkMcpServer`).

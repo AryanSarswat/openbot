@@ -372,19 +372,22 @@ The plan sets the number of active members, owner included: Starter 1, Standard 
 seat of its owner's [license](architecture/servers.md#licensed-seats), and at least 3
 (`DEFAULT_TEAM_MEMBER_LIMIT`). The Worker reads the limit in this order: a `server_member_limits` row, a
 hosted plan, the owner's license. A self-hosted host can keep a plan from before the license; it takes
-the largest of that plan, the license and 3. Each active member counts, with or without a license.
+the largest of that plan, the license and 3. On a hosted server, a free server, or a Starter server,
+each active member counts, with or without a license.
 When a license opens or closes, changes its seats, or starts or stops being valid,
 the Worker sends `account-servers-changed` to each active member of the owner's servers. When a person
 gets or loses a seat, the Worker sends it to that person. A renewal sends nothing. A `past_due` license
 that passes its period end sends it when the lapse sweep reads the license. A server made before
 these limits keeps the old limits of `LEGACY_MEMBER_LIMITS`: Starter 3, Standard 10 and Pro 25.
 
-A Team license buyer has an organization. The buyer's self-hosted servers show the organization name. A person
-can join those servers as an organization member when the buyer's organization has that person's license. A person
-with a license from another organization can join as a guest. A guest does not use a place on a self-hosted
-organization server. Hosted plan limits count guests. Removing an organization license removes that person from
-the organization's servers. Existing people stay when this rule ships. Free servers without an organization keep
-the existing three-person limit and invite flow.
+A Team license buyer has an organization. Servers owned by the buyer without a custom member limit belong
+to that organization and show the organization name. A person can join those servers as an organization
+member when the buyer's organization has that person's license. A person with a license from another
+organization can join as a guest. A guest does not use a place on a self-hosted organization server.
+Hosted plan limits count guests. Removing an organization license removes that person from the
+organization's servers, and losing the last external license removes a guest from organization servers.
+Existing people stay when this rule ships. Free servers without an organization keep the existing
+three-person limit and invite flow.
 Migration `0041` sets `hosted_servers.legacy_member_limits` to 1 for each existing row, and the
 Worker writes 0 for a new server. A self-hosted host with a plan has no hosted row, so it also keeps
 the old limits. `getServerEntitlement` returns the

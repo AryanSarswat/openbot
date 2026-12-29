@@ -40,6 +40,7 @@ import {
   requiredNumber,
   requiredString,
 } from "@openbot/contracts/ipc-decoding";
+import { readOrganizationName } from "@openbot/contracts/license";
 import { type DynamicRecord, isBoolean, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
 import { type ServerAppearance, serverAppearanceOrNull } from "@openbot/contracts/team-protocol/host-appearance-v1";
 
@@ -298,7 +299,9 @@ function server(summary: DynamicRecord): ServerSummary {
   if (memberLimit !== undefined && !(isNumber(memberLimit) && Number.isSafeInteger(memberLimit) && memberLimit >= 1)) {
     throw new Error("Invalid memberLimit.");
   }
-  if (organization !== undefined && !isString(organization)) throw new Error("Invalid organization.");
+  if (organization !== undefined && (!isString(organization) || readOrganizationName(organization) !== organization)) {
+    throw new Error("Invalid organization.");
+  }
   if (licenseRaisesMemberLimit !== undefined && !isBoolean(licenseRaisesMemberLimit)) {
     throw new Error("Invalid licenseRaisesMemberLimit.");
   }
@@ -435,11 +438,13 @@ function optionalReadState(conversation: DynamicRecord): { readState?: DirectCon
 }
 
 function teamMember(member: DynamicRecord): TeamMemberSummary {
-  const { avatarUrl, chatColor } = member;
+  const { avatarUrl, chatColor, licensed, guest } = member;
   if (avatarUrl !== undefined && avatarUrl !== null && !isString(avatarUrl)) {
     throw new Error("Invalid avatarUrl.");
   }
   if (chatColor !== undefined && !isAvatarColor(chatColor)) throw new Error("Invalid chatColor.");
+  if (licensed !== undefined && !isBoolean(licensed)) throw new Error("Invalid licensed.");
+  if (guest !== undefined && !isBoolean(guest)) throw new Error("Invalid guest.");
   return {
     id: requiredString(member, "id"),
     username: requiredString(member, "username"),
@@ -449,8 +454,8 @@ function teamMember(member: DynamicRecord): TeamMemberSummary {
     role: teamRole(member.role),
     createdAt: requiredString(member, "createdAt"),
     disabled: requiredBoolean(member, "disabled"),
-    ...(member.licensed === true ? { licensed: true } : {}),
-    ...(member.guest === true ? { guest: true } : {}),
+    ...(licensed === true ? { licensed: true } : {}),
+    ...(guest === true ? { guest: true } : {}),
     ...(chatColor === undefined ? {} : { chatColor }),
   };
 }

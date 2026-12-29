@@ -257,6 +257,11 @@ const OWNER_LICENSES_SQL = `SELECT user_id AS owner_id, users, COALESCE(tier, 't
     FROM licenses
   WHERE user_id = ? AND status IN ${OPEN_STATUSES_SQL} ORDER BY updated_at DESC`;
 
+const OWNER_LICENSES_BATCH_SQL = `SELECT user_id AS owner_id, users, COALESCE(tier, 'team') AS tier, status, current_period_end,
+         ${organizationNameSql("licenses.user_id")} AS organization
+    FROM licenses
+  WHERE user_id IN (SELECT value FROM json_each(?1)) AND status IN ${OPEN_STATUSES_SQL} ORDER BY updated_at DESC`;
+
 export interface OwnerLicenseJsonRow extends OwnerLicenseRow {
   updated_at: number;
 }
@@ -272,6 +277,30 @@ export function ownerLicenseFromRows(rows: readonly OwnerLicenseRow[], now: numb
     organization: entitled && row.tier === "team" ? (row.organization ?? null) : null,
   };
 }
+
+export const ownerLicensesForUsers = Effect.fn("Billing.ownerLicensesForUsers")(function* (
+  database: D1Database,
+  ownerIds: readonly string[],
+  now = Date.now(),
+): Effect.fn.Return<Map<string, OwnerLicense>, BillingEntitlementError> {
+  const requested = [...new Set(ownerIds)];
+  const result = new Map<string, OwnerLicense>();
+  if (requested.length === 0) return result;
+  const rows = yield* entitlementRead(() =>
+    database.prepare(OWNER_LICENSES_BATCH_SQL).bind(JSON.stringify(requested)).all<OwnerLicenseRow>(),
+  );
+  const grouped = new Map<string, OwnerLicenseRow[]>();
+  for (const row of rows.results) {
+    const list = grouped.get(row.owner_id) ?? [];
+    list.push(row);
+    grouped.set(row.owner_id, list);
+  }
+  for (const [ownerId, ownerRows] of grouped) {
+    const license = ownerLicenseFromRows(ownerRows, now);
+    if (license) result.set(ownerId, license);
+  }
+  return result;
+});
 
 export const ownerLicenseForHost = Effect.fn("Billing.ownerLicenseForHost")(function* (
   databases: EntitlementDatabases,

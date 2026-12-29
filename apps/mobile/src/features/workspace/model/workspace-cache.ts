@@ -563,7 +563,7 @@ function decodeCachedHost(value: unknown): RemoteTeamHost {
     !devicePublicKey ||
     !isString(membershipId) ||
     (role !== "owner" && role !== "admin" && role !== "member") ||
-    (memberLimit !== undefined && !(isNumber(memberLimit) && Number.isSafeInteger(memberLimit))) ||
+    (memberLimit !== undefined && !(isNumber(memberLimit) && Number.isSafeInteger(memberLimit) && memberLimit >= 1)) ||
     (hosted !== undefined && !isBoolean(hosted)) ||
     (keyChangedAt !== undefined && !isNumber(keyChangedAt))
   )

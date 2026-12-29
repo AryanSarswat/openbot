@@ -39,7 +39,7 @@ export const messages = defineMessages("error.site", {
       "This server is at its limit of {count} active sites. To publish another site, delete a site or use a cloud server with a plan that has more sites.",
   },
   "error.site.sharedLimitLicensed":
-    "The servers of your account with no plan share their active sites, and all of them are in use. To publish a site here, delete a site on one of these servers, or use a cloud server with a plan that has more sites. An account with a license also has more sites.",
+    "The servers of your account with no plan share their active sites, and all of them are in use. To publish a site here, delete a site on one of these servers, or use a cloud server with a plan that has more sites.",
   "error.site.accountLimit":
     "Your account has the maximum number of active sites on all its servers: {count}. To publish another site, delete a site.",
   "error.site.unlinkedLimit": {

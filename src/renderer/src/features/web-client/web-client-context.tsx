@@ -293,7 +293,7 @@ interface WebWorkspaceState {
   agentColors: AgentColorEntry[];
   agentVoices: AgentVoiceEntry[];
   chatColors: ChatColors;
-  licensedMemberIds: string[];
+  licensedMemberIds: string[] | null;
   reads: Record<string, ConversationReadState>;
 }
 
@@ -327,7 +327,7 @@ function clearShownWorkspace(draft: WebWorkspaceState): void {
   draft.agentVoices = [];
   draft.reads = {};
   draft.chatColors = { agents: [], members: [] };
-  draft.licensedMemberIds = [];
+  draft.licensedMemberIds = null;
   draft.duplicatingAgentIds = [];
   draft.capabilities = [];
   draft.presence = null;
@@ -427,7 +427,7 @@ export function createWebWorkspace(
     agentColors: [],
     agentVoices: [],
     chatColors: { agents: [], members: [] },
-    licensedMemberIds: [],
+    licensedMemberIds: null,
     reads: {},
   });
   const [stepLines, setStepLines] = createSignal<TurnStepLines>({});
@@ -3280,12 +3280,16 @@ function changedConversation(event: AgentEvent | TeamRealtimeEvent): string | un
 
 function presenceWithMemberExtras(
   presence: TeamPresenceSnapshot,
-  extras: { chatColors: { members: readonly MemberChatColorEntry[] }; licensedMemberIds: readonly string[] },
+  extras: { chatColors: { members: readonly MemberChatColorEntry[] }; licensedMemberIds: readonly string[] | null },
 ): TeamPresenceSnapshot {
   const byMember = new Map(extras.chatColors.members.map((entry) => [entry.memberId, entry.color]));
   const members = presence.members.map(({ chatColor: _chatColor, ...member }) => {
     const color = byMember.get(member.id);
     return color ? { ...member, chatColor: color } : member;
   });
-  return { ...presence, members: withMemberLicensed(members, new Set(extras.licensedMemberIds)) };
+  return {
+    ...presence,
+    members:
+      extras.licensedMemberIds === null ? members : withMemberLicensed(members, new Set(extras.licensedMemberIds)),
+  };
 }

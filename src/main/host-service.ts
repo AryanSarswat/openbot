@@ -1835,9 +1835,12 @@ export class HostService extends EventEmitter<HostEvents> {
           email: updated.email,
           name: updated.name,
           avatarUrl: updated.avatarUrl,
+          ...(updated.chatColor ? { chatColor: updated.chatColor } : {}),
           role: updated.role,
           createdAt: new Date(updated.createdAt).toISOString(),
           disabled: updated.status !== "active",
+          ...(updated.licensed ? { licensed: true } : {}),
+          ...(updated.guest ? { guest: true } : {}),
         };
       }
       const before = this.#options.store.listStoredMembers();

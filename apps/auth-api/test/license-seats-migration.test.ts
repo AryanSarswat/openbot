@@ -74,6 +74,33 @@ describe("license seats migration", () => {
     expect(database.prepare("SELECT DISTINCT role FROM license_seats").all()).toEqual([{ role: "member" }]);
     expect(database.prepare("SELECT * FROM organizations").all()).toEqual([]);
     expect(() => database.exec("UPDATE license_seats SET role = 'owner'")).toThrow(/CHECK/u);
+    expect(() =>
+      database.exec(
+        "INSERT INTO license_seats(owner_user_id, seat, email, created_at) VALUES ('buyer', 2, 'buyer@example.test', 2)",
+      ),
+    ).toThrow(/UNIQUE/u);
+  });
+
+  it("defaults remote_memberships.guest to 0, enforces 0 or 1, and skips closed accounts on backfill", () => {
+    database.exec(`
+      INSERT INTO users(id, identity_key, email, created_at, updated_at, deleted_at)
+      VALUES ('closed', 'email:closed@example.test', 'closed@example.test', 1, 1, 2);
+      INSERT INTO licenses(
+        stripe_subscription_id, user_id, stripe_customer_id, users, currency, status, current_period_end, updated_at, tier
+      ) VALUES ('sub_closed', 'closed', 'cus_closed', 2, 'usd', 'active', ${FAR}, 1, 'team');
+      INSERT INTO remote_hosts(host_id, owner_user_id, name, device_public_key, machine_token_hash, created_at, updated_at)
+      VALUES ('host_1', 'buyer', 'Server', 'pk_1', 'hash_1', 1, 1);
+      INSERT INTO remote_memberships(membership_id, host_id, user_id, role, status, created_at, updated_at)
+      VALUES ('mem_1', 'host_1', 'buyer', 'owner', 'active', 1, 1);
+    `);
+    database.exec(sql);
+    expect(database.prepare("SELECT guest FROM remote_memberships WHERE membership_id = 'mem_1'").get()).toEqual({
+      guest: 0,
+    });
+    expect(() => database.exec("UPDATE remote_memberships SET guest = 2 WHERE membership_id = 'mem_1'")).toThrow(
+      /CHECK/u,
+    );
+    expect(database.prepare("SELECT 1 FROM license_seats WHERE owner_user_id = 'closed'").get()).toBeUndefined();
   });
 
   it("lets the old Worker add and change a license and leaves it for the seat sweep", () => {

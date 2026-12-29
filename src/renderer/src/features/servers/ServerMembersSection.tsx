@@ -191,10 +191,12 @@ export function createServerMembersSection(
       panels.invite.result && !panels.invite.result.permanent && Date.parse(panels.invite.result.expiresAt) <= now(),
     );
   const activeMembers = createMemo(() => props.members.filter((member) => !member.disabled));
+  const isOwner = () => local() || props.server.role === "owner";
   const organization = () => props.server.organization ?? null;
   const licensesDecide = () => organization() !== null && props.server.hosted !== true;
   const memberLimit = () =>
-    permanentSupported() && (props.server.kind === "remote" || organization() !== null)
+    permanentSupported() &&
+    (props.server.kind === "remote" || props.server.memberLimit !== undefined || organization() !== null)
       ? (props.server.memberLimit ?? DEFAULT_TEAM_MEMBER_LIMIT)
       : null;
   const countedMembers = createMemo(() =>
@@ -209,7 +211,7 @@ export function createServerMembersSection(
   };
   const licenseRaisesLimit = () => props.server.licenseRaisesMemberLimit === true && props.license !== undefined;
   const licenseWouldRaiseLimit = () =>
-    props.server.role === "owner" &&
+    isOwner() &&
     props.server.hosted !== true &&
     props.license !== undefined &&
     memberLimit() === DEFAULT_TEAM_MEMBER_LIMIT;
@@ -345,7 +347,7 @@ export function createServerMembersSection(
   async function licensedOffer(email: string | null): Promise<LicensedStep | null> {
     const calls = props.license;
     const neededPlaces = membersFull() ? countedMembers().length + 1 : 0;
-    if (!calls || props.server.role !== "owner" || props.server.hosted) return null;
+    if (!calls || !isOwner() || props.server.hosted) return null;
     if (organization() === null && (!licenseRaisesLimit() || neededPlaces === 0)) return null;
     const state = await calls.getState().catch(() => null);
     const license = state?.license;
@@ -482,11 +484,7 @@ export function createServerMembersSection(
             class="server-settings-members-section"
             description={
               unlicensedMembers().length > 0
-                ? t(
-                    props.server.role === "owner"
-                      ? "server.organization.unlicensed"
-                      : "server.organization.unlicensedAdmin",
-                  )
+                ? t(isOwner() ? "server.organization.unlicensed" : "server.organization.unlicensedAdmin")
                 : undefined
             }
             title={
@@ -859,7 +857,7 @@ export function createServerMembersSection(
       <Item class="server-settings-member-row" data-disabled={member.disabled ? "" : undefined}>
         <ItemContent>
           <ItemTitle>
-            {teamMemberName(member)}
+            <span class="ui-text-truncate">{teamMemberName(member)}</span>
             <Show when={member.licensed}>
               <LicensedMark source={licenseSource(member)} />
             </Show>
@@ -1160,6 +1158,7 @@ export function createServerMembersSection(
                   return;
                 }
                 desktopAnalytics.track("limit_reached", { kind: "license_users", action: "confirmed" });
+                setLicensedStep((current) => (current ? { ...current, error: null } : null));
                 const serverId = props.server.id;
                 const failure: { error: unknown } = { error: null };
                 const change = async (

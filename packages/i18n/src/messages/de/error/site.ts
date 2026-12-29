@@ -41,7 +41,7 @@ export const messages = {
       "Dieser Server hat sein Limit von {count} aktiven Websites erreicht. Um eine weitere Website zu veröffentlichen, lösche eine Website oder nutze einen Cloud-Server mit einem Tarif mit mehr Websites.",
   },
   "error.site.sharedLimitLicensed":
-    "Die Server deines Kontos ohne Tarif teilen sich ihre aktiven Websites, und alle sind belegt. Um hier eine Website zu veröffentlichen, lösche eine Website auf einem dieser Server oder nutze einen Cloud-Server mit einem Tarif, der mehr Websites hat. Auch ein Konto mit einer Lizenz hat mehr Websites.",
+    "Die Server deines Kontos ohne Tarif teilen sich ihre aktiven Websites, und alle sind belegt. Um hier eine Website zu veröffentlichen, lösche eine Website auf einem dieser Server oder nutze einen Cloud-Server mit einem Tarif, der mehr Websites hat.",
   "error.site.accountLimit":
     "Dein Konto hat die maximale Anzahl aktiver Websites auf allen seinen Servern: {count}. Um eine weitere Website zu veröffentlichen, lösche eine Website.",
   "error.site.unlinkedLimit": {

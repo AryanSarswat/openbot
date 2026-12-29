@@ -955,6 +955,7 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
       forgetSavedPlanLimits(serverIds);
       forgetDashboardViews(serverIds);
       setSidebarByServer((current) => withoutKeys(current, serverIds));
+      setMemberCountByServer((current) => withoutKeys(current, serverIds));
       setHostHidden((current) => withoutKeys(current, serverIds));
       hostColors.current = withoutKeys(hostColors.current, serverIds);
       setAgents((current) => current.filter((agent) => !serverIds.has(agent.serverId)));
@@ -1010,6 +1011,14 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
         for (const host of hosts) removedServers.current.delete(host.hostId);
         keepHosts(listed);
       }
+      const previousById = new Map(serversRef.current.map((server) => [server.id, server]));
+      for (const host of hosts) {
+        const previous = previousById.get(host.hostId);
+        if (previous && (previous.organization !== host.organization || previous.hosted !== host.hosted)) {
+          presenceSignatures.current.delete(host.hostId);
+          void queryClient.invalidateQueries({ queryKey: queryKeys.serverMembers(queryScope, host.hostId) });
+        }
+      }
       setServers((current) => {
         const previousServers = new Map(current.map((server) => [server.id, server]));
         const next = hosts.map((host) => {
@@ -1030,7 +1039,7 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
           : (sortByPreference(shown.map((host) => ({ id: host.hostId })))[0]?.id ?? null),
       );
     },
-    [dropServerState, session.host?.hostId, sortByPreference, workspaceCache, keepHosts],
+    [dropServerState, session.host?.hostId, sortByPreference, workspaceCache, keepHosts, queryClient, queryScope],
   );
 
   const directoryRefresh = useMemo(
@@ -2501,15 +2510,24 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
       )
         return;
       if (event.type === "team-presence") {
-        const signature = JSON.stringify(
-          event.snapshot.members.map((member) => [member.id, member.role, member.disabled, member.online]),
-        );
+        const server = serversRef.current.find((item) => item.id === serverId);
+        const excludesGuests = server?.organization !== undefined && server.hosted !== true;
+        const signature = JSON.stringify([
+          server?.organization ?? null,
+          excludesGuests,
+          event.snapshot.members.map((member) => [
+            member.id,
+            member.role,
+            member.disabled,
+            member.online,
+            member.licensed === true,
+            member.guest === true,
+          ]),
+        ]);
         if (presenceSignatures.current.get(serverId) !== signature) {
           presenceSignatures.current.set(serverId, signature);
-          const server = serversRef.current.find((item) => item.id === serverId);
           const members = event.snapshot.members.filter(
-            (member) =>
-              !member.disabled && !(server?.organization !== undefined && server.hosted !== true && member.guest),
+            (member) => !member.disabled && !(excludesGuests && member.guest),
           ).length;
           setMemberCountByServer((current) =>
             current[serverId] === members ? current : { ...current, [serverId]: members },

@@ -16,7 +16,7 @@ function isPendingInvite(invite: RemoteTeamInvite, now: number): boolean {
   return (invite.permanent || !invite.usedAt) && !invite.revokedAt && invite.expiresAt > now;
 }
 
-export function serverMemberLimit(server: Pick<MobileServer, "organization" | "hosted" | "memberLimit">): number {
+export function serverMemberLimit(server: Pick<MobileServer, "memberLimit">): number {
   return server.memberLimit ?? DEFAULT_TEAM_MEMBER_LIMIT;
 }
 
@@ -62,7 +62,7 @@ export function useServerMembers(serverId: string) {
     activeMembers,
     pendingInvites,
     memberLimit,
-    membersFull: memberLimit !== null && (countedMembers?.length ?? 0) >= memberLimit,
+    membersFull: (countedMembers?.length ?? 0) >= memberLimit,
     countedMembers,
     action,
     perform,

@@ -87,9 +87,10 @@ export function createWebServerSettings(options: {
     },
   );
 
-  function liveLicensedIds(): Set<string> {
-    const members = options.presence()?.members ?? [];
-    return new Set(members.filter((member) => member.licensed === true).map((member) => member.id));
+  function liveLicensedIds(): Set<string> | null {
+    const current = options.presence();
+    if (!current) return null;
+    return new Set(current.members.filter((member) => member.licensed === true).map((member) => member.id));
   }
 
   async function refresh(): Promise<void> {
@@ -114,7 +115,8 @@ export function createWebServerSettings(options: {
         canManage ? admin.team.listInvites().catch(showLoadError) : [],
       ]);
       if (current !== request) return;
-      const livePresence = withMemberLicensed(presence.members, untrack(liveLicensedIds));
+      const licensedIds = untrack(liveLicensedIds);
+      const livePresence = licensedIds ? withMemberLicensed(presence.members, licensedIds) : presence.members;
       const presenceById = new Map(presence.members.map((member) => [member.id, member]));
       setState((draft) => {
         const keepShownMembers = members === undefined && draft.members.length > 0;

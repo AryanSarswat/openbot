@@ -2396,15 +2396,31 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
   ).bind(this);
 
   listMembers(serverId: string): Effect.Effect<TeamMemberSummary[], RemoteWorkflowError> {
+    const authoritative = this.#store.servers.find((server) => server.id === serverId)?.transport === "webrtc-v2";
     return this.#owned(this.#team.listMembers(serverId)).pipe(
-      Effect.map((members) => this.#refresh.withMemberExtras(serverId, members)),
+      Effect.map((members) => {
+        if (!authoritative) return this.#refresh.withMemberExtras(serverId, members);
+        this.#refresh.rememberMemberLicensed(
+          serverId,
+          members.filter((member) => member.licensed === true && !member.disabled).map((member) => member.id),
+        );
+        return this.#refresh.withMemberChatColors(serverId, members);
+      }),
     );
   }
 
   updateMember(serverId: string, input: UpdateTeamMemberInput): Effect.Effect<TeamMemberSummary, RemoteWorkflowError> {
+    const authoritative = this.#store.servers.find((server) => server.id === serverId)?.transport === "webrtc-v2";
     return this.#owned(
       this.#team.updateMember(serverId, input).pipe(Effect.ensuring(this.#membersChanged(serverId))),
-    ).pipe(Effect.map((member) => this.#refresh.withMemberExtras(serverId, [member])[0] ?? member));
+    ).pipe(
+      Effect.map(
+        (member) =>
+          (authoritative
+            ? this.#refresh.withMemberChatColors(serverId, [member])
+            : this.#refresh.withMemberExtras(serverId, [member]))[0] ?? member,
+      ),
+    );
   }
 
   removeMember(serverId: string, memberId: string): Effect.Effect<void, RemoteWorkflowError> {
@@ -3465,9 +3481,15 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
     function* (this: RemoteServerManager): Effect.fn.Return<void, RemoteWorkflowError, RemoteRequest> {
       const transport = this.#webrtcTransport;
 
-      if (this.#accountHidden.size > 0 || this.#accountListed) {
+      const hadLocalLimit =
+        this.#localMemberLimit.memberLimit !== undefined ||
+        this.#localMemberLimit.organization !== undefined ||
+        this.#localMemberLimit.licenseRaisesMemberLimit !== undefined;
+      if (this.#accountHidden.size > 0 || this.#accountListed || hadLocalLimit || this.#keyChangedAt.size > 0) {
         this.#accountHidden = new Map();
         this.#accountListed = false;
+        this.#localMemberLimit = {};
+        this.#keyChangedAt = new Map();
         this.#emitChanged();
       }
       this.#attachments.clear();

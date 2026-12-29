@@ -758,7 +758,7 @@ const SIGNATURE_HTML = paragraph("Best,<br>Kamil", { last: true });
 function licenseRows(plan: LicensePlan, users: number): [label: string, value: string][] {
   return [
     ["License", `${LICENSE_TIER_NAMES[plan.tier]} license${plan.bundle ? " (bundle)" : ""}`],
-    ["Seats", String(users)],
+    ["Licenses", String(users)],
   ];
 }
 

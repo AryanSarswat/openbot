@@ -60,7 +60,7 @@ export function AccountSelector(props: { accounts: AccountsMenu }) {
   const { t } = useText();
   return (
     <DropdownMenu.Sub>
-      <div class="account-licensed-row">
+      <div class="account-licensed-row" role="none">
         <DropdownMenu.SubTrigger
           class="account-selector"
           aria-label={[t("account.switch.label"), props.accounts.active.email].join(", ")}
@@ -75,7 +75,7 @@ export function AccountSelector(props: { accounts: AccountsMenu }) {
           class="ui-action-menu agent-context-menu account-list"
           aria-label={t("account.switch.label")}
         >
-          <div class="account-licensed-row">
+          <div class="account-licensed-row" role="none">
             <DropdownMenu.Item aria-current="true">
               <AccountRow account={props.accounts.active} licensed={props.accounts.licensed} />
               <Check class="size-4" aria-hidden="true" />

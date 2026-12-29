@@ -407,15 +407,21 @@ export function OrderForm(props: OrderFormProps) {
     const chosen = chosenCurrency();
     return props.currencyLocked || currencies().includes(chosen) ? chosen : "eur";
   };
-  const shownCurrencies = (): BillingCurrency[] =>
-    currencies().includes(currency()) ? [...currencies()] : [...currencies(), currency()];
+  const shownCurrencies = createMemo<BillingCurrency[]>(() =>
+    currencies().includes(currency()) ? [...currencies()] : [...currencies(), currency()],
+  );
   const minTeam = () => clamp(props.used ?? 0, LICENSE_INCLUDED_USERS, LICENSE_MAX_USERS);
   const starterFits = () => (props.used ?? 0) <= 1;
   const [serverId, setServerId] = createSignal<ServerChoice>(untrack(() => props.initialServer) ?? "none");
-  const [license, setLicense] = createSignal<LicenseChoice>(untrack(() => props.initialLicense) ?? "none");
-  const [members, setMembers] = createSignal(
+  const [chosenLicense, setLicense] = createSignal<LicenseChoice>(untrack(() => props.initialLicense) ?? "none");
+  const license = (): LicenseChoice => {
+    const choice = chosenLicense();
+    return choice === "starter" && !starterFits() ? "team" : choice;
+  };
+  const [chosenMembers, setMembers] = createSignal(
     untrack(() => clamp(props.initialUsers ?? 0, minTeam(), LICENSE_MAX_USERS)),
   );
+  const members = () => Math.max(chosenMembers(), minTeam());
 
   const server = (): HostedServerCatalogPlan | undefined => plans().find((plan) => plan.id === serverId());
   const isYearly = () => interval() === "year";
@@ -558,9 +564,13 @@ export function OrderForm(props: OrderFormProps) {
           : { tier: choice, users: choice === "team" ? Math.min(members(), LICENSE_MAX_USERS) : 1 },
     };
   });
-  createEffect(order, (next) => {
-    props.onOrderChange?.(next);
-  });
+  createEffect(
+    () => ({ next: order(), notify: props.onOrderChange }),
+    ({ next, notify }) => {
+      notify?.(next);
+    },
+  );
+  const noServerTitle = () => props.noServerTitle ?? t("billing.order.server.none");
 
   return (
     <div class="order-form" data-servers={hasServers() ? "" : undefined}>
@@ -597,7 +607,7 @@ export function OrderForm(props: OrderFormProps) {
             >
               <ChoiceRow
                 value="none"
-                title={props.noServerTitle ?? t("billing.order.server.none")}
+                title={noServerTitle()}
                 detail={t("billing.order.server.noneDetail")}
                 price={0}
                 currency={currency()}

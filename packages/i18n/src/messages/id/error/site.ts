@@ -40,7 +40,7 @@ export const messages = {
       "Server ini telah mencapai batas {count} situs aktif. Untuk memublikasikan situs lain, hapus satu situs atau gunakan server cloud dengan paket yang menyediakan lebih banyak situs.",
   },
   "error.site.sharedLimitLicensed":
-    "Server tanpa paket di akun Anda berbagi kuota situs aktif dan seluruh kuota sudah digunakan. Untuk memublikasikan situs di sini, hapus satu situs di salah satu server tersebut atau gunakan server cloud dengan paket yang menyediakan lebih banyak situs. Akun dengan lisensi juga mendapatkan lebih banyak situs.",
+    "Server tanpa paket di akun Anda berbagi kuota situs aktif dan seluruh kuota sudah digunakan. Untuk memublikasikan situs di sini, hapus satu situs di salah satu server tersebut atau gunakan server cloud dengan paket yang menyediakan lebih banyak situs.",
   "error.site.accountLimit":
     "Akun Anda telah mencapai batas {count} situs aktif di seluruh servernya. Untuk memublikasikan situs lain, hapus satu situs.",
   "error.site.unlinkedLimit": {

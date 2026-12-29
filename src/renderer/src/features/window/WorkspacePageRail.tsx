@@ -97,9 +97,11 @@ export function WorkspacePageRail(props: { hidden: boolean }) {
     change.catch((error: unknown) => toast.error(text.errorMessage(error, text.t("account.switch.failed"))));
   }
   const [licensedAccountId, setLicensedAccountId] = createSignal<string | null>(null);
+  let licenseRequest = 0;
   async function refreshLicensed(accountId: string): Promise<void> {
+    const request = ++licenseRequest;
     const license = await window.openbot.license.getState().catch(() => null);
-    if (!license || auth.signedInAccount()?.id !== accountId) return;
+    if (request !== licenseRequest || !license || auth.signedInAccount()?.id !== accountId) return;
     setLicensedAccountId(license.licensed ? accountId : null);
   }
   function accountsMenu(): AccountsMenu | undefined {

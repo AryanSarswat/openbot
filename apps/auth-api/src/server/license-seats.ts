@@ -3,11 +3,6 @@ import { Effect } from "effect";
 import { organizationNameSql } from "./billing-entitlement";
 import { type BillingError, type BillingOperationError, billingCall, OPEN_STATUSES_SQL } from "./billing-errors";
 
-export const REMOVE_SURPLUS_SEATS_SQL = `DELETE FROM license_seats
-  WHERE owner_user_id = ?1 AND seat > ?2
-    AND NOT EXISTS (SELECT 1 FROM licenses WHERE stripe_subscription_id = ?3)
-    AND NOT EXISTS (SELECT 1 FROM licenses WHERE user_id = ?1 AND status IN ${OPEN_STATUSES_SQL})`;
-
 export const SEAT_BUYER_SQL = `INSERT INTO license_seats(owner_user_id, seat, email, created_at)
   SELECT u.id, 1, u.email, ?3 FROM users u
    WHERE u.id = ?1 AND u.deleted_at IS NULL
@@ -26,7 +21,8 @@ const ASSIGN_SEAT_SQL = `INSERT INTO license_seats(owner_user_id, seat, email, c
    WHERE next.seat <= (
      SELECT MAX(users) FROM licenses WHERE user_id = ?1 AND status IN ${OPEN_STATUSES_SQL}
    )
-  ON CONFLICT DO NOTHING`;
+  ON CONFLICT DO NOTHING
+  RETURNING seat`;
 
 const MOVE_SEAT_SQL = `UPDATE license_seats SET seat = ${FREE_SEAT_SQL}
   WHERE owner_user_id = ?1 AND seat = (SELECT MAX(seat) FROM license_seats WHERE owner_user_id = ?1)
@@ -36,6 +32,12 @@ const LICENSE_SEATS_SQL = `SELECT s.email, s.seat, s.role, CASE WHEN o.email = s
          o.email = s.email AS owner
     FROM license_seats s JOIN users o ON o.id = s.owner_user_id
    WHERE s.owner_user_id = ? ORDER BY owner DESC, s.seat`;
+
+const LICENSE_SEATS_BATCH_SQL = `SELECT s.owner_user_id, s.email, s.seat, s.role, CASE WHEN o.email = s.email THEN o.name END AS name,
+         o.email = s.email AS owner
+    FROM license_seats s JOIN users o ON o.id = s.owner_user_id
+   WHERE s.owner_user_id IN (SELECT value FROM json_each(?1))
+   ORDER BY s.owner_user_id, owner DESC, s.seat`;
 
 const LICENSE_COVERAGE_SQL = `SELECT l.user_id AS owner_user_id, o.name AS owner_name, o.email AS owner_email, l.status,
          l.current_period_end, COALESCE(l.tier, 'team') AS tier, l.users, s.role, ${organizationNameSql("l.user_id")} AS organization
@@ -52,6 +54,10 @@ interface LicenseSeatRow {
   role: string;
   name: string | null;
   owner: number;
+}
+
+interface OwnerLicenseSeatRow extends LicenseSeatRow {
+  owner_user_id: string;
 }
 
 export interface LicenseCoverageRow {
@@ -73,6 +79,65 @@ export function licenseSeats(
   return billingCall(() => database.prepare(LICENSE_SEATS_SQL).bind(ownerId).all<LicenseSeatRow>()).pipe(
     Effect.map((rows) => rows.results),
   );
+}
+
+export function licenseSeatRow(
+  database: D1Database,
+  ownerId: string,
+  email: string,
+): Effect.Effect<{ email: string; role: string } | null, BillingError | BillingOperationError> {
+  return billingCall(() =>
+    database
+      .prepare("SELECT email, role FROM license_seats WHERE owner_user_id = ? AND email = ? LIMIT 1")
+      .bind(ownerId, email)
+      .first<{ email: string; role: string }>(),
+  );
+}
+
+export const licenseSeatsForOwners = Effect.fn("LicenseSeats.forOwners")(function* (
+  database: D1Database,
+  ownerIds: readonly string[],
+): Effect.fn.Return<Map<string, LicenseSeatRow[]>, BillingError | BillingOperationError> {
+  const unique = [...new Set(ownerIds)];
+  const grouped = new Map<string, LicenseSeatRow[]>();
+  if (unique.length === 0) return grouped;
+  const rows = yield* billingCall(() =>
+    database.prepare(LICENSE_SEATS_BATCH_SQL).bind(JSON.stringify(unique)).all<OwnerLicenseSeatRow>(),
+  );
+  for (const row of rows.results) {
+    const list = grouped.get(row.owner_user_id) ?? [];
+    list.push(row);
+    grouped.set(row.owner_user_id, list);
+  }
+  return grouped;
+});
+
+export function seatedAccountIds(
+  database: D1Database,
+  ownerId: string,
+): Effect.Effect<string[], BillingError | BillingOperationError> {
+  return billingCall(() =>
+    database
+      .prepare(
+        `SELECT DISTINCT u.id FROM license_seats s JOIN users u ON u.email = s.email
+          WHERE s.owner_user_id = ? AND u.deleted_at IS NULL`,
+      )
+      .bind(ownerId)
+      .all<{ id: string }>(),
+  ).pipe(Effect.map((rows) => rows.results.map((row) => row.id)));
+}
+
+export function trimSurplusSeats(
+  database: D1Database,
+  ownerId: string,
+  users: number,
+): Effect.Effect<string[], BillingError | BillingOperationError> {
+  return billingCall(() =>
+    database
+      .prepare("DELETE FROM license_seats WHERE owner_user_id = ?1 AND seat > ?2 RETURNING email")
+      .bind(ownerId, users)
+      .all<{ email: string }>(),
+  ).pipe(Effect.map((rows) => rows.results.map((row) => row.email)));
 }
 
 export function licenseCoverage(
@@ -133,10 +198,10 @@ export const assignSeat = Effect.fn("LicenseSeats.assign")(function* (
   now: number,
   preferred: number | null,
 ): Effect.fn.Return<SeatAssignment, BillingError | BillingOperationError> {
-  const written = yield* billingCall(() =>
-    database.prepare(ASSIGN_SEAT_SQL).bind(ownerId, email, now, preferred).run(),
+  const inserted = yield* billingCall(() =>
+    database.prepare(ASSIGN_SEAT_SQL).bind(ownerId, email, now, preferred).first<{ seat: number }>(),
   );
-  if (written.meta.changes > 0) return "assigned";
+  if (inserted !== null) return "assigned";
   const seated = yield* billingCall(() =>
     database
       .prepare("SELECT 1 AS seated FROM license_seats WHERE owner_user_id = ? AND email = ?")
@@ -152,8 +217,34 @@ export function removeSeat(
   email: string,
 ): Effect.Effect<boolean, BillingError | BillingOperationError> {
   return billingCall(() =>
-    database.prepare("DELETE FROM license_seats WHERE owner_user_id = ? AND email = ?").bind(ownerId, email).run(),
-  ).pipe(Effect.map((written) => written.meta.changes > 0));
+    database
+      .prepare("DELETE FROM license_seats WHERE owner_user_id = ? AND email = ? RETURNING email")
+      .bind(ownerId, email)
+      .first<{ email: string }>(),
+  ).pipe(Effect.map((row) => row !== null));
+}
+
+export function removeMemberSeatByAdmin(
+  database: D1Database,
+  ownerId: string,
+  ownerEmail: string,
+  actorEmail: string,
+  targetEmail: string,
+): Effect.Effect<boolean, BillingError | BillingOperationError> {
+  return billingCall(() =>
+    database
+      .prepare(
+        `DELETE FROM license_seats
+          WHERE owner_user_id = ?1 AND email = ?2 AND email <> ?3 AND role = 'member'
+            AND EXISTS (
+              SELECT 1 FROM license_seats
+               WHERE owner_user_id = ?1 AND email = ?4 AND role = 'admin'
+            )
+         RETURNING email`,
+      )
+      .bind(ownerId, targetEmail, ownerEmail, actorEmail)
+      .first<{ email: string }>(),
+  ).pipe(Effect.map((row) => row !== null));
 }
 
 export function setSeatRole(
@@ -164,10 +255,10 @@ export function setSeatRole(
 ): Effect.Effect<boolean, BillingError | BillingOperationError> {
   return billingCall(() =>
     database
-      .prepare("UPDATE license_seats SET role = ? WHERE owner_user_id = ? AND email = ?")
+      .prepare("UPDATE license_seats SET role = ? WHERE owner_user_id = ? AND email = ? RETURNING email")
       .bind(role, ownerId, email)
-      .run(),
-  ).pipe(Effect.map((written) => written.meta.changes > 0));
+      .first<{ email: string }>(),
+  ).pipe(Effect.map((row) => row !== null));
 }
 
 export function setOrganizationName(
@@ -188,8 +279,20 @@ export function setOrganizationName(
 }
 
 const SEAT_EMAIL_CLAIMS = {
-  assigned: { prefix: "openbot_license_assigned:", type: "license_email_assigned" },
-  removed: { prefix: "openbot_license_removed:", type: "license_email_removed" },
+  assigned: {
+    prefix: "openbot_license_assigned:",
+    ratePrefix: "openbot_license_rate_assigned:",
+    type: "license_email_assigned",
+    rateType: "license_email_rate_assigned",
+    opposite: "openbot_license_removed:",
+  },
+  removed: {
+    prefix: "openbot_license_removed:",
+    ratePrefix: "openbot_license_rate_removed:",
+    type: "license_email_removed",
+    rateType: "license_email_rate_removed",
+    opposite: "openbot_license_assigned:",
+  },
 } as const;
 const SEAT_EMAILS_PER_DAY = 50;
 const DAY_MS = 86_400_000;
@@ -201,7 +304,9 @@ export const claimSeatEmail = Effect.fn("LicenseSeats.claimEmail")(function* (
   email: string,
   now: number,
 ): Effect.fn.Return<boolean, BillingError | BillingOperationError> {
-  const prefix = `${SEAT_EMAIL_CLAIMS[kind].prefix}${license.stripe_subscription_id}:`;
+  const claimSpec = SEAT_EMAIL_CLAIMS[kind];
+  const prefix = `${claimSpec.prefix}${license.stripe_subscription_id}:`;
+  const ratePrefix = `${claimSpec.ratePrefix}${license.stripe_subscription_id}:`;
   const digest = yield* billingCall(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(email)));
   const emailHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const claim = yield* billingCall(() =>
@@ -210,8 +315,9 @@ export const claimSeatEmail = Effect.fn("LicenseSeats.claimEmail")(function* (
         `INSERT INTO billing_webhook_events(event_id, type, received_at)
          SELECT ?1 || ?2, ?6, ?3
           WHERE (SELECT COUNT(*) FROM billing_webhook_events
-                  WHERE event_id >= ?1 AND event_id < ?1 || 'g' AND received_at > ?4) < ?5
-         ON CONFLICT DO NOTHING`,
+                  WHERE event_id >= ?7 AND event_id < ?7 || 'z' AND received_at > ?4) < ?5
+         ON CONFLICT DO NOTHING
+         RETURNING event_id`,
       )
       .bind(
         prefix,
@@ -219,17 +325,22 @@ export const claimSeatEmail = Effect.fn("LicenseSeats.claimEmail")(function* (
         now,
         now - DAY_MS,
         Math.max(SEAT_EMAILS_PER_DAY, license.users),
-        SEAT_EMAIL_CLAIMS[kind].type,
+        claimSpec.type,
+        ratePrefix,
       )
-      .run(),
+      .first<{ event_id: string }>(),
   );
-  if (claim.meta.changes !== 1) return false;
-  if (kind === "removed") {
-    const assignedClaim = `${SEAT_EMAIL_CLAIMS.assigned.prefix}${license.stripe_subscription_id}:${emailHash}`;
-    yield* billingCall(() =>
-      database.prepare("DELETE FROM billing_webhook_events WHERE event_id = ?").bind(assignedClaim).run(),
-    );
-  }
+  if (claim === null) return false;
+  const oppositeClaim = `${claimSpec.opposite}${license.stripe_subscription_id}:${emailHash}`;
+  const rateEventId = `${ratePrefix}${now}:${crypto.randomUUID()}`;
+  yield* billingCall(() =>
+    database.batch([
+      database
+        .prepare("INSERT INTO billing_webhook_events(event_id, type, received_at) VALUES (?, ?, ?)")
+        .bind(rateEventId, claimSpec.rateType, now),
+      database.prepare("DELETE FROM billing_webhook_events WHERE event_id = ?").bind(oppositeClaim),
+    ]),
+  );
   return true;
 });
 
@@ -237,9 +348,13 @@ const SWEEP_LICENSES = 20;
 const ENDED_LICENSE_SEATS_MS = 28 * DAY_MS;
 
 const DELETE_ENDED_SEATS_SQL = `DELETE FROM license_seats
-  WHERE NOT EXISTS (SELECT 1 FROM licenses l
-     WHERE l.user_id = license_seats.owner_user_id
-       AND (l.status IN ${OPEN_STATUSES_SQL} OR COALESCE(l.ended_at, l.updated_at) > ?))`;
+  WHERE rowid IN (
+    SELECT rowid FROM license_seats
+     WHERE NOT EXISTS (SELECT 1 FROM licenses l
+        WHERE l.user_id = license_seats.owner_user_id
+          AND (l.status IN ${OPEN_STATUSES_SQL} OR COALESCE(l.ended_at, l.updated_at) > ?))
+     LIMIT 1000
+  )`;
 
 const UNASSIGNED_LICENSES_SQL = `SELECT l.stripe_subscription_id, l.user_id, l.users FROM licenses l
    WHERE l.seats_assigned_at IS NULL AND l.status IN ${OPEN_STATUSES_SQL}

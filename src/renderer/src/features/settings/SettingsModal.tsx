@@ -188,6 +188,7 @@ export function SettingsModal(props: SettingsModalProps) {
     () => props.licenseApi,
     () => props.open && (activeTab() === "billing" || activeTab() === "profile"),
     trackLicenseEvent,
+    () => props.account.id,
   );
   const credits = createCreditsStore(
     () => props.creditsApi,

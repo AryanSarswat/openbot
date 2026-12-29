@@ -1975,7 +1975,7 @@ host advertises a capability only when its `TeamApiAdmin` member exists.
 | `provider-download-v1` | Measure and delete the CLI that the host downloaded for a provider that is off. Protocol 10 only | `providerAdmin` |
 | `usage-credits-v1` | Whether each provider account of the host keeps working on credits when a plan window is spent (`/v1/usage-credits/list`). A member gets the provider's own sign-ins; an owner or admin also gets the accounts after them. Only the flag travels, no balance. The event `usage-credits-changed`, with no data, says that a flag changed. Protocol 9 only | `agent` |
 | `member-account-usage-v1` | The plan usage of the host's other provider accounts that the member's visible agents use: each agent's account, its next account, and each account of a provider pool that the pool does not leave out (`/v1/usage/accounts/list`). No label or email travels. Protocol 10 only | `agent` |
-| `member-licensed-v1` | `licensed` on each member of the member list and of its events, for the license badge. The host gets it from the account service. Protocol 10 only |
+| `member-licensed-v1` | Broadcasts `member-licensed-changed` events with licensed `memberIds` on the event socket, for the license badge. The host gets it from the account service. Protocol 10 only | none |
 | `usage-refresh-v1` | Read the plan usage of one provider now, because the user asked for it (`/v1/usage/refresh`). The answer only says if a read failed. See [Usage read pacing](providers.md#usage-read-pacing). Protocol 10 only | `agent` |
 | `usage-money-v1` | The balance and the spend of this month of an OpenRouter or DeepSeek key, in the usage route and the `usage-changed` event. Only owners and admins get the amounts. |
 | `host-admin-v1` | Server name and logo | `hostAdmin` |
@@ -3054,11 +3054,12 @@ the tiers used the same lookup key. The license terms allow 3 devices for each u
 - Seats are for accounts, not for servers or computers. A server join never takes a seat. AI agents and
   chat-app participants do not count.
 - A Team license buyer has one organization. License assignments belong to email addresses, and one person can
-  belong to many organizations. The buyer's self-hosted servers show the organization name. A member must have a
-  license from that organization. A licensed person from another organization can join as a guest. Guests do not
-  count against self-hosted organization limits. Hosted server limits count every active member. Removing the
-  license revokes the person's memberships in the buyer's organization servers. Free servers keep the existing
-  three-person flow.
+  belong to many organizations. Servers owned by the buyer without a custom member limit belong to that
+  organization and show its name. A new member must have a license from that organization, or join as a
+  guest with a license from another organization. Guests do not count against self-hosted organization
+  limits, while hosted plan limits count every active member. Removing a Team license revokes the person's
+  memberships and pending email invites in the buyer's organization servers, and losing the last external
+  license revokes guest memberships on organization servers. Free servers keep the existing three-person flow.
 - `apps/auth-api/src/server/license-service.ts` owns the `licenses` D1 table (migration `0038`).
   The billing webhook gives a subscription with the license lookup key to `LicenseService.sync` and
   writes nothing to `billing_subscriptions`. A Worker before the license sees an unknown plan and
@@ -3094,11 +3095,11 @@ the tiers used the same lookup key. The license terms allow 3 devices for each u
 - Refunds are by email only; the app and the Worker have no refund action. A customer emails
   licenses@openbot.run within 24 hours of the first payment for a refund less a €3 / $3.60 /
   13.20 zł fee, once per account. There are no refunds for later changes.
-- When a self-hosted server is full, an owner with a license who creates an invite gets a step that
-  adds the seats for one more member, or changes a 1-user license to Team, and shows the extra price.
-  For an email invite, the step also gives a seat to that email address. When the server is not full
-  and the license has a free seat, the step for an email invite offers that seat, and the owner can
-  create the invite only. An owner with no license, and an admin, cannot invite to a full server.
+- When a self-hosted server has no free places or licenses for a new member, an owner with a license who
+  creates an invite gets a step that adds the needed licenses, or changes a 1-user license to Team, and
+  shows the extra price. For an email invite to an organization server, creating the invite assigns an
+  organization license when the person does not already have one. An owner with no license, and an admin
+  without free licenses, cannot invite past the limit.
 - Desktop calls the `license` IPC group; the web client calls the browser routes. Both render
   `@openbot/ui/features/billing/LicenseSection` in the license slot of `BillingPanel`.
 
@@ -3129,16 +3130,17 @@ number and the email address. `apps/auth-api/src/server/license-seats.ts` owns i
 - **Privacy.** The buyer sees only the email address of a person, never if an account exists or its
   name. A person with a seat sees the name and the email address of the buyer (`coveredBy`).
 - **Self-hosted servers.** The limit of a server with no hosted plan and no custom limit is the number
-  of seats that its owner bought, and at least 3. Each active member counts, the owner included, with
-  or without a seat of their own. The limit applies to each server of the owner. The join, the company
-  sign-in and the reactivation check it in the same statement as the write. A full server refuses with
-  409 `member_limit_reached`. No one is removed when a license ends. A license does not change a custom
-  limit or the limit of a hosted plan. Decided by the developer on 2026-12-28.
+  of seats that its owner bought, and at least 3. On a free or Starter server, each active member counts,
+  the owner included. On a self-hosted Team organization server, guests with a license from another
+  organization do not count against the owner's limit; hosted plan limits count every active member. The
+  limit applies to each server of the owner. The join, the company sign-in and the reactivation check it
+  in the same statement as the write. A full server refuses with 409 `member_limit_reached`. A license
+  does not change a custom limit or the limit of a hosted plan. Decided by the developer on 2026-12-28.
 - **Credits.** Each licensed account gets 50 credits a month (`LICENSE_SEAT_MONTHLY_CREDITS`). The
   source of the grant is the license and the seat number, so a seat that moves to another person gives
-  no second grant in the same month. A person has one live seat grant, also with seats of two
-  licenses. A seat that is assigned more than 3 days after the start of the month gets the part of the
-  credits for the days that remain.
+  no second grant in the same month. A person has one live seat grant per license in a month. A seat that
+  is assigned more than 3 days after the start of the month gets the part of the credits for the days
+  that remain.
 - **Badge.** `GET /v1/me/license` has `licensed`, for the account menu and the profile. The members
   route of the account service gives `licensed` for each member to the host, and `member-licensed-v1`
   sends it to the clients for the member list. The host reads it with its next directory sync, so the

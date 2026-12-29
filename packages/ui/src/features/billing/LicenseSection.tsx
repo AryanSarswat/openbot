@@ -1,4 +1,5 @@
 import { type BillingCurrency, type BillingInterval, isOpenBillingStatus } from "@openbot/contracts/billing";
+import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
   LICENSE_INCLUDED_USERS,
   LICENSE_MAX_USERS,
@@ -147,7 +148,12 @@ export function LicenseSection(props: LicenseSectionProps): JSX.Element {
     setPeopleNotice(null);
     setListing({ ownerEmail });
   };
-  const dialogShowsError = () => cancelling() || renaming() || people() !== null;
+  const openUsersChange = (license: License) => {
+    props.store.clearActionError();
+    if (isOneUser(license)) setPlanning(true);
+    else setChanging(true);
+  };
+  const dialogShowsError = () => cancelling() || renaming() || changing() || planning() || people() !== null;
 
   return (
     <Show
@@ -180,7 +186,7 @@ export function LicenseSection(props: LicenseSectionProps): JSX.Element {
                     license={license()}
                     used={current().users.length}
                     store={props.store}
-                    onChangeUsers={() => (isOneUser(license()) ? setPlanning(true) : setChanging(true))}
+                    onChangeUsers={() => openUsersChange(license())}
                     onManagePayment={props.onManagePayment}
                   />
                 )}
@@ -210,8 +216,14 @@ export function LicenseSection(props: LicenseSectionProps): JSX.Element {
                       props.store.clearActionError();
                       setRenaming(true);
                     }}
-                    onChangeUsers={() => setChanging(true)}
-                    onChangePlan={() => setPlanning(true)}
+                    onChangeUsers={() => {
+                      props.store.clearActionError();
+                      setChanging(true);
+                    }}
+                    onChangePlan={() => {
+                      props.store.clearActionError();
+                      setPlanning(true);
+                    }}
                     onManagePayment={props.onManagePayment}
                     onCancel={() => {
                       props.store.clearActionError();
@@ -265,8 +277,7 @@ export function LicenseSection(props: LicenseSectionProps): JSX.Element {
                 store={props.store}
                 onAddSeats={(license) => {
                   setListing(null);
-                  if (isOneUser(license)) setPlanning(true);
-                  else setChanging(true);
+                  openUsersChange(license);
                 }}
                 onRemove={(user) => {
                   props.store.clearActionError();
@@ -758,9 +769,13 @@ export function BuyLicenseDialog(props: {
     const license = start?.license;
     if (!license || start.currency !== currency || license.users < minimum) return;
     if (untrack(() => props.state.coveredBy.length) !== 0) return;
+    let active = true;
     void details.loaded.then((country) => {
-      if (country) void confirm();
+      if (active && country) void confirm();
     });
+    return () => {
+      active = false;
+    };
   });
   const confirmLabel = () => {
     if (contact()) return t("billing.license.contact.action");
@@ -1079,6 +1094,11 @@ function RenameOrganizationDialog(props: { name: string; store: LicenseStore; on
   const { t } = useText();
   const [name, setName] = createSignal(untrack(() => props.name));
   const next = () => normalizeOrganizationName(name());
+  const save = async () => {
+    const saved = next();
+    if (!saved || saved === props.name || props.store.state.pending !== null) return;
+    if (await props.store.renameOrganization({ name: saved })) props.onClose();
+  };
   return (
     <ConfirmDialog
       open
@@ -1097,10 +1117,7 @@ function RenameOrganizationDialog(props: { name: string; store: LicenseStore; on
         props.store.clearActionError();
         props.onClose();
       }}
-      onConfirm={async () => {
-        const saved = next();
-        if (saved && (await props.store.renameOrganization({ name: saved }))) props.onClose();
-      }}
+      onConfirm={save}
     >
       <Field label={t("billing.organization.name")}>
         <Input
@@ -1108,6 +1125,11 @@ function RenameOrganizationDialog(props: { name: string; store: LicenseStore; on
           maxlength={ORGANIZATION_NAME_MAX_LENGTH}
           autocomplete="organization"
           onValueChange={setName}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            void save();
+          }}
         />
       </Field>
     </ConfirmDialog>
@@ -1199,6 +1221,7 @@ function LicensePeopleDialog(props: {
     if (pending() || unassigned() === 0) return;
     const assigned = normalizeEmailAddress(email());
     if (!assigned) {
+      props.store.clearActionError();
       setEmailError(t("account.login.emailInvalid"));
       return;
     }
@@ -1254,6 +1277,7 @@ function LicensePeopleDialog(props: {
                       emailInput = element;
                     }}
                     type="email"
+                    maxlength={INPUT_LIMITS.email}
                     autocomplete="off"
                     placeholder={EMAIL_PLACEHOLDER}
                     value={email()}
@@ -1261,10 +1285,16 @@ function LicensePeopleDialog(props: {
                     onValueChange={(value) => {
                       setEmail(value);
                       setEmailError(undefined);
+                      props.store.clearActionError();
                       if (value) props.onNotice(null);
                     }}
                   />
-                  <Button type="submit" size="sm" disabled={pending() || unassigned() === 0 || email().trim() === ""}>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    loading={pending()}
+                    disabled={pending() || unassigned() === 0 || email().trim() === ""}
+                  >
                     {t("billing.license.users.assign")}
                   </Button>
                 </div>

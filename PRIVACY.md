@@ -448,8 +448,8 @@ contact sales, provider usage limit, agent template, phone connection, connector
 permission, help link, channel, server export and import, Usage view, and confirmed
 application-version-change actions. Plans and license events send the plan, billing interval,
 currency, where the plans were opened, whether the number of licenses went up or down, and that
-a license was given to a person or removed; they do
-not send a price, a payment detail, a Stripe ID or the email address of the person. Onboarding events send which of the offered
+a license was given to a person, removed, changed role, or that an organization was renamed; they do
+not send a price, a payment detail, a Stripe ID, an organization name, or the email address of the person. Onboarding events send which of the offered
 tasks you selected, whether you typed your own task, the kind of weekly task you chose, and how many
 suggested agents you added. They never send the text that you typed, your name, or anything from your
 coding history. The app records when it shows the license
@@ -799,9 +799,11 @@ The service stores:
   buyer ends, or when the account of the buyer or of the person is deleted. The buyer sees the email address, but not if an account uses it. The person
   sees the name and email address of the buyer. The service also keeps the ID, type and receive time of each
   Stripe webhook event for 7 days, to ignore a repeated event. These records hold no card data.
-  For a Team license, it also keeps the organization name and the role of each assigned license. It keeps the
-  organization membership of each joined server, including whether a member is a guest. Removing the license
-  removes the person's membership in the buyer's organization servers.
+  For a Team license, it also keeps the organization name (deleted when the buyer closes their account)
+  and the role of each assigned license. It keeps the organization membership of each joined server,
+  including whether a member is a guest. Removing a Team license removes the person's membership in
+  the buyer's organization servers, and losing the last external license removes a guest from
+  organization servers.
 - OpenBot credits: for each credit purchase, the Stripe Checkout Session ID, the account, the server
   that gets the credits (when one is selected), the number of credits, the currency, the amount, the
   Stripe payment ID, the status and the times. For each purchase, move, reversal, use, free monthly
@@ -1365,9 +1367,9 @@ applies, the currency, the billing period, and the date of the next payment. Whe
 the license tier, the number of licenses, the amount due, the currency, the date of the next payment
 try, and the link to the Stripe page of the invoice. When a paid license ends, the message contains
 the license tier, the number of licenses, and whether it ended after a failed payment.
-When a buyer gives a license to a person, a message goes to the email address that the
-buyer typed. When the buyer removes the license from a person who has an OpenBot account, a message goes to
-that person. Both messages contain the email address of the buyer. To not send them again in the next 7 days,
+When a buyer or an organization admin gives a license to a person, a message goes to the email address
+that they typed. When a buyer or an organization admin removes the license from a person who has an
+OpenBot account, a message goes to that person. Both messages contain the email address of the buyer. To not send them again in the next 7 days,
 the account service stores a hash of the address with the Stripe subscription ID for that time.
 
 When a renewal payment of a server plan fails, a message goes to the account address. It contains the plan
