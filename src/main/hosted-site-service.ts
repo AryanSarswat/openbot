@@ -20,8 +20,10 @@ import {
   parseHostedSiteSummary,
 } from "@openbot/contracts/hosted-sites";
 import type {
+  BuyHostedSiteSlotsInput,
   HostedSiteFramework,
   HostedSiteList,
+  HostedSiteSlotPurchaseResult,
   HostedSiteSummary,
   PublishHostedSiteInput,
   ReplaceHostedSiteInput,
@@ -108,7 +110,6 @@ class HostedSiteLimitReached extends Error {
 
 export class HostedSiteDesktopService {
   readonly #pendingUploads = new Map<string, PendingUpload>();
-  readonly #slotPurchases = new Map<number, string>();
 
   constructor(
     private readonly auth: HostedSiteAuthClient,
@@ -218,16 +219,12 @@ export class HostedSiteDesktopService {
     });
   }
 
-  buySiteSlots(
-    slots: number,
-  ): Effect.Effect<{ addedSlots: number; extraSlots: number; creditsCharged: number }, HostedSiteFailure> {
-    return Effect.suspend(() => {
-      const requestId = this.#slotPurchases.get(slots) ?? randomUUID();
-      this.#slotPurchases.set(slots, requestId);
-      const settle = Effect.sync(() => {
-        if (this.#slotPurchases.get(slots) === requestId) this.#slotPurchases.delete(slots);
-      });
-      return this.auth
+  buySiteSlots({
+    slots,
+    requestId,
+  }: BuyHostedSiteSlotsInput): Effect.Effect<HostedSiteSlotPurchaseResult, HostedSiteFailure> {
+    return Effect.suspend(() =>
+      this.auth
         .requestAuthorized(
           "/v1/sites/slots",
           {
@@ -237,12 +234,8 @@ export class HostedSiteDesktopService {
           },
           decodeBuySiteSlots,
         )
-        .pipe(
-          toHostedSiteFailure,
-          Effect.tap(() => settle),
-          Effect.tapError((failure) => (isUncertainUploadFailure(failure.cause) ? Effect.void : settle)),
-        );
-    });
+        .pipe(toHostedSiteFailure),
+    );
   }
 
   setServerLiveCreditCap(siteId: string, liveCreditCap: number): Effect.Effect<HostedSiteSummary, HostedSiteFailure> {

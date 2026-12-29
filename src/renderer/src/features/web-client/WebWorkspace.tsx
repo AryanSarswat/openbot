@@ -2375,8 +2375,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
         ? {
             setLiveCreditCap: async ({ siteId, liveCreditCap }, serverId) =>
               runTeamRequest(setHostedSiteLiveBudget(hostRequest(serverId), siteId, liveCreditCap)),
-            buySiteSlots: async ({ slots }, serverId) =>
-              runTeamRequest(buyHostedSiteSlots(hostRequest(serverId), slots)),
+            buySiteSlots: async (input, serverId) => runTeamRequest(buyHostedSiteSlots(hostRequest(serverId), input)),
           }
         : {}),
     };

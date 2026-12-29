@@ -90,6 +90,34 @@ export function createMockStudioExplore(options: {
   const catalog = initialExploreApps();
   const byAgent = new Map<string, string>();
   const remixReceipts = new Set<string>();
+  const stopAgent = (agentId: string) => {
+    const existingId = byAgent.get(agentId);
+    if (!existingId) return;
+    byAgent.delete(agentId);
+    const index = catalog.findIndex((item) => item.id === existingId);
+    if (index >= 0) catalog.splice(index, 1);
+  };
+  const addSlots = (slots: number) => {
+    siteLimit += slots;
+    return { addedSlots: slots, extraSlots: slots, creditsCharged: slots * 5 };
+  };
+  const publishedResult = (app: StudioExploreApp, agentId: string): StudioExploreHostResult => ({
+    kind: "published",
+    appId: app.id,
+    url: app.url,
+    title: app.title,
+    description: app.description,
+    category: app.category,
+    coverUrl: app.coverUrl,
+    coverAspectRatio: app.coverAspectRatio,
+    allowsRemix: app.allowsRemix,
+    remixes: app.remixes,
+    featured: app.featured,
+    expiresAt: 0,
+    current: options.sites.get(agentId)?.current ?? true,
+    updatedAt: app.updatedAt,
+    ...usage(agentId),
+  });
 
   return {
     list(input?: StudioExploreListInput): StudioExploreListResult {
@@ -163,41 +191,19 @@ export function createMockStudioExplore(options: {
       }
       if (input.kind === "buySiteSlot") {
         const added = input.slots ?? 1;
-        siteLimit += added;
-        return { kind: "slotAdded", addedSlots: added, extraSlots: added, creditsCharged: added * 5 };
+        return { kind: "slotAdded", ...addSlots(added) };
       }
       if (input.kind === "status") {
         if (!existing) return { kind: "unlisted", ...usage(input.agentId) };
-        return {
-          kind: "published",
-          appId: existing.id,
-          url: existing.url,
-          title: existing.title,
-          description: existing.description,
-          category: existing.category,
-          coverUrl: existing.coverUrl,
-          coverAspectRatio: existing.coverAspectRatio,
-          allowsRemix: existing.allowsRemix,
-          remixes: existing.remixes,
-          featured: existing.featured,
-          expiresAt: 0,
-          current: options.sites.get(input.agentId)?.current ?? true,
-          updatedAt: existing.updatedAt,
-          ...usage(input.agentId),
-        };
+        return publishedResult(existing, input.agentId);
       }
       if (input.kind === "unpublish") {
-        if (existingId) {
-          byAgent.delete(input.agentId);
-          const index = catalog.findIndex((item) => item.id === existingId);
-          if (index >= 0) catalog.splice(index, 1);
-        }
+        stopAgent(input.agentId);
         return { kind: "unlisted", ...usage(input.agentId) };
       }
       const description = input.description.trim();
       if (!description) return { kind: "refused", problem: "description" };
       const now = new Date().toISOString();
-      const expiresAt = 0;
       const title = input.title?.trim() || options.getAgentName(input.agentId);
       const slug = title
         .toLowerCase()
@@ -232,23 +238,7 @@ export function createMockStudioExplore(options: {
         existing.coverUrl = coverUrl;
         existing.coverAspectRatio = aspectRatio;
         existing.updatedAt = now;
-        return {
-          kind: "published",
-          appId: existing.id,
-          url: existing.url,
-          title: existing.title,
-          description: existing.description,
-          category: existing.category,
-          coverUrl: existing.coverUrl,
-          coverAspectRatio: existing.coverAspectRatio,
-          allowsRemix: existing.allowsRemix,
-          remixes: existing.remixes,
-          featured: existing.featured,
-          expiresAt,
-          current: true,
-          updatedAt: existing.updatedAt,
-          ...usage(input.agentId),
-        };
+        return publishedResult(existing, input.agentId);
       }
       const created: StudioExploreApp = {
         id: `explore-${input.agentId}`,
@@ -270,31 +260,11 @@ export function createMockStudioExplore(options: {
       };
       catalog.unshift(created);
       byAgent.set(input.agentId, created.id);
-      return {
-        kind: "published",
-        appId: created.id,
-        url: created.url,
-        title: created.title,
-        description: created.description,
-        category: created.category,
-        coverUrl: created.coverUrl,
-        coverAspectRatio: created.coverAspectRatio,
-        allowsRemix: created.allowsRemix,
-        remixes: created.remixes,
-        featured: created.featured,
-        expiresAt,
-        current: true,
-        updatedAt: created.updatedAt,
-        ...usage(input.agentId),
-      };
+      return publishedResult(created, input.agentId);
     },
     isFull,
-    stopAgent(agentId: string) {
-      const existingId = byAgent.get(agentId);
-      if (!existingId) return;
-      byAgent.delete(agentId);
-      const index = catalog.findIndex((item) => item.id === existingId);
-      if (index >= 0) catalog.splice(index, 1);
-    },
+    stopAgent,
+    limit: () => siteLimit,
+    addSlots,
   };
 }

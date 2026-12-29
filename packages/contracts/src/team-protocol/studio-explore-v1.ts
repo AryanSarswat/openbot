@@ -37,7 +37,7 @@ export const STUDIO_EXPLORE_CODEC = adminRoute(
     statuses: fields({ kind: oneOf("statuses"), agentId: identifier }),
     unpublish: fields({ kind: oneOf("unpublish"), agentId: identifier }),
     liveBudget: fields({ kind: oneOf("liveBudget"), agentId: identifier, liveCreditCap: count }),
-    buySiteSlot: fields({ kind: oneOf("buySiteSlot"), agentId: identifier }, { slots: count }),
+    buySiteSlot: fields({ kind: oneOf("buySiteSlot"), agentId: identifier, requestId: identifier }, { slots: count }),
     publish: fields(
       {
         kind: oneOf("publish"),

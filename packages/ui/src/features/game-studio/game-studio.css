@@ -60,7 +60,7 @@
 
 @media (min-width: 721px) {
   .studio-page[data-list] {
-    grid-template-columns: var(--studio-side-width, 192px) minmax(0, 1fr);
+    grid-template-columns: 192px minmax(0, 1fr);
   }
 }
 

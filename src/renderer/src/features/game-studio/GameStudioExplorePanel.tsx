@@ -182,8 +182,8 @@ export function GameStudioExplorePanel(props: {
 
   function loadMore() {
     if (state.loading || state.loadingMore || !state.nextCursor) return;
-    const key = lastLoadedKey ?? "";
-    void loadPage(state.nextCursor, true, key);
+    if (lastLoadedKey === null || openKey !== lastLoadedKey) return;
+    void loadPage(state.nextCursor, true, lastLoadedKey);
   }
 
   async function remix(app: StudioExploreApp) {

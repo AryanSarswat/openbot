@@ -1,7 +1,10 @@
 import { STUDIO_SHARE_PROBLEMS, STUDIO_SHARE_URL_LIMIT, sharedAppLink } from "./game-studio";
+import { isGoogleAppsRequestId } from "./google-apps-usage";
 import { integerInRange, isBoundedString, isIdentifier } from "./ipc-bounded-values";
 import { isLiveCreditCap } from "./live-apps";
 import { isBoolean, isDynamicRecord, isNumber, isOneOf } from "./runtime-values";
+
+const STUDIO_EXPLORE_CATALOG_PATH = "/v1/studio/explore/apps";
 
 export const STUDIO_EXPLORE_CATEGORIES = ["games", "tools", "quizzes", "creative"] as const;
 export type StudioExploreCategory = (typeof STUDIO_EXPLORE_CATEGORIES)[number];
@@ -85,7 +88,7 @@ export type StudioExploreHostInput =
   | { kind: "status"; agentId: string }
   | { kind: "statuses"; agentId: string }
   | { kind: "liveBudget"; agentId: string; liveCreditCap: number }
-  | { kind: "buySiteSlot"; agentId: string; slots?: number }
+  | { kind: "buySiteSlot"; agentId: string; requestId: string; slots?: number }
   | {
       kind: "publish";
       agentId: string;
@@ -239,6 +242,22 @@ export function parseStudioExploreListInput(value: unknown): StudioExploreListIn
   };
 }
 
+export function studioExploreListPath(input: StudioExploreListInput): string {
+  const params = new URLSearchParams();
+  const query = input.query?.trim();
+  if (query) params.set("query", query);
+  if (input.category) params.set("category", input.category);
+  if (input.sort) params.set("sort", input.sort);
+  if (input.cursor) params.set("cursor", input.cursor);
+  if (input.limit !== undefined) params.set("limit", String(input.limit));
+  const search = params.toString();
+  return search ? `${STUDIO_EXPLORE_CATALOG_PATH}?${search}` : STUDIO_EXPLORE_CATALOG_PATH;
+}
+
+export function studioExploreRemixPath(appId: string): string {
+  return `${STUDIO_EXPLORE_CATALOG_PATH}/${encodeURIComponent(appId)}/remix`;
+}
+
 export function parseStudioExploreRecordRemixInput(value: unknown): StudioExploreRecordRemixInput {
   if (isDynamicRecord(value) && isIdentifier(value.appId) && isIdentifier(value.receiptId))
     return { appId: value.appId, receiptId: value.receiptId };
@@ -262,9 +281,9 @@ export function parseStudioExploreHostInput(value: unknown): StudioExploreHostIn
     return { kind, agentId, liveCreditCap: value.liveCreditCap };
   }
   if (kind === "buySiteSlot") {
-    const slots = value.slots;
-    if (slots === undefined || integerInRange(slots, 1, 50)) {
-      return { kind, agentId, ...(slots !== undefined ? { slots } : {}) };
+    const { slots, requestId } = value;
+    if (isGoogleAppsRequestId(requestId) && (slots === undefined || integerInRange(slots, 1, 50))) {
+      return { kind, agentId, requestId, ...(slots !== undefined ? { slots } : {}) };
     }
   }
   if (kind === "publish") {

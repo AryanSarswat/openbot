@@ -1217,13 +1217,12 @@ export class HostedSiteService {
 
       const previousDeployment = deployment.base_deployment_id;
       const bucket = yield* resolveHostedSiteBucket(database, userId, site.server_id, now, this.main, this.hosts);
-      const expiresAt = null;
       const room = bucketHasRoomSql(bucket, userId, site.id, now);
       const results = yield* siteCall(() =>
         database.batch([
           database
             .prepare(
-              `UPDATE hosted_sites SET status = 'active', current_deployment_id = ?, expires_at = ?,
+              `UPDATE hosted_sites SET status = 'active', current_deployment_id = ?, expires_at = NULL,
            route_synced_at = NULL,
            updated_at = ?, title = ?, description = ?, framework = ?, spa_fallback = ?
            WHERE id = ? AND user_id = ? AND status IN ('uploading', 'active')
@@ -1236,7 +1235,6 @@ export class HostedSiteService {
             )
             .bind(
               deployment.id,
-              expiresAt,
               now,
               deployment.site_title,
               deployment.site_description,

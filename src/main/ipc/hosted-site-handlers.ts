@@ -97,13 +97,13 @@ export function hostedSiteIpcHandlers({
         },
       }),
       buySiteSlots: scopedHandler(parseBuyHostedSiteSlots, {
-        local: ({ slots }) => runCauseEffect(hostedSites.buySiteSlots(slots)),
-        remote: ({ slots }, serverId) => {
+        local: (input) => runCauseEffect(hostedSites.buySiteSlots(input)),
+        remote: ({ slots, requestId }, serverId) => {
           requireRemoteBudgetSupport(serverId);
           return runCauseEffect(
             remoteServers.request(serverId, HOSTED_SITES_ROUTES.buySlots, decodeRemoteSlotPurchase, {
               method: "POST",
-              body: { slots },
+              body: { slots, requestId },
             }),
           );
         },

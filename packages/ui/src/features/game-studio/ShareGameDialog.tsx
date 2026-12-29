@@ -22,6 +22,7 @@ import {
   SiteTierField,
   useSiteTierName,
 } from "./SiteModal";
+import { siteSlotPurchase } from "./site-slot-purchase";
 
 export type ShareGame = (kind: StudioShareInput["kind"], id: string) => Promise<StudioShareResult>;
 export type RemixGame = (id: string, allow: boolean | null) => Promise<boolean | null>;
@@ -106,14 +107,19 @@ export function ShareGameDialog(props: {
     closed = true;
   });
 
+  const { onShare, onRemix, onExploreHost, agentId } = untrack(() => ({
+    onShare: props.onShare,
+    onRemix: props.onRemix,
+    onExploreHost: props.onExploreHost,
+    agentId: props.project.id,
+  }));
   const ask = (kind: StudioShareInput["kind"], id: string) =>
-    props.onShare(kind, id).catch((): StudioShareResult => ({ kind: "refused", problem: "failed" }));
+    onShare(kind, id).catch((): StudioShareResult => ({ kind: "refused", problem: "failed" }));
   const askExplore = (input: StudioExploreHostInput) =>
-    props.onExploreHost
-      ? props.onExploreHost(input).catch((): StudioExploreHostResult => ({ kind: "refused", problem: "failed" }))
+    onExploreHost
+      ? onExploreHost(input).catch((): StudioExploreHostResult => ({ kind: "refused", problem: "failed" }))
       : Promise.resolve<StudioExploreHostResult>({ kind: "unavailable" });
-  const saveRemix = async (allow: boolean | null) =>
-    (await props.onRemix?.(props.project.id, allow).catch(() => null)) ?? null;
+  const saveRemix = async (allow: boolean | null) => (await onRemix?.(agentId, allow).catch(() => null)) ?? null;
 
   function begin(work: Exclude<ShareWork, null>) {
     setState((draft) => {
@@ -169,15 +175,15 @@ export function ShareGameDialog(props: {
   }
 
   async function readUsage() {
-    const result = await askExplore({ kind: "status", agentId: props.project.id });
+    const result = await askExplore({ kind: "status", agentId });
     if (closed || (result.kind !== "published" && result.kind !== "unlisted")) return;
     setState((draft) => applyUsage(draft, result));
   }
 
   async function readHostState() {
     const [shared, explore, remix] = await Promise.all([
-      ask("status", props.project.id),
-      askExplore({ kind: "status", agentId: props.project.id }),
+      ask("status", agentId),
+      askExplore({ kind: "status", agentId }),
       saveRemix(null),
     ]);
     if (closed) return;
@@ -193,7 +199,7 @@ export function ShareGameDialog(props: {
   }
 
   async function shareLink(): Promise<boolean> {
-    const result = await ask("share", props.project.id);
+    const result = await ask("share", agentId);
     if (result.kind === "shared") props.onSharedChange?.();
     if (closed) return result.kind === "shared";
     if (result.kind !== "shared") {
@@ -217,7 +223,7 @@ export function ShareGameDialog(props: {
     const { cover } = listing;
     const result = await askExplore({
       kind: "publish",
-      agentId: props.project.id,
+      agentId,
       description: listing.description,
       category: listing.category,
       allowsRemix: listing.allowsRemix,
@@ -314,7 +320,7 @@ export function ShareGameDialog(props: {
     }
     if (!state.published) return;
     begin("settings");
-    const result = await askExplore({ kind: "unpublish", agentId: props.project.id });
+    const result = await askExplore({ kind: "unpublish", agentId });
     if (result.kind === "unlisted") props.onSharedChange?.();
     if (closed) return;
     if (result.kind !== "unlisted") {
@@ -361,7 +367,7 @@ export function ShareGameDialog(props: {
   }
 
   async function saveCap(cap: number): Promise<boolean> {
-    const result = await askExplore({ kind: "liveBudget", agentId: props.project.id, liveCreditCap: cap });
+    const result = await askExplore({ kind: "liveBudget", agentId, liveCreditCap: cap });
     if (result.kind === "liveBudget") props.onSharedChange?.();
     if (closed) return result.kind === "liveBudget";
     if (result.kind !== "liveBudget") {
@@ -385,8 +391,10 @@ export function ShareGameDialog(props: {
 
   async function buySlot() {
     begin("slot");
-    const result = await askExplore({ kind: "buySiteSlot", agentId: props.project.id, slots: 1 });
+    const purchase = siteSlotPurchase({ agentId, slots: 1 });
+    const result = await askExplore({ kind: "buySiteSlot", agentId, slots: 1, requestId: purchase.id });
     if (result.kind === "slotAdded") props.onSharedChange?.();
+    else purchase.failed();
     if (closed) return;
     if (result.kind === "slotAdded") {
       toast.success(t("app.gameStudio.shareSlotAdded"));
@@ -411,7 +419,7 @@ export function ShareGameDialog(props: {
       refuseResult(result);
       return;
     }
-    if (project.id !== props.project.id) {
+    if (project.id !== agentId) {
       await publish();
       return;
     }
@@ -419,26 +427,24 @@ export function ShareGameDialog(props: {
   }
 
   untrack(() => {
-    void Promise.all([
-      ask("status", props.project.id),
-      askExplore({ kind: "status", agentId: props.project.id }),
-      saveRemix(null),
-    ]).then(([shared, explore, remix]) => {
-      if (closed) return;
-      setState((draft) => {
-        draft.work = null;
-        draft.remix = remix;
-        if (shared.kind === "shared") draft.link = shared;
-        draft.exploreAvailable = explore.kind === "published" || explore.kind === "unlisted";
-        if (explore.kind === "unlisted") applyUsage(draft, explore);
-        if (explore.kind === "published") {
-          applyPublished(draft, explore);
-          if (remix !== null) draft.remix = remix;
-        }
-      });
-      if (shared.kind !== "shared" && shared.kind !== "private" && explore.kind !== "published") refuseResult(shared);
-      else if (explore.kind === "refused") refuse(explore.problem);
-    });
+    void Promise.all([ask("status", agentId), askExplore({ kind: "status", agentId }), saveRemix(null)]).then(
+      ([shared, explore, remix]) => {
+        if (closed) return;
+        setState((draft) => {
+          draft.work = null;
+          draft.remix = remix;
+          if (shared.kind === "shared") draft.link = shared;
+          draft.exploreAvailable = explore.kind === "published" || explore.kind === "unlisted";
+          if (explore.kind === "unlisted") applyUsage(draft, explore);
+          if (explore.kind === "published") {
+            applyPublished(draft, explore);
+            if (remix !== null) draft.remix = remix;
+          }
+        });
+        if (shared.kind !== "shared" && shared.kind !== "private" && explore.kind !== "published") refuseResult(shared);
+        else if (explore.kind === "refused") refuse(explore.problem);
+      },
+    );
   });
 
   const published = () => state.link !== null;
@@ -590,7 +596,7 @@ export function ShareGameDialog(props: {
                   class="site-row"
                   label={t("app.gameStudio.shareRemixes")}
                   checked={allowsRemix()}
-                  disabled={busy()}
+                  disabled={busy() || state.capturing}
                   onChange={(allow: boolean) => void changeRemix(allow)}
                 />
               </Show>

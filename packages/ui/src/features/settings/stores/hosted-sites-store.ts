@@ -4,6 +4,9 @@ import type { StudioSharedSiteStatus } from "@openbot/contracts/studio-explore";
 import { createEffect, createStore } from "solid-js";
 import { currentText } from "../../../text";
 import type { ExploreShareHost, RemixGame, ShareGame } from "../../game-studio/ShareGameDialog";
+import { siteSlotPurchase } from "../../game-studio/site-slot-purchase";
+
+const isSameHost = (first: string, second: string) => new URL(first).host === new URL(second).host;
 
 export type HostedSiteDeleteResult = "succeeded" | "failed";
 
@@ -62,9 +65,9 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
           setHosting((state) => {
             state.error = null;
           });
+          const { serverId } = props;
           try {
             const api = props.hostedSitesApi;
-            const serverId = props.serverId;
             if (api) {
               const [list, appStatuses] = await Promise.all([
                 api.list(serverId),
@@ -82,6 +85,10 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
               });
             }
           } catch (error) {
+            if (serverId !== props.serverId) {
+              reloadRequested = true;
+              continue;
+            }
             setHosting((state) => {
               const text = currentText();
               state.error = text.errorMessage(error, text.t("settings.hostedSites.loadFailed"));
@@ -137,6 +144,7 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
     const site = hosting.pendingDelete;
     if (!props.hostedSitesApi || !site || hosting.busy) return;
     const track = props.trackDelete?.();
+    const { serverId } = props;
     const siteId = site.id;
     setHosting((state) => {
       state.busy = true;
@@ -145,9 +153,10 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
     });
     try {
       try {
-        await props.hostedSitesApi.delete({ siteId }, props.serverId);
+        await props.hostedSitesApi.delete({ siteId }, serverId);
       } catch (error) {
         track?.("failed");
+        if (serverId !== props.serverId) return;
         setHosting((state) => {
           const text = currentText();
           state.deleteError = text.errorMessage(error, text.t("settings.hostedSites.deleteFailed"));
@@ -155,10 +164,11 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
         return;
       }
       track?.("succeeded");
+      if (serverId !== props.serverId) return;
       setHosting((state) => {
         state.pendingDelete = null;
         state.sites = state.sites.filter(({ id }) => id !== siteId);
-        state.appStatuses = state.appStatuses.filter((status) => new URL(status.url).host !== site.hostname);
+        state.appStatuses = state.appStatuses.filter((status) => !isSameHost(status.url, site.url));
       });
       await load();
     } finally {
@@ -196,29 +206,33 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
   async function buySiteSlot(): Promise<boolean> {
     const buy = props.hostedSitesApi?.buySiteSlots;
     if (!buy || hosting.buyingSlot) return false;
+    const { serverId } = props;
+    const purchase = siteSlotPurchase({ serverId, slots: 1 });
     setHosting((state) => {
       state.buyingSlot = true;
       state.error = null;
     });
     try {
-      await buy({ slots: 1 }, props.serverId);
-      await load();
+      await buy({ slots: 1, requestId: purchase.id }, serverId);
+      if (serverId === props.serverId) await load();
       return true;
     } catch (error) {
-      setHosting((state) => {
-        const text = currentText();
-        state.error = text.errorMessage(error, text.t("settings.hostedSites.slotBuyFailed"));
-      });
+      purchase.failed();
+      if (serverId === props.serverId)
+        setHosting((state) => {
+          const text = currentText();
+          state.error = text.errorMessage(error, text.t("settings.hostedSites.slotBuyFailed"));
+        });
       return false;
     } finally {
-      setHosting((state) => {
-        state.buyingSlot = false;
-      });
+      if (serverId === props.serverId)
+        setHosting((state) => {
+          state.buyingSlot = false;
+        });
     }
   }
 
-  const appOf = (site: HostedSiteSummary) =>
-    hosting.appStatuses.find((status) => new URL(status.url).host === site.hostname);
+  const appOf = (site: HostedSiteSummary) => hosting.appStatuses.find((status) => isSameHost(status.url, site.url));
 
   function managedApp(site: HostedSiteSummary): { status: StudioSharedSiteStatus; apps: HostedSiteApps } | undefined {
     const status = appOf(site);

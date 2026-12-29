@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { SHARED_GAME_DESCRIPTION } from "@openbot/contracts/artifact-links";
+import { hasImageSignature } from "@openbot/contracts/avatar-images";
 import {
   GAME_ENGINE_SCRIPT,
   HOSTED_GAME_ENGINE_FOLDER,
@@ -14,12 +15,18 @@ import {
   WEB_GAME_FILE,
 } from "@openbot/contracts/game-studio";
 import { HOSTED_SITE_UPLOAD_LIMITS } from "@openbot/contracts/hosted-sites";
-import type { AgentSummary, HostedSiteSlotPurchaseResult, HostedSiteSummary } from "@openbot/contracts/ipc";
+import type {
+  AgentSummary,
+  BuyHostedSiteSlotsInput,
+  HostedSiteSlotPurchaseResult,
+  HostedSiteSummary,
+} from "@openbot/contracts/ipc";
 import { LIVE_APP_FILE } from "@openbot/contracts/live-apps";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { StudioAnswer } from "@openbot/contracts/studio-apps";
 import {
   STUDIO_EXPLORE_COVER_MAX_BYTES,
+  STUDIO_EXPLORE_COVER_MIME_TYPES,
   STUDIO_EXPLORE_TITLE_LIMIT,
   type StudioExploreApp,
   type StudioExploreCategory,
@@ -105,7 +112,7 @@ export interface StudioExploreApi {
 interface StudioGameSites extends DashboardPageSites {
   list(): Effect.Effect<{ sites: HostedSiteSummary[] }, HostedSiteFailure>;
   setLiveCreditCap(siteId: string, liveCreditCap: number): Effect.Effect<HostedSiteSummary, HostedSiteFailure>;
-  buySiteSlots(slots: number): Effect.Effect<HostedSiteSlotPurchaseResult, HostedSiteFailure>;
+  buySiteSlots(input: BuyHostedSiteSlotsInput): Effect.Effect<HostedSiteSlotPurchaseResult, HostedSiteFailure>;
 }
 
 interface StudioGameSharingOptions {
@@ -171,35 +178,6 @@ function exploreProblem(cause: unknown): StudioExploreHostProblem {
   return EXPLORE_PROBLEMS.get(failureCode(cause)) ?? shareProblem(cause);
 }
 
-function detectCoverMimeType(bytes: Uint8Array): StudioExploreCoverMimeType | null {
-  if (
-    bytes.byteLength >= 8 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47 &&
-    bytes[4] === 0x0d &&
-    bytes[5] === 0x0a &&
-    bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
-  )
-    return "image/png";
-  if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
-  if (
-    bytes.byteLength >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  )
-    return "image/webp";
-  return null;
-}
-
 function validateExploreCover(
   base64: string,
   mimeType: StudioExploreCoverMimeType | undefined,
@@ -208,7 +186,7 @@ function validateExploreCover(
   if (!normalized || normalized.length % 4 !== 0 || !BASE64_TEXT.test(normalized)) return null;
   const bytes = Buffer.from(normalized, "base64");
   if (bytes.byteLength === 0 || bytes.byteLength > STUDIO_EXPLORE_COVER_MAX_BYTES) return null;
-  const detected = detectCoverMimeType(bytes);
+  const detected = STUDIO_EXPLORE_COVER_MIME_TYPES.find((type) => hasImageSignature(type, bytes));
   if (!detected || (mimeType !== undefined && mimeType !== detected)) return null;
   return { base64: normalized, mimeType: detected };
 }
@@ -427,7 +405,11 @@ export class StudioGameSharing implements StudioShareHost {
     if (!this.#options.signedIn()) return Effect.succeed({ kind: "refused", problem: "signIn" });
     if (input.kind === "liveBudget")
       return this.#changeExplore("liveBudget", this.#setLiveBudget(agent.id, input.liveCreditCap));
-    if (input.kind === "buySiteSlot") return this.#changeExplore("buySiteSlot", this.#buySiteSlot(input.slots ?? 1));
+    if (input.kind === "buySiteSlot")
+      return this.#changeExplore(
+        "buySiteSlot",
+        this.#buySiteSlot({ slots: input.slots ?? 1, requestId: input.requestId }),
+      );
     if (input.kind === "unpublish") return this.#changeExplore("unpublish", this.#unpublishExplore(agent.id));
     const { exploreApi } = this.#options;
     if (!exploreApi) return Effect.succeed({ kind: "unavailable" });
@@ -674,9 +656,9 @@ export class StudioGameSharing implements StudioShareHost {
 
   readonly #buySiteSlot = Effect.fn("StudioGameSharing.buySiteSlot")(function* (
     this: StudioGameSharing,
-    slots: number,
+    input: BuyHostedSiteSlotsInput,
   ): Effect.fn.Return<StudioExploreHostResult, StudioShareFailure> {
-    const result = yield* this.#options.sites.buySiteSlots(slots).pipe(rewrap);
+    const result = yield* this.#options.sites.buySiteSlots(input).pipe(rewrap);
     return { kind: "slotAdded", ...result };
   });
 

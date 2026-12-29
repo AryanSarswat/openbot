@@ -148,6 +148,17 @@ export class LiveAppCreditsService {
     return yield* this.#spending.settle(input.jobId, { outcome: "completed" });
   }).bind(this);
 
+  readonly #openJobId = Effect.fn("LiveAppCredits.openJobId")(function* (
+    this: LiveAppCreditsService,
+    base: string,
+  ): Effect.fn.Return<string, Failure> {
+    let jobId = base;
+    for (let attempt = 1; (yield* this.#spending.find(jobId))?.status === "released"; attempt += 1) {
+      jobId = `${base}.${attempt}`;
+    }
+    return jobId;
+  }).bind(this);
+
   readonly paidCreditsForSites = Effect.fn("LiveAppCredits.paidCreditsForSites")(function* (
     this: LiveAppCreditsService,
     siteIds: readonly string[],
@@ -238,9 +249,10 @@ export class LiveAppCreditsService {
   ): Effect.fn.Return<BuySiteSlotsResult, Failure> {
     const creditsCharged = request.slots * HOSTED_SITE_EXTRA_SLOT_CREDITS;
     const prefix = slotJobPrefix(userId);
+    const jobId = yield* this.#openJobId(`${prefix}${request.requestId}`);
     const settled = yield* this.#chargeWithin(
       {
-        jobId: `${prefix}${request.requestId}`,
+        jobId,
         wallet: { userId },
         actorUserId: userId,
         modelId: HOSTED_SITE_EXTRA_SLOT_MODEL_ID,

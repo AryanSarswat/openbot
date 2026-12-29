@@ -54,6 +54,7 @@ import {
   type BrowserProxyList,
   type BrowserProxySummary,
   type BrowsingMemoryPreference,
+  type BuyHostedSiteSlotsInput,
   type CacheExpiryCompactionSetting,
   type CancelMcpSignInInput,
   type ChannelFolderChange,
@@ -1998,9 +1999,11 @@ export function setHostedSiteLiveBudget(
 
 export function buyHostedSiteSlots(
   request: TeamApiRequest,
-  slots: number,
+  { slots, requestId }: BuyHostedSiteSlotsInput,
 ): Effect.Effect<HostedSiteSlotPurchaseResult, TeamAdminRequestError> {
-  return adminCall(() => request("POST", HOSTED_SITES_ROUTES.buySlots, decodeHostedSiteSlotPurchaseResult, { slots }));
+  return adminCall(() =>
+    request("POST", HOSTED_SITES_ROUTES.buySlots, decodeHostedSiteSlotPurchaseResult, { slots, requestId }),
+  );
 }
 
 export type ProviderCodeLoginRoutes =

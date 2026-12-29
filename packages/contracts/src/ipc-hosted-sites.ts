@@ -47,6 +47,7 @@ export interface SetHostedSiteLiveBudgetInput {
 
 export interface BuyHostedSiteSlotsInput {
   slots: number;
+  requestId: string;
 }
 
 export interface HostedSiteSlotPurchaseResult {

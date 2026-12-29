@@ -83,7 +83,7 @@ function colorFor(id: string) {
   return COLORS[(hash >>> 0) % COLORS.length];
 }
 
-function firstLetter(name: string) {
+export function firstLetter(name: string) {
   return (name.match(/[\p{L}\p{N}]/u)?.[0] ?? "").toLocaleUpperCase();
 }
 

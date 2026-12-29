@@ -1,6 +1,7 @@
 import type { StudioExploreApp, StudioExploreCategory } from "@openbot/contracts/studio-explore";
 import { createSignal, Show } from "solid-js";
 import { useText } from "../../text";
+import { firstLetter } from "./StudioAppIcon";
 
 export const STUDIO_EXPLORE_CATEGORY_LABEL = {
   games: "app.gameStudio.exploreCategoryGames",
@@ -30,7 +31,7 @@ export function StudioExploreCover(props: StudioExploreCoverProps) {
   const [failedUrl, setFailedUrl] = createSignal<string | null>(null);
   const showImage = () => Boolean(props.app.coverUrl && failedUrl() !== props.app.coverUrl);
   const tone = () => coverTone(props.app.id, props.app.category);
-  const monogram = () => (props.app.title.trim().charAt(0) || "?").toUpperCase();
+  const monogram = () => firstLetter(props.app.title) || "?";
   const categoryLabel = () => t(STUDIO_EXPLORE_CATEGORY_LABEL[props.app.category]);
 
   return (

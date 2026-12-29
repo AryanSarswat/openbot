@@ -1,22 +1,7 @@
-import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { APPS_D1_TABLES } from "../src/server/apps-d1-tables";
 import { migratedAppsDatabase, migratedDatabase } from "./sqlite-d1";
-
-const databases: DatabaseSync[] = [];
-
-afterEach(() => {
-  for (const database of databases.splice(0)) database.close();
-});
-
-function tracked(database: DatabaseSync): DatabaseSync {
-  databases.push(database);
-  return database;
-}
-
-function columns(database: DatabaseSync, table: string) {
-  return database.prepare(`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?)`).all(table);
-}
+import { columns, tracked } from "./sqlite-d1-schema";
 
 describe("hosted site credits and no-expiry hosting", () => {
   it("applies 0120 and 0005 migrations cleanly with matching schema and Apps D1 triggers", () => {

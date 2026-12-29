@@ -48,6 +48,9 @@ export const HOSTED_SITES_CODECS: ReadonlyMap<string, OptionalRouteCodec> = new 
   [HOSTED_SITES_ROUTES.liveBudget, adminRoute(fields({ siteId: identifier, liveCreditCap: count }), site)],
   [
     HOSTED_SITES_ROUTES.buySlots,
-    adminRoute(fields({ slots: count }), fields({ addedSlots: count, extraSlots: count, creditsCharged: count })),
+    adminRoute(
+      fields({ slots: count, requestId: identifier }),
+      fields({ addedSlots: count, extraSlots: count, creditsCharged: count }),
+    ),
   ],
 ]);

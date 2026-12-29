@@ -594,6 +594,26 @@ async function liveCreditsAndSlots(): Promise<void> {
     spent,
   );
 
+  const releasedSlot = { slots: 1, requestId: requestIds[7] ?? "" };
+  database
+    .prepare(
+      `INSERT INTO credit_holds(job_id, user_id, actor_user_id, model_id, credits_tenths, status, outcome, created_at, check_at, expires_at, settled_at)
+       VALUES (?, 'alice', 'alice', 'hosted-site-slots', 50, 'released', 'canceled', 1, 1, 1, 1)`,
+    )
+    .run(`site-slots:alice:${releasedSlot.requestId}`);
+  database.exec(`
+    INSERT INTO credit_ledger(entry_id, user_id, server_id, amount_tenths, kind, actor_user_id, reference, created_at)
+    VALUES ('purchase:pack-2', 'alice', NULL, 100, 'purchase', 'alice', 'pack-2', 102)`);
+  const afterRelease = await runApiEffect(billing.buySiteSlots("alice", releasedSlot));
+  const afterReleaseAgain = await runApiEffect(billing.buySiteSlots("alice", releasedSlot));
+  check(
+    "a slot purchase that was released with no charge is bought one time when the same request comes again",
+    isDeepStrictEqual(afterRelease, { addedSlots: 1, extraSlots: 3, creditsCharged: 5 }) &&
+      isDeepStrictEqual(afterReleaseAgain, afterRelease) &&
+      paidCredits("site-slots") === 15,
+    { afterRelease, afterReleaseAgain, paid: paidCredits("site-slots") },
+  );
+
   const oldEnd = clock.now + 5 * DAY;
   const routeFile = files.files.get(hostedSiteRouteKey(site.hostname));
   if (routeFile)

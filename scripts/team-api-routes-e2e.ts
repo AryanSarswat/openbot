@@ -32,6 +32,7 @@ import type { StudioExploreHostInput, StudioExploreHostResult } from "@openbot/c
 import type { StudioAppInput, StudioAppResult } from "@openbot/contracts/studio-apps";
 import { ATTACHMENT_LIMITS, INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import {
+  type BuyHostedSiteSlotsInput,
   AGENT_TEMPLATE_LIMITS,
   type AccountUsageLimit,
   AGENT_MEMORY_APP_URLS,
@@ -418,6 +419,7 @@ import {
 import { STUDIO_HISTORY_CAPABILITY } from "@openbot/contracts/team-protocol/studio-history-v1";
 import { STUDIO_SHARE_CAPABILITY, STUDIO_SHARE_CODEC, STUDIO_SHARE_ROUTE } from "@openbot/contracts/team-protocol/studio-share-v1";
 import { STUDIO_APPS_CAPABILITY, STUDIO_APPS_CODEC, STUDIO_APPS_ROUTE } from "@openbot/contracts/team-protocol/studio-apps-v1";
+import { HOSTED_SITES_ROUTES } from "@openbot/contracts/team-protocol/hosted-sites-v1";
 import {
   STUDIO_EXPLORE_CODEC,
   STUDIO_EXPLORE_ROUTE,
@@ -2523,6 +2525,8 @@ const capabilitiesWithout = (removed: string) =>
   CLIENT_CAPABILITIES.filter((capability) => capability !== removed);
 
 const agentFailure = (operation: string, cause: Error) => Effect.fail(new AgentLifecycleFailed({ operation, cause }));
+
+const siteSlotPurchases: BuyHostedSiteSlotsInput[] = [];
 
 const fakeAgents: TeamApiAgents = {
   runningTurnSteps: () => runningTurns,
@@ -4979,6 +4983,16 @@ try {
     customWidgets: customWidgetStore,
     store,
     agents: fakeAgents,
+    hostedSites: {
+      listServerSites: () => Effect.die("This check does not list the hosted sites."),
+      deleteServerSite: () => Effect.die("This check does not delete a hosted site."),
+      setServerLiveCreditCap: () => Effect.die("This check does not set a live credit limit."),
+      buySiteSlots: (input) =>
+        Effect.sync(() => {
+          siteSlotPurchases.push(input);
+          return { addedSlots: input.slots, extraSlots: input.slots, creditsCharged: input.slots * 5 };
+        }),
+    },
     openbotMcp: {
       manage: (input, includeLinkIssues) =>
         Effect.sync(() => {
@@ -17935,7 +17949,7 @@ try {
     const open: StudioExploreHostInput[] = [{ kind: "status", agentId }, publish, { kind: "unpublish", agentId }];
     const paid: StudioExploreHostInput[] = [
       { kind: "liveBudget", agentId, liveCreditCap: 50 },
-      { kind: "buySiteSlot", agentId, slots: 1 },
+      { kind: "buySiteSlot", agentId, slots: 1, requestId: "5b1f0f52-4f0a-4f38-9d86-2b8f6a2f7c11" },
     ];
     const post = (json: StudioExploreHostInput | Record<string, unknown>, options: Partial<typeof setup> = {}) =>
       call("POST", STUDIO_EXPLORE_ROUTE, { ...setup, ...options, json: { ...json } });
@@ -17955,6 +17969,7 @@ try {
     for (const input of paid) memberPaid.push(await post(input));
     const wrongKind = await post({ kind: "report", agentId });
     const wrongCap = await post({ kind: "liveBudget", agentId, liveCreditCap: -1 }, { token: adaToken });
+    const wrongSlot = await post({ kind: "buySiteSlot", agentId, slots: 1 }, { token: adaToken });
     const unknownApp = await post({ ...publish, agentId: "agent-that-is-gone" });
     const hiddenApp = await post({ ...publish, agentId: "agent-oc" });
     accessLevels = { revision: 18, everyone: { [agentId]: "view" }, roles: [] };
@@ -17991,13 +18006,36 @@ try {
       memberPaid.every((response) => response.status === 403) &&
         wrongKind.status === 400 &&
         wrongCap.status === 400 &&
+        wrongSlot.status === 400 &&
         unknownApp.status === 404 &&
         hiddenApp.status === 404 &&
         viewer.status === 403 &&
         refusedReached.length === 0 &&
         paid.every((input, index) => isDeepStrictEqual(adminPaid[index]?.body, results[input.kind])) &&
         isDeepStrictEqual(adminReached, paid),
-      [...memberPaid, wrongKind, wrongCap, unknownApp, hiddenApp, viewer, ...adminPaid].map(summary),
+      [...memberPaid, wrongKind, wrongCap, wrongSlot, unknownApp, hiddenApp, viewer, ...adminPaid].map(summary),
+    );
+
+    const purchase = { slots: 1, requestId: "5b1f0f52-4f0a-4f38-9d86-2b8f6a2f7c11" };
+    const buy = (json: Record<string, unknown>, token = adaToken) =>
+      call("POST", HOSTED_SITES_ROUTES.buySlots, { ...setup, token, json });
+    const memberSlot = await buy(purchase, bobToken);
+    const unnamed = await buy({ slots: 1 });
+    const misnamed = await buy({ slots: 1, requestId: "again" });
+    const refusedPurchases = siteSlotPurchases.splice(0);
+    const slot = await buy(purchase);
+    const slotRetry = await buy(purchase);
+    check(
+      "a site slot purchase keeps the request ID of the client on a retry, and a purchase of a member or with no valid request ID is refused before the host is asked",
+      memberSlot.status === 403 &&
+        unnamed.status === 400 &&
+        misnamed.status === 400 &&
+        refusedPurchases.length === 0 &&
+        slot.status === 200 &&
+        isDeepStrictEqual(slot.body, { addedSlots: 1, extraSlots: 1, creditsCharged: 5 }) &&
+        isDeepStrictEqual(slotRetry.body, slot.body) &&
+        isDeepStrictEqual(siteSlotPurchases.splice(0), [purchase, purchase]),
+      [memberSlot, unnamed, misnamed, slot, slotRetry].map(summary),
     );
   }
 

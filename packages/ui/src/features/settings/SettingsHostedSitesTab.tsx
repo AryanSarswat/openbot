@@ -1,7 +1,7 @@
 import { HOSTED_SITE_EXTRA_SLOT_CREDITS } from "@openbot/contracts/hosted-sites";
 import type { HostedSiteSummary } from "@openbot/contracts/ipc";
 import { Badge, Button, Card, ConfirmDialog, Item, ItemGroup, SettingsSection, Text, toast } from "@openbot/ui";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show, untrack } from "solid-js";
 import { useText } from "../../text";
 import { ShareGameDialog } from "../game-studio/ShareGameDialog";
 import {
@@ -170,67 +170,70 @@ export function SettingsHostedSitesTab(props: SettingsHostedSitesTabProps) {
           </ItemGroup>
         </Show>
         <Show when={managed()}>
-          {(site) => (
-            <Show
-              when={props.store.managedApp(site())}
-              fallback={
-                <SiteModal
-                  open={props.store.state.pendingDelete === null}
-                  label={site().title}
-                  onClose={() => setManagedId(null)}
-                >
-                  <SiteModalHeader
-                    title={site().title}
-                    state={siteState(site())}
-                    status={stateNote(site())}
+          {(site) => {
+            const siteId = untrack(() => site().id);
+            return (
+              <Show
+                when={props.store.managedApp(site())}
+                fallback={
+                  <SiteModal
+                    open={props.store.state.pendingDelete === null}
+                    label={site().title}
+                    onClose={() => setManagedId(null)}
+                  >
+                    <SiteModalHeader
+                      title={site().title}
+                      state={siteState(site())}
+                      status={stateNote(site())}
+                      onClose={() => setManagedId(null)}
+                    />
+                    <SiteLinkField url={site().url} copy={false} onOpen={() => props.onOpenSite(site().url)} />
+                    <Show when={props.canDelete && props.store.canManageLimits()}>
+                      <div class="site-rows">
+                        <SiteTierField
+                          cap={cap(site())}
+                          used={used(site())}
+                          onSave={(next) => props.store.setLiveCreditCap(siteId, next)}
+                        />
+                      </div>
+                    </Show>
+                    <Show when={props.store.state.error}>
+                      {(message) => (
+                        <p class="site-modal-error" role="alert">
+                          {message()}
+                        </p>
+                      )}
+                    </Show>
+                    <div class="site-actions">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        class="site-stop"
+                        onClick={() => props.store.requestDelete(site())}
+                      >
+                        {t("settings.hostedSites.delete")}
+                      </Button>
+                      <SiteCopyAction url={site().url} />
+                    </div>
+                  </SiteModal>
+                }
+              >
+                {(managedApp) => (
+                  <ShareGameDialog
+                    project={{ id: managedApp().status.agentId, name: site().title }}
+                    others={otherApps(site())}
+                    onShare={managedApp().apps.share}
+                    onRemix={managedApp().apps.remix}
+                    onExploreHost={managedApp().apps.exploreHost}
+                    canSpendCredits={props.canDelete}
+                    onSharedChange={() => void props.store.load()}
+                    onOpenSite={props.onOpenSite}
                     onClose={() => setManagedId(null)}
                   />
-                  <SiteLinkField url={site().url} copy={false} onOpen={() => props.onOpenSite(site().url)} />
-                  <Show when={props.canDelete && props.store.canManageLimits()}>
-                    <div class="site-rows">
-                      <SiteTierField
-                        cap={cap(site())}
-                        used={used(site())}
-                        onSave={(next) => props.store.setLiveCreditCap(site().id, next)}
-                      />
-                    </div>
-                  </Show>
-                  <Show when={props.store.state.error}>
-                    {(message) => (
-                      <p class="site-modal-error" role="alert">
-                        {message()}
-                      </p>
-                    )}
-                  </Show>
-                  <div class="site-actions">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      class="site-stop"
-                      onClick={() => props.store.requestDelete(site())}
-                    >
-                      {t("settings.hostedSites.delete")}
-                    </Button>
-                    <SiteCopyAction url={site().url} />
-                  </div>
-                </SiteModal>
-              }
-            >
-              {(managedApp) => (
-                <ShareGameDialog
-                  project={{ id: managedApp().status.agentId, name: site().title }}
-                  others={otherApps(site())}
-                  onShare={managedApp().apps.share}
-                  onRemix={managedApp().apps.remix}
-                  onExploreHost={managedApp().apps.exploreHost}
-                  canSpendCredits={props.canDelete}
-                  onSharedChange={() => void props.store.load()}
-                  onOpenSite={props.onOpenSite}
-                  onClose={() => setManagedId(null)}
-                />
-              )}
-            </Show>
-          )}
+                )}
+              </Show>
+            );
+          }}
         </Show>
         <ConfirmDialog
           open={props.store.state.pendingDelete !== null}

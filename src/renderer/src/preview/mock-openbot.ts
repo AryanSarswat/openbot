@@ -1023,7 +1023,41 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
   const usageResets = new Map<string, number>();
   let agentCounter = agents.length;
   let hostedSites = clone(options.hostedSites ?? STORY_HOSTED_SITES);
-  let hostedSiteLimit = 5;
+  const siteHost = (site: { url: string }) => new URL(site.url).host;
+  const sharedGameOf = (site: { url: string }) =>
+    [...sharedGames].find(([, game]) => siteHost(game) === siteHost(site));
+  const removeHostedSite = (site: { url: string }) => {
+    hostedSites = hostedSites.filter((item) => siteHost(item) !== siteHost(site));
+  };
+  const stopSharedGame = (agentId: string) => {
+    sharedGames.delete(agentId);
+    mockExplore.stopAgent(agentId);
+  };
+  const listHostedSites = (): HostedSiteSummary[] => {
+    const hosts = new Set(hostedSites.map(siteHost));
+    const sharedOnly = [...sharedGames]
+      .filter(([, game]) => !hosts.has(siteHost(game)))
+      .map(
+        ([agentId, game]): HostedSiteSummary => ({
+          id: `site-${agentId}`,
+          hostname: siteHost(game),
+          url: game.url,
+          title: agents.find((agent) => agent.id === agentId)?.name ?? "Studio App",
+          description: "",
+          framework: "vanilla",
+          status: "active",
+          fileCount: 1,
+          size: 256_000,
+          expiresAt: null,
+          updatedAt: new Date().toISOString(),
+          serverId: null,
+        }),
+      );
+    return clone([...hostedSites, ...sharedOnly]).map((site) => {
+      const game = sharedGameOf(site)?.[1];
+      return game ? { ...site, liveCreditCap: game.liveCreditCap, liveCreditsUsed: game.liveCreditsUsed } : site;
+    });
+  };
   let detectionSettings: ProviderDetectionSettings = clone(DEFAULT_PROVIDER_DETECTION_SETTINGS);
   let customAgents: CustomAgentSummary[] = [];
   const registryEntry: AcpRegistryEntry = {
@@ -1976,8 +2010,9 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
             current: true,
           });
         if (kind === "stop") {
-          sharedGames.delete(agentId);
-          mockExplore.stopAgent(agentId);
+          const game = sharedGames.get(agentId);
+          if (game) removeHostedSite(game);
+          stopSharedGame(agentId);
         }
         const shared = sharedGames.get(agentId);
         return shared
@@ -1986,7 +2021,14 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       },
       exploreList: async (input) => mockExplore.list(input),
       exploreRecordRemix: async (input) => mockExplore.recordRemix(input),
-      exploreHost: async (input) => mockExplore.host(input),
+      exploreHost: async (input) => {
+        const result = mockExplore.host(input);
+        if (input.kind === "publish" && result.kind === "published") {
+          if (input.allowsRemix) copyableGames.add(input.agentId);
+          else copyableGames.delete(input.agentId);
+        }
+        return result;
+      },
       app: async (input) => {
         if (input.kind === "remix") {
           if (input.allow === true) copyableGames.add(input.agentId);
@@ -2303,25 +2345,31 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     auth: mockAuth.auth,
     skills: mockSkills.skills,
     hostedSites: {
-      list: async () => ({
-        sites: clone(hostedSites),
-        limit: hostedSiteLimit,
-        used: hostedSites.filter((site) => site.status === "active").length,
-      }),
+      list: async () => {
+        const sites = listHostedSites();
+        return {
+          sites,
+          limit: mockExplore.limit(),
+          used: sites.filter((site) => site.status === "active").length,
+        };
+      },
       delete: async ({ siteId }) => {
-        hostedSites = hostedSites.filter((site) => site.id !== siteId);
+        const site = listHostedSites().find((item) => item.id === siteId);
+        if (!site) return;
+        const agentId = sharedGameOf(site)?.[0];
+        if (agentId) stopSharedGame(agentId);
+        removeHostedSite(site);
       },
       setLiveCreditCap: async ({ siteId, liveCreditCap }) => {
-        const existing = hostedSites.find((site) => site.id === siteId);
+        const existing = listHostedSites().find((site) => site.id === siteId);
         if (!existing) throw new Error("Hosted site not found.");
+        const game = sharedGameOf(existing)?.[1];
+        if (game) game.liveCreditCap = liveCreditCap;
         const updated = { ...existing, liveCreditCap };
         hostedSites = hostedSites.map((site) => (site.id === siteId ? updated : site));
         return clone(updated);
       },
-      buySiteSlots: async ({ slots }) => {
-        hostedSiteLimit += slots;
-        return { addedSlots: slots, extraSlots: slots, creditsCharged: slots * 5 };
-      },
+      buySiteSlots: async ({ slots }) => mockExplore.addSlots(slots),
     },
     githubConnector: createMockGitHubConnector(),
     linkAccount: createMockLinkAccount(),

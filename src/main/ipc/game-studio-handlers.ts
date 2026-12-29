@@ -26,6 +26,8 @@ import {
   type StudioExploreHostResult,
   type StudioExploreListResult,
   type StudioExploreRecordRemixResult,
+  studioExploreListPath,
+  studioExploreRemixPath,
 } from "@openbot/contracts/studio-explore";
 import { STUDIO_APPS_CAPABILITY, STUDIO_APPS_ROUTE } from "@openbot/contracts/team-protocol/studio-apps-v1";
 import { STUDIO_EXPLORE_CAPABILITY, STUDIO_EXPLORE_ROUTE } from "@openbot/contracts/team-protocol/studio-explore-v1";
@@ -199,15 +201,7 @@ export function gameStudioIpcHandlers({
         }),
       ),
       exploreList: authorizedHandler(authorize, parseStudioExploreListInput, async (_event, query) => {
-        const params = new URLSearchParams();
-        const trimmed = query.query?.trim();
-        if (trimmed) params.set("query", trimmed);
-        if (query.category !== undefined) params.set("category", query.category);
-        if (query.sort !== undefined) params.set("sort", query.sort);
-        if (query.cursor !== undefined) params.set("cursor", query.cursor);
-        if (query.limit !== undefined) params.set("limit", String(query.limit));
-        const search = params.toString();
-        const path = `/v1/studio/explore/apps${search ? `?${search}` : ""}`;
+        const path = studioExploreListPath(query);
         const raw = centralAuth.hasSession()
           ? await runCauseEffect(centralAuth.requestAuthorized(path, { method: "GET" }, decodeExploreList))
           : await fetchPublicExploreList(centralAuth.resolveApiUrl(path));
@@ -227,7 +221,7 @@ export function gameStudioIpcHandlers({
           try {
             return await runCauseEffect(
               centralAuth.requestAuthorized(
-                `/v1/studio/explore/apps/${encodeURIComponent(appId)}/remix`,
+                studioExploreRemixPath(appId),
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },

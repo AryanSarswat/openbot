@@ -1,40 +1,7 @@
-import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { APPS_D1_TABLES } from "../src/server/apps-d1-tables";
 import { migratedAppsDatabase, migratedDatabase } from "./sqlite-d1";
-
-const databases: DatabaseSync[] = [];
-
-afterEach(() => {
-  for (const database of databases.splice(0)) database.close();
-});
-
-function tracked(database: DatabaseSync): DatabaseSync {
-  databases.push(database);
-  return database;
-}
-
-function columns(database: DatabaseSync, table: string) {
-  return database.prepare(`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?)`).all(table);
-}
-
-function indexes(database: DatabaseSync, table: string) {
-  return database
-    .prepare(
-      `SELECT list.name, list."unique", list.partial,
-              (SELECT group_concat(info.name, ',') FROM pragma_index_info(list.name) AS info) AS columns,
-              (SELECT CASE WHEN instr(upper(sql), ' WHERE ') > 0 THEN substr(sql, instr(upper(sql), ' WHERE ') + 7) END
-                 FROM sqlite_master WHERE type = 'index' AND name = list.name) AS condition
-         FROM pragma_index_list(?) AS list
-        WHERE list.origin <> 'pk' OR list.name NOT LIKE 'sqlite_autoindex_%'
-        ORDER BY list.name`,
-    )
-    .all(table)
-    .map((row) => ({
-      ...row,
-      condition: typeof row.condition === "string" ? row.condition.replace(/\s+/g, " ").trim() : null,
-    }));
-}
+import { columns, indexes, tracked } from "./sqlite-d1-schema";
 
 describe("studio explore D1 migrations", () => {
   it("applies cleanly on main and apps D1 with matching schema, indexes, and capture/reverse/fence triggers", () => {
