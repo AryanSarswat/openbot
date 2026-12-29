@@ -563,6 +563,7 @@
     "expo-modules-core@58.2.1": "patches/expo-modules-core@58.2.1.patch",
     "react-native-worklets@0.13.0": "patches/react-native-worklets@0.13.0.patch",
     "react-native-reanimated@4.7.1": "patches/react-native-reanimated@4.7.1.patch",
+    "expo-updates@58.0.23": "patches/expo-updates@58.0.23.patch",
     "app-builder-lib@26.18.0": "patches/app-builder-lib@26.18.0.patch",
     "expo-speech-recognition@58.2.0": "patches/expo-speech-recognition@58.2.0.patch",
     "react-native-svg@15.16.0": "patches/react-native-svg@15.16.0.patch",

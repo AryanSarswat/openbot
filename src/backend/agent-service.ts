@@ -2929,7 +2929,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const agentId =
           task.ownerAgentId ??
           (this.channels.store.exists(task.channelId) ? this.channels.store.get(task.channelId).leadAgentId : null);
-        if (agentId !== null && this.#usageLimits.waitsForBackup(agentId)) return false;
+        if (agentId !== null && (this.#usageLimits.waitsForBackup(agentId) || this.#mayFailOver(agentId))) return false;
         return this.#channelRoutines.skipAtLimit(task.channelId, task.requestMessageId);
       },
       quietRoutineRequest: (requestMessageId) => this.#channelRoutines.quietRun(requestMessageId),
@@ -3060,7 +3060,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           const lead = this.channels.store.get(channelId).leadAgentId;
           if (lead === null) return false;
           if (this.#channelAgent(lead)?.runnerId) return this.#channelHeld(lead);
-          return !this.#usageLimits.mayDrain(lead) && !this.#usageLimits.waitsForBackup(lead);
+          return (
+            !this.#usageLimits.mayDrain(lead) && !this.#usageLimits.waitsForBackup(lead) && this.#waitsForLimit(lead)
+          );
         },
         forkRun: this.#forkRoutineRun,
       },
