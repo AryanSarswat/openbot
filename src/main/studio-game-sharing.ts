@@ -102,7 +102,7 @@ export interface StudioExploreApi {
   unpublish(appId: string): Effect.Effect<void, unknown>;
 }
 
-export interface StudioGameSites extends DashboardPageSites {
+interface StudioGameSites extends DashboardPageSites {
   list(): Effect.Effect<{ sites: HostedSiteSummary[] }, HostedSiteFailure>;
   setLiveCreditCap(siteId: string, liveCreditCap: number): Effect.Effect<HostedSiteSummary, HostedSiteFailure>;
   buySiteSlots(slots: number): Effect.Effect<HostedSiteSlotPurchaseResult, HostedSiteFailure>;

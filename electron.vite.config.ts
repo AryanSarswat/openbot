@@ -46,6 +46,7 @@ export default defineConfig({
       pdfCMapFiles(),
       languageCatalogsOnDisk(),
       databaseHostImportsEffect(),
+      zipLibraryKeepsShimName(),
       latin1Source(),
       externalizeDepsPlugin({ exclude: BUNDLED_COPIES_OF_PACKAGED_LIBRARIES }),
       bundledLicenses(),
@@ -147,6 +148,24 @@ function benchBuildMarker(): Plugin {
         resolve(options.dir, "bench-build.json"),
         `${JSON.stringify({ perfProbes: true, solidObserve: true, builtAt: new Date().toISOString() })}\n`,
       );
+    },
+  };
+}
+
+function zipLibraryKeepsShimName(): Plugin {
+  return {
+    name: "openbot:zip-library-keeps-shim-name",
+    apply: "build",
+    transform: {
+      filter: { id: /\/fflate\/esm\/index\.mjs$/u },
+      handler(code) {
+        const renamed = code
+          .replace("var require = createRequire('/');", "var zipRequire = createRequire('/');")
+          .replace("(_a = require('worker_threads')", "(_a = zipRequire('worker_threads')");
+        if (/^var require\b/mu.test(renamed) || renamed.split("zipRequire").length !== 3)
+          this.error("fflate loads worker_threads in a new way. Its require must not hide the CommonJS shim.");
+        return { code: renamed, map: null };
+      },
     },
   };
 }

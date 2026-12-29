@@ -93,7 +93,7 @@ const exploreApi: StudioExploreApi = {
     auth.requestAuthorized(
       "/v1/studio/explore/apps",
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
-      (value) => z.object({ app: z.custom<StudioExploreApp>(isStudioExploreApp) }).parse(value).app,
+      (value) => z.custom<StudioExploreApp>(isStudioExploreApp).parse(value),
     ),
   unpublish: (appId) =>
     auth.requestAuthorized(`/v1/studio/explore/apps/${appId}`, { method: "DELETE" }, () => undefined),
@@ -132,6 +132,11 @@ const page = (agent: Game, html: string) => writeFile(join(agent.workspacePath, 
 function startNewPublishHour() {
   d1(
     `UPDATE site_deployments SET activation_authorized_at = activation_authorized_at - 3600000
+     WHERE user_id IN (${quote(userId)}, ${quote(otherUserId)})`,
+    z.unknown(),
+  );
+  d1(
+    `UPDATE site_creation_events SET created_at = created_at - 3600000
      WHERE user_id IN (${quote(userId)}, ${quote(otherUserId)})`,
     z.unknown(),
   );
@@ -539,6 +544,7 @@ try {
   ({ store, sharing } = await openSharing());
   pass("a deleted project removes its shared game, also after a sign-out and a restart");
 
+  startNewPublishHour();
   const copied = await createGame("Copied computer");
   await page(copied, "<!doctype html><title>Copied</title><p>Old server game</p>");
   const oldServer = sharedLink(await ask("share", copied));
