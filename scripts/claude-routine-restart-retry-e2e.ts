@@ -140,6 +140,7 @@ const report: {
   endedWithoutStopReason?: CaseResult;
   endedAfterSteer?: CaseResult;
   cutInAnswer?: CaseResult;
+  cutRunTurns?: { status: string; current: boolean }[];
   personMessage?: { prompts: number; status: string; chat: string[] };
   secondRestart?: { cutPrompts: number; personPrompts: number; chat: string[]; routineThread: string[] };
   readers?: Record<string, ReaderResult>;
@@ -315,6 +316,18 @@ function routineThreadTexts(service: Service, deliveryId: string): string[] {
   return sortConversationMessages(messages).map((message) => message.text);
 }
 
+function routineTurns(service: Service, deliveryId: string): { status: string; current: boolean }[] {
+  const currentTurnId = service.mailbox.getDelivery(deliveryId)?.delivery.turnId;
+  return service.database.connection
+    .prepare(
+      `SELECT turn_id, status FROM projection_turns
+       WHERE thread_id = (SELECT thread_id FROM projection_thread_messages WHERE message_id = ? LIMIT 1)
+       ORDER BY started_at, rowid`,
+    )
+    .all(deliveryId)
+    .map((row) => ({ status: String(row.status), current: row.turn_id === currentTurnId }));
+}
+
 await writeFile(claudeExecutable, STAND_IN_CLAUDE, { mode: 0o755 });
 let service = open();
 
@@ -442,6 +455,16 @@ try {
   );
   pass("The retry tells the agent to check what it already did", cut.retryHasNote);
   pass("The retry finishes the same run", cut.runStatus === "succeeded" && cut.runs === 1, cut.runStatus);
+  report.cutRunTurns = routineTurns(service, cutRuns[0]?.deliveryId ?? "");
+  pass(
+    "The retry has its own turn record, and the cut turn stays interrupted",
+    JSON.stringify(report.cutRunTurns) ===
+      JSON.stringify([
+        { status: "interrupted", current: false },
+        { status: "completed", current: true },
+      ]),
+    JSON.stringify(report.cutRunTurns),
+  );
   pass("A run that Claude ended with end_turn does not run again", endTurn.turns === 1, String(endTurn.turns));
   pass("A run with a final answer and no stop reason does not run again", nullStop.turns === 1, String(nullStop.turns));
   pass("A run that Claude ended after a steer does not run again", afterSteer.turns === 1, String(afterSteer.turns));

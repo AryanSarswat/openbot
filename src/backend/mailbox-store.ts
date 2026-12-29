@@ -522,6 +522,10 @@ export function laneChannelId(lane: string | null): string | null {
   return lane?.startsWith(CHANNEL_LANE_PREFIX) ? lane.slice(CHANNEL_LANE_PREFIX.length) : null;
 }
 
+export function repeatsInNewTurn(sender: DeliveryContext["delivery"]["sender"]["kind"]): boolean {
+  return sender === "user" || sender === "routine";
+}
+
 export function cleanReplyReference(reference: string | null | undefined): string | null {
   return (
     reference
@@ -2886,7 +2890,7 @@ export class MailboxStore {
         const turnId =
           storedDelivery.planContinuation?.turnIds[0] ??
           storedDelivery.resumeAfterUsageLimit?.previousTurnIds[0] ??
-          (message.sender.kind === "user" ? this.#restartedTurnId(storedDelivery) : undefined) ??
+          (repeatsInNewTurn(message.sender.kind) ? this.#restartedTurnId(storedDelivery) : undefined) ??
           storedDelivery.turnId ??
           undefined;
         messages.push({
@@ -6125,7 +6129,7 @@ export class MailboxStore {
   #staysInEarlierTurn(delivery: StoredDelivery): boolean {
     if (delivery.planContinuation ?? delivery.resumeAfterUsageLimit) return true;
     const sender = this.#messageById(delivery.messageId)?.sender.kind;
-    return sender === "user" && this.#restartedTurnId(delivery) !== undefined;
+    return sender !== undefined && repeatsInNewTurn(sender) && this.#restartedTurnId(delivery) !== undefined;
   }
 
   #restartedTurnId(delivery: StoredDelivery): string | undefined {
