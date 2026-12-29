@@ -1088,6 +1088,7 @@ const openbotApi: OpenBotDesktopApi = {
   screenAsk: bridgeGroup(IPC_ENDPOINTS.screenAsk, {
     configure: decodeGlobalShortcutStatus,
     previewShortcut: decodeGlobalShortcutStatus,
+    shortcutTaken: decodeVoid,
     open: decodeVoid,
     takeSnapshot: decodeScreenAskSnapshot,
     ready: decodeVoid,
