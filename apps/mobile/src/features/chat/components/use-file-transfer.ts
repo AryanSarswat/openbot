@@ -56,8 +56,8 @@ export function useFileTransfer(
   function transferState(): FileTransferState {
     if (sending) return upload === undefined ? "unsent" : "uploading";
     if (download === "desktop") return "desktop";
-    if (uri && received === null) return "ready";
     if (file.isFetching) return "loading";
+    if (uri) return "ready";
     if (download === "ask") return "remote";
     if (file.error || (video && stopped)) return "stopped";
     return video ? "loading" : "ready";
