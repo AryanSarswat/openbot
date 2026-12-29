@@ -17,6 +17,7 @@ interface RunnerRecords {
   agents: Map<string, string>;
   threads: Map<string, string>;
   sessions: Map<string, string>;
+  forgottenSessions: Map<string, string>;
   doorPort: number | null;
   doors: Map<string, RunnerDoorKey>;
 }
@@ -40,6 +41,7 @@ function decodeRecords(file: DynamicRecord): RunnerRecords {
     agents: decodeChoices(file.agents),
     threads: decodeChoices(file.threads),
     sessions: decodeChoices(file.sessions),
+    forgottenSessions: decodeChoices(file.forgottenSessions ?? {}),
     doorPort: isNumber(file.doorPort) ? file.doorPort : null,
     doors: decodeDoors(file.doors),
   };
@@ -74,6 +76,7 @@ export class RunnerStore {
     agents: new Map(),
     threads: new Map(),
     sessions: new Map(),
+    forgottenSessions: new Map(),
     doorPort: null,
     doors: new Map(),
   };
@@ -185,6 +188,26 @@ export class RunnerStore {
     return this.#save();
   }
 
+  forgottenSessions(runnerId: string): string[] {
+    return [...this.#records.forgottenSessions].flatMap(([sessionId, id]) => (id === runnerId ? [sessionId] : []));
+  }
+
+  forgetSessions(sessionIds: readonly string[]) {
+    const { sessions, forgottenSessions } = this.#records;
+    for (const sessionId of sessionIds) {
+      const runnerId = sessions.get(sessionId);
+      if (runnerId === undefined) continue;
+      sessions.delete(sessionId);
+      forgottenSessions.set(sessionId, runnerId);
+    }
+    return this.#save();
+  }
+
+  sessionsForgotten(sessionIds: readonly string[]) {
+    for (const sessionId of sessionIds) this.#records.forgottenSessions.delete(sessionId);
+    return this.#save();
+  }
+
   onChanged(listener: () => void): () => void {
     this.#listeners.add(listener);
     return () => this.#listeners.delete(listener);
@@ -204,7 +227,7 @@ export class RunnerStore {
     return this.#writes
       .withPermit(
         Effect.suspend(() => {
-          const { homeId, enabled, agents, threads, sessions, doorPort, doors } = this.#records;
+          const { homeId, enabled, agents, threads, sessions, forgottenSessions, doorPort, doors } = this.#records;
           return writeJsonFileAtomically(this.#writePath, {
             version: 1,
             homeId,
@@ -212,6 +235,7 @@ export class RunnerStore {
             agents: Object.fromEntries(agents),
             threads: Object.fromEntries(threads),
             sessions: Object.fromEntries(sessions),
+            forgottenSessions: Object.fromEntries(forgottenSessions),
             doorPort,
             doors: Object.fromEntries(doors),
           });

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_PROVIDERS, isAgentRuntimeSnapshot } from "@openbot/contracts/ipc";
 import { RUNNER_CHOICES_ROUTES } from "@openbot/contracts/team-protocol/runner-choices-v1";
@@ -216,10 +217,12 @@ async function newWorld(
   variables: Record<string, string> = {},
   agentProvider: "codex" | "claude" = "codex",
 ) {
+  const claudeDirectory = realpathSync(mkdtempSync(join(tmpdir(), "openbot-runner-claude-")));
   const world = await runnerWorld(name, {
     enabled: () => true,
     role: () => "owner",
     program: agentProvider === "claude" ? claudeCli : program,
+    ...(agentProvider === "claude" ? { claudeDirectory } : {}),
     variables,
     ...(beforeCli ? { beforeCli } : {}),
   });
@@ -300,11 +303,19 @@ async function newWorld(
   const log = () => readJsonLines<FakeEntry>(join(world.root, "codex.jsonl"));
   return {
     ...world,
-    close: closing(world.close),
+    close: closing(async () => {
+      await world.close();
+      rmSync(claudeDirectory, { recursive: true });
+    }),
+    claudeDirectory,
     hidden,
     openHome,
     log,
     set: (flag: string) => writeFileSync(join(world.root, flag), ""),
+    savedSessions: () => {
+      const saved = JSON.parse(readFileSync(join(world.homeData, "openbot-runners-v1.json"), "utf8"));
+      return Object.keys(getRecord(saved, "sessions") ?? {});
+    },
     clear: (flag: string) => rmSync(join(world.root, flag)),
     release: (step: string) => writeFileSync(join(world.root, `release-${step}`), ""),
     starts: (step: string) => log().filter((entry) => entry.step === step),
@@ -1017,6 +1028,46 @@ async function wakeAtRunnerLimit(): Promise<void> {
   await world.close();
 }
 
+async function deletedClaudeHistory(): Promise<void> {
+  const world = await newWorld("agents-history", undefined, {}, "claude");
+  const { link, runners, agents, close } = await world.openHome();
+  const projects = join(world.claudeDirectory, "projects", "agents");
+  mkdirSync(projects, { recursive: true });
+  const transcript = (session: string) => join(projects, `${session}.jsonl`);
+  const own = randomUUID();
+  writeFileSync(transcript(own), "own chat of the runner");
+  const chat = async (name: string) => {
+    const agent = await createAgent(agents, name);
+    await choose(agents, agent.id, null, RUNNER_ID);
+    const before = new Set(world.savedSessions());
+    await send(agents, agent.id, "STEP:chat");
+    await waitForIdle(agents, agent.id);
+    const session = world.savedSessions().find((id) => !before.has(id)) ?? "";
+    writeFileSync(transcript(session), "chat");
+    return { agent, session };
+  };
+  const near = await chat("Ada");
+  await runCauseEffect(agents.deleteAgentHistory(near.agent.id));
+  check(
+    "a deleted chat leaves no Claude history on the runner",
+    near.session !== "" && !existsSync(transcript(near.session)) && existsSync(transcript(own)),
+    near.session,
+  );
+  const far = await chat("Bob");
+  setLink(link, false);
+  await runCauseEffect(agents.deleteAgent(far.agent.id));
+  const kept = existsSync(transcript(far.session));
+  setLink(link, true);
+  runners.endUnwantedRuns(() => true);
+  check(
+    "the history of an agent that was deleted while its runner was offline goes when it is back",
+    kept && (await until(() => !existsSync(transcript(far.session)))) && existsSync(transcript(own)),
+    [kept, far.session],
+  );
+  await close();
+  await world.close();
+}
+
 async function spentOnRunner(): Promise<void> {
   const world = await newWorld("agents-spent");
   const { agents, close } = await world.openHome();
@@ -1407,6 +1458,14 @@ async function runnerEndsWhileAway(provider: "codex" | "claude"): Promise<void> 
   await waitFor("the next answer", () => world.starts("second").length === 1);
   await waitForIdle(agents, agent.id);
   check(`${provider}: an idle process that ended while home was away shows no error`, errors.length === 0, errors);
+  const readsBefore = reads;
+  await runCauseEffect(world.currentHost().endAll());
+  if (provider === "codex") await waitFor("home to hear about the end", () => reads > readsBefore);
+  await until(() => errors.length > 0, 500);
+  await send(agents, agent.id, "STEP:third");
+  await waitFor("the answer after the runner ended the process", () => world.starts("third").length === 1);
+  await waitForIdle(agents, agent.id);
+  check(`${provider}: an idle process that the runner ends shows no error`, errors.length === 0, errors);
   if (provider === "codex") {
     await send(agents, agent.id, "STEP:held-away");
     await waitFor("the turn", () => world.starts("held-away").length === 1);
@@ -1680,6 +1739,7 @@ const scenarios = {
   movedChat,
   runnerLimitWork,
   wakeAtRunnerLimit,
+  deletedClaudeHistory,
   spentOnRunner,
   runnerInstructionsFit,
   homeThread,

@@ -3798,6 +3798,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             Effect.map(() => this.#providers.currentClient(provider)),
             Effect.catch(() => Effect.succeed(null)),
           ),
+        sessionOnRunner: (sessionId) => (this.#runners?.store.sessionRunner(sessionId) ?? null) !== null,
+        forgetRunnerSessions: (sessionIds) =>
+          this.#runners
+            ?.forgetSessions(sessionIds)
+            .pipe(Effect.mapError((failure) => new AgentRemovalFailed({ cause: failure.cause }))) ??
+          Effect.succeed(false),
         usageLimitHolds: (agentId) => {
           const runnerLimit = runnerLimitOf(this.#placedAgent(agentId, null));
           return runnerLimit ? this.#usageLimits.atLimit(runnerLimit) : !this.#usageLimits.mayDrain(agentId);

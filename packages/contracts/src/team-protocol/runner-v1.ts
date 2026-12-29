@@ -3,6 +3,8 @@ import { adminRoute, empty, type OptionalRouteCodec } from "./admin-wire";
 
 export const RUNNER_CAPABILITY = "runner-v1";
 
+const CLAUDE_SESSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
+
 export const RUNNER_ROUTES = {
   open: "/v1/runner/open",
   door: "/v1/runner/door",
@@ -12,6 +14,7 @@ export const RUNNER_ROUTES = {
   write: "/v1/runner/process/write",
   stop: "/v1/runner/process/stop",
   waits: "/v1/runner/process/waits",
+  forgetSessions: "/v1/runner/sessions/forget",
   listFiles: "/v1/runner/files/list",
   readFile: "/v1/runner/files/read",
   writeFile: "/v1/runner/files/write",
@@ -19,6 +22,7 @@ export const RUNNER_ROUTES = {
 } as const;
 
 export const RUNNER_LIMITS = {
+  forgottenSessions: 500,
   id: 128,
   path: 4_096,
   arguments: 512,
@@ -120,6 +124,7 @@ export type RunnerWaitsAnswer = { processIds: string[] };
 
 export type RunnerFileEntry = { path: string; size: number; hash: string; executable: boolean };
 export type RunnerListFilesRequest = { homeId: string; folder: string; after: string | null };
+export type RunnerForgetSessionsRequest = { homeId: string; sessionIds: string[] };
 export type RunnerListFilesAnswer = { files: RunnerFileEntry[]; skipped: string[]; next: string | null };
 
 export type RunnerReadFileRequest = { homeId: string; path: string; offset: number };
@@ -363,6 +368,17 @@ export function decodeRunnerWaitsAnswer(value: unknown): RunnerWaitsAnswer {
   };
 }
 
+export function decodeRunnerForgetSessionsRequest(value: unknown): RunnerForgetSessionsRequest {
+  const forget = record(value);
+  return {
+    homeId: identifier(forget.homeId),
+    sessionIds: rows(forget.sessionIds, RUNNER_LIMITS.forgottenSessions, (row) => {
+      const id = identifier(row);
+      return CLAUDE_SESSION_ID.test(id) ? id : invalid();
+    }),
+  };
+}
+
 export function decodeRunnerListFilesRequest(value: unknown): RunnerListFilesRequest {
   const list = record(value);
   return {
@@ -438,6 +454,7 @@ export const RUNNER_CODECS: ReadonlyMap<string, OptionalRouteCodec> = new Map([
   [RUNNER_ROUTES.write, adminRoute(decodeRunnerWriteRequest, empty)],
   [RUNNER_ROUTES.stop, adminRoute(decodeRunnerStopRequest, empty)],
   [RUNNER_ROUTES.waits, adminRoute(decodeRunnerWaitsRequest, decodeRunnerWaitsAnswer)],
+  [RUNNER_ROUTES.forgetSessions, adminRoute(decodeRunnerForgetSessionsRequest, empty)],
   [RUNNER_ROUTES.listFiles, adminRoute(decodeRunnerListFilesRequest, decodeRunnerListFilesAnswer)],
   [RUNNER_ROUTES.readFile, adminRoute(decodeRunnerReadFileRequest, decodeRunnerReadFileAnswer)],
   [RUNNER_ROUTES.writeFile, adminRoute(decodeRunnerWriteFileRequest, decodeRunnerFileChangeAnswer)],

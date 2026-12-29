@@ -96,7 +96,9 @@ An owner can let their agents run on another of their own computers (a runner). 
 workspace of each agent that runs there, the shared folder and the attachments of its prompts to that
 computer through the encrypted host connection, and copies changed files back. The AI provider that is
 signed in on the runner gets the prompts. OpenBot does not send saved keys, tokens, connected apps, the
-chat database or memories as files. The copies stay on the runner until the user deletes them. While an agent
+chat database or memories as files. The copies stay on the runner until the user deletes them. When the user deletes
+an agent or its history, OpenBot also deletes the Claude history of its chats on the runner. When the runner is offline
+or off, OpenBot does this after it is back. While an agent
 works there, the runner also keeps its messages and output on its disk, so the work can continue without
 the home computer. OpenBot deletes them a few minutes after the process ends, or after 24 hours when the home
 computer did not read them. With an SSH connection, OpenBot uses the

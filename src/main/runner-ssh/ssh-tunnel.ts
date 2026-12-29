@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { connect, createServer } from "node:net";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
-import { createOpenBotLogger } from "@openbot/logging";
+import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Deferred, Effect, Fiber, Schema } from "effect";
 import { type RunnerFailure, runnerIO } from "../../backend/runners/runner-failure";
 import { doorHelloProof, doorRequestProof, RUNNER_HELLO_PATH, RUNNER_HOME_HEADER, runnerDoorKey } from "../runner-door";
@@ -147,7 +147,7 @@ export class SshTunnel {
     return Effect.tryPromise({
       try: async (signal) => {
         const open = this.#open;
-        if (!open) throw requestFailed("The SSH connection is not open.", null);
+        if (!open) throw this.#noAnswer();
         const response = await fetch(`http://127.0.0.1:${open.port}${path}`, {
           method: "POST",
           body,
@@ -169,11 +169,16 @@ export class SshTunnel {
         if (response.status === 401) this.wake();
         throw requestFailed(message, response.status);
       },
-      catch: (cause) =>
-        cause instanceof SshRequestFailed
-          ? cause
-          : requestFailed(cause instanceof Error ? cause.message : String(cause), null),
+      catch: (cause) => {
+        if (cause instanceof SshRequestFailed) return cause;
+        logger.info("A request over SSH to a runner did not get an answer.", { error: toLogValue(cause) });
+        return this.#noAnswer();
+      },
     });
+  }
+
+  #noAnswer(): SshRequestFailed {
+    return requestFailed(sourceText("error.runner.sshNoAnswer", { address: sshAddress(this.target) }), null);
   }
 
   readonly #keepOpen = Effect.fn("SshTunnel.keepOpen")(function* (this: SshTunnel) {

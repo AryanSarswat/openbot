@@ -3,6 +3,7 @@ import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import {
   decodeRunnerClaimRequest,
   decodeRunnerDoorRequest,
+  decodeRunnerForgetSessionsRequest,
   decodeRunnerListFilesRequest,
   decodeRunnerOpenRequest,
   decodeRunnerReadFileRequest,
@@ -171,6 +172,9 @@ export async function routeRunner(
       return json(200, {});
     case RUNNER_ROUTES.waits:
       return json(200, { processIds: await run(runner.waits(decode(decodeRunnerWaitsRequest, body))) });
+    case RUNNER_ROUTES.forgetSessions:
+      await run(runner.forgetSessions(decode(decodeRunnerForgetSessionsRequest, body)));
+      return json(200, {});
     case RUNNER_ROUTES.listFiles:
       return json(200, await listFiles(runner, body));
     case RUNNER_ROUTES.readFile:

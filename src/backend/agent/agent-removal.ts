@@ -54,6 +54,8 @@ export interface AgentRemovalHooks {
   chatClient(agentId: string, provider: AgentProvider): AgentClient | null;
   sessionHistoryEnvironments(provider: AgentProvider): SessionHistoryEnvironment[];
   sessionHistoryClient(provider: AgentProvider): Effect.Effect<AgentClient | null>;
+  sessionOnRunner(externalSessionId: string): boolean;
+  forgetRunnerSessions(externalSessionIds: readonly string[]): Effect.Effect<boolean, AgentRemovalFailed>;
   usageLimitHolds(agentId: string): boolean;
   settleModelMoves(agentId: string): Effect.Effect<void>;
 }
@@ -231,9 +233,20 @@ export class AgentRemoval {
 
   readonly #deleteSessionHistory = Effect.fn("AgentRemoval.deleteSessionHistory")(function* (
     this: AgentRemoval,
-    sessions: readonly SessionHistory[],
+    allSessions: readonly SessionHistory[],
   ) {
+    const onRunner = allSessions.filter(
+      ({ provider, externalSessionId }) => provider === "claude" && this.#hooks.sessionOnRunner(externalSessionId),
+    );
+    const sessions = allSessions.filter((session) => !onRunner.includes(session));
     const outcomes: SessionHistoryOutcome[] = [];
+    if (onRunner.length > 0) {
+      const forgotten = yield* Effect.result(
+        this.#hooks.forgetRunnerSessions(onRunner.map(({ externalSessionId }) => externalSessionId)),
+      );
+      const deleted = Result.isSuccess(forgotten) && forgotten.success;
+      outcomes.push(...onRunner.map(({ provider }) => ({ provider, deleted })));
+    }
     const clients = new Map<AgentProvider, AgentClient | null>();
     for (const session of sessions.filter((candidate) => !sessionHistoryInFiles(candidate.provider))) {
       if (!clients.has(session.provider))

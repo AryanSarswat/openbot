@@ -5,6 +5,7 @@ import { type AgentProviderId, type AgentSummary, agentProviderName } from "@ope
 import { isOneOf } from "@openbot/contracts/runtime-values";
 import {
   decodeRunnerOpenAnswer,
+  RUNNER_LIMITS,
   RUNNER_PROVIDERS,
   RUNNER_ROUTES,
   type RunnerFileEntry,
@@ -20,7 +21,7 @@ import { isPathInside } from "../path-containment";
 import type { ProcessLaunch, ProcessLaunchOptions } from "../process-launch";
 import { clearOldRecovery, copyFileBetween, FolderSync, type SyncProgress, type SyncResult } from "./folder-sync";
 import { runKeyOf, turnStart } from "./run-protocol";
-import { type RunnerFailure, RunnerRefused, runnerFailed, runnerIO } from "./runner-failure";
+import { type RunnerFailure, RunnerRefused, runnerFailed, runnerIO, toRunnerFailure } from "./runner-failure";
 import {
   RemoteFolder,
   type RunnerLink,
@@ -402,7 +403,44 @@ export class RunnerService {
           ),
         );
     this.#endUnwanted(wanted);
+    for (const { id } of online)
+      if (this.store.forgottenSessions(id).length > 0) Effect.runFork(this.#sendForgottenSessions(id));
   }
+
+  readonly forgetSessions = Effect.fn("RunnerService.forgetSessions")(function* (
+    this: RunnerService,
+    sessionIds: readonly string[],
+  ) {
+    const runnerIds = new Set(sessionIds.flatMap((id) => this.store.sessionRunner(id) ?? []));
+    yield* this.store.forgetSessions(sessionIds).pipe(toRunnerFailure);
+    const sent = yield* Effect.forEach(runnerIds, (id) => this.#sendForgottenSessions(id), {
+      concurrency: "unbounded",
+    });
+    return sent.every(Boolean);
+  }).bind(this);
+
+  readonly #sendForgottenSessions = Effect.fn("RunnerService.sendForgottenSessions")(
+    function* (this: RunnerService, runnerId: string) {
+      const { requests } = yield* this.#openRunner(runnerId);
+      for (;;) {
+        const sessionIds = this.store.forgottenSessions(runnerId).slice(0, RUNNER_LIMITS.forgottenSessions);
+        if (sessionIds.length === 0) return true;
+        yield* requests.request(
+          RUNNER_ROUTES.forgetSessions,
+          { homeId: this.store.homeId, sessionIds },
+          () => undefined,
+          60_000,
+        );
+        yield* this.store.sessionsForgotten(sessionIds).pipe(toRunnerFailure);
+      }
+    },
+    Effect.catch(({ cause }) =>
+      Effect.sync(() => {
+        logger.warn("A runner did not delete the history of Claude sessions yet.", { error: cause });
+        return false;
+      }),
+    ),
+  );
 
   #endUnwanted(wanted: (message: string) => boolean): void {
     for (const run of [...this.#waitingRuns.values()])

@@ -129,7 +129,6 @@ import {
 import { ProviderTempDiskSpaceError } from "../provider-temp";
 import { startProviderTerminalLogin } from "../provider-terminal-login";
 import { recordRestartActivity } from "../restart-activity";
-import { RunnerProcessGone } from "../runners/runner-failure";
 import type { RunnerLaunch } from "../runners/runner-service";
 import { shortenDiagnostic } from "./../stderr-diagnostics";
 import { reportsWindowsFileBlock } from "./../windows-file-block";
@@ -4546,17 +4545,12 @@ export class ProviderRuntime implements ProviderPort {
     yield* this.#hooks.onClientStopped(confined.client);
   }, Effect.uninterruptible);
 
-  #handleConfinedExit(
-    client: AgentClient,
-    error: Error,
-    lowMemoryStop: string | null,
-    endedWhileAway: boolean,
-  ): boolean {
+  #handleConfinedExit(client: AgentClient, error: Error, lowMemoryStop: string | null): boolean {
     const entry = [...this.#confined].find(([, confined]) => confined.client === client);
     if (!entry) return false;
     const [key, confined] = entry;
     const { agentId } = confined;
-    const lostNoWork = endedWhileAway && !this.#confinedBusy(confined);
+    const lostNoWork = client.onRunner === true && !this.#confinedBusy(confined);
     this.#confined.delete(key);
     if (this.#hooks.isStopping()) return true;
     Effect.runFork(client.stop().pipe(Effect.ignore, Effect.forkIn(this.#scope)));
@@ -6395,7 +6389,7 @@ export class ProviderRuntime implements ProviderPort {
       });
     }
     const error = lowMemoryStop === null ? detailed : withLowMemoryStop(detailed, lowMemoryStop);
-    if (this.#handleConfinedExit(client, error, lowMemoryStop, exit instanceof RunnerProcessGone)) return;
+    if (this.#handleConfinedExit(client, error, lowMemoryStop)) return;
     if (this.#clients.get(client.provider) !== client || this.#hooks.isStopping()) return;
     this.#clients.delete(client.provider);
     Effect.runFork(client.stop().pipe(Effect.ignore, Effect.forkIn(this.#scope)));

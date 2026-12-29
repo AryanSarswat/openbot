@@ -11,6 +11,7 @@ import {
   type RunnerClaimAnswer,
   type RunnerClaimRequest,
   type RunnerExit,
+  type RunnerForgetSessionsRequest,
   type RunnerOpenAnswer,
   type RunnerOpenRequest,
   type RunnerPlatform,
@@ -27,6 +28,7 @@ import {
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Semaphore } from "effect";
+import { deleteSessionHistoryFiles } from "../agent/provider-session-history";
 import { codexEnvironment } from "../app-server-client";
 import { type AgentCliInfo, claudeCommandEnvironment, cliPathEnvironment, cliSpawnTarget } from "../cli";
 import { codexVariableOverrides } from "../codex-provider-variables";
@@ -40,7 +42,15 @@ import { endProcessTree } from "../windows-process-tree";
 import { clearOldRecovery } from "./folder-sync";
 import { ProcessJournal } from "./process-journal";
 import { runnerVariables } from "./runner-environment";
-import { RunnerFailure, RunnerOff, RunnerProcessGone, runnerIO, runnerRefused, runnerSync } from "./runner-failure";
+import {
+  RunnerFailure,
+  RunnerOff,
+  RunnerProcessGone,
+  runnerFailed,
+  runnerIO,
+  runnerRefused,
+  runnerSync,
+} from "./runner-failure";
 import { SyncFolder } from "./sync-folder";
 
 const logger = createOpenBotLogger("runner-host");
@@ -307,6 +317,21 @@ export class RunnerHost {
     const candidates = new Map(request.candidates.map(({ itemId, processId }) => [itemId, processId]));
     const { path, threadId, turnId, terminals, reason } = request;
     return yield* sessionWaitTargets(codexHome, path, threadId, turnId, terminals, candidates, reason);
+  }).bind(this);
+
+  readonly forgetSessions = Effect.fn("RunnerHost.forgetSessions")(function* (
+    this: RunnerHost,
+    { homeId, sessionIds }: RunnerForgetSessionsRequest,
+  ) {
+    yield* this.#requireEnabled();
+    const keys = new Set(sessionIds.map((id) => `claude:${id}`));
+    yield* this.#endProcesses((entry) => entry.homeId === homeId && entry.key !== null && keys.has(entry.key));
+    const environments = [{ ...process.env, ...this.#options.environment?.("claude") }];
+    const outcomes = yield* deleteSessionHistoryFiles(
+      sessionIds.map((externalSessionId) => ({ provider: "claude", externalSessionId, environments })),
+    );
+    if (!outcomes.every(({ deleted }) => deleted))
+      return yield* runnerFailed("The runner could not delete the history of a Claude session.");
   }).bind(this);
 
   readonly stop = Effect.fn("RunnerHost.stop")(function* (this: RunnerHost, request: RunnerStopRequest) {
