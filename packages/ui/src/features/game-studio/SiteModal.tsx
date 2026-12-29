@@ -1,5 +1,17 @@
 import { LIVE_CREDIT_PRESETS } from "@openbot/contracts/live-apps";
-import { Button, CopyButton, Dialog, IconButton, Progress, QrCode, ScanLine, SlidingTabs, toast, X } from "@openbot/ui";
+import {
+  Badge,
+  Button,
+  CopyButton,
+  Dialog,
+  IconButton,
+  Progress,
+  QrCode,
+  ScanLine,
+  SlidingTabs,
+  toast,
+  X,
+} from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { useText } from "../../text";
@@ -14,6 +26,12 @@ const TIER_LABEL = {
   100: "app.gameStudio.shareTierMedium",
   500: "app.gameStudio.shareTierLarge",
 } as const satisfies Record<SiteTier, string>;
+const STATE_BADGE = {
+  live: "success-light",
+  edits: "warning-light",
+  paused: "warning-light",
+  blocked: "destructive-light",
+} as const satisfies Record<SiteState, string>;
 const LARGEST_TIER: SiteTier = 500;
 const NEAR_LIMIT = 0.8;
 const QR_SIZE = 168;
@@ -62,6 +80,7 @@ export function SiteModal(props: { open: boolean; label: string; onClose: () => 
 export function SiteModalHeader(props: {
   title: string;
   state?: SiteState | undefined;
+  status?: string | undefined;
   note?: string | undefined;
   onClose: () => void;
 }) {
@@ -70,11 +89,15 @@ export function SiteModalHeader(props: {
     <header class="site-modal-header">
       <div class="site-modal-heading">
         <Dialog.Title as="h2">{props.title}</Dialog.Title>
+        <Show when={props.state}>
+          {(state) => (
+            <Badge variant={STATE_BADGE[state()]} role="status" class="site-status">
+              {props.status}
+            </Badge>
+          )}
+        </Show>
         <Show when={props.note}>
-          <p role="status">
-            <Show when={props.state}>{(state) => <SiteDot state={state()} />}</Show>
-            <span>{props.note}</span>
-          </p>
+          <p>{props.note}</p>
         </Show>
       </div>
       <IconButton type="button" variant="ghost" label={t("common.close")} onClick={() => props.onClose()}>

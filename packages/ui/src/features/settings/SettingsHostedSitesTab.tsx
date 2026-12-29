@@ -182,7 +182,7 @@ export function SettingsHostedSitesTab(props: SettingsHostedSitesTabProps) {
                   <SiteModalHeader
                     title={site().title}
                     state={siteState(site())}
-                    note={stateNote(site())}
+                    status={stateNote(site())}
                     onClose={() => setManagedId(null)}
                   />
                   <SiteLinkField url={site().url} copy={false} onOpen={() => props.onOpenSite(site().url)} />

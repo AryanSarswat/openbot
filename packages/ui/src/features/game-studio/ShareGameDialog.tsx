@@ -439,14 +439,14 @@ export function ShareGameDialog(props: {
     if (paused()) return "paused";
     return outdated() ? "edits" : "live";
   };
-  const statusNote = () => {
-    if (!published()) return undefined;
+  const statusText = () => {
     if (paused()) return t("app.gameStudio.shareStatusPaused");
-    if (!state.link?.current) return t("app.gameStudio.shareStatusEdits");
-    if (ending())
-      return t("app.gameStudio.shareEnding", { date: format.date(state.link.expiresAt, { dateStyle: "long" }) });
-    return t("app.gameStudio.shareLive");
+    return t(state.link?.current === false ? "app.gameStudio.shareStatusEdits" : "app.gameStudio.shareLive");
   };
+  const endingNote = () =>
+    state.link?.current && !paused() && ending()
+      ? t("app.gameStudio.shareEnding", { date: format.date(state.link.expiresAt, { dateStyle: "long" }) })
+      : undefined;
   const title = () => {
     if (slotsFull()) return t("app.gameStudio.shareSlotsFull");
     return published() || loading()
@@ -470,7 +470,8 @@ export function ShareGameDialog(props: {
         <SiteModalHeader
           title={title()}
           state={slotsFull() ? undefined : siteState()}
-          note={slotsFull() ? undefined : statusNote()}
+          status={statusText()}
+          note={slotsFull() ? undefined : endingNote()}
           onClose={props.onClose}
         />
         <Show
