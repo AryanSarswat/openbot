@@ -1278,9 +1278,10 @@ export function createConversationViewScope(props: ConversationProps) {
     openFoldedReport,
     setStickToLatest,
   });
+  const openingPageLoaded = () => props.loaded && props.channel?.awaitsUnreadPage?.() !== true;
   const readingPlace = createReadingPlaceStore({
     identity: () => `${props.server?.id ?? "local"}:${conversationOwnerId(props) ?? ""}`,
-    loaded: () => props.loaded,
+    loaded: openingPageLoaded,
     covered: sideThreadOpen,
     messageFocusPending: () => {
       const request = props.messageFocusRequest;
@@ -2886,7 +2887,7 @@ export function createConversationViewScope(props: ConversationProps) {
       const boundaryId = unreadBoundaryMessageId();
       return {
         identity: `${props.server?.id ?? "local"}:${props.agent?.id ?? ""}`,
-        loaded: props.loaded,
+        loaded: openingPageLoaded(),
         boundaryId,
         boundaryIndex: boundaryId ? timelineIndexById().get(boundaryId) : undefined,
       };
@@ -2906,6 +2907,7 @@ export function createConversationViewScope(props: ConversationProps) {
       unreadOpening.pending = false;
       unreadOpening.holding = true;
       stickToLatest = false;
+      stopChatGlides();
       if (latestScrollFrame !== undefined) cancelAnimationFrame(latestScrollFrame);
       if (latestScrollSettleFrame !== undefined) cancelAnimationFrame(latestScrollSettleFrame);
       latestScrollFrame = undefined;

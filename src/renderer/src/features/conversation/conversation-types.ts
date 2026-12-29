@@ -117,6 +117,7 @@ export interface ConversationChannelSource {
   id: string;
   parentId?: string | undefined;
   loading?(): boolean;
+  awaitsUnreadPage?: (() => boolean) | undefined;
   name: () => string;
   readOnly: () => boolean;
   sendsLater?: (() => boolean) | undefined;
