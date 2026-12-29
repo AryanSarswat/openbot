@@ -440,6 +440,7 @@ import { HOSTED_SITE_ACTIVATE_TIMEOUT_MS, HostedSiteDesktopService } from "./hos
 import {
   CONTAINER_UPDATE_PATHS,
   CONTAINER_UPDATE_TRIGGER,
+  HOSTED_ROLLOUT_ID_PATH,
   HOSTED_UPDATE_TRIGGER,
   HostedUpdateAdapter,
   usesHostedRuntimeDirectory,
@@ -6444,7 +6445,8 @@ export async function createApplicationServices({
     updateAdapter = new HostedUpdateAdapter({
       currentVersion,
       arch: process.arch,
-      ...(containerInstaller ? { paths: CONTAINER_UPDATE_PATHS } : {}),
+      fallbackRolloutIdPath: join(app.getPath("userData"), ".updaterId"),
+      ...(containerInstaller ? { paths: CONTAINER_UPDATE_PATHS } : { rolloutIdPath: HOSTED_ROLLOUT_ID_PATH }),
     });
   } else if (updatesEnabled) {
     if (loadedUpdaterAdapter) {
@@ -6618,6 +6620,10 @@ export async function createApplicationServices({
     clientInUse: hostedServer || desktopInstallation ? clientInUseSinceStart : undefined,
     alwaysAutomatic: Boolean(hostedServer),
     unattended: unattendedInstall,
+    checkAutomaticRelease:
+      !desktopInstallation && updaterEnabled
+        ? (required) => updater.findReleaseRefusal({ required, minimumAgeMs: 0 })
+        : undefined,
     maximumIdleWait: hostedServer
       ? { afterMs: HOSTED_UPDATE_MAXIMUM_IDLE_WAIT_MS, providerOperationPending: () => service.hasProviderOperation() }
       : undefined,
