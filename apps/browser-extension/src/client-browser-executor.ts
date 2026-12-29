@@ -2154,13 +2154,14 @@ async function pageLocate(input: {
   };
   const wasPressed = () => {
     const press = globalThis.openbotPress;
-    const pressed = press?.element.deref();
+    if (!press) return false;
+    const pressed = press.element.deref();
+    if (pressed && element.contains(pressed)) return true;
+    if (pressed?.isConnected && !pressed.contains(element)) return false;
     const box = element.getBoundingClientRect();
-    return (
-      press !== undefined &&
-      ((pressed !== undefined && element.contains(pressed)) ||
-        (press.x >= box.left && press.x <= box.right && press.y >= box.top && press.y <= box.bottom))
-    );
+    const x = press.x - scrollX;
+    const y = press.y - scrollY;
+    return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
   };
   const deepestActive = () => {
     let active = document.activeElement;
@@ -2177,7 +2178,8 @@ async function pageLocate(input: {
     if (ownsFocus(active)) return active;
     if (isTextInput(field) || isWritable(field) || isOpaque(field)) return null;
     const pressed = wasPressed();
-    if (pressed && globalThis.openbotPress?.before?.deref() !== active) return active;
+    const press = globalThis.openbotPress;
+    if (pressed && press && !press.keyed && press.before?.deref() !== active) return active;
     const drawnHere = field instanceof HTMLCanvasElement || pressed;
     return drawnHere && (isParked(active) || isBehindItsEditor(active)) ? active : null;
   };
@@ -2185,19 +2187,40 @@ async function pageLocate(input: {
     const last = globalThis.openbotPress;
     const active = deepestActive();
     const before = last?.element.deref() === element ? last.before : active && new WeakRef(active);
-    if (!last)
-      document.addEventListener(
+    globalThis.openbotPress = {
+      element: new WeakRef(element),
+      x: x + scrollX,
+      y: y + scrollY,
+      before,
+      awaited: true,
+      keyed: false,
+    };
+    if (!globalThis.openbotPressListening) {
+      globalThis.openbotPressListening = true;
+      const near = (a: number, b: number) => Math.abs(a - b) <= 2;
+      addEventListener(
+        "pointerdown",
+        (event) => {
+          const press = globalThis.openbotPress;
+          if (!event.isTrusted || !press) return;
+          if (press.awaited && near(event.pageX, press.x) && near(event.pageY, press.y)) press.awaited = false;
+          else globalThis.openbotPress = undefined;
+        },
+        true,
+      );
+      addEventListener(
         "keydown",
         (event) => {
-          if (event.key === "Tab") globalThis.openbotPress = undefined;
+          if (event.isTrusted && globalThis.openbotPress) globalThis.openbotPress.keyed = true;
         },
-        { capture: true },
+        true,
       );
-    globalThis.openbotPress = { element: new WeakRef(element), x, y, before };
+    }
   }
   let typing: Element | null = null;
   if (input.focus && field instanceof HTMLElement) {
     if (input.purpose === "type" && !isWritable(field)) typing = typingElement();
+    if (typing instanceof HTMLElement && !isOpaque(typing)) typing.focus();
     if (!typing) {
       let focusTarget = field;
       while (field.isContentEditable && focusTarget.parentElement?.isContentEditable)

@@ -63,7 +63,7 @@ const editorsPage = `<title>Editors</title><input id="before"><input id="other">
 <div id="context" role="textbox" tabindex="0" style="width:200px;height:30px"></div><canvas id="contextCanvas" tabindex="0" width="200" height="30"></canvas>
 <div id="drawn" contenteditable="true" style="min-height:20px"></div><outer-field id="nested"></outer-field>
 <div id="layer" style="width:200px;height:30px"></div><textarea id="layerInput" style="position:absolute;left:-9999px"></textarea>
-<button id="picker">Choose member</button><canvas id="sheet" width="200" height="30"></canvas>
+<button id="picker">Choose member</button><iframe id="layerFrame" srcdoc="<div id=pad role=button aria-label=Pad style='width:80px;height:30px'></div><textarea id=padInput style='position:absolute;left:-9999px'></textarea><script>pad.onmousedown = (event) => { event.preventDefault(); padInput.focus(); };</script>" style="width:200px;height:60px"></iframe><canvas id="sheet" width="200" height="30"></canvas>
 <script>
 const show = (node) => { const context = new EditContext(); node.editContext = context; context.addEventListener("textupdate", () => { node.dataset.text = context.text; }); };
 show(document.getElementById("context")); show(contextCanvas);
@@ -74,7 +74,7 @@ layer.onmousedown = (event) => { event.preventDefault(); layerInput.focus(); };
 const popup = (id) => { if (!document.getElementById(id)) document.body.append(Object.assign(document.createElement("input"), { id })); return document.getElementById(id); };
 picker.onclick = () => { const search = popup("search"); search.focus(); search.onblur = () => setTimeout(() => search.focus()); };
 sheet.onmousedown = (event) => { event.preventDefault(); popup("cell").focus(); };
-</script>`;
+</script><div style="height:2000px"></div><input id="email"><div style="height:900px"></div><div id="note" style="width:180px;height:30px">Note</div><div style="height:2000px"></div>`;
 const framed = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -488,6 +488,26 @@ try {
   await assert.rejects(typeIn("#sheet", "Lost"), /did not take the focus/, "A later choice ends the click.");
   assert.equal(await editors.locator("#other").inputValue(), "Other");
   assert.equal(await editors.locator("#before").inputValue(), "Before", "No text went into the first field.");
+  await clickOn("#sheet");
+  await editors.locator("#before").click();
+  await editors.locator("openbot-agent-overlay").getByText("Done", { exact: true }).click();
+  await command({ kind: "snapshot", tabId: editorsTab });
+  await editors.locator("#before").focus();
+  await assert.rejects(typeIn("#sheet", "Lost"), /did not take the focus/, "A click of the person ends the click.");
+  assert.equal(await editors.locator("#before").inputValue(), "Before");
+  await clickOn("#email");
+  await assert.rejects(typeIn("#note", "Lost"), /does not take text/, "Each target scrolls to the same place.");
+  assert.equal(await editors.locator("#email").inputValue(), "");
+  await editors.locator("#layerFrame").scrollIntoViewIfNeeded();
+  const pad = /\[(e\d+)\] button "Pad"/.exec(await command({ kind: "snapshot", tabId: editorsTab }))?.[1];
+  assert.ok(pad, "The snapshot lists the pad in the frame.");
+  const padTarget = { tabId: editorsTab, target: { ref: pad } };
+  await command({ kind: "click", ...padTarget });
+  await command({ kind: "type", ...padTarget, text: "Pad", submit: false });
+  assert.equal(await editors.frameLocator("#layerFrame").locator("#padInput").inputValue(), "Pad");
+  await editors.locator("#other").evaluate((field) => (field instanceof HTMLElement ? field.focus() : undefined));
+  await assert.rejects(command({ kind: "type", ...padTarget, text: "Lost", submit: false }), /does not take text/);
+  assert.equal(await editors.locator("#other").inputValue(), "Other", "The text does not leave the frame.");
   await editors.close();
 
   const made: Record<string, string> = {};

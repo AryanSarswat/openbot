@@ -11,8 +11,16 @@ declare var openbotRefs: Map<string, WeakRef<Element>> | undefined;
 declare var openbotField: WeakRef<Element> | undefined;
 declare var openbotTyping: { before: string | null; received: () => boolean; read: () => string | null } | undefined;
 declare var openbotPress:
-  | { element: WeakRef<Element>; x: number; y: number; before: WeakRef<Element> | null }
+  | {
+      element: WeakRef<Element>;
+      x: number;
+      y: number;
+      before: WeakRef<Element> | null;
+      awaited: boolean;
+      keyed: boolean;
+    }
   | undefined;
+declare var openbotPressListening: boolean | undefined;
 declare var openbotOverlayHost: HTMLElement | undefined;
 declare var openbotControlQueue: string[] | undefined;
 declare var openbotControlWake: (() => void) | undefined;
