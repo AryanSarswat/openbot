@@ -2,7 +2,7 @@ import { render } from "@solidjs/web";
 import { ComputerUseHighlightSurface } from "./features/computer-use/ComputerUseHighlightSurface";
 import { I18nProvider } from "./i18n-context";
 import { syncLogoColor } from "./logo-color";
-import "./styles.css";
+import "./styles/helper.css";
 
 export async function renderHelperSurface(root: HTMLElement, query: URLSearchParams, surface: string | null) {
   syncLogoColor();
