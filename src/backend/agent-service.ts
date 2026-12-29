@@ -205,6 +205,7 @@ import {
   DEFAULT_RETENTION_POLICY,
   GITHUB_CONNECTOR_MCP_SERVER_ID,
   GITHUB_CONNECTOR_MCP_SERVER_NAME,
+  GLIDE_USAGE_ID,
   type HostSharedInstructions,
   isAgentAnswer,
   isContextResetMarker,
@@ -274,6 +275,10 @@ import {
 import type { ProviderAccountsPart } from "@openbot/contracts/team-protocol/provider-accounts-events-v1";
 import type { QueueEditRequest } from "@openbot/contracts/team-protocol/queue-edit-v1";
 import type { RunningTurnStepsEvent } from "@openbot/contracts/team-protocol/running-turn-steps-v1";
+import type {
+  ScreenAssistantPreparation,
+  ScreenAssistantStep,
+} from "@openbot/contracts/team-protocol/screen-assistant-v1";
 import type { SpokenReplyEvent } from "@openbot/contracts/team-protocol/spoken-reply-v1";
 import { matchingSourceKeys, type SourceMessages, sourceText, sourceTextValues } from "@openbot/i18n/source";
 import { createOpenBotLogger, redactText, toLogValue } from "@openbot/logging";
@@ -498,6 +503,7 @@ import {
 } from "./agent/routine-scheduler";
 import { localTimezone } from "./agent/routine-tools";
 import { buildRuntimeSnapshot } from "./agent/runtime-snapshot";
+import { ScreenAssistantController } from "./agent/screen-assistant-controller";
 import type { ScreenCaptureHost } from "./agent/screen-capture";
 import { SessionSettings } from "./agent/session-settings";
 import { generateSetupAgents, SETUP_AGENT_MIN_PROMPTS, setupAgentHistory, setupAgentModel } from "./agent/setup-agents";
@@ -553,7 +559,7 @@ import {
   type UsageLimitKey,
 } from "./agent/usage-limit-gate";
 import type { VideoReaderHost } from "./agent/video-reader";
-import { WarmGenerations } from "./agent/warm-generations";
+import { isProfileBusy, WarmGenerations } from "./agent/warm-generations";
 import { webSearchError } from "./agent/web-search-error";
 import { WebSearchFailed, type WebSearchFailureReason } from "./agent/web-search-failed";
 import { removeWebhookSecretKey, type WebhookRoutineWriter } from "./agent/webhook-routine-tool";
@@ -1032,6 +1038,29 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ownerFor: (provider) => this.#providers.currentClient(provider),
     createClient: (provider, accountId) => this.#providers.createProfileClient(provider, accountId),
     profileClients: this.#profileClients,
+  });
+  readonly #screenAssistant = new ScreenAssistantController({
+    startingModels: () => this.#startingModels(),
+    providerAvailable: (provider) => this.#providerAvailable(provider),
+    preference: () => this.#preference(),
+    providersStatus: () => this.getStatus().providers ?? [],
+    developmentDefaults: () => this.#developmentDefaults,
+    listProviderModels: (provider) => this.#providers.listProviderModels(provider),
+    ensureProvider: (provider) => this.#providers.ensureProvider(provider),
+    reportSideRefusal: (provider, params) => this.#providers.reportSideRefusal(provider, params),
+    acceptSideAnswer: (provider) => this.#providers.acceptSideAnswer(provider),
+    onStatus: (listener) => {
+      const observe = (event: AgentEvent) => {
+        if (event.type === "status") listener();
+      };
+      this.on("event", observe);
+      return () => this.off("event", observe);
+    },
+    isStopping: () => this.#stopping,
+    profileClientsBusy: () => this.#profileClients.busy(),
+    warmGenerations: this.#warmGenerations,
+    usage: () => this.#store.database.usage,
+    redactionSnapshot: () => this.#mcp.redactionSnapshot(),
   });
   #scope = Scope.makeUnsafe();
   readonly #failedDeltaTurns = new Map<string, string>();
@@ -1957,9 +1986,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.#attention.clearBrowserTakeovers(client);
           this.#attention.clearApprovals(client);
           Effect.runFork(
-            this.#turn
-              .interruptTurnsOf(client, { keepRecoverable: true, lowMemoryStop })
-              .pipe(Effect.forkIn(this.#scope, { startImmediately: true })),
+            Effect.all(
+              [
+                this.#warmGenerations.ownerStopped(client),
+                this.#turn.interruptTurnsOf(client, { keepRecoverable: true, lowMemoryStop }),
+              ],
+              { concurrency: "unbounded", discard: true },
+            ).pipe(Effect.forkIn(this.#scope, { startImmediately: true })),
           );
         },
         onProviderNotBack: (provider) => {
@@ -1994,6 +2027,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.#attention.clearApprovals(client);
             this.#boot.orphanDeliveriesOfAgent(agentId, ranOn, lowMemoryStop);
             this.#compaction.clientEnded(client);
+            yield* this.#warmGenerations.ownerStopped(client);
             yield* this.#turn.interruptTurnsOf(client, { keepRecoverable: true, lowMemoryStop });
             const requesters = this.#mailbox
               .unresolvedDeliveries()
@@ -2035,7 +2069,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           );
         },
         withholdsGitHub: (agentId) => this.#withholdsGitHub(agentId),
-        isProviderAssigned: (provider) => this.#store.list().some((agent) => this.#usesProvider(agent, provider)),
+        isProviderAssigned: (provider) =>
+          this.#screenAssistant.recentlyUsed(provider) ||
+          this.#store.list().some((agent) => this.#usesProvider(agent, provider)),
         isProviderAssignedToListedAgent: (provider) =>
           withoutWorkflowBuilder(this.#store.list()).some((agent) => this.#usesProvider(agent, provider)),
         afterIdleCheck: () => this.#leftFolderCheck.withPermitsIfAvailable(1)(this.#removeLeftFolders()),
@@ -2058,6 +2094,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           }),
         onProviderActivated: (provider, configRevision) =>
           Effect.gen({ self: this }, function* () {
+            this.#screenAssistant.markProviderActive(provider);
             this.#delegatedSubagents?.evictProvider(provider);
             if (isCustomProviderHarness(provider)) {
               this.#endpoints.clearReleased(provider, configRevision);
@@ -4119,6 +4156,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (
         input.agentId &&
         input.agentId !== WORKFLOWS_USAGE_ID &&
+        input.agentId !== GLIDE_USAGE_ID &&
         !this.listAgents().some((agent) => agent.id === input.agentId)
       )
         throw new Error(sourceText("error.team.agentNotFound"));
@@ -5374,6 +5412,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     });
   }
 
+  readonly prepareScreenAssistant = (input: ScreenAssistantPreparation) => this.#screenAssistant.prepare(input);
+
+  readonly screenAssistantStep = (
+    input: ScreenAssistantStep,
+    onDrawing?: (prefix: string, redact: (text: string) => string) => void,
+  ) =>
+    this.#screenAssistant
+      .step(input, onDrawing)
+      .pipe(
+        Effect.mapError((failure) => new AgentLifecycleFailed({ operation: "screen assistant", cause: failure.cause })),
+      );
+
   readonly generateProfile = Effect.fn("AgentService.generateProfile")(function* (
     this: AgentService,
     input: GenerateAgentProfileInput,
@@ -5709,7 +5759,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           failed(
             failure instanceof GenerationUsageLimitError
               ? sourceText("error.provider.usageLimitReached")
-              : workflowGenerationError(failure.cause, provider, (text) => redactText(this.#mcp.redact(text))),
+              : isProfileBusy(failure)
+                ? sourceText("error.workflow.modelBusy")
+                : workflowGenerationError(failure.cause, provider, (text) => redactText(this.#mcp.redact(text))),
           ),
         ),
       );
