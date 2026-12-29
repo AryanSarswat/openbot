@@ -402,6 +402,15 @@ function normalizedPlan(data: unknown, size: AssistantImageSize, display: Assist
     }
     if (
       isDynamicRecord(expanded) &&
+      (expanded.kind === "launch" || expanded.kind === "focus") &&
+      !("app" in expanded) &&
+      typeof expanded.text === "string"
+    ) {
+      const { text: app, ...appAction } = expanded;
+      expanded = { ...appAction, app };
+    }
+    if (
+      isDynamicRecord(expanded) &&
       expanded.kind === "key" &&
       isValueArray(expanded.modifiers) &&
       !expanded.modifiers.length
@@ -411,7 +420,7 @@ function normalizedPlan(data: unknown, size: AssistantImageSize, display: Assist
     }
     return normalize(expanded);
   };
-  const { actions, marks, edits, check, replyPosition, ...rest } = summaryBesideEdits(data);
+  const { actions, marks, edits, check, replyPosition, update, ...rest } = summaryBesideEdits(data);
   if (marks !== undefined && !isValueArray(marks)) return null;
   if (actions !== undefined && !isValueArray(actions)) return null;
   if ((actions?.length || edits) && marks?.some(isValueArray)) return null;
@@ -429,6 +438,7 @@ function normalizedPlan(data: unknown, size: AssistantImageSize, display: Assist
   }
   return withoutBadPresentation({
     ...rest,
+    ...(update !== undefined && update !== null ? { update } : {}),
     ...(hoistedUndoable && rest.undoable === undefined ? { undoable: true } : {}),
     ...(replyPosition !== undefined ? { replyPosition: normalize(replyPosition) } : {}),
     ...(marks ? { marks: marks.map((mark) => normalize(largeRing(expandedMark(mark), size, display, region))) } : {}),

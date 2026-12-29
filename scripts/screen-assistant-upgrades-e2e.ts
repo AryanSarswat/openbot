@@ -555,6 +555,16 @@ async function runChecks() {
   );
   assert.deepEqual(collapsedDisplay?.actions, [{ kind: "display", direction: "next" }]);
 
+  const nullUpdate = assistantPlan(
+    '{"mode":"continue","update":null,"summary":"Open Discord","actions":[["launch","Discord"]]}',
+  );
+  assert.deepEqual(nullUpdate?.actions, [{ kind: "launch", app: "Discord" }]);
+
+  const launchText = assistantPlan(
+    '{"mode":"continue","summary":"Launch Discord","actions":[{"kind":"launch","text":"Discord"}]}',
+  );
+  assert.deepEqual(launchText?.actions, [{ kind: "launch", app: "Discord" }]);
+
   assert.equal(privateModeCommand("only this app"), "lock");
   assert.equal(privateModeCommand("unlock"), "unlock");
   assert.equal(privateModeCommand("full screen"), null);
