@@ -46,7 +46,7 @@ export default defineConfig({
       pdfCMapFiles(),
       languageCatalogsOnDisk(),
       databaseHostImportsEffect(),
-      zipLibraryKeepsShimName(),
+      fflateRequireBinding(),
       latin1Source(),
       externalizeDepsPlugin({ exclude: BUNDLED_COPIES_OF_PACKAGED_LIBRARIES }),
       bundledLicenses(),
@@ -152,24 +152,6 @@ function benchBuildMarker(): Plugin {
   };
 }
 
-function zipLibraryKeepsShimName(): Plugin {
-  return {
-    name: "openbot:zip-library-keeps-shim-name",
-    apply: "build",
-    transform: {
-      filter: { id: /\/fflate\/esm\/index\.mjs$/u },
-      handler(code) {
-        const renamed = code
-          .replace("var require = createRequire('/');", "var zipRequire = createRequire('/');")
-          .replace("(_a = require('worker_threads')", "(_a = zipRequire('worker_threads')");
-        if (/^var require\b/mu.test(renamed) || renamed.split("zipRequire").length !== 3)
-          this.error("fflate loads worker_threads in a new way. Its require must not hide the CommonJS shim.");
-        return { code: renamed, map: null };
-      },
-    },
-  };
-}
-
 function databaseHostImportsEffect(): Plugin {
   const host = normalizePath(resolve("src/backend/agent-data/agent-database-host.ts"));
   return {
@@ -179,6 +161,29 @@ function databaseHostImportsEffect(): Plugin {
       source === "effect" && importer !== undefined && normalizePath(importer) === host
         ? { id: source, external: true }
         : null,
+  };
+}
+
+function fflateRequireBinding(): Plugin {
+  const declaration = "var require = createRequire('/');";
+  const workerLoad = "(_a = require('worker_threads'),";
+  return {
+    name: "openbot:fflate-require-binding",
+    apply: "build",
+    transform: {
+      filter: { id: /[/\\]node_modules[/\\]fflate[/\\]esm[/\\]index\.mjs(?:\?.*)?$/u },
+      handler(code) {
+        if (!code.includes(declaration) || !code.includes(workerLoad)) {
+          this.error("Unexpected fflate ESM require binding; update openbot:fflate-require-binding.");
+        }
+        return {
+          code: code
+            .replace(declaration, "var __fflate_require__ = createRequire('/');")
+            .replace(workerLoad, "(_a = __fflate_require__('worker_threads'),"),
+          map: null,
+        };
+      },
+    },
   };
 }
 
