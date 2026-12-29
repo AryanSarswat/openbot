@@ -80,10 +80,10 @@ function InstallServerSession(props: InstallServerOverlayProps) {
       });
     });
     try {
-      const serverId = await runners.addOverSsh(address);
+      const added = await runners.addOverSsh({ address, install: true });
       if (current !== sshRequest) return;
       setState((draft) => {
-        draft.sshServerId = serverId;
+        draft.sshServerId = added.state === "added" ? added.serverId : null;
         draft.sshProgress = null;
       });
     } catch (error) {

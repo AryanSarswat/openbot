@@ -30,7 +30,6 @@ import { type Accessor, createStore, Show, snapshot } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { ServerComputerAccessSetting } from "./ServerComputerAccessSetting";
 import { ServerRemoteChatContentSetting } from "./ServerRemoteChatContentSetting";
-import { ServerRunnerSetting } from "./ServerRunnerSetting";
 import { ServerSignalHomeSetting } from "./ServerSignalHomeSetting";
 import { serverCanAdminister } from "./server-capabilities";
 import type { ServerSettingsSectionHost } from "./server-settings-section";
@@ -487,17 +486,6 @@ export function createServerGeneralSection(host: ServerSettingsSectionHost): Ser
               disabled={Boolean(busy())}
               menuMount={menuMount()}
               run={saveSetting}
-            />
-          )}
-        </Show>
-        <Show when={props.runner}>
-          {(calls) => (
-            <ServerRunnerSetting
-              calls={calls()}
-              serverId={props.server.id}
-              remote={props.server.kind === "remote" && props.server.thisComputer !== true}
-              disabled={Boolean(busy())}
-              run={run}
             />
           )}
         </Show>

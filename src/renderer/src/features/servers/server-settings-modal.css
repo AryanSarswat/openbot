@@ -736,3 +736,27 @@
 .server-license-user-dialog .ui-confirm-dialog-actions {
   flex-wrap: wrap;
 }
+
+.server-sharing-form {
+  display: grid;
+  gap: var(--openbot-space-3);
+}
+
+.server-sharing-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: var(--openbot-space-3);
+}
+
+.server-sharing-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--openbot-space-3);
+}
+
+.server-sharing-status {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -16,6 +16,7 @@ if [ "$(uname -s 2>/dev/null)" = Linux ] && [ -d /run/systemd/system ]; then sys
 if [ "$(id -u)" -eq 0 ]; then admin=root; elif sudo -n true 2>/dev/null; then admin=sudo; else admin=none; fi
 if [ -x /usr/local/bin/openbot ] || [ -d /Applications/OpenBot.app ] || [ -d "$HOME/Applications/OpenBot.app" ]; then openbot=installed; else openbot=none; fi
 signed=no
+if [ $admin = none ]; then signed=unknown; fi
 if [ -x /usr/local/bin/openbot ]; then
   case $admin in root) status=$(/usr/local/bin/openbot status 2>/dev/null) ;; sudo) status=$(sudo -n /usr/local/bin/openbot status 2>/dev/null) ;; *) status= ;; esac
   case $status in *"Account: "*@*) signed=yes ;; esac
@@ -27,7 +28,7 @@ interface SshComputer {
   readonly system: "linux" | "other";
   readonly admin: "root" | "sudo" | "none";
   readonly installed: boolean;
-  readonly signedIn: boolean;
+  readonly signedIn: boolean | null;
 }
 
 export const probeComputer = Effect.fn("RunnerSsh.probe")(function* (launch: SshLaunch, target: SshTarget) {
@@ -40,7 +41,12 @@ export const probeComputer = Effect.fn("RunnerSsh.probe")(function* (launch: Ssh
   const [, system, admin, openbot, signed] = found ?? [];
   if (!isOneOf(["linux", "other"] as const, system) || !isOneOf(["root", "sudo", "none"] as const, admin))
     return yield* sshFailed(sshProblem(target, errors));
-  return { system, admin, installed: openbot === "installed", signedIn: signed === "yes" } satisfies SshComputer;
+  return {
+    system,
+    admin,
+    installed: openbot === "installed",
+    signedIn: signed === "unknown" ? null : signed === "yes",
+  } satisfies SshComputer;
 });
 
 interface SshInstall {

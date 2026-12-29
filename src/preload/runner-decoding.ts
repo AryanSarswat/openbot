@@ -2,6 +2,7 @@ import {
   type ChatRunner,
   RUNNER_SSH_STAGES,
   type RunnerSharing,
+  type RunnerSshAdded,
   type RunnerSshProgress,
   type RunnerSshRoute,
   type RunnerSummary,
@@ -84,8 +85,10 @@ export function decodeRunnerSshRoutes(value: unknown): RunnerSshRoute[] {
   return Array.isArray(value) ? value.map(decodeRunnerSshRoute) : invalid();
 }
 
-export function decodeRunnerSshServer(value: unknown): string {
-  return isString(value) ? value : invalid();
+export function decodeRunnerSshAdded(value: unknown): RunnerSshAdded {
+  if (!isDynamicRecord(value)) return invalid();
+  if (value.state === "notInstalled" || value.state === "signedOut") return { state: value.state };
+  return value.state === "added" && isString(value.serverId) ? { state: "added", serverId: value.serverId } : invalid();
 }
 
 export function decodeRunnerSshProgress(value: unknown): RunnerSshProgress {

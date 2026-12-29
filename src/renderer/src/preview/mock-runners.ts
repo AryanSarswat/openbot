@@ -39,7 +39,12 @@ export function createMockRunners(): OpenBotDesktopApi["runners"] {
     };
   };
   return {
-    list: async () => structuredClone([...RUNNERS]),
+    list: async () =>
+      RUNNERS.map((runner) =>
+        sshRoutes.has(runner.id)
+          ? { ...runner, online: true, enabled: true, providers: ["claude", "codex"] }
+          : structuredClone(runner),
+      ),
     readChat: async ({ agentId, taskId }) => read(agentId, taskId),
     choose: async ({ agentId, taskId, target, runnerId }) => {
       const choices = target === "agent" ? agents : chats;
@@ -64,8 +69,11 @@ export function createMockRunners(): OpenBotDesktopApi["runners"] {
     disconnectSsh: async (serverId) => {
       sshRoutes.delete(serverId);
     },
-    addOverSsh: async () => {
-      throw new Error("The preview cannot open SSH.");
+    addOverSsh: async ({ address, install }) => {
+      if (!install) return { state: "notInstalled" };
+      const serverId = "server-vps";
+      sshRoutes.set(serverId, { serverId, address, connected: true, problem: null });
+      return { state: "added", serverId };
     },
     cancelAddOverSsh: async () => undefined,
     onSshProgress: () => () => undefined,

@@ -1,4 +1,10 @@
-import type { ChooseRunnerInput, ConnectRunnerSshInput, RunnerChat, RunnerSharing } from "@openbot/contracts/ipc";
+import type {
+  AddRunnerSshInput,
+  ChooseRunnerInput,
+  ConnectRunnerSshInput,
+  RunnerChat,
+  RunnerSharing,
+} from "@openbot/contracts/ipc";
 import { isString } from "@openbot/contracts/runtime-values";
 import {
   decodeChatRunner,
@@ -40,6 +46,11 @@ function parseSshText(value: unknown): string {
 function parseSshInput(value: unknown): ConnectRunnerSshInput {
   if (!isObject(value)) throw new Error(sourceText("error.runner.sshAddress"));
   return { serverId: parseSshText(value.serverId), address: parseSshText(value.address) };
+}
+
+function parseSshAdd(value: unknown): AddRunnerSshInput {
+  if (!isObject(value)) throw new Error(sourceText("error.runner.sshAddress"));
+  return { address: parseSshText(value.address), install: value.install === true };
 }
 
 export function runnerIpcHandlers({
@@ -109,10 +120,10 @@ export function runnerIpcHandlers({
         return route ?? { serverId, address, connected: false, problem: null };
       }),
       disconnectSsh: payloadHandler(parseSshText, (serverId) => runCauseEffect(sshRunners().disconnect(serverId))),
-      addOverSsh: payloadHandler(parseSshText, async (address) => {
-        const serverId = await runCauseEffect(sshRunners().add(address));
-        runnerChanged(serverId);
-        return serverId;
+      addOverSsh: payloadHandler(parseSshAdd, async (input) => {
+        const added = await runCauseEffect(sshRunners().add(input));
+        if (added.state === "added") runnerChanged(added.serverId);
+        return added;
       }),
       cancelAddOverSsh: handler(() => ssh?.cancelAdd()),
     },

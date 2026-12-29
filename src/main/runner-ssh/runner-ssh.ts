@@ -1,4 +1,4 @@
-import type { RunnerSshProgress, RunnerSshRoute } from "@openbot/contracts/ipc";
+import type { AddRunnerSshInput, RunnerSshAdded, RunnerSshProgress, RunnerSshRoute } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { decodeRunnerSharing, RUNNER_SHARING_ROUTES } from "@openbot/contracts/team-protocol/runner-choices-v1";
 import { decodeRunnerDoorAnswer, RUNNER_ROUTES } from "@openbot/contracts/team-protocol/runner-v1";
@@ -85,7 +85,7 @@ export class RunnerSsh {
   readonly #connecting = new Set<string>();
   #saved = new Map<string, SavedRoute>();
   #writePath: string;
-  #adding: Fiber.Fiber<string, RunnerFailure> | null = null;
+  #adding: Fiber.Fiber<RunnerSshAdded, RunnerFailure> | null = null;
 
   constructor(options: RunnerSshOptions) {
     this.#options = options;
@@ -167,10 +167,10 @@ export class RunnerSsh {
     this.#changed();
   }).bind(this);
 
-  add(address: string): Effect.Effect<string, RunnerFailure> {
+  add(input: AddRunnerSshInput): Effect.Effect<RunnerSshAdded, RunnerFailure> {
     return this.#adds.withPermit(
       Effect.gen({ self: this }, function* () {
-        const adding = Effect.runFork(this.#add(address));
+        const adding = Effect.runFork(this.#add(input));
         this.#adding = adding;
         return yield* Fiber.join(adding).pipe(Effect.onInterrupt(() => Fiber.interrupt(adding)));
       }).pipe(
@@ -196,7 +196,10 @@ export class RunnerSsh {
     this.#routes.clear();
   }).bind(this);
 
-  readonly #add = Effect.fn("RunnerSsh.add")(function* (this: RunnerSsh, address: string) {
+  readonly #add = Effect.fn("RunnerSsh.add")(function* (
+    this: RunnerSsh,
+    { address, install }: AddRunnerSshInput,
+  ): Effect.fn.Return<RunnerSshAdded, RunnerFailure> {
     const target = yield* readTarget(address);
     this.#progress("checking");
     const computer = yield* probeComputer(this.#launch, target);
@@ -205,7 +208,9 @@ export class RunnerSsh {
     const tried = new Set<string>();
     const existing = yield* this.#identify(target, known, tried);
     if (existing) return yield* this.#adopt(existing, target);
-    if (!computer.signedIn && (computer.system === "linux" || !computer.installed)) {
+    if (!install && !computer.installed) return { state: "notInstalled" };
+    if (!install && computer.system === "linux" && computer.signedIn === false) return { state: "signedOut" };
+    if (install && !computer.signedIn && (computer.system === "linux" || !computer.installed)) {
       this.#progress("installing");
       yield* installOpenBot({
         launch: this.#launch,
@@ -225,7 +230,7 @@ export class RunnerSsh {
       const found = yield* this.#identify(target, known, tried);
       if (found) return yield* this.#adopt(found, target);
       const connecting = this.#options.servers().some(({ online }) => !online);
-      const notMine = computer.signedIn && !connecting && Date.now() >= refreshedBy;
+      const notMine = computer.signedIn !== false && !connecting && Date.now() >= refreshedBy;
       if (notMine || Date.now() >= onlineBy)
         return yield* sshFailed(
           sourceText(notMine ? "error.runner.sshOtherAccount" : "error.runner.sshNotOnline", {
@@ -243,7 +248,7 @@ export class RunnerSsh {
       serverId,
       this.#openDoor(serverId).pipe(Effect.flatMap((door) => this.#replace(serverId, target, door))),
     );
-    return serverId;
+    return { state: "added", serverId } satisfies RunnerSshAdded;
   });
 
   #changing(serverId: string, change: Effect.Effect<void, RunnerFailure>): Effect.Effect<void, RunnerFailure> {

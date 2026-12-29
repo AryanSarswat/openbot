@@ -276,6 +276,11 @@ const problemOf = async (effect: Effect.Effect<object | string | null, RunnerFai
   return cause instanceof Error ? cause.message : String(cause);
 };
 
+async function addedTo(ssh: RunnerSsh, { install }: { install: boolean }): Promise<string> {
+  const added = await run(ssh.add({ address: "vps", install }));
+  return added.state === "added" ? added.serverId : added.state;
+}
+
 async function addresses(): Promise<void> {
   const round = (text: string) => {
     const target = parseSshAddress(text);
@@ -652,7 +657,7 @@ async function existingServer({ ssh, sshd, state, runnerStore }: World): Promise
   writeFileSync(sshd.file("probe"), "linux none none no");
   const off = await problemOf(ssh.connect(RUNNER_ID, "vps"));
   check("a runner that is off opens no door", off.length > 0 && !runnerStore.hasDoors, off);
-  check("a server that the probe does not see is found first", (await run(ssh.add("vps"))) === RUNNER_ID);
+  check("a server that the probe does not see is found first", (await addedTo(ssh, { install: false })) === RUNNER_ID);
   check("it is not installed again and needs no sudo", state.claims === 0 && !existsSync(sshd.file("installed")));
   check("the runner turns on for it", runnerStore.enabled && (await until(() => ssh.isUp(RUNNER_ID))));
   await run(runnerStore.setEnabled(false));
@@ -680,35 +685,42 @@ async function changes({ ssh, sshd, link }: World): Promise<void> {
   writeFileSync(sshd.file("probe"), "linux root installed yes");
   setLink(link, false);
   setTimeout(() => setLink(link, true), 3_500);
-  const serverId = await run(ssh.add("vps"));
+  const serverId = await addedTo(ssh, { install: true });
   check("a server that still connects is waited for", serverId === RUNNER_ID);
 }
 
 async function otherAccount({ ssh, sshd, state }: World): Promise<void> {
   writeFileSync(sshd.file("probe"), "linux root installed yes");
   state.foreign = true;
-  const problem = await problemOf(ssh.add("vps"));
+  const problem = await problemOf(ssh.add({ address: "vps", install: true }));
   check("a server of another account has a clear problem", problem.includes("is not one of your"), problem);
 }
 
 async function install({ ssh, sshd, state, homeData }: World): Promise<void> {
   state.registered = false;
+  const found = async (probe: string) => {
+    writeFileSync(sshd.file("probe"), probe);
+    return await addedTo(ssh, { install: false });
+  };
+  check("a computer with no OpenBot is only reported", (await found("linux root none no")) === "notInstalled");
+  check("an OpenBot with no account is only reported", (await found("linux root installed no")) === "signedOut");
+  check("a look for OpenBot installs nothing", state.claims === 0 && !existsSync(sshd.file("installed")));
   const stages: string[] = [];
   ssh.onProgress(({ stage, detail }) => stages.push(`${stage}${detail ? ` ${detail}` : ""}`));
   writeFileSync(sshd.file("probe"), "linux none none no");
-  const sudo = await problemOf(ssh.add("vps"));
+  const sudo = await problemOf(ssh.add({ address: "vps", install: true }));
   check("a user with no sudo gets a clear problem", sudo.includes("sudo with no password"), sudo);
   writeFileSync(sshd.file("probe"), "other root none no");
-  const system = await problemOf(ssh.add("vps"));
+  const system = await problemOf(ssh.add({ address: "vps", install: true }));
   check("a computer that is not Linux gets a clear problem", system.includes("Linux with systemd"), system);
   check("a computer that cannot get OpenBot uses no claim", state.claims === 0, state.claims);
   writeFileSync(sshd.file("probe"), "linux sudo none no");
   writeFileSync(sshd.file("install-fails"), "");
-  const disk = await problemOf(ssh.add("vps"));
+  const disk = await problemOf(ssh.add({ address: "vps", install: true }));
   check("the problem of the installer shows", disk.includes("The disk is full."), disk);
   execFileSync("rm", [sshd.file("install-fails")]);
   stages.length = 0;
-  const serverId = await run(ssh.add("vps"));
+  const serverId = await addedTo(ssh, { install: true });
   const command = readFileSync(sshd.file("install-command"), "utf8").trim();
   check("the new server is found and connected", serverId === RUNNER_ID && (await until(() => ssh.isUp(serverId))));
   check("the install command is safe", command === "sudo -n bash -s -- --name 'vps'", command);
@@ -728,7 +740,7 @@ async function install({ ssh, sshd, state, homeData }: World): Promise<void> {
   const claims = state.claims;
   await run(ssh.disconnect(RUNNER_ID));
   check("SSH can be removed", ssh.list().length === 0);
-  check("a server of the account is not installed again", (await run(ssh.add("vps"))) === RUNNER_ID);
+  check("a server of the account is not installed again", (await addedTo(ssh, { install: false })) === RUNNER_ID);
   check("a server of the account needs no claim", state.claims === claims);
 }
 

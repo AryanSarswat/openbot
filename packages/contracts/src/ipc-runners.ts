@@ -48,6 +48,13 @@ export interface ConnectRunnerSshInput {
   address: string;
 }
 
+export interface AddRunnerSshInput {
+  address: string;
+  install: boolean;
+}
+
+export type RunnerSshAdded = { state: "added"; serverId: string } | { state: "notInstalled" | "signedOut" };
+
 export const RUNNER_SSH_STAGES = ["checking", "installing", "waiting", "connecting"] as const;
 export type RunnerSshStage = (typeof RUNNER_SSH_STAGES)[number];
 

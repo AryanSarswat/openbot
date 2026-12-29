@@ -35,6 +35,7 @@ import {
   STORY_PRESENCE,
   STORY_SERVER_AUDIT_ENTRIES,
 } from "../src/preview/fixtures";
+import { createMockRunners } from "../src/preview/mock-runners";
 import { MANY_AGENTS } from "./marketplace-story-support";
 import {
   ServerSettingsStory,
@@ -139,6 +140,10 @@ export const LocalOnline: Story = {
 
 export const EmailSetting: Story = {
   args: { initialSection: "general", email: desktopEmailHost(STORY_LOCAL_SERVER.id) },
+};
+
+export const Sharing: Story = {
+  args: { initialSection: "sharing", runner: createMockRunners() },
 };
 
 export const ActionError: Story = {

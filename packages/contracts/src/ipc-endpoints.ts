@@ -714,11 +714,13 @@ import type {
   UpdateRoutineInput,
 } from "./ipc-routines";
 import type {
+  AddRunnerSshInput,
   ChatRunner,
   ChooseRunnerInput,
   ConnectRunnerSshInput,
   RunnerChat,
   RunnerSharing,
+  RunnerSshAdded,
   RunnerSshProgress,
   RunnerSshRoute,
   RunnerSummary,
@@ -1809,7 +1811,7 @@ export const IPC_ENDPOINTS = {
     sshRoutes: request<undefined, RunnerSshRoute[]>()("runners:ssh-routes"),
     connectSsh: request<ConnectRunnerSshInput, RunnerSshRoute>()("runners:connect-ssh"),
     disconnectSsh: request<string, void>()("runners:disconnect-ssh"),
-    addOverSsh: request<string, string>()("runners:add-over-ssh"),
+    addOverSsh: request<AddRunnerSshInput, RunnerSshAdded>()("runners:add-over-ssh"),
     cancelAddOverSsh: request<undefined, void>()("runners:cancel-add-over-ssh"),
     sshProgress: event<RunnerSshProgress>()("runners:ssh-progress"),
   },
