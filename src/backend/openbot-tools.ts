@@ -435,7 +435,7 @@ export const OPENBOT_TOOL_DEFINITIONS: readonly OpenBotToolDefinition[] = [
   {
     name: "dashboard",
     description:
-      "Dashboard cards (add/remove on request). list(cardId) returns chart lines. add needs title, request, refresh {command,everySeconds:10-86400} (no model calls; outputs chart lines, number[+caption], JSON, or Markdown; never empty, exit 1 on failure), and one of chart/number/numbers(2-4)/text. By cardId: update, move(before), resize(cols/rows 1-4), remove; refresh:null stops.",
+      'Dashboard cards (add/remove on request). list(cardId) returns chart lines. add needs title, request, refresh {command,everySeconds:10-86400} (no model calls; outputs chart lines, number[+caption], JSON, or Markdown; never empty, exit 1 on failure), and one of chart/number/numbers(2-4)/text. buttons (on request, max 3; the user sends message on click) replace the set, [] clears, refreshes keep them. Text cards also take [Approve](action:id "primary"). By cardId: update, move(before), resize(cols/rows 1-4), remove; refresh:null stops.',
     shape: dashboardToolSchema.shape,
   },
   {

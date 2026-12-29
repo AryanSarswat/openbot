@@ -31,7 +31,7 @@ const targetAgentId = z
   .trim()
   .min(1)
   .max(INPUT_LIMITS.identifier)
-  .describe("Stable id of the agent to change, from list_agents. Omit it to change your own agent.")
+  .describe("Id from list_agents. Omit for your own.")
   .optional();
 const installedSkillId = z.string().trim().min(1).max(GITHUB_SKILL_ID_MAX_LENGTH);
 const readSkillToolSchema = z.object({ skillId: installedSkillId, revision: revision.optional() }).strict();
