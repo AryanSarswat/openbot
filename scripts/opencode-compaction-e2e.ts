@@ -185,10 +185,10 @@ async function noOpCompactions(message: string): Promise<NoOpResult> {
       initialMessage: message,
     }),
   );
-  await waitForProvider(`${message} first reply`, () => idle(agentId) && contextState(agentId)?.usage);
   let previous: string | null = null;
   if (message === "Compacts once.")
     previous = (await waitForProvider(`${message} first compaction`, () => idle(agentId) && finished(agentId))).id;
+  else await waitForProvider(`${message} first reply`, () => idle(agentId) && contextState(agentId)?.usage);
   const sizes = [shownSize(agentId)];
   const statuses = await compactTwice(agentId, previous);
   sizes.push(shownSize(agentId));
