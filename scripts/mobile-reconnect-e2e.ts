@@ -275,10 +275,11 @@ const CONNECTION_OWNER_MODULE = join(
   "features",
   "workspace",
   "model",
-  "connection-owner.ts",
+  "connection-owners.ts",
 );
 const connectionOwnerModule = await import(CONNECTION_OWNER_MODULE);
-if (!isConnectionOwnerModule(connectionOwnerModule)) throw new Error("connection-owner.ts does not export the owners.");
+if (!isConnectionOwnerModule(connectionOwnerModule))
+  throw new Error("connection-owners.ts does not export the owners.");
 const { createConnectionOwners } = connectionOwnerModule;
 
 async function twoAppCopies(oneOwner: boolean) {

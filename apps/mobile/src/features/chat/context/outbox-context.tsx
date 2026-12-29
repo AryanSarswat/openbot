@@ -99,7 +99,6 @@ export function OutboxProvider({ children }: PropsWithChildren) {
   const [{ store, workspace: current }] = useState(() =>
     accountOutbox(session ? `${session.apiUrl}:${session.user.id}` : null),
   );
-  current.current = readWorkspace;
   const onlineKey = useMobileWorkspaceSelector((workspace) =>
     workspace.servers
       .filter((server) => server.state === "online")
@@ -113,18 +112,25 @@ export function OutboxProvider({ children }: PropsWithChildren) {
     voiceCallRunsInBackground && state.live?.open ? (state.request?.target.serverId ?? null) : null,
   );
   const online = useMemo(() => {
-    if (!onlineKey || !ownsConnections) return NO_SERVERS;
+    if (!onlineKey) return NO_SERVERS;
     const servers = onlineKey.split("\n");
     if (foreground) return new Set(servers);
     return callServerId && servers.includes(callServerId) ? new Set([callServerId]) : NO_SERVERS;
-  }, [foreground, ownsConnections, onlineKey, callServerId]);
+  }, [foreground, onlineKey, callServerId]);
   useEffect(() => {
     void store.load();
   }, [store]);
   useEffect(() => {
+    if (!ownsConnections) return;
+    current.current = readWorkspace;
     store.setOnline(online);
-  }, [store, online]);
-  useEffect(() => () => store.setOnline(NO_SERVERS), [store]);
+  }, [store, current, readWorkspace, ownsConnections, online]);
+  useEffect(
+    () => () => {
+      if (current.current === readWorkspace) store.setOnline(NO_SERVERS);
+    },
+    [store, current, readWorkspace],
+  );
   return <OutboxContext value={store}>{children}</OutboxContext>;
 }
 
