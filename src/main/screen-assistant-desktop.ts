@@ -517,7 +517,7 @@ export class ScreenAssistantDesktop {
   ) {
     this.#keptWidth = null;
     const width = yield* this.#readWidth(target);
-    yield* this.#verify(target);
+    yield* process.platform === "darwin" ? this.visibleUncovered(target) : this.#verify(target);
     const point = this.#pointIn(target.bounds, width, { x, y });
     if (!point) return yield* Effect.fail(this.#unreachable({ x, y }));
     return point;
@@ -693,6 +693,19 @@ export class ScreenAssistantDesktop {
     if (current.pid === process.pid || isSensitiveApp(current.appName)) return yield* Effect.fail(refused());
     return current;
   });
+
+  readonly visibleUncovered = Effect.fn("ScreenAssistant.visibleUncovered")(function* (
+    this: ScreenAssistantDesktop,
+    expected: AssistantTarget | null,
+  ) {
+    const windows = yield* this.#reachable();
+    if (windows[0]?.appName === "SecurityAgent") return yield* Effect.fail(permissionRequest());
+    if (!expected) return yield* Effect.fail(changed());
+    const found = windows.find((window) => sameAssistantWindow(window, expected));
+    if (!found || (found !== windows[0] && !this.#uncovered(found, windows))) return yield* Effect.fail(changed());
+    if (found.pid === process.pid || isSensitiveApp(found.appName)) return yield* Effect.fail(refused());
+    return found;
+  }).bind(this);
 
   readonly #followed = Effect.fn("ScreenAssistant.followed")(function* (
     this: ScreenAssistantDesktop,
@@ -925,7 +938,7 @@ export class ScreenAssistantDesktop {
   ) {
     const current = matchingButton(yield* this.buttons(target), button);
     if (!current) return yield* Effect.fail(changed());
-    yield* this.#verify(target);
+    yield* process.platform === "darwin" ? this.visibleUncovered(target) : this.#verify(target);
     return current;
   }).bind(this);
 
@@ -934,7 +947,7 @@ export class ScreenAssistantDesktop {
     target: AssistantTarget,
   ) {
     this.#scrollSize = null;
-    const current = yield* this.#verify(target);
+    const current = yield* process.platform === "darwin" ? this.visibleUncovered(target) : this.#verify(target);
     const width = yield* this.#readWidth(current);
     return { target, width };
   }).bind(this);
@@ -983,7 +996,19 @@ export class ScreenAssistantDesktop {
       if (Option.isSome(before)) yield* Effect.ignore(this.#showPage(before.value));
       return;
     }
-    const check = follow ? this.#followed(expected, follow) : this.#verify(expected);
+    const backgroundAction =
+      process.platform === "darwin" &&
+      !follow &&
+      !textField &&
+      ((action.kind === "click" && !action.modifier) ||
+        action.kind === "drag" ||
+        action.kind === "scroll" ||
+        (Boolean(shortcut) && (action.kind === "key" || action.kind === "type")));
+    const check = follow
+      ? this.#followed(expected, follow)
+      : backgroundAction
+        ? this.visibleUncovered(expected)
+        : this.#verify(expected);
     const current = yield* textField
       ? check.pipe(
           Effect.mapError((error) => (error.message === changed().message ? new TextFieldLeft(error.message) : error)),
@@ -1113,17 +1138,34 @@ export class ScreenAssistantDesktop {
     const width = ready ? ready.width : (kept ?? (yield* this.#readWidth(current)));
     const reversed = wheel ? yield* Fiber.join(wheel) : (previous?.reversed ?? false);
     if (button) yield* this.checkButton(current, button);
-    else if ((!ready && kept === null) || wheel) yield* this.#verify(current);
+    else if ((!ready && kept === null) || wheel)
+      yield* backgroundAction ? this.visibleUncovered(current) : this.#verify(current);
     const point = this.#pointIn(bounds, width, action);
     if (!point) return yield* Effect.fail(this.#unreachable(action));
     if (action.kind === "scroll") {
-      yield* this.#call("scroll", {
+      const scrollArgs = {
         ...input,
         ...point,
         delivery_mode: reversed ? "foreground" : input.delivery_mode,
         direction: reversed ? opposite[action.direction] : action.direction,
         amount: action.amount,
-      });
+      };
+      yield* this.#rawCall("scroll", scrollArgs).pipe(
+        Effect.catch((error) => {
+          if (
+            scrollArgs.delivery_mode === "background" &&
+            error instanceof ClientComputerFailed &&
+            error.message.startsWith("background_unavailable:") &&
+            !current.topmost
+          ) {
+            return this.#call("bring_to_front", target).pipe(
+              Effect.andThen(Effect.sleep(120)),
+              Effect.andThen(this.#call("scroll", scrollArgs)),
+            );
+          }
+          return Effect.fail(driverFailure(error));
+        }),
+      );
       if (shortcut && this.available())
         this.#scrollSize = previous ?? { target: current, width, reversed, expires: performance.now() + 1_000 };
       return;

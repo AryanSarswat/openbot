@@ -571,6 +571,33 @@ async function runChecks() {
   assert.deepEqual(keyAliasPlan?.actions, [{ kind: "key", name: "return", modifiers: ["cmd"] }]);
   assert.ok(desktop.openApps().includes("Google Chrome"));
 
+  if (process.platform === "darwin") {
+    const rightHalfChrome: AssistantTarget = {
+      pid: 42,
+      windowId: 7,
+      appName: "Google Chrome",
+      bounds: { x: 600, y: 0, width: 600, height: 800 },
+      title: "Docs",
+    };
+    activeWin = rightHalfChrome;
+    extraWindows = [
+      {
+        pid: 88,
+        window_id: 88,
+        app_name: "T3 Code",
+        title: "Editor",
+        bounds: { x: 0, y: 0, width: 580, height: 800 },
+        z_index: 50,
+      },
+    ];
+    driverCalls.length = 0;
+    await Effect.runPromise(desktop.perform({ kind: "click", x: 750, y: 500 }, rightHalfChrome, { shortcut: true }));
+    assert.ok(!driverCalls.some((call) => call.tool === "bring_to_front"));
+    assert.ok(driverCalls.some((call) => call.tool === "click"));
+    extraWindows = [];
+    activeWin = chromeTarget;
+  }
+
   assert.equal(privateModeCommand("only this app"), "lock");
   assert.equal(privateModeCommand("unlock"), "unlock");
   assert.equal(privateModeCommand("full screen"), null);

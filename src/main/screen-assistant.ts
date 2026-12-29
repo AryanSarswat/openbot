@@ -161,7 +161,12 @@ export interface ScreenAssistantOptions {
     | "perform"
     | "finish"
   > &
-    Partial<Pick<ScreenAssistantDesktop, "browserContext" | "readBrowserPage" | "takeAppOnOtherDisplay" | "openApps">>;
+    Partial<
+      Pick<
+        ScreenAssistantDesktop,
+        "browserContext" | "readBrowserPage" | "takeAppOnOtherDisplay" | "openApps" | "visibleUncovered"
+      >
+    >;
   translate: AppTranslate;
   sharing: () => boolean;
   observe?: () => boolean;
@@ -2188,7 +2193,7 @@ export class ScreenAssistant {
       if (!free()) return false;
     }
     if (!early.tiles) {
-      yield* desktop.returnToWindow(this.#front(true), target, this.#raise);
+      yield* desktop.returnToWindow(this.#targetVisible(target), target, this.#raise);
       this.#observation.invalidate();
       early.tiles = yield* this.#withFrame((frame) => screenTiles(frame));
     }
@@ -2239,14 +2244,29 @@ export class ScreenAssistant {
     return this.#observation.read(this.#target, read, fullRes);
   }
 
+  #targetVisible(target: AssistantTarget | null) {
+    const desktop = this.#options.desktop;
+    if (process.platform === "darwin" && target && desktop.visibleUncovered) {
+      return desktop.visibleUncovered(target).pipe(
+        Effect.tap((window) =>
+          Effect.sync(() => {
+            this.#target = window;
+          }),
+        ),
+      );
+    }
+    return this.#front(true);
+  }
+
   readonly #checkResult = Effect.fn("ScreenAssistant.checkResult")(function* (
     this: ScreenAssistant,
     visible: (image: ScreenAskImage, expectChange: boolean) => boolean,
+    target: AssistantTarget | null = null,
   ) {
     for (const delay of RESULT_WAITS_MS) {
       if (delay) yield* Effect.sleep(delay);
       yield* this.#checkRunning;
-      yield* this.#front(true);
+      yield* this.#targetVisible(target);
       this.#observation.invalidate();
       if (yield* this.#withFrame((image) => visible(image, true))) return true;
     }
@@ -2790,7 +2810,8 @@ export class ScreenAssistant {
         continue;
       }
       unreadable = false;
-      if (target && plan.edits && !started) yield* desktop.returnToWindow(this.#front(true), target, this.#raise);
+      if (target && plan.edits && !started)
+        yield* desktop.returnToWindow(this.#targetVisible(target), target, this.#raise);
       else if (target && (replyOnly(plan) ? abandoned && plan.mode !== "ask" : abandoned || ink?.retitled))
         yield* this.#front(true);
       if (
@@ -3128,8 +3149,8 @@ export class ScreenAssistant {
           return yield* Effect.fail(windowChanged());
         if (!started) {
           yield* plan.edits
-            ? desktop.returnToWindow(this.#front(true), target, this.#raise)
-            : desktop.inputWindow(this.#front(true), target, this.#raise);
+            ? desktop.returnToWindow(this.#targetVisible(target), target, this.#raise)
+            : desktop.inputWindow(this.#targetVisible(target), target, this.#raise);
           this.#observation.invalidate();
         }
         if (!started && !(yield* this.#withFrame((frame) => check(frame, false)))) {
@@ -3231,7 +3252,7 @@ export class ScreenAssistant {
       if (movedApp?.display) checkWindow = false;
       if (plan.edits) this.#undrawn = "";
       const { edits } = plan;
-      const unchecked = check ? !(yield* this.#checkResult(check)) : false;
+      const unchecked = check ? !(yield* this.#checkResult(check, target)) : false;
       const missing: readonly CanvasEdit[] =
         unchecked && edits && tiles
           ? yield* this.#withFrame((frame) => undrawnEdits(edits.items, options.surface.display, tiles, frame))
