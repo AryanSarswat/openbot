@@ -72,6 +72,7 @@ export function ShareGameDialog(props: {
   onSharedChange?: (() => void) | undefined;
   onRemix?: RemixGame | undefined;
   onExploreHost?: ExploreShareHost | undefined;
+  canSpendCredits: boolean;
   onCaptureCover?: CaptureStudioCover | undefined;
   onOpenSite?: ((url: string) => void) | undefined;
   onClose: () => void;
@@ -429,7 +430,7 @@ export function ShareGameDialog(props: {
   };
   const outdated = () => published() && (!state.link?.current || ending());
   const paused = () => published() && state.live && isLimitReached(state.cap, state.used);
-  const showLimit = () => published() && state.live && state.exploreAvailable;
+  const showLimit = () => props.canSpendCredits && published() && state.live && state.exploreAvailable;
   const slotsFull = () => state.problem === "limit";
   const siteState = (): SiteState | undefined => {
     if (!published()) return undefined;
@@ -452,7 +453,8 @@ export function ShareGameDialog(props: {
   };
   const error = () => (state.problem && !slotsFull() ? t(PROBLEM_TEXT[state.problem]) : undefined);
   const canPublish = () => !published() || outdated() || listingChanged();
-  const raiseTo = () => (paused() && !canPublish() ? nextSiteLimit(state.cap, state.used) : null);
+  const raiseTo = () =>
+    props.canSpendCredits && paused() && !canPublish() ? nextSiteLimit(state.cap, state.used) : null;
   const publishLabel = () => {
     if (!published()) return t("app.gameStudio.sharePublishAction");
     if (listed() && !state.published && !outdated()) return t("app.gameStudio.sharePublish");
@@ -495,7 +497,7 @@ export function ShareGameDialog(props: {
                 </div>
               </Show>
               <Show
-                when={state.exploreAvailable && !state.slotMaxed}
+                when={props.canSpendCredits && state.exploreAvailable && !state.slotMaxed}
                 fallback={<p class="site-modal-error">{t("app.gameStudio.shareLimit")}</p>}
               >
                 <Button type="button" fullWidth loading={busy()} onClick={() => void buySlot()}>

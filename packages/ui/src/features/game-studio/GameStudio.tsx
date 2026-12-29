@@ -81,6 +81,7 @@ export function StudioFrame(
       onSharedChange?: (() => void) | undefined;
       onRemix?: RemixGame | undefined;
       onExploreHost?: ExploreShareHost | undefined;
+      canSpendCredits: boolean;
       onCaptureCover?: CaptureStudioCover | undefined;
       exploreOpen?: boolean | undefined;
       onExploreOpenChange?: ((open: boolean) => void) | undefined;
@@ -406,6 +407,7 @@ export function StudioFrame(
             onSharedChange={props.onSharedChange}
             onRemix={props.onRemix}
             onExploreHost={props.onExploreHost}
+            canSpendCredits={props.canSpendCredits}
             onCaptureCover={props.onCaptureCover}
             onClose={() => setSharing(undefined)}
           />

@@ -182,7 +182,7 @@ export function SettingsHostedSitesTab(props: SettingsHostedSitesTabProps) {
                     onClose={() => setManagedId(null)}
                   />
                   <SiteLinkField url={site().url} copy={false} onOpen={() => props.onOpenSite(site().url)} />
-                  <Show when={props.store.canManageLimits()}>
+                  <Show when={props.canDelete && props.store.canManageLimits()}>
                     <div class="site-rows">
                       <SiteLimitField
                         cap={cap(site())}
@@ -219,6 +219,7 @@ export function SettingsHostedSitesTab(props: SettingsHostedSitesTabProps) {
                   onShare={managedApp().apps.share}
                   onRemix={managedApp().apps.remix}
                   onExploreHost={managedApp().apps.exploreHost}
+                  canSpendCredits={props.canDelete}
                   onSharedChange={() => void props.store.load()}
                   onOpenSite={props.onOpenSite}
                   onClose={() => setManagedId(null)}

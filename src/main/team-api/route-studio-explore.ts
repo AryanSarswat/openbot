@@ -5,7 +5,7 @@ import { runCauseEffect } from "../../backend/effect-boundary";
 import type { TeamApiAgents } from "./dependencies";
 import { HttpError } from "./http-error";
 import type { RouteOutcome, TeamApiRequestContext } from "./request-context";
-import { readJson, requireAgentLevel, validInput } from "./request-helpers";
+import { readJson, requireAdmin, requireAgentLevel, validInput } from "./request-helpers";
 
 const STUDIO_EXPLORE_JSON_LIMIT = STUDIO_EXPLORE_COVER_BASE64_LIMIT + 65_536;
 
@@ -24,6 +24,7 @@ export async function routeStudioExplore(
   if (hiddenAgentIds.has(agentId) || !agents.listAgents().some((agent) => agent.id === agentId))
     throw new HttpError(404, sourceText("error.team.agentNotFound"));
   requireAgentLevel(context, agentId, "chat");
+  if (input.kind === "liveBudget" || input.kind === "buySiteSlot") requireAdmin(context.member);
   const result = await runCauseEffect(agents.studioExplore(input));
   if (result.kind === "statuses") {
     return json(200, {

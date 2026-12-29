@@ -395,7 +395,8 @@ export function GameStudioScreen(props: StudioScreenProps) {
     );
   };
   const historyOpen = () => selected() !== null && historyId() === selected() && supportsHistory();
-  const canDelete = () => props.ready && serverRoleCanAdminister(props.server);
+  const administers = () => serverRoleCanAdminister(props.server);
+  const canDelete = () => props.ready && administers();
   const showStarter = () => selected() === null || draft.state.sending;
   const exploreHostAction = () => (supportsExploreHost() && canChange() ? exploreHost : undefined);
   const exploreToggleAction = () => (props.port.exploreList ? draft.setExploreOpen : undefined);
@@ -462,6 +463,7 @@ export function GameStudioScreen(props: StudioScreenProps) {
       onSharedChange={refreshSharedStates}
       onRemix={supportsData() && canChange() ? remix : undefined}
       onExploreHost={exploreHostAction()}
+      canSpendCredits={administers()}
       onCaptureCover={captureCover()}
       exploreOpen={draft.state.exploreOpen}
       onExploreOpenChange={exploreToggleAction()}
