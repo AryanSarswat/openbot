@@ -3513,8 +3513,9 @@ tell the user that the trailer cannot be turned off (#7579).
 When the trailer goes off, the instructions only drop the rule, and the chat still shows the earlier
 rule and commits. So `TurnContext` sends one `<openbot_commit_co_author>` block with the next user
 message of a chat that had the rule, or that it cannot check (a resume, a compaction, a new
-process, or a new provider session that carries the earlier chat): do not add the trailer, and
-ignore the earlier rule (#32567). A compaction during a Claude turn restores it at once. App Studio
+process, or a new provider session that carries the earlier chat): do not add the trailer while
+the current instructions do not ask for it, and ignore the earlier rule (#32567). So the block needs
+no second one when the trailer goes on again. A compaction during a Claude turn restores it at once. App Studio
 agents never have the rule, so they get no block. A turn that runs during the change can still add
 the trailer until that turn ends. `scripts/codex-turn-context-e2e.ts` checks the block.
 An agent can only restrict access and Computer Use, for itself or a teammate. The router writes

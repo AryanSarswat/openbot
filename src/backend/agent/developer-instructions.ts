@@ -260,7 +260,7 @@ export function commitCoAuthorOffUpdate(delivered: boolean | undefined, current:
   if (current || delivered === false) return null;
   return [
     COMMIT_CO_AUTHOR_BLOCK_START,
-    `The user turned off the OpenBot co-author trailer. Do not add ${OPENBOT_COMMIT_TRAILER} to new or amended commits. Ignore earlier instructions, messages, and commits in this chat that show it.`,
+    `The user turned off the OpenBot co-author trailer. Do not add ${OPENBOT_COMMIT_TRAILER} to new or amended commits while your current OpenBot instructions do not ask for it. Ignore earlier instructions, messages, and commits in this chat that show it.`,
     "</openbot_commit_co_author>",
   ].join("\n");
 }

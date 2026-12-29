@@ -135,7 +135,7 @@ export class TurnContext {
     if (file) file.delivered = command ? undefined : file.current;
     if (logins) logins.delivered = command ? undefined : logins.current;
     if (context) context.delivered = command ? undefined : context.current;
-    if (coAuthor && !command) coAuthor.delivered = coAuthor.current;
+    if (coAuthor && (!command || coAuthor.current)) coAuthor.delivered = coAuthor.current;
     return blocks;
   }
 
