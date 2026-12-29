@@ -1,11 +1,13 @@
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { AGENT_PROVIDERS, type AgentContextState, defaultProviderModel } from "@openbot/contracts/ipc";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { Effect, Fiber } from "effect";
-import { getString, isRecord } from "../src/backend/protocol";
+import { getArray, getString, isRecord } from "../src/backend/protocol";
 import { readJsonLines } from "./complete-lines";
 import { ClaudeStandIn } from "./provider-fakes/agent-stand-in";
 import { claudeProgram } from "./provider-fakes/claude-program";
@@ -22,6 +24,8 @@ const COPY_TOKENS = 40_000;
 const THRESHOLD = 800_000;
 const COMPACT_BUFFER = 33_000;
 const CACHE_EXPIRY_DELAY_MS = 4_000;
+const LARGE_SESSION_HEAP_MB = 256;
+const TOOL_OUTPUT = " tool output".repeat(100);
 
 process.env.HOME = home;
 process.env.OPENBOT_CLAUDE_PATH = claudeExecutable;
@@ -123,7 +127,8 @@ const turn = (message) => {
   const says = (id, block, stopReason) => ({ message: { id, type: "message", role: "assistant",
     model: ${JSON.stringify(CLAUDE_MODEL)}, content: [block], stop_reason: stopReason } });
   const callTool = (id) => says("msg_calls", { type: "tool_use", id, name: "Read", input: {} }, "tool_use");
-  const toolResult = (id) => ({ message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: id }] } });
+  const toolResult = (id) => ({ message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: id + ${JSON.stringify(TOOL_OUTPUT)} }] },
+    toolUseResult: { stdout: id + ${JSON.stringify(TOOL_OUTPUT)} } });
   if (text.includes("PARALLEL")) {
     const first = step("assistant", callTool("toolu_1"));
     const second = step("assistant", callTool("toolu_2"));
@@ -315,6 +320,24 @@ const THIRD_TURN_ENTRIES: Partial<Record<CaseMode, number>> = {
   queuedMessage: 7,
   loweredSize: 2,
 };
+
+interface LargeSessionReport {
+  entries: number;
+  sessionBytes: number;
+  tailEntries: number;
+}
+
+async function copyLargeSession(): Promise<LargeSessionReport> {
+  const directory = await mkdtemp(join(root, "large-session-"));
+  const { stdout } = await promisify(execFile)("node", [
+    `--max-old-space-size=${LARGE_SESSION_HEAP_MB}`,
+    "--import",
+    "tsx",
+    join(import.meta.dirname, "claude-large-session-copy.ts"),
+    directory,
+  ]);
+  return JSON.parse(stdout);
+}
 
 interface CaseReport {
   mode: CaseMode;
@@ -551,6 +574,19 @@ async function runCase(mode: CaseMode): Promise<CaseReport> {
         ),
       };
     }
+    if (result.copySession && existsSync(join(projectsDir, `${result.copySession}.jsonl`))) {
+      const source = new Map(transcriptEntries(first).map((entry) => [entry.uuid, entry]));
+      for (const { forkedFrom, message, toolUseResult, attachment } of transcriptEntries(result.copySession)) {
+        const original = source.get(getString(forkedFrom, "messageUuid"));
+        if (!original?.uuid) continue;
+        const copied = [getArray(message, "content"), toolUseResult, attachment];
+        if (
+          JSON.stringify(copied) !==
+          JSON.stringify([getArray(original.message, "content"), original.toolUseResult, original.attachment])
+        )
+          failures.push(`The copy changed the content of ${String(original.uuid)}.`);
+      }
+    }
     if (enabled && result.copySession) result.copyHistory = await historyOf(result.copySession);
 
     await runCauseEffect(agents.stop());
@@ -670,7 +706,13 @@ async function runCase(mode: CaseMode): Promise<CaseReport> {
   return result;
 }
 
-const report: { passed: boolean; cases: CaseReport[]; error?: string } = { passed: false, cases: [] };
+const report: { passed: boolean; cases: CaseReport[]; largeSession?: LargeSessionReport; error?: string } = {
+  passed: false,
+  cases: [],
+};
+
+const largeSession = copyLargeSession();
+largeSession.catch(() => undefined);
 
 try {
   report.cases.push(await runCase("turn"));
@@ -685,6 +727,7 @@ try {
   report.cases.push(await runCase("failedTwice"));
   report.cases.push(await runCase("raisedSize"));
   report.cases.push(await runCase("loweredSize"));
+  report.largeSession = await largeSession;
   report.passed = report.cases.every((entry) => entry.failures.length === 0);
 } catch (error) {
   report.error = error instanceof Error ? (error.stack ?? error.message) : String(error);

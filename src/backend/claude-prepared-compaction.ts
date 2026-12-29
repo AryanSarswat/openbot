@@ -1,5 +1,5 @@
 import { constants, type Stats } from "node:fs";
-import { open, stat } from "node:fs/promises";
+import { type FileHandle, open, rm, stat } from "node:fs/promises";
 import type { DynamicRecord } from "@openbot/contracts/runtime-values";
 import { readTranscriptLines } from "./claude-history";
 import { getArray, getString, isRecord } from "./protocol";
@@ -7,6 +7,22 @@ import { getArray, getString, isRecord } from "./protocol";
 export const CLAUDE_COMPACTION_TITLE = "OpenBot (background compaction)";
 
 type Entry = DynamicRecord;
+
+interface SourceLine {
+  offset: number;
+  byteLength: number;
+}
+
+const SOURCE_LINE = Symbol("sourceLine");
+const WHOLE_TYPES: ReadonlySet<unknown> = new Set([
+  "atis-latch",
+  "content-replacement",
+  "history-suppression",
+  "relocated",
+]);
+const WHOLE_FIELDS: ReadonlySet<string> = new Set(["compactMetadata", "forkedFrom"]);
+const LONGEST_OUTLINE_TEXT = 256;
+const WRITE_BATCH_CHARACTERS = 4 * 1024 * 1024;
 
 const CHAIN_TYPES: ReadonlySet<string> = new Set(["user", "assistant", "attachment", "system"]);
 
@@ -48,11 +64,11 @@ function messageIdOf(entry: Entry): string | undefined {
 
 async function* transcriptEntries(file: string, signal: AbortSignal, start: number, end: number, live = false) {
   let count = 0;
-  for await (const { line, offset, complete } of readTranscriptLines(file, signal, start, end)) {
+  for await (const { line, offset, byteLength, complete } of readTranscriptLines(file, signal, start, end)) {
     count += 1;
     if (count % 256 === 0) await new Promise<void>((resume) => setImmediate(resume));
     if (line.trim() === "") {
-      yield { entry: null, offset, complete };
+      yield { entry: null, offset, byteLength, complete };
       continue;
     }
     let entry: unknown;
@@ -67,22 +83,144 @@ async function* transcriptEntries(file: string, signal: AbortSignal, start: numb
       yield null;
       return;
     }
-    yield { entry, offset, complete };
+    yield { entry, offset, byteLength, complete };
   }
 }
 
-export async function readClaudeTranscript(file: string, signal: AbortSignal, start: number, live = false) {
+function isShort(value: unknown): boolean {
+  if (typeof value === "string") return value.length <= LONGEST_OUTLINE_TEXT;
+  return typeof value !== "object" || value === null;
+}
+
+function shortFields(record: Entry): Entry {
+  return Object.fromEntries(
+    Object.entries(record).filter(
+      ([field, value]) => WHOLE_FIELDS.has(field) || (Array.isArray(value) ? value.every(isShort) : isShort(value)),
+    ),
+  );
+}
+
+function toolLinks(block: unknown): Entry[] {
+  const type = getString(block, "type");
+  if (type === "tool_use") return [{ type, id: getString(block, "id") }];
+  return type === "tool_result" ? [{ type, tool_use_id: getString(block, "tool_use_id") }] : [];
+}
+
+function outlineOf(entry: Entry, line: number): Entry {
+  if (WHOLE_TYPES.has(entry.type)) return entry;
+  const { attachment, message } = entry;
+  return {
+    ...shortFields(entry),
+    ...(isRecord(attachment) ? { attachment: shortFields(attachment) } : {}),
+    ...(isRecord(message)
+      ? { message: { ...shortFields(message), content: getArray(message, "content").flatMap(toolLinks) } }
+      : {}),
+    [SOURCE_LINE]: line,
+  };
+}
+
+export interface ClaudeTranscriptOutline {
+  file: string;
+  entries: Entry[];
+  lines: SourceLine[];
+}
+
+export async function readClaudeTranscriptOutline(
+  file: string,
+  signal: AbortSignal,
+  start: number,
+  live = false,
+): Promise<ClaudeTranscriptOutline | null> {
   const { size } = await stat(file);
   const entries: Entry[] = [];
-  const offsets: number[] = [];
+  const lines: SourceLine[] = [];
   for await (const read of transcriptEntries(file, signal, start, size, live)) {
     if (read === null) return null;
     if (!read.entry) continue;
     if (read.entry.type === "file-history-snapshot" && uuidOf(read.entry) === undefined) continue;
-    entries.push(read.entry);
-    offsets.push(read.offset);
+    entries.push(outlineOf(read.entry, lines.length));
+    lines.push({ offset: read.offset, byteLength: read.byteLength });
   }
-  return { entries, offsets };
+  return { file, entries, lines };
+}
+
+function sourceLineOf(entry: Entry): number | undefined {
+  const line = SOURCE_LINE in entry ? entry[SOURCE_LINE] : undefined;
+  return typeof line === "number" ? line : undefined;
+}
+
+async function readSourceEntry(handle: FileHandle, { offset, byteLength }: SourceLine): Promise<Entry> {
+  const bytes = Buffer.allocUnsafe(byteLength);
+  let filled = 0;
+  while (filled < byteLength) {
+    const { bytesRead } = await handle.read(bytes, filled, byteLength - filled, offset + filled);
+    if (bytesRead === 0) throw new Error("The Claude transcript became shorter.");
+    filled += bytesRead;
+  }
+  const entry = JSON.parse(bytes.toString("utf8"));
+  if (!isRecord(entry)) throw new Error("The Claude transcript changed.");
+  return entry;
+}
+
+function withSourceContent(entry: Entry, source: Entry): Entry {
+  const origin = claudeForkedOrigin(source)?.messageUuid ?? uuidOf(source);
+  if (origin !== claudeForkedOrigin(entry)?.messageUuid) throw new Error("The Claude transcript changed.");
+  return {
+    ...source,
+    ...entry,
+    ...("message" in source ? { message: source.message } : {}),
+    ...(isRecord(source.attachment) && isRecord(entry.attachment)
+      ? { attachment: { ...source.attachment, ...entry.attachment } }
+      : {}),
+  };
+}
+
+async function writeEntries(
+  handle: FileHandle,
+  source: ClaudeTranscriptOutline,
+  entries: readonly Entry[],
+  signal: AbortSignal,
+  finish: (entry: Entry) => Entry = (entry) => entry,
+): Promise<void> {
+  const sourceHandle = await open(source.file, "r");
+  let batch: string[] = [];
+  let characters = 0;
+  try {
+    for (const entry of entries) {
+      signal.throwIfAborted();
+      const line = source.lines[sourceLineOf(entry) ?? -1];
+      const text = JSON.stringify(
+        finish(line ? withSourceContent(entry, await readSourceEntry(sourceHandle, line)) : entry),
+      );
+      batch.push(text, "\n");
+      characters += text.length;
+      if (characters < WRITE_BATCH_CHARACTERS) continue;
+      await handle.appendFile(batch.join(""));
+      batch = [];
+      characters = 0;
+    }
+    await handle.appendFile(batch.join(""));
+  } finally {
+    await sourceHandle.close();
+  }
+}
+
+export async function writeClaudeCopy(
+  file: string,
+  source: ClaudeTranscriptOutline,
+  entries: readonly Entry[],
+  signal: AbortSignal,
+): Promise<void> {
+  signal.throwIfAborted();
+  const handle = await open(file, "wx", 0o600);
+  try {
+    await writeEntries(handle, source, entries, signal);
+  } catch (error) {
+    await rm(file, { force: true });
+    throw error;
+  } finally {
+    await handle.close();
+  }
 }
 
 function activeChain(entries: readonly Entry[], cutPoint?: string): Entry[] | null {
@@ -229,12 +367,15 @@ export function sameClaudeCopy(before: Stats, after: Stats): boolean {
 export async function appendClaudeCompaction(
   file: string,
   copy: ClaudeCompactedCopy,
-  lines: string[],
+  source: ClaudeTranscriptOutline,
+  entries: readonly Entry[],
+  signal: AbortSignal,
 ): Promise<boolean> {
   const handle = await open(file, constants.O_WRONLY | constants.O_APPEND);
   try {
     if (!sameClaudeCopy(copy.stats, await handle.stat())) return false;
-    await handle.appendFile(`${copy.endsWithNewline ? "" : "\n"}${lines.join("\n")}\n`);
+    if (!copy.endsWithNewline) await handle.appendFile("\n");
+    await writeEntries(handle, source, entries, signal, withoutTokenCounts);
     return true;
   } finally {
     await handle.close();
@@ -287,7 +428,7 @@ export function claudePreparedCompactionTail(input: {
   copySessionId: string;
   cutPoint: string;
   newUuid: () => string;
-}): string[] | null {
+}): Entry[] | null {
   const [cutEntry, ...after] = input.sourceFromCut;
   if (cutEntry === undefined || uuidOf(cutEntry) !== input.cutPoint || after.some(isCompactionEntry)) return null;
   const chain = activeChain(input.sourceFromCut, input.cutPoint);
@@ -312,30 +453,29 @@ export function claudePreparedCompactionTail(input: {
   }
   if (results.size !== calls.size) return null;
   const copiedUuids = new Map<string, string>();
-  const lines: string[] = [];
+  const copied: Entry[] = [];
   for (const entry of tail) {
     const sourceUuid = uuidOf(entry);
     if (sourceUuid === undefined) return null;
     const uuid = input.newUuid();
     copiedUuids.set(sourceUuid, uuid);
-    const { logicalParentUuid: _logicalParentUuid, sourceToolAssistantUUID, ...rest } = withoutTokenCounts(entry);
+    const { sourceToolAssistantUUID } = entry;
     const toolAssistant =
       typeof sourceToolAssistantUUID === "string" ? copiedUuids.get(sourceToolAssistantUUID) : undefined;
-    lines.push(
-      JSON.stringify({
-        ...rest,
-        uuid,
-        parentUuid,
-        sessionId: input.copySessionId,
-        forkedFrom: claudeForkedOrigin(entry) ?? { sessionId: input.sourceSessionId, messageUuid: sourceUuid },
-        ...(toolAssistant === undefined ? {} : { sourceToolAssistantUUID: toolAssistant }),
-      }),
-    );
+    copied.push({
+      ...entry,
+      logicalParentUuid: undefined,
+      uuid,
+      parentUuid,
+      sessionId: input.copySessionId,
+      forkedFrom: claudeForkedOrigin(entry) ?? { sessionId: input.sourceSessionId, messageUuid: sourceUuid },
+      sourceToolAssistantUUID: toolAssistant,
+    });
     parentUuid = uuid;
   }
   if (tail.length > 0 && input.copy.lastPrompt)
-    lines.push(JSON.stringify({ type: "last-prompt", leafUuid: parentUuid, sessionId: input.copySessionId }));
-  return lines;
+    copied.push({ type: "last-prompt", leafUuid: parentUuid, sessionId: input.copySessionId });
+  return copied;
 }
 
 function isUnusedCompactionEntry(entry: Entry): boolean {
