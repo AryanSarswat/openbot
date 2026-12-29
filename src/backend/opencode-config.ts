@@ -407,12 +407,12 @@ function withAsciiOnly(json: string): string {
 function configVariables(json: string): Record<string, string> {
   if (Buffer.byteLength(json) <= MAX_CONFIG_VARIABLE_BYTES) return { [OPENCODE_CONFIG_ENV]: json };
   const parts: Record<string, string> = {};
-  const content = withAsciiOnly(json)
+  const content = json
     .split(OPENCODE_REFERENCE)
     .flatMap((piece, index) => {
       const isReference = index % 2 === 1;
       if (isReference) return [piece];
-      return (piece.match(CONFIG_PART) ?? []).map((value) => {
+      return (withAsciiOnly(piece).match(CONFIG_PART) ?? []).map((value) => {
         const name = `${OPENCODE_CONFIG_ENV}_PART_${Object.keys(parts).length + 1}`;
         parts[name] = value;
         return `{env:${name}}`;
