@@ -56,7 +56,7 @@ const work = async (thread, turn, steps) => {
     if (step.crash) process.exit(7);
     if (step.tool) say(thread, "result " + JSON.stringify(await call(thread, step.tool)));
   }
-  send(claude ? { type: "result", subtype: "success" } : { method: "turn/completed", params: { threadId: thread, turn: { id: turn } } });
+  send(claude ? { subtype: "success", type: "result" } : { method: "turn/completed", params: { threadId: thread, turn: { id: turn } } });
 };
 createInterface({ input: process.stdin }).on("line", (line) => {
   appendFileSync("inputs.log", line + "\\n");

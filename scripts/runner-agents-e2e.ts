@@ -122,11 +122,12 @@ ${claudeTranscript(root)}
 const root = ${JSON.stringify(root)};
 const log = (entry) => fs.appendFileSync(root + "/codex.jsonl", JSON.stringify(entry) + "\\n");
 const usage = { input_tokens: 1, output_tokens: 1 };
+const resultFrame = (fields) => ({ ...frame(fields), type: "result" });
 const say = (message, content) =>
   write(frame({ type: "assistant", uuid: randomUUID(), message: { id: "msg_" + randomUUID(), type: "message", role: "assistant", model: "claude-opus-5-6", content, stop_reason: null, usage }, user_message_uuid: message.uuid }));
 const state = (message, state) => write(frame({ type: "command_lifecycle", uuid: randomUUID(), command_uuid: message.uuid, state }));
 const end = (messages, result) =>
-  write(frame({ type: "result", subtype: "success", is_error: false, result, uuid: randomUUID(), user_message_uuid: messages[0].uuid, user_message_uuids: messages.map(({ uuid }) => uuid), terminal_reason: "completed", duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage, permission_denials: [] }));
+  write(resultFrame({ subtype: "success", is_error: false, result, uuid: randomUUID(), user_message_uuid: messages[0].uuid, user_message_uuids: messages.map(({ uuid }) => uuid), terminal_reason: "completed", duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage, permission_denials: [] }));
 const whenReleased = (run) => (fs.existsSync(root + "/release-note") ? run() : setTimeout(() => whenReleased(run), 15));
 let noted = null;
 const turn = (message) => {
@@ -165,7 +166,7 @@ const turn = (message) => {
       const resetsAt = Math.floor(Date.now() / 1000) + 3600;
       write(frame({ type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt }, uuid: randomUUID() }));
       write(frame({ type: "assistant", uuid: randomUUID(), message: { id: "msg_" + randomUUID(), type: "message", role: "assistant", model: "<synthetic>", content: [{ type: "text", text: limit }], stop_reason: "stop_sequence", usage }, error: "rate_limit" }));
-      write(frame({ type: "result", subtype: "success", is_error: true, result: limit, uuid: randomUUID(), duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage, permission_denials: [] }));
+      write(resultFrame({ subtype: "success", is_error: true, result: limit, uuid: randomUUID(), duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage, permission_denials: [] }));
       log({ step: "wake-limited" });
     });
   }
@@ -1255,10 +1256,13 @@ async function waitingLane(): Promise<void> {
   const second = await world.openHome({ connected: false });
   await waitFor("the main chat to wait", () => second.agents.awaitsRunner(agent.id, null));
   check("only the chat with the lost run waits for its runner", !second.agents.awaitsRunner(agent.id, taskId));
+  const waits: boolean[] = [];
+  second.runners.onChanged(() => waits.push(second.agents.awaitsRunner(agent.id, null)));
   setLink(second.link, true);
   world.release("held-main");
   await chatSays(second.agents, agent.id, "Result of held-main");
   check("a chat with no lost run does not wait", !second.agents.awaitsRunner(agent.id, null));
+  check("the chat hears that its run no longer waits", waits.at(-1) === false, waits);
   await second.close();
   await world.close();
 }

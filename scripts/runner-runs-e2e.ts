@@ -685,7 +685,7 @@ async function claudeSteers({ open, gate, openGate, homeRoot, runnerRoot, curren
   await started.lines.until('"type":"result"');
   check("it ends after that message", !currentHost().busy && existsSync(head));
 
-  const own = [{ raw: { type: "result" } }, { raw: reply([]) }, { gate: gate("own") }];
+  const own = [{ raw: { subtype: "success", type: "result" } }, { raw: reply([]) }, { gate: gate("own") }];
   send(started, claudeTurn(session, randomUUID(), own));
   await started.lines.until('"type":"assistant"');
   check("a turn that Claude starts by itself is open", currentHost().busy);

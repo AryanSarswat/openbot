@@ -125,6 +125,7 @@ export interface BootRecoveryHooks {
     deliveryIds: readonly string[],
   ): Effect.Effect<RunOutlook, { readonly cause: unknown }>;
   runContinues?(deliveryIds: readonly string[], steeredIds: ReadonlySet<string>): void;
+  runAwaitChanged?(): void;
   runLeft?(agent: AgentSummary, deliveryIds: readonly string[]): void;
   startedOnRunner?(agent: AgentSummary, threadId: string): boolean;
   questionsClosed(agentId: string, threadId: string, titles: readonly string[], turnIds: ReadonlySet<string>): void;
@@ -488,12 +489,13 @@ export class BootRecovery {
   ) {
     const found = yield* outlook.pipe(toBootRecoveryFailed);
     if (found === "waits") {
-      if (!this.#awaitedRuns.has(delivery.id))
-        recoveryLogger.info("A message waits for the runner that worked on it.", { agentId: agent.id });
+      if (this.#awaitedRuns.has(delivery.id)) return found;
+      recoveryLogger.info("A message waits for the runner that worked on it.", { agentId: agent.id });
       this.#awaitedRuns.add(delivery.id);
+      this.#hooks.runAwaitChanged?.();
       return found;
     }
-    for (const id of ids) this.#awaitedRuns.delete(id);
+    if (ids.filter((id) => this.#awaitedRuns.delete(id)).length > 0) this.#hooks.runAwaitChanged?.();
     if (found !== "continues") return found;
     this.#hooks.runContinues?.(ids, new Set(ids.filter((id) => this.#mailbox.steeredIntoOtherWork(id))));
     yield* this.#mailbox.requeueForRun(ids).pipe(toBootRecoveryFailed);

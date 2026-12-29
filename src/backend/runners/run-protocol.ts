@@ -3,6 +3,7 @@ import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v
 import { getRecord, getString, type RequestId } from "../protocol";
 
 const CLAUDE_THREAD = "session";
+const FIRST_TYPE = /^\{"type":"([a-z_]+)"/u;
 
 export interface TurnStart {
   readonly thread: string;
@@ -18,9 +19,13 @@ export function parseLine(line: string): DynamicRecord | null {
   }
 }
 
+export function claudeLineType(line: string): string | null {
+  return FIRST_TYPE.exec(line)?.[1] ?? getString(parseLine(line), "type");
+}
+
 export function turnStart(provider: RunnerProviderId, line: string): TurnStart | null {
   if (provider === "claude") {
-    if (!line.startsWith('{"type":"user"')) return null;
+    if (claudeLineType(line) !== "user") return null;
     return { thread: CLAUDE_THREAD, message: getString(parseLine(line), "uuid") };
   }
   if (!line.includes('"turn/start"')) return null;
@@ -30,7 +35,7 @@ export function turnStart(provider: RunnerProviderId, line: string): TurnStart |
 }
 
 function turnEnd(provider: RunnerProviderId, line: string): string | null {
-  if (provider === "claude") return line.startsWith('{"type":"result"') ? CLAUDE_THREAD : null;
+  if (provider === "claude") return claudeLineType(line) === "result" ? CLAUDE_THREAD : null;
   if (!line.includes('"turn/completed"')) return null;
   const message = parseLine(line);
   return message?.method === "turn/completed" ? getString(message.params, "threadId") : null;
@@ -53,8 +58,13 @@ export function requestId(value: unknown): RequestId | null {
 
 const TAKEN_MESSAGES = /"user_message_uuids?":(\[[^\]]*\]|"[^"]*")/gu;
 const MESSAGE_ID = /[\w-]{8,}/gu;
-export const CLAUDE_LIFECYCLE = '{"type":"command_lifecycle"';
-const CLAUDE_REPLY = /^\{"type":"(?:assistant|stream_event)".*"parent_tool_use_id":null/su;
+export const CLAUDE_LIFECYCLE = "command_lifecycle";
+
+function isClaudeReply(line: string): boolean {
+  if (!line.includes('"parent_tool_use_id":null')) return false;
+  const type = claudeLineType(line);
+  return type === "assistant" || type === "stream_event";
+}
 
 export function claudeInitializeId(line: string): string | null {
   if (!line.includes('"initialize"')) return null;
@@ -65,7 +75,7 @@ export function claudeInitializeId(line: string): string | null {
 }
 
 export function claudeAnswerId(line: string): string | null {
-  return line.startsWith('{"type":"control_response"')
+  return claudeLineType(line) === "control_response"
     ? getString(getRecord(parseLine(line), "response"), "request_id")
     : null;
 }
@@ -117,7 +127,7 @@ export class TurnTracker {
       this.#open.delete(ended);
       return { kind: "ended", thread: ended };
     }
-    if (this.#provider !== "claude" || this.open || !CLAUDE_REPLY.test(line)) return null;
+    if (this.#provider !== "claude" || this.open || !isClaudeReply(line)) return null;
     this.#open.add(CLAUDE_THREAD);
     return { kind: "opened", thread: CLAUDE_THREAD };
   }
@@ -149,7 +159,7 @@ export class TurnTracker {
   #takeSteers(line: string): void {
     const taken = [...line.matchAll(TAKEN_MESSAGES)].flatMap(([, ids]) => [...(ids ?? "").matchAll(MESSAGE_ID)]);
     for (const [id] of taken) this.#take(id);
-    if (!line.startsWith(CLAUDE_LIFECYCLE)) return;
+    if (claudeLineType(line) !== CLAUDE_LIFECYCLE) return;
     const command = parseLine(line);
     const id = getString(command, "command_uuid");
     if (id !== null && command?.state !== "queued") this.#take(id);

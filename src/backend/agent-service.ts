@@ -2656,6 +2656,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               },
               runContinues: (deliveryIds: readonly string[], steeredIds: ReadonlySet<string>) =>
                 runners.continueRun(deliveryIds, steeredIds),
+              runAwaitChanged: () => runners.stateChanged(),
               runLeft: (agent: AgentSummary, deliveryIds: readonly string[]) =>
                 runners.leaveRuns(deliveryIds, agent.runnerId),
               startedOnRunner: (agent: AgentSummary, threadId: string) => {

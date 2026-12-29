@@ -386,6 +386,10 @@ export class RunnerService {
     this.#notify();
   }
 
+  stateChanged(): void {
+    this.#notify();
+  }
+
   #notify(): void {
     for (const listener of this.#listeners) listener();
   }

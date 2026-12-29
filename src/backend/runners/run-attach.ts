@@ -1,7 +1,15 @@
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { RunnerProviderId } from "@openbot/contracts/team-protocol/runner-v1";
 import { getRecord, getString, type RequestId } from "../protocol";
-import { CLAUDE_LIFECYCLE, claudeInitializeId, parseLine, requestId, TurnTracker, turnStart } from "./run-protocol";
+import {
+  CLAUDE_LIFECYCLE,
+  claudeInitializeId,
+  claudeLineType,
+  parseLine,
+  requestId,
+  TurnTracker,
+  turnStart,
+} from "./run-protocol";
 
 const UNCERTAIN_CALL =
   "OpenBot restarted while this call ran, so its result is not known. It can have taken effect. Check that before you call it again.";
@@ -57,10 +65,11 @@ class ClaudeTurnParts {
     if (this.#ended || this.#steers.length === 0) return [line];
     const change = this.#tracker.output(line);
     if (change?.kind === "ended") this.#ended = true;
-    else if (line.startsWith('{"type":"result"')) {
+    else if (claudeLineType(line) === "result") {
       this.#afterFirst = true;
       return [];
-    } else if (line.startsWith(CLAUDE_LIFECYCLE) && (this.#afterFirst || !line.includes(this.#first))) return [];
+    } else if (claudeLineType(line) === CLAUDE_LIFECYCLE && (this.#afterFirst || !line.includes(this.#first)))
+      return [];
     return [this.#steers.reduce((shown, steer) => shown.replaceAll(steer, this.#first), line)];
   }
 }
@@ -90,7 +99,7 @@ class ClaudeAttach implements RunAttach {
   }
 
   input(line: string): AttachStep {
-    if (line.startsWith('{"type":"user"')) return this.#prompt(line);
+    if (claudeLineType(line) === "user") return this.#prompt(line);
     const asked = claudeInitializeId(line);
     const answer = this.#initialized;
     if (asked === null || !answer || !isDynamicRecord(answer.response)) return sends(line);
@@ -99,8 +108,8 @@ class ClaudeAttach implements RunAttach {
 
   output(line: string): readonly string[] {
     if (this.#joined) return this.#turn?.output(line) ?? [line];
-    if (line.startsWith('{"type":"control_response"')) return [line];
-    if (line.startsWith('{"type":"control_cancel_request"')) {
+    if (claudeLineType(line) === "control_response") return [line];
+    if (claudeLineType(line) === "control_cancel_request") {
       const cancelled = getString(parseLine(line), "request_id");
       if (cancelled !== null) this.#closed.add(cancelled);
     }
@@ -123,9 +132,9 @@ class ClaudeAttach implements RunAttach {
     const send: string[] = [];
     const receive: string[] = [];
     for (const entry of this.#journal.slice(known + 1)) {
-      if (entry.input || entry.line.startsWith('{"type":"control_response"')) continue;
-      if (entry.line.startsWith('{"type":"control_cancel_request"')) continue;
-      const request = entry.line.startsWith('{"type":"control_request"') ? parseLine(entry.line) : null;
+      if (entry.input || claudeLineType(entry.line) === "control_response") continue;
+      if (claudeLineType(entry.line) === "control_cancel_request") continue;
+      const request = claudeLineType(entry.line) === "control_request" ? parseLine(entry.line) : null;
       const requestKey = request?.request_id;
       if (!request || !isString(requestKey)) receive.push(...turn.output(entry.line));
       else if (this.#closed.has(requestKey)) continue;
