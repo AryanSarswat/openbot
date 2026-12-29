@@ -114,6 +114,15 @@ function MatrixStory(props: {
       if (agent) agent.level = level;
     });
   }
+  async function turnOnAgent(serverId: string, agentId: string) {
+    if (props.failSaves) return failed();
+    setServers((state) => {
+      const server = state.list.find((candidate) => candidate.id === serverId);
+      if (server?.agents.status !== "ready") return;
+      const agent = server.agents.agents.find((candidate) => candidate.id === agentId);
+      if (agent) agent.offForEveryone = undefined;
+    });
+  }
   async function setMuted(serverId: string, muted: boolean, durationMs: number | null) {
     setServers((state) => {
       const server = state.list.find((candidate) => candidate.id === serverId);
@@ -136,6 +145,7 @@ function MatrixStory(props: {
             device={props.device ?? "computer"}
             onSetServerLevel={setServerLevel}
             onSetAgentLevel={setAgentLevel}
+            onTurnOnAgent={turnOnAgent}
             onMute={(serverId, durationMs) => setMuted(serverId, true, durationMs)}
             onUnmute={(serverId) => setMuted(serverId, false, null)}
             onRetry={fn()}

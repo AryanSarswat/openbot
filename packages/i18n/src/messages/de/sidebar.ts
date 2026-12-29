@@ -92,6 +92,8 @@ export const messages = {
   "sidebar.agentMenu.markUnread": "Als ungelesen markieren",
   "sidebar.agentMenu.mute": "Agenten stummschalten",
   "sidebar.agentMenu.unmute": "Stummschaltung aufheben",
+  "sidebar.agentMenu.turnOnForEveryone": "Benachrichtigungen für alle einschalten",
+  "sidebar.agentMenu.offForEveryone": "Benachrichtigungen für alle aus",
   "sidebar.agentMenu.delete": "Agenten löschen",
   "sidebar.agentMenu.hide": "Agenten ausblenden",
   "sidebar.agentMenu.restore": "Wiederherstellen",

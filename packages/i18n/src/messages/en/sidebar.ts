@@ -91,6 +91,8 @@ export const messages = defineMessages("sidebar", {
   "sidebar.agentMenu.markUnread": "Mark unread",
   "sidebar.agentMenu.mute": "Mute agent",
   "sidebar.agentMenu.unmute": "Unmute agent",
+  "sidebar.agentMenu.turnOnForEveryone": "Turn on notifications for everyone",
+  "sidebar.agentMenu.offForEveryone": "Notifications off for everyone",
   "sidebar.agentMenu.delete": "Delete agent",
   "sidebar.agentMenu.hide": "Hide agent",
   "sidebar.agentMenu.restore": "Restore",

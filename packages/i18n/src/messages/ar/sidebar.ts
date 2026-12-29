@@ -127,6 +127,8 @@ export const messages = {
   "sidebar.agentMenu.markUnread": "تعليم كغير مقروء",
   "sidebar.agentMenu.mute": "كتم الوكيل",
   "sidebar.agentMenu.unmute": "إلغاء كتم الوكيل",
+  "sidebar.agentMenu.turnOnForEveryone": "تشغيل الإشعارات للجميع",
+  "sidebar.agentMenu.offForEveryone": "الإشعارات متوقفة للجميع",
   "sidebar.agentMenu.delete": "حذف الوكيل",
   "sidebar.agentMenu.hide": "إخفاء الوكيل",
   "sidebar.agentMenu.restore": "استعادة",

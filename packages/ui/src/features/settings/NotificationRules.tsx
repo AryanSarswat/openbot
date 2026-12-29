@@ -55,12 +55,18 @@ import { type TextValue, useText } from "../../text";
 import { AgentAvatar } from "../agents/AgentAvatar";
 import { serverMuteDescription } from "../servers/ServerActionItems";
 import { ServerMark } from "../servers/ServerRail";
-import { createNotificationChange, NotificationScopeTitle } from "./NotificationMatrix";
+import {
+  type AgentOffForEveryone,
+  createNotificationChange,
+  NotificationScopeTitle,
+  TurnOnAgentButton,
+} from "./NotificationMatrix";
 
 export interface NotificationRulesAgent extends Pick<AgentProfile, "avatarSeed" | "avatarHue" | "avatarUrl"> {
   id: string;
   name: string;
   detail: string;
+  offForEveryone?: AgentOffForEveryone | undefined;
 }
 
 export interface NotificationRulesChannel {
@@ -93,6 +99,7 @@ export interface NotificationRulesProps {
   onSetDefaults: (defaults: NotificationDefaults) => Promise<void>;
   onSetException: (serverId: string, exception: NotificationException) => Promise<void>;
   onRemoveException: (serverId: string, scope: NotificationScope, id: string) => Promise<void>;
+  onTurnOnAgent: (serverId: string, agentId: string) => Promise<void>;
   onRetry?: ((serverId: string) => void) | undefined;
   focusRequest?: { serverId: string; nonce: number } | null | undefined;
   menuMount?: HTMLElement | undefined;
@@ -252,6 +259,8 @@ function exceptionSummary(
   exception: NotificationException,
   now: number,
 ): string {
+  if (exception.scope === "agent" && targetInfo(text, server, "agent", exception.id).agent?.offForEveryone)
+    return text.t("settings.notificationMatrix.offForEveryone");
   const parts: string[] = [];
   if (notificationMuteActive(exception, now))
     parts.push(serverMuteDescription({ notificationsMutedUntil: exception.mute?.until ?? null }, text.t, text.format));
@@ -634,6 +643,7 @@ export function NotificationRules(props: NotificationRulesProps) {
               run(() => props.onRemoveException(target.serverId, target.scope, target.id));
               setOpen(null);
             }}
+            onTurnOnAgent={(agentId) => props.onTurnOnAgent(panel().server.id, agentId)}
             onClose={() => setOpen(null)}
           />
         )}
@@ -743,6 +753,7 @@ function ExceptionPanel(props: {
   now: number;
   onChange: (exception: NotificationException) => void;
   onRemove: () => void;
+  onTurnOnAgent: (agentId: string) => Promise<void>;
   onClose: () => void;
 }) {
   const text = useText();
@@ -822,6 +833,22 @@ function ExceptionPanel(props: {
               </IconButton>
             </header>
             <div class="notification-rules-panel-body">
+              <Show when={info().agent?.offForEveryone}>
+                <div class="notification-rules-stack">
+                  <ItemGroup class="settings-modal-card">
+                    <Item class="settings-modal-row">
+                      <ItemContent>
+                        <ItemTitle>{t("settings.notificationMatrix.offForEveryone")}</ItemTitle>
+                      </ItemContent>
+                      <Show when={info().agent?.offForEveryone?.canTurnOn}>
+                        <ItemActions>
+                          <TurnOnAgentButton name={info().name} onTurnOn={() => props.onTurnOnAgent(props.target.id)} />
+                        </ItemActions>
+                      </Show>
+                    </Item>
+                  </ItemGroup>
+                </div>
+              </Show>
               <SettingsSection
                 title={t("settings.notificationRules.notifications")}
                 description={(() => {

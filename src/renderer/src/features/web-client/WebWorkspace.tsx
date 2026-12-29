@@ -461,6 +461,7 @@ import { creditsHoldControls } from "../conversation/credits-hold-controls";
 import {
   type AgentLevelsSource,
   createAgentConversationAccess,
+  createAgentTurnOnAccess,
   readerCanDeleteMessage,
 } from "../conversation/message-delete-access";
 import {
@@ -1285,6 +1286,8 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     onLevelsWritten: applyAgentLevels,
     onRulesWritten: applyNotificationRules,
     openHostId: () => server()?.id ?? null,
+    readAgentAccess: (hostId) => hostAgentAccessCalls.getAgentAccess(hostId),
+    turnOnAgent: turnOnAgentNotifications,
   });
   const [notificationFocusRequest, setNotificationFocusRequest] = createSignal<{
     serverId: string;
@@ -2639,6 +2642,11 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
         if (event.type === "agent-access-changed") listener();
       }),
   };
+  const agentNotificationAccess = createAgentTurnOnAccess({
+    agents: () => workspace.state.agents,
+    server: () => (workspace.state.status === "online" ? server() : undefined),
+    ...hostAgentLevels,
+  });
   const messageDeleteSupported = () => workspace.state.capabilities.includes(MESSAGE_DELETE_CAPABILITY);
   const {
     deletesAnyAgentMessage,
@@ -4025,6 +4033,18 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
       },
     );
   }
+  async function turnOnAgentNotifications(agentId: string): Promise<void> {
+    await workspace.runtime.updateAgent({ agentId, notifications: true });
+    await workspace.refresh();
+  }
+  function turnOnAgentFromMenu(agentId: string): void {
+    turnOnAgentNotifications(agentId).catch((error: unknown) => {
+      actionToast.error(t("agent.error.muteFailed"), {
+        description: text.errorMessage(error, t("agent.error.hiddenFailed")),
+        report: { operation: "agent", source: "action", cause_code: classifyFailure(error) },
+      });
+    });
+  }
   function setAgentMuted(agentId: string, muted: boolean): void {
     const hostId = workspace.state.host?.hostId;
     const write = workspace.runtime.setHostAgentNotificationLevel;
@@ -4974,6 +4994,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                       userHiddenAgentsWork={hiddenAgentsWork()}
                       mutedAgentIds={muteSupported() ? mutedAgentIds(workspace.state.host?.hostId) : undefined}
                       onSetAgentMuted={muteSupported() ? setAgentMuted : undefined}
+                      agentOffForEveryone={{ canTurnOn: agentNotificationAccess, turnOn: turnOnAgentFromMenu }}
                       primaryAgent={followUps.primary()}
                       onHideAgent={hideSupported() ? (agentId) => setAgentHidden(agentId, true) : undefined}
                       onRestoreAgent={hideSupported() ? (agentId) => setAgentHidden(agentId, false) : undefined}

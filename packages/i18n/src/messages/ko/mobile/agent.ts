@@ -66,6 +66,8 @@ export const messages = {
   "mobile.agent.menu.markUnread": "읽지 않음으로 표시",
   "mobile.agent.menu.mute": "음소거",
   "mobile.agent.menu.unmute": "음소거 해제",
+  "mobile.agent.menu.turnOnForEveryone": "모두에게 알림 켜기",
+  "mobile.agent.menu.offForEveryone": "모두에게 알림 꺼짐",
   "mobile.agent.menu.hide": "숨기기",
   "mobile.agent.menu.info": "정보",
   "mobile.agent.menu.more": "더 보기",

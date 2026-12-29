@@ -92,6 +92,8 @@ export const messages = {
   "sidebar.agentMenu.markUnread": "未読にする",
   "sidebar.agentMenu.mute": "エージェントをミュート",
   "sidebar.agentMenu.unmute": "ミュートを解除",
+  "sidebar.agentMenu.turnOnForEveryone": "全員の通知をオンにする",
+  "sidebar.agentMenu.offForEveryone": "全員の通知がオフ",
   "sidebar.agentMenu.delete": "エージェントを削除",
   "sidebar.agentMenu.hide": "エージェントを非表示",
   "sidebar.agentMenu.restore": "復元",

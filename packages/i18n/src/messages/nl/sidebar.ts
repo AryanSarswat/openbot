@@ -95,6 +95,8 @@ export const messages = {
   "sidebar.agentMenu.markUnread": "Markeer als ongelezen",
   "sidebar.agentMenu.mute": "Agent dempen",
   "sidebar.agentMenu.unmute": "Agent niet meer dempen",
+  "sidebar.agentMenu.turnOnForEveryone": "Meldingen inschakelen voor iedereen",
+  "sidebar.agentMenu.offForEveryone": "Meldingen uit voor iedereen",
   "sidebar.agentMenu.delete": "Agent verwijderen",
   "sidebar.agentMenu.hide": "Agent verbergen",
   "sidebar.agentMenu.restore": "Herstellen",

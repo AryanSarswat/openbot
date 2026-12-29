@@ -67,6 +67,8 @@ export const messages = {
   "mobile.agent.menu.markUnread": "Als ungelesen markieren",
   "mobile.agent.menu.mute": "Stummschalten",
   "mobile.agent.menu.unmute": "Stummschaltung aufheben",
+  "mobile.agent.menu.turnOnForEveryone": "Benachrichtigungen für alle einschalten",
+  "mobile.agent.menu.offForEveryone": "Benachrichtigungen für alle aus",
   "mobile.agent.menu.hide": "Ausblenden",
   "mobile.agent.menu.info": "Info",
   "mobile.agent.menu.more": "Mehr",

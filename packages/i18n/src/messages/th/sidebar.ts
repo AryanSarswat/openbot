@@ -92,6 +92,8 @@ export const messages = {
   "sidebar.agentMenu.markUnread": "ทำเครื่องหมายว่ายังไม่อ่าน",
   "sidebar.agentMenu.mute": "ปิดเสียงเอเจนต์",
   "sidebar.agentMenu.unmute": "เปิดเสียงเอเจนต์",
+  "sidebar.agentMenu.turnOnForEveryone": "เปิดการแจ้งเตือนสำหรับทุกคน",
+  "sidebar.agentMenu.offForEveryone": "ปิดการแจ้งเตือนสำหรับทุกคน",
   "sidebar.agentMenu.delete": "ลบเอเจนต์",
   "sidebar.agentMenu.hide": "ซ่อนเอเจนต์",
   "sidebar.agentMenu.restore": "กู้คืน",

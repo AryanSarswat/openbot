@@ -65,6 +65,8 @@ export const messages = defineMessages("mobile.agent", {
   "mobile.agent.menu.markUnread": "Mark unread",
   "mobile.agent.menu.mute": "Mute",
   "mobile.agent.menu.unmute": "Unmute",
+  "mobile.agent.menu.turnOnForEveryone": "Turn on notifications for everyone",
+  "mobile.agent.menu.offForEveryone": "Notifications off for everyone",
   "mobile.agent.menu.hide": "Hide",
   "mobile.agent.menu.info": "Info",
   "mobile.agent.menu.more": "More",

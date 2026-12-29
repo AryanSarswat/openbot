@@ -112,6 +112,8 @@ export const messages = {
   "sidebar.agentMenu.markUnread": "Отметить непрочитанным",
   "sidebar.agentMenu.mute": "Отключить уведомления",
   "sidebar.agentMenu.unmute": "Включить уведомления",
+  "sidebar.agentMenu.turnOnForEveryone": "Включить уведомления для всех",
+  "sidebar.agentMenu.offForEveryone": "Уведомления выключены для всех",
   "sidebar.agentMenu.delete": "Убрать агента",
   "sidebar.agentMenu.hide": "Скрыть агента",
   "sidebar.agentMenu.restore": "Восстановить",
