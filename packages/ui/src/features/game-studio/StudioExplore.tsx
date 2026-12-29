@@ -408,8 +408,8 @@ export function StudioExplore(props: StudioExploreProps) {
       data-drawer-open={drawerOpen() ? "" : undefined}
       aria-label={t("app.gameStudio.exploreWall")}
     >
-      <div class="studio-explore-scroll">
-        <div class="studio-explore-sticky-bar">
+      <div class="studio-explore-wall">
+        <div class="studio-explore-toolbar">
           <SlidingTabs.Root
             value={props.category}
             onChange={(value) => {
@@ -467,121 +467,123 @@ export function StudioExplore(props: StudioExploreProps) {
           </div>
         </div>
 
-        <Show when={hasInlineError()}>
-          <div class="studio-explore-error-strip" role="alert">
-            <Text as="p" variant="body-sm" tone="secondary">
-              {props.error || t("app.gameStudio.exploreLoadFailed")}
-            </Text>
-            <Show when={props.onRetry}>
-              <Button type="button" variant="outline" size="xs" onClick={() => props.onRetry?.()}>
-                {t("common.retry")}
-              </Button>
-            </Show>
-          </div>
-        </Show>
-
-        <div ref={setWallElement} class="studio-explore-content">
-          <Show when={isInitialLoading()}>
-            <ExploreSkeletonWall columns={columnCount()} />
-          </Show>
-
-          <Show when={isEmptyError()}>
-            <div class="studio-explore-empty" role="alert">
+        <div class="studio-explore-scroll">
+          <Show when={hasInlineError()}>
+            <div class="studio-explore-error-strip" role="alert">
               <Text as="p" variant="body-sm" tone="secondary">
                 {props.error || t("app.gameStudio.exploreLoadFailed")}
               </Text>
               <Show when={props.onRetry}>
-                <Button type="button" variant="outline" size="sm" onClick={() => props.onRetry?.()}>
+                <Button type="button" variant="outline" size="xs" onClick={() => props.onRetry?.()}>
                   {t("common.retry")}
                 </Button>
               </Show>
             </div>
           </Show>
 
-          <Show when={isEmptyCatalog()}>
-            <div class="studio-explore-empty" role="status">
-              <Heading as="h2" size="sm">
-                {t("app.gameStudio.exploreEmptyTitle")}
-              </Heading>
-              <Text as="p" variant="body-sm" tone="muted">
-                {t("app.gameStudio.exploreEmptyBody")}
-              </Text>
-              <Show when={props.onNewApp}>
-                <Button type="button" size="sm" onClick={() => props.onNewApp?.()}>
-                  <Plus aria-hidden="true" />
-                  {t("app.gameStudio.newProject")}
+          <div ref={setWallElement} class="studio-explore-content">
+            <Show when={isInitialLoading()}>
+              <ExploreSkeletonWall columns={columnCount()} />
+            </Show>
+
+            <Show when={isEmptyError()}>
+              <div class="studio-explore-empty" role="alert">
+                <Text as="p" variant="body-sm" tone="secondary">
+                  {props.error || t("app.gameStudio.exploreLoadFailed")}
+                </Text>
+                <Show when={props.onRetry}>
+                  <Button type="button" variant="outline" size="sm" onClick={() => props.onRetry?.()}>
+                    {t("common.retry")}
+                  </Button>
+                </Show>
+              </div>
+            </Show>
+
+            <Show when={isEmptyCatalog()}>
+              <div class="studio-explore-empty" role="status">
+                <Heading as="h2" size="sm">
+                  {t("app.gameStudio.exploreEmptyTitle")}
+                </Heading>
+                <Text as="p" variant="body-sm" tone="muted">
+                  {t("app.gameStudio.exploreEmptyBody")}
+                </Text>
+                <Show when={props.onNewApp}>
+                  <Button type="button" size="sm" onClick={() => props.onNewApp?.()}>
+                    <Plus aria-hidden="true" />
+                    {t("app.gameStudio.newProject")}
+                  </Button>
+                </Show>
+              </div>
+            </Show>
+
+            <Show when={isEmptyFiltered()}>
+              <div class="studio-explore-empty" role="status">
+                <Heading as="h2" size="sm">
+                  {t("app.gameStudio.exploreNoMatchesTitle")}
+                </Heading>
+                <Text as="p" variant="body-sm" tone="muted">
+                  {t("app.gameStudio.exploreNoMatchesBody")}
+                </Text>
+                <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+                  {t("app.gameStudio.exploreClearFilters")}
                 </Button>
-              </Show>
-            </div>
-          </Show>
+              </div>
+            </Show>
 
-          <Show when={isEmptyFiltered()}>
-            <div class="studio-explore-empty" role="status">
-              <Heading as="h2" size="sm">
-                {t("app.gameStudio.exploreNoMatchesTitle")}
-              </Heading>
-              <Text as="p" variant="body-sm" tone="muted">
-                {t("app.gameStudio.exploreNoMatchesBody")}
-              </Text>
-              <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
-                {t("app.gameStudio.exploreClearFilters")}
-              </Button>
-            </div>
-          </Show>
+            <Show when={showSpotlight()}>
+              <section class="studio-explore-spotlight" aria-label={t("app.gameStudio.exploreSpotlight")}>
+                <For each={spotlightApps()} keyed={(item) => item.id}>
+                  {(item) => (
+                    <SpotlightCard
+                      app={item()}
+                      remixing={props.remixingId === item().id}
+                      canRemix={canRemix()}
+                      onInspect={play}
+                      onRemix={props.onRemix}
+                    />
+                  )}
+                </For>
+              </section>
+            </Show>
 
-          <Show when={showSpotlight()}>
-            <section class="studio-explore-spotlight" aria-label={t("app.gameStudio.exploreSpotlight")}>
-              <For each={spotlightApps()} keyed={(item) => item.id}>
-                {(item) => (
-                  <SpotlightCard
-                    app={item()}
-                    remixing={props.remixingId === item().id}
-                    canRemix={canRemix()}
-                    onInspect={play}
-                    onRemix={props.onRemix}
-                  />
-                )}
-              </For>
-            </section>
-          </Show>
+            <Show when={!isInitialLoading() && masonryItems().length > 0}>
+              <div class="studio-explore-masonry" data-columns={String(columnCount())}>
+                <For each={columnIndices()}>
+                  {(colIndex) => (
+                    <div class="studio-explore-masonry-col">
+                      <For each={distributedColumns()[colIndex] ?? []} keyed={(app) => app.id}>
+                        {(app) => (
+                          <MasonryPin
+                            app={app()}
+                            selected={inspectedId() === app().id}
+                            remixing={props.remixingId === app().id}
+                            canRemix={canRemix()}
+                            onInspect={play}
+                            onRemix={props.onRemix}
+                          />
+                        )}
+                      </For>
+                    </div>
+                  )}
+                </For>
+              </div>
+            </Show>
 
-          <Show when={!isInitialLoading() && masonryItems().length > 0}>
-            <div class="studio-explore-masonry" data-columns={String(columnCount())}>
-              <For each={columnIndices()}>
-                {(colIndex) => (
-                  <div class="studio-explore-masonry-col">
-                    <For each={distributedColumns()[colIndex] ?? []} keyed={(app) => app.id}>
-                      {(app) => (
-                        <MasonryPin
-                          app={app()}
-                          selected={inspectedId() === app().id}
-                          remixing={props.remixingId === app().id}
-                          canRemix={canRemix()}
-                          onInspect={play}
-                          onRemix={props.onRemix}
-                        />
-                      )}
-                    </For>
-                  </div>
-                )}
-              </For>
-            </div>
-          </Show>
-
-          <Show when={showLoadMore()}>
-            <div class="studio-explore-footer">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                loading={loadingMore()}
-                disabled={loadingMore()}
-                onClick={() => props.onLoadMore?.()}
-              >
-                {t("app.gameStudio.exploreLoadMore")}
-              </Button>
-            </div>
-          </Show>
+            <Show when={showLoadMore()}>
+              <div class="studio-explore-footer">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  loading={loadingMore()}
+                  disabled={loadingMore()}
+                  onClick={() => props.onLoadMore?.()}
+                >
+                  {t("app.gameStudio.exploreLoadMore")}
+                </Button>
+              </div>
+            </Show>
+          </div>
         </div>
       </div>
 
