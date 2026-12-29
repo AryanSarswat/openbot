@@ -2137,25 +2137,24 @@ function pageLocate(input: {
     if (!active) return false;
     const box = active.getBoundingClientRect();
     if (box.width < 4 || box.height < 4 || getComputedStyle(active).opacity === "0") return true;
-    const withParents = (start: Element) => {
-      const nodes: Element[] = [];
-      for (let node: Element | null = start; node; ) {
-        nodes.push(node);
-        const root: Node = node.getRootNode();
-        node = node.assignedSlot ?? node.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
-      }
-      return nodes;
-    };
-    const aroundCanvas = new Set(withParents(field));
-    return withParents(active).some((node) => {
+    const aroundCanvas = new Set<Element>();
+    for (let node: Element | null = field; node; ) {
+      aroundCanvas.add(node);
+      const root: Node = node.getRootNode();
+      node = node.assignedSlot ?? node.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    }
+    let right = box.width;
+    let bottom = box.height;
+    for (let node: Element | null = active; node instanceof HTMLElement; node = node.offsetParent) {
+      if (aroundCanvas.has(node)) return false;
+      right += node.offsetLeft;
+      bottom += node.offsetTop;
       const { position, left, top } = getComputedStyle(node);
-      if (aroundCanvas.has(node) || position === "static") return false;
-      const around = (node instanceof HTMLElement ? node.offsetParent : null)?.getBoundingClientRect();
-      return (
-        (Number.parseFloat(left) <= -1000 && box.right <= (around?.left ?? 0)) ||
-        (Number.parseFloat(top) <= -1000 && box.bottom <= (around?.top ?? 0))
-      );
-    });
+      if (position === "static") continue;
+      if (Number.parseFloat(left) <= -1000 && right <= 0) return true;
+      if (Number.parseFloat(top) <= -1000 && bottom <= 0) return true;
+    }
+    return false;
   };
   const focused = input.focus && (field instanceof HTMLCanvasElement ? hiddenInputHasFocus() : holdsFocus(field));
   const typed = new WeakRef(field);

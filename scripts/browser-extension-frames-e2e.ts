@@ -89,6 +89,7 @@ const top = Bun.serve({
 <script>document.querySelector("scroll-pane").attachShadow({ mode: "open" }).innerHTML = '<div style="height:100px;overflow:auto"><slot></slot></div>';</script>
 <div style="position:relative;overflow:hidden;width:300px;height:40px"><div style="position:absolute;left:-1200px;width:2000px"><input id="slideNote" style="margin-left:1210px"></div></div>
 <div style="position:relative;overflow:hidden;width:300px;height:40px"><div style="position:absolute;top:-1200px"><input id="reelNote" style="margin-top:1210px"></div></div>
+<div style="position:relative;overflow:auto;width:300px;height:60px"><div style="position:absolute;top:-1200px"><input id="paneReelNote" style="margin-top:1210px"></div><div style="height:2000px"></div><canvas id="paneReelDrawing" width="60" height="30"></canvas></div>
 <div style="height:3000px"></div><canvas id="farDrawing" width="60" height="30"></canvas><div id="topSink" contenteditable style="position:absolute;top:-9999px;width:20px;height:20px"></div>
 <script>farDrawing.onmousedown = (event) => { event.preventDefault(); topSink.focus({ preventScroll: true }); };</script>`,
           )
@@ -341,6 +342,7 @@ try {
     ["note", "#farDrawing"],
     ["slideNote", "#farDrawing"],
     ["reelNote", "#farDrawing"],
+    ["paneReelNote", "#paneReelDrawing"],
     ["paneNote", "#paneDrawing"],
     ["slotNote", "#slotDrawing"],
     ["reverseNote", "#reverseDrawing"],
@@ -352,7 +354,7 @@ try {
       "A canvas does not write into another field.",
     );
   }
-  for (const id of ["secret", "paneNote", "slotNote", "reverseNote", "slideNote", "reelNote"])
+  for (const id of ["secret", "paneNote", "slotNote", "reverseNote", "slideNote", "reelNote", "paneReelNote"])
     assert.equal(await groupPage.locator(`#${id}`).inputValue(), "");
   await command({ kind: "click", tabId: groupTab, target: { css: "#drawing" } });
   await typeAt("#drawing", "Drawn");
