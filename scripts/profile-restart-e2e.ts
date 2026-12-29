@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentRoutineStore } from "../src/backend/agent-routine-store";
@@ -85,6 +98,34 @@ async function keptRun(path: string, name: string, duringRun: () => Promise<void
   database.close();
   kept.stop();
   return { restored, agentsAtStart };
+}
+
+async function duplicatesLinkedWorkspace() {
+  await boot(join(root, "linked-workspace"), "missing", async (store) => {
+    const data = { name: "Linked", description: "", avatarSeed: "linked", avatarHue: null };
+    const { id, workspacePath } = await runCauseEffect(store.createAgent(data));
+    const project = join(root, "projects", "linked");
+    await mkdir(join(root, "projects"));
+    await rename(workspacePath, project);
+    await symlink(project, workspacePath, "junction");
+    await mkdir(join(project, "private"));
+    await writeFile(join(project, "notes.md"), "original");
+    await writeFile(join(root, "projects", "outside.md"), "outside");
+    await symlink("notes.md", join(project, "inside-link.md"));
+    await symlink(join("..", "outside.md"), join(project, "outside-link.md"));
+    const excludedFolders = [join(project, "private")];
+    await runCauseEffect(store.updateAgent({ agentId: id, excludedFolders }));
+
+    const copy = await runCauseEffect(store.duplicateAgent(id));
+    assert.equal((await lstat(copy.workspacePath)).isSymbolicLink(), false);
+    assert.equal(await readFile(join(copy.workspacePath, "outside-link.md"), "utf8"), "outside");
+    assert.deepEqual(copy.excludedFolders, [join(copy.workspacePath, "private")]);
+    await writeFile(join(copy.workspacePath, "inside-link.md"), "changed in the copy");
+    assert.equal(await readFile(join(copy.workspacePath, "notes.md"), "utf8"), "changed in the copy");
+    assert.equal(await readFile(join(project, "notes.md"), "utf8"), "original");
+    assert.equal((await lstat(workspacePath)).isSymbolicLink(), true);
+  });
+  checks.push("Duplicate an agent with a linked workspace folder into a separate folder");
 }
 
 async function keepsLostFiles() {
@@ -324,6 +365,7 @@ try {
     assert.equal(store.get(edited.id)?.setupGuide, true);
     checks.push("Keep protection through edits, Hide, restart and Restore. Delete only the copy");
   });
+  await duplicatesLinkedWorkspace();
   await keepsLostFiles();
   passed = true;
 } finally {
