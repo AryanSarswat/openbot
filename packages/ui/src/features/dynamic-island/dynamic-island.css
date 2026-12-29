@@ -4,10 +4,14 @@
   --dynamic-island-compact-width: 268px;
   --dynamic-island-expanded-width: 420px;
   --dynamic-island-hover-width-growth: 32px;
-  --dynamic-island-hover-height-growth: 8px;
+  --dynamic-island-hover-height-growth: min(8px, var(--dynamic-island-hover-room, 8px));
   --dynamic-island-hover-hit-top: 6px;
-  --dynamic-island-hover-hit-bottom: 6px;
-  --dynamic-island-hover-retention-bottom: 6px;
+  --dynamic-island-hover-hit-bottom: min(6px, var(--dynamic-island-hover-room, 6px));
+  --dynamic-island-hover-retention-bottom: min(
+    6px,
+    var(--dynamic-island-hover-room, 14px) -
+    var(--dynamic-island-hover-height-growth)
+  );
   --dynamic-island-hover-retention-inline-growth: 24px;
   --dynamic-island-shoulder-size: 6px;
   --dynamic-island-expanded-shoulder-size: 19px;
