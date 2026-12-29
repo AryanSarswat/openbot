@@ -84,7 +84,7 @@ export function SidebarAgentContextMenu(menuProps: { agent: AgentProfile; pinned
             onSelect={() => props.agentOffForEveryone?.turnOn(menuProps.agent.id)}
           >
             <Bell class="agent-context-icon size-4" aria-hidden="true" />
-            <span>{t(canTurnOn() ? "sidebar.agentMenu.turnOnForEveryone" : "sidebar.agentMenu.offForEveryone")}</span>
+            <span>{t(canTurnOn() ? "sidebar.agentMenu.unmuteForEveryone" : "sidebar.agentMenu.mutedForEveryone")}</span>
           </ContextMenu.Item>
         </Show>
         <Show when={props.onSetAgentMuted}>

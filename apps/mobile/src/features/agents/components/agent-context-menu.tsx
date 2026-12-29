@@ -233,7 +233,7 @@ function useAgentContextMenu(agent: MobileAgent, dormant: boolean) {
       )}
       {offForEveryone ? (
         <Link.MenuAction icon="bell" onPress={handleTurnOn} disabled={!canTurnOn}>
-          {t(canTurnOn ? "mobile.agent.menu.turnOnForEveryone" : "mobile.agent.menu.offForEveryone")}
+          {t(canTurnOn ? "mobile.agent.menu.unmuteForEveryone" : "mobile.agent.menu.mutedForEveryone")}
         </Link.MenuAction>
       ) : null}
       {canMute ? (
@@ -395,7 +395,7 @@ function OpenAgentMenu({
   } = useAgentMenuActions(agent);
   const turnOnAction: MenuAction = {
     id: "turn-on",
-    title: t(canTurnOn ? "mobile.agent.menu.turnOnForEveryone" : "mobile.agent.menu.offForEveryone"),
+    title: t(canTurnOn ? "mobile.agent.menu.unmuteForEveryone" : "mobile.agent.menu.mutedForEveryone"),
     image: "bell",
     attributes: { disabled: !canTurnOn },
   };
