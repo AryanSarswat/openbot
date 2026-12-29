@@ -732,7 +732,9 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   const editor = studio.locator(".composer-editor-surface:visible");
   const log = studio.getByRole("log");
   const send = button(t("agent.dock.send"));
-  const newProject = button(t("app.gameStudio.newProject"));
+  const newProject = studio
+    .locator(".studio-header")
+    .getByRole("button", { name: t("app.gameStudio.newProject"), exact: true });
   const gameMenu = button(t("chat.actions.more"));
   const menuItem = (name: string) => page.getByRole("menuitem", { name, exact: true });
   const openHistory = async () => {
@@ -1072,6 +1074,15 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   assert.deepEqual(await openTabs(), [rocket, t("app.gameStudio.newProject")]);
   await tab(rocket).click();
   assert.equal(await editor.innerText(), firstDraft);
+  await app(t("app.gameStudio.explore")).click();
+  await app(t("app.gameStudio.explore")).and(selectedApp).waitFor();
+  assert.equal(await tab(t("app.gameStudio.explore")).getAttribute("aria-selected"), "true");
+  await app(t("app.gameStudio.newProject")).click();
+  await app(t("app.gameStudio.newProject")).and(selectedApp).waitFor();
+  assert.deepEqual(await openTabs(), [rocket, t("app.gameStudio.newProject")]);
+  assert.equal(await editor.innerText(), nextIdea);
+  report.checks.push("New app and Explore are at the top of the list and open the same page as the tabs.");
+  await tab(rocket).click();
   await tab(t("app.gameStudio.newProject")).click();
   assert.equal(await editor.innerText(), nextIdea);
   await openStarter(fox);

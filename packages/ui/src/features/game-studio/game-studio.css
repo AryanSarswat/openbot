@@ -135,6 +135,14 @@
   pointer-events: auto;
 }
 
+.studio-side-links {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 1px;
+  margin-block-end: var(--openbot-space-2);
+}
+
 .studio-rows {
   --scroll-edges-fade-size: var(--openbot-space-6);
   display: flex;

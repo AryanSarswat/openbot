@@ -5,9 +5,11 @@ import {
   ContextMenu,
   DropdownMenu,
   Ellipsis,
+  Globe2,
   LabelTooltip,
   LabelTooltipTrigger,
   Pencil,
+  Plus,
   Trash2,
 } from "@openbot/ui";
 import { createSignal, For, Show } from "solid-js";
@@ -183,13 +185,45 @@ function StudioProjectRow(props: {
 
 export function StudioProjectList(
   props: StudioListProps & {
+    onNew: () => void;
+    onExplore?: (() => void) | undefined;
     onRename?: ((id: string) => void) | undefined;
     onDelete?: ((id: string) => void) | undefined;
   },
 ) {
   const { t } = useText();
+  const newCurrent = () => (!props.exploreOpen && props.selected === null ? "page" : undefined);
+  const exploreCurrent = () => (props.exploreOpen ? "page" : undefined);
   return (
     <nav id={STUDIO_LIST_ID} class="studio-side" aria-label={t("app.gameStudio.projects")}>
+      <div class="studio-side-links">
+        <div class="studio-row">
+          <Button
+            type="button"
+            variant="ghost"
+            class="studio-row-open"
+            aria-current={newCurrent()}
+            onClick={() => props.onNew()}
+          >
+            <Plus aria-hidden="true" />
+            <span class="studio-row-name">{t("app.gameStudio.newProject")}</span>
+          </Button>
+        </div>
+        <Show when={props.onExplore}>
+          <div class="studio-row">
+            <Button
+              type="button"
+              variant="ghost"
+              class="studio-row-open"
+              aria-current={exploreCurrent()}
+              onClick={() => props.onExplore?.()}
+            >
+              <Globe2 aria-hidden="true" />
+              <span class="studio-row-name">{t("app.gameStudio.explore")}</span>
+            </Button>
+          </div>
+        </Show>
+      </div>
       <ul class="studio-rows">
         <For each={props.projects} keyed={(project) => project.id}>
           {(project) => (

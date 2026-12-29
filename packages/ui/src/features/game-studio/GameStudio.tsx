@@ -362,6 +362,8 @@ export function StudioFrame(
           sharedStates={props.sharedStates}
           exploreOpen={exploreActive()}
           onSelect={open}
+          onNew={() => select(null)}
+          onExplore={exploreHandler()}
           onRename={rename()}
           onDelete={remove()}
         />
