@@ -605,6 +605,62 @@ async function checkClosedSteps(page: Page, { name, story, area, args }: (typeof
   );
 }
 
+async function checkOpenSteps(page: Page, { name, story, area, args }: (typeof CLOSED_STEPS)[number]): Promise<void> {
+  await openStory(page, story, area);
+  const list = page.locator(`${area} .agent-activity-steps .agent-steps-viewport`);
+  const show = async (steps: number) => {
+    const shown = args(working(steps));
+    await updateStoryArgs(page, story, { ...shown, ...("stepsOpen" in shown ? { stepsOpen: true } : {}) });
+    await page.waitForTimeout(FRAME_WAIT_MS);
+  };
+  const wheel = async (deltaY: number) => {
+    await list.hover();
+    await page.mouse.wheel(0, deltaY);
+    await page.waitForTimeout(FRAME_WAIT_MS);
+  };
+  const place = () =>
+    list.evaluate((viewport, areaSelector) => {
+      const chat = viewport.closest(areaSelector);
+      if (!chat) throw new Error("The conversation is missing.");
+      const { top, bottom } = viewport.getBoundingClientRect();
+      const shown = [...viewport.querySelectorAll(".agent-step")].flatMap((step, index) => {
+        const box = step.getBoundingClientRect();
+        return box.top >= top - 1 && box.bottom <= bottom + 1 ? [{ number: index + 1, top: Math.round(box.top) }] : [];
+      });
+      return {
+        first: shown[0]?.number,
+        firstTop: shown[0]?.top,
+        last: shown.at(-1)?.number,
+        chatBelow: Math.round(chat.scrollHeight - chat.clientHeight - chat.scrollTop),
+      };
+    }, area);
+  do await show(40);
+  while ((await list.count()) === 0);
+  await scrollToLatest(page, area);
+  const opened = await place();
+  await wheel(-120);
+  const reading = await place();
+  await show(45);
+  const grown = await place();
+  await wheel(-5_000);
+  const start = await place();
+  await wheel(5_000);
+  await show(50);
+  const newest = await place();
+  check(
+    `${name}: open steps follow the newest step, and a reader who scrolled up keeps the place`,
+    opened.last === 40 &&
+      reading.last !== undefined &&
+      reading.last < 40 &&
+      grown.first === reading.first &&
+      grown.firstTop === reading.firstTop &&
+      start.first === 1 &&
+      newest.last === 50 &&
+      [opened, reading, grown, start, newest].every(({ chatBelow }) => chatBelow <= 1),
+    { opened, reading, grown, start, newest },
+  );
+}
+
 async function checkLongReply(page: Page, { name, story, area, args }: (typeof CLOSED_STEPS)[number]): Promise<void> {
   await openStory(page, story, area, false);
   const show = async (count: number, streaming: boolean) => {
@@ -1133,6 +1189,7 @@ try {
     checkThreadCards,
     checkThreadDiagram,
     ...CLOSED_STEPS.map((view) => (page: Page) => checkClosedSteps(page, view)),
+    ...CLOSED_STEPS.filter(({ story }) => story !== CHANNEL).map((view) => (page: Page) => checkOpenSteps(page, view)),
     ...CLOSED_STEPS.map((view) => (page: Page) => checkLongReply(page, view)),
     ...CUT_BLOCKS.map((block) => (page: Page) => checkCutBlock(page, block)),
     ...LATE_RECORDS.map((record) => (page: Page) => checkLateRecord(page, record)),
@@ -1146,7 +1203,7 @@ try {
     }
   };
   await Promise.all(Array.from({ length: PAGES_AT_ONCE }, runWaiting));
-  report.passed = report.checks.length === 45 && report.checks.every(({ passed }) => passed);
+  report.passed = report.checks.length === 47 && report.checks.every(({ passed }) => passed);
 } finally {
   await browser.close();
   mkdirSync(out, { recursive: true });
