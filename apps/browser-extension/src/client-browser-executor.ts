@@ -1146,6 +1146,7 @@ interface Located {
   opaque: boolean;
   elsewhere: boolean;
   textless: boolean;
+  unchanged: boolean;
 }
 
 async function locate(
@@ -1167,7 +1168,8 @@ async function locate(
   if (value.found !== true) throw new BrowserCommandError("failed", isString(value.reason) ? value.reason : gone);
   const box = frame ? await frameBox(id, frame, await listFrames(id)).catch(quiet) : null;
   if (frame && !box) throw new BrowserCommandError("failed", gone);
-  const { x, y, label, href, download, password, payment, dropdown, focused, opaque, elsewhere, textless } = value;
+  const { x, y, label, href, download, password, payment, dropdown, focused, opaque, elsewhere, textless, unchanged } =
+    value;
   if (
     !isNumber(x) ||
     !isNumber(y) ||
@@ -1180,7 +1182,8 @@ async function locate(
     !isBoolean(focused) ||
     !isBoolean(opaque) ||
     !isBoolean(elsewhere) ||
-    !isBoolean(textless)
+    !isBoolean(textless) ||
+    !isBoolean(unchanged)
   )
     throw new BrowserCommandError("failed", "The page did not answer.");
   return {
@@ -1196,6 +1199,7 @@ async function locate(
     opaque,
     elsewhere,
     textless,
+    unchanged,
   };
 }
 
@@ -1235,13 +1239,17 @@ async function click(
   return result(`Clicked ${found.label}.${movedText(from, tab)}${files}`, tab);
 }
 
-async function allowFocusedField(id: number, url: string, detail: string, context: CommandContext): Promise<void> {
+async function focusedKind(id: number): Promise<{ site: Frame | undefined; kind: AskKind | null }> {
   const { field, frame } = await focusedIn(id);
-  await allowFrame(url, frame, detail, context);
-  const site = frameSite(frame, url);
-  if (field.password === true) await context.allow("password", site, detail);
-  else if (field.payment === true || (await focusInClosedShadow(id, frame)))
-    await context.allow("payment", site, detail);
+  if (field.password === true) return { site: frame, kind: "password" };
+  return { site: frame, kind: field.payment === true || (await focusInClosedShadow(id, frame)) ? "payment" : null };
+}
+
+async function allowFocusedField(id: number, url: string, detail: string, context: CommandContext): Promise<string> {
+  const { site, kind } = await focusedKind(id);
+  await allowFrame(url, site, detail, context);
+  if (kind) await context.allow(kind, frameSite(site, url), detail);
+  return `${site?.id} ${kind}`;
 }
 
 async function focusAllowedField(
@@ -1264,16 +1272,28 @@ async function focusAllowedField(
   if (looksLikeGrant(url)) await context.allow("sign-in", url, found.label);
   await overlay(id, "point", found.x, found.y);
   agentControls(id);
-  const { focused, opaque, elsewhere, textless } = await locate(id, target, true, command.kind, multiline);
-  if (command.kind === "type") {
-    if (!focused || (opaque && !(await textFieldHasFocus(id))))
+  const focusTarget = async () => {
+    const at = await locate(id, target, true, command.kind, multiline);
+    if (command.kind === "type" && (!at.focused || (at.opaque && !(await textFieldHasFocus(id)))))
       throw new BrowserCommandError(
         "failed",
-        textless
+        at.textless
           ? `${found.label} does not take text, so nothing was typed. Type into the text field itself.`
           : `${found.label} did not take the focus, so nothing was typed. Read the page, then type into the text field itself.`,
       );
-    if (elsewhere && !found.payment) await allowFocusedField(id, url, found.label, context);
+    return at;
+  };
+  const { elsewhere } = await focusTarget();
+  if (command.kind === "type" && elsewhere && !found.payment) {
+    const allowed = await allowFocusedField(id, url, found.label, context);
+    agentControls(id);
+    const { unchanged } = await focusTarget();
+    const { site: now, kind } = await focusedKind(id);
+    if (!unchanged || allowed !== `${now?.id} ${kind}`)
+      throw new BrowserCommandError(
+        "failed",
+        "The page moved the focus while the person was asked, so nothing was typed. Read the page, then try again.",
+      );
   }
   if (multiline && (await focusedIn(id)).field.terminal === true)
     throw new BrowserCommandError("failed", TERMINAL_MULTILINE_ERROR);
@@ -2131,8 +2151,14 @@ async function pageLocate(input: {
   const isParked = (node: Element) => {
     const box = node.getBoundingClientRect();
     if (box.width < 4 || box.height < 4 || getComputedStyle(node).opacity === "0") return true;
-    if (scrollsIntoView(node)) return false;
     const aroundTarget = new Set(withParents(field));
+    const isCutOff = withParents(node).some((parent) => {
+      if (aroundTarget.has(parent) || getComputedStyle(parent).overflow === "visible") return false;
+      const { width, height } = parent.getBoundingClientRect();
+      return width < 4 || height < 4;
+    });
+    if (isCutOff) return true;
+    if (scrollsIntoView(node)) return false;
     let right = box.width;
     let bottom = box.height;
     for (let current: Element | null = node; current instanceof HTMLElement; current = current.offsetParent) {
@@ -2186,17 +2212,18 @@ async function pageLocate(input: {
     const active = deepestActive();
     if (!active || !(isWritable(active) || isOpaque(active))) return null;
     if (ownsFocus(active)) return active;
-    if (isTextInput(field) || isWritable(field) || isOpaque(field)) return null;
     const press = globalThis.openbotPress;
     if (press && !press.keyed && isWritable(active) && holdsPressed() && press.before?.deref() !== active)
       return active;
+    if (isTextInput(field) || isWritable(field) || isOpaque(field)) return null;
     const drawnHere = field instanceof HTMLCanvasElement || holdsPressed() || isAtPress();
     return drawnHere && (isParked(active) || isBehindItsEditor(active)) ? active : null;
   };
   if (input.purpose === "click") {
     const last = globalThis.openbotPress;
     const active = deepestActive();
-    const before = last?.element.deref() === element ? last.before : active && new WeakRef(active);
+    const before =
+      last?.element.deref() === element ? last.before : active && !isParked(active) ? new WeakRef(active) : null;
     const scrolled = scrolledBy(element);
     globalThis.openbotPress = {
       element: new WeakRef(element),
@@ -2224,7 +2251,8 @@ async function pageLocate(input: {
       addEventListener(
         "keydown",
         (event) => {
-          if (event.isTrusted && globalThis.openbotPress) globalThis.openbotPress.keyed = true;
+          const movesOn = event.key === "Tab" || event.ctrlKey || event.metaKey || event.altKey;
+          if (event.isTrusted && movesOn && globalThis.openbotPress) globalThis.openbotPress.keyed = true;
         },
         true,
       );
@@ -2247,6 +2275,8 @@ async function pageLocate(input: {
       }
   }
   const own = typing !== null && ownsFocus(typing);
+  const unchanged = typing !== null && globalThis.openbotTyped?.deref() === typing;
+  if (input.focus) globalThis.openbotTyped = typing ? new WeakRef(typing) : undefined;
   if (own && isWritable(field)) globalThis.openbotPress = undefined;
   if (own && (typing instanceof HTMLInputElement || typing instanceof HTMLTextAreaElement)) typing.select();
   else if (own && field instanceof HTMLElement && field.isContentEditable) {
@@ -2280,6 +2310,7 @@ async function pageLocate(input: {
     focused: typing !== null,
     opaque: typing !== null && isOpaque(typing),
     elsewhere: typing !== null && typing !== field && !typing.contains(field),
+    unchanged,
     textless: !isWritable(field) && !isOpaque(field) && !(field instanceof HTMLCanvasElement),
     x: Math.round(x),
     y: Math.round(y),

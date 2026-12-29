@@ -22,6 +22,7 @@ declare var openbotPress:
       keyed: boolean;
     }
   | undefined;
+declare var openbotTyped: WeakRef<Element> | undefined;
 declare var openbotPressListening: boolean | undefined;
 declare var openbotOverlayHost: HTMLElement | undefined;
 declare var openbotControlQueue: string[] | undefined;

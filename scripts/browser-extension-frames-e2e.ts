@@ -27,8 +27,17 @@ const EXTENSION = await buildTestExtension(
 installExecutor();
 const asks = [];
 let whileAsked = async () => undefined;
+let answerPassword = () => undefined;
 Object.assign(globalThis, {
   asks,
+  holdPassword: () => {
+    whileAsked = async (kind) => {
+      if (kind !== "password") return;
+      whileAsked = async () => undefined;
+      await new Promise((done) => { answerPassword = done; });
+    };
+  },
+  answerPassword: () => answerPassword(),
   moveWhileAsked: (tabId, url) => {
     whileAsked = async () => {
       whileAsked = async () => undefined;
@@ -39,7 +48,7 @@ Object.assign(globalThis, {
   run: (command) =>
     runCommand(command, {
       groupId: null,
-      allow: async (kind, url, detail) => { asks.push({ kind, url, detail, action: command.kind }); await whileAsked(); },
+      allow: async (kind, url, detail) => { asks.push({ kind, url, detail, action: command.kind }); await whileAsked(kind); },
       addToGroup: async () => undefined,
       watchDownloads: async (_url, _allowed, action) => ({ value: await action(), downloads: [] }),
       labels: { working: "Frames test", takeOver: "Take over", userControl: "You control this page", done: "Done" },
@@ -63,7 +72,9 @@ const editorsPage = `<title>Editors</title><input id="before"><input id="other">
 <div id="context" role="textbox" tabindex="0" style="width:200px;height:30px"></div><canvas id="contextCanvas" tabindex="0" width="200" height="30"></canvas>
 <div id="drawn" contenteditable="true" style="min-height:20px"></div><outer-field id="nested"></outer-field>
 <div id="layer" style="width:200px;height:30px"></div><textarea id="layerInput" style="position:absolute;left:-9999px"></textarea>
-<button id="picker">Choose member</button><iframe id="layerFrame" srcdoc="<div id=pad role=button aria-label=Pad style='width:80px;height:30px'></div><textarea id=padInput style='position:absolute;left:-9999px'></textarea><script>pad.onmousedown = (event) => { event.preventDefault(); padInput.focus(); };</script>" style="width:200px;height:60px"></iframe><canvas id="sheet" width="200" height="30"></canvas>
+<button id="picker">Choose member</button><input id="from">
+<div id="code" style="position:relative;width:200px;height:60px"><div style="position:absolute;overflow:hidden;width:3px;height:0"><textarea id="codeInput" style="width:1000px;height:20px"></textarea></div><div id="one" style="height:30px">one</div><div id="three" style="height:30px">three</div></div>
+<iframe id="layerFrame" srcdoc="<div id=pad role=button aria-label=Pad style='width:80px;height:30px'></div><textarea id=padInput style='position:absolute;left:-9999px'></textarea><script>pad.onmousedown = (event) => { event.preventDefault(); padInput.focus(); };</script>" style="width:200px;height:60px"></iframe><canvas id="sheet" width="200" height="30"></canvas>
 <script>
 const show = (node) => { const context = new EditContext(); node.editContext = context; context.addEventListener("textupdate", () => { node.dataset.text = context.text; }); };
 show(document.getElementById("context")); show(contextCanvas);
@@ -72,6 +83,8 @@ const define = (name, html) => customElements.define(name, class extends HTMLEle
 define("inner-field", '<input type="password">'); define("outer-field", "<inner-field></inner-field>");
 layer.onmousedown = (event) => { event.preventDefault(); layerInput.focus(); };
 const popup = (id) => { if (!document.getElementById(id)) document.body.append(Object.assign(document.createElement("input"), { id })); return document.getElementById(id); };
+code.onmousedown = (event) => { event.preventDefault(); codeInput.focus(); };
+from.onfocus = () => popup("place").focus();
 picker.onclick = () => { const search = popup("search"); search.focus(); search.onblur = () => setTimeout(() => { if (document.activeElement?.tagName !== "IFRAME") search.focus(); }); };
 sheet.onmousedown = (event) => { event.preventDefault(); popup("cell").focus(); };
 </script><div style="height:200px;width:300px;overflow:auto"><div style="height:600px"></div><h2 id="title" style="height:30px">Title</h2><div style="height:600px"></div><div id="summary" style="height:30px">Summary</div><div style="height:600px"></div></div>
@@ -171,6 +184,8 @@ interface Report {
   terminal?: string;
   script?: string;
   multiline?: string;
+  moved?: string;
+  removed?: string;
   group?: Record<string, string>;
   made?: Record<string, string>;
   asks?: Ask[];
@@ -500,6 +515,32 @@ try {
   await clickOn("#email");
   await assert.rejects(typeIn("#note", "Lost"), /does not take text/, "Each target scrolls to the same place.");
   assert.equal(await editors.locator("#email").inputValue(), "");
+  await clickOn("#one");
+  await clickOn("#three");
+  await typeIn("#three", "Code");
+  assert.equal(await editors.locator("#codeInput").inputValue(), "Code", "A wide input in a cut-off box is hidden.");
+  await clickOn("#from");
+  await typeIn("#from", "Rome");
+  assert.equal(await editors.locator("#place").inputValue(), "Rome", "The click on the field chose the popup field.");
+  const typeSecret = async (whileHeld: () => Promise<unknown>) => {
+    const before = (await asks()).length;
+    await worker.evaluate("globalThis.holdPassword()");
+    const typing = typeIn("#nested", "Secret").catch(String);
+    while (!(await asks()).slice(before).some((ask) => ask.kind === "password")) await editors.waitForTimeout(20);
+    await whileHeld();
+    await worker.evaluate("globalThis.answerPassword()");
+    return typing;
+  };
+  report.moved = await typeSecret(() => editors.locator("#other").focus());
+  assert.equal(await editors.locator("#nested input").inputValue(), "Secret", "The text goes to the allowed field.");
+  report.removed = await typeSecret(() =>
+    editors.locator("#nested").evaluate((node) => {
+      node.replaceWith(Object.assign(document.createElement("div"), { id: "nested" }));
+      document.querySelector<HTMLInputElement>("#other")?.focus();
+    }),
+  );
+  assert.match(report.removed, /nothing was typed/, "The allowed field is gone.");
+  assert.equal(await editors.locator("#other").inputValue(), "Other", "The secret does not go into another field.");
   await clickOn("#title");
   await assert.rejects(
     typeIn("#summary", "Lost"),
