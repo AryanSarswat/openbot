@@ -790,7 +790,8 @@ export const messages = defineMessages("server", {
   "server.organization.access": "Only people with a license can join.",
   "server.organization.inviteDescription":
     "Single-use invitations expire after 24 hours. A permanent link never expires.",
-  "server.organization.emailHint": "A person with no license gets an unused license of the organization.",
+  "server.organization.emailHint":
+    "Only the owner or an admin of the organization can invite a person with no license. They get an unused license.",
   "server.organization.linkHint":
     "Only people who already have a license can join with a link. To give a person a license, invite them by email.",
   "server.organization.guest": "Guest",

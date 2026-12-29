@@ -480,7 +480,8 @@ export const messages = {
   },
   "mobile.server.members.licensed": "רישיון OpenBot",
   "mobile.server.organization.access": "השרת הזה שייך ל־{name}. רק אנשים עם רישיון יכולים להצטרף.",
-  "mobile.server.organization.emailHint": "אדם ללא רישיון מקבל רישיון פנוי של הארגון.",
+  "mobile.server.organization.emailHint":
+    "רק הבעלים או מנהל של הארגון יכול להזמין אדם ללא רישיון. הוא מקבל רישיון פנוי.",
   "mobile.server.organization.linkHint":
     "רק אנשים שכבר יש להם רישיון יכולים להצטרף באמצעות קישור. כדי לתת לאדם רישיון, יש להזמין אותו באימייל.",
   "mobile.server.organization.guest": "אורח",

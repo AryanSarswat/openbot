@@ -639,14 +639,15 @@ export const messages = {
   "server.organization.access": "参加できるのは、ライセンスを持つ人だけです。",
   "server.organization.inviteDescription":
     "1 回限りの招待は 24 時間後に期限切れになります。固定リンクに期限はありません。",
-  "server.organization.emailHint": "ライセンスのない人には、組織の空いているライセンスが割り当てられます。",
+  "server.organization.emailHint":
+    "ライセンスのない人を招待できるのは、組織の所有者または管理者だけです。空いているライセンスが割り当てられます。",
   "server.organization.linkHint":
     "リンクで参加できるのは、すでにライセンスを持つ人だけです。ライセンスを渡すには、メールで招待してください。",
   "server.organization.guest": "ゲスト",
   "server.organization.guestLicense": "別の組織のライセンス",
   "server.organization.noLicense": "ライセンスなし",
   "server.organization.unlicensed":
-    "ライセンスのない人も引き続きアクセスできます。設定の請求からライセンスを割り当ててください。",
+    "ライセンスのない人も引き続きアクセスできます。設定 > お支払い でライセンスを割り当ててください。",
   "server.organization.unlicensedAdmin":
     "ライセンスのない人も引き続きアクセスできます。組織の管理者がライセンスを割り当てられます。",
   "server.invite.email": "メール",

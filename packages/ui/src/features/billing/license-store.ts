@@ -76,6 +76,7 @@ export function createLicenseStore(
     license: null,
   });
   let revision = 0;
+  let accountEpoch = 0;
   const load = createStripeReturnLoad({
     available: () => calls() !== undefined,
     isActive,
@@ -109,6 +110,7 @@ export function createLicenseStore(
     createEffect(accountId, (currentAccount) => {
       if (currentAccount === previousAccount) return;
       previousAccount = currentAccount;
+      accountEpoch += 1;
       revision += 1;
       setState((draft) => {
         draft.loading = false;
@@ -128,14 +130,14 @@ export function createLicenseStore(
   ) {
     const api = calls();
     if (!api || state.pending) return false;
-    const started = revision;
+    const epoch = accountEpoch;
     setState((draft) => {
       draft.pending = action;
       draft.actionError = null;
     });
     try {
       const license = await call(api);
-      if (started !== revision) return false;
+      if (epoch !== accountEpoch) return false;
       revision += 1;
       if (license) {
         setState((draft) => {
@@ -147,7 +149,7 @@ export function createLicenseStore(
       track?.({ ...event, result: "succeeded" });
       return true;
     } catch (error) {
-      if (started !== revision) return false;
+      if (epoch !== accountEpoch) return false;
       track?.({ ...event, result: "failed" });
       const text = currentText();
       const message = text.errorMessage(error, text.t("billing.license.actionFailed"));
@@ -163,7 +165,7 @@ export function createLicenseStore(
         });
       return false;
     } finally {
-      if (started <= revision) {
+      if (epoch === accountEpoch) {
         setState((draft) => {
           draft.pending = null;
         });

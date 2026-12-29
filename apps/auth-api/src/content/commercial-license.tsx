@@ -100,8 +100,10 @@ export function CommercialLicense() {
       <p>
         2.5 Reassignment. The Licensee may remove an individual from a Seat at any time in the license settings and
         assign the Seat to a different individual. The removed individual loses the right to Commercial Use under that
-        Seat when the Seat is removed. Removal from a Seat does not remove the individual from a Server. The Licensee
-        manages access to each Server separately.
+        Seat when the Seat is removed. For a Team license, removal from a Seat also ends the individual's access to the
+        Licensee's organization Servers and revokes their pending invitations to those Servers. For other Servers,
+        removal from a Seat does not remove the individual from a Server and the Licensee manages access to each Server
+        separately.
       </p>
       <p>
         2.6 Cancellation. The Licensee may cancel any Seat at any time. A cancelled Seat remains active and billable

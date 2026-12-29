@@ -558,7 +558,8 @@ export const messages = defineMessages("mobile.server", {
   "mobile.server.members.limitCount": { other: "{count} of {limit} members" },
   "mobile.server.members.licensed": "OpenBot license",
   "mobile.server.organization.access": "This server belongs to {name}. Only people with a license can join.",
-  "mobile.server.organization.emailHint": "A person with no license gets an unused license of the organization.",
+  "mobile.server.organization.emailHint":
+    "Only the owner or an admin of the organization can invite a person with no license. They get an unused license.",
   "mobile.server.organization.linkHint":
     "Only people who already have a license can join with a link. To give a person a license, invite them by email.",
   "mobile.server.organization.guest": "Guest",

@@ -254,6 +254,7 @@ export function createServerMembersSection(
       role: panels.invite.role,
     });
   const membersCount = () => {
+    if (licensesDecide() && !canManage()) return t("server.members.count", { count: activeMembers().length });
     const count = countedMembers().length;
     const limit = memberLimit();
     return limit === null ? t("server.members.count", { count }) : t("server.members.limitCount", { count, limit });
@@ -604,7 +605,7 @@ export function createServerMembersSection(
 
   function licenseSource(member: TeamPresenceMember): string | undefined {
     const name = organization();
-    if (name === null) return undefined;
+    if (name === null || !canManage()) return undefined;
     return member.guest ? t("server.organization.guestLicense") : t("billing.organization.licenseFrom", { name });
   }
 

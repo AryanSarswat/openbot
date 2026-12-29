@@ -697,7 +697,8 @@ export const messages = {
   "server.organization.access": "Alleen personen met een licentie kunnen deelnemen.",
   "server.organization.inviteDescription":
     "Eenmalige uitnodigingen verlopen na 24 uur. Een permanente link verloopt nooit.",
-  "server.organization.emailHint": "Een persoon zonder licentie krijgt een vrije licentie van de organisatie.",
+  "server.organization.emailHint":
+    "Alleen de eigenaar of een beheerder van de organisatie kan een persoon zonder licentie uitnodigen. Die krijgt een vrije licentie.",
   "server.organization.linkHint":
     "Met een link kunnen alleen personen deelnemen die al een licentie hebben. Nodig iemand per e-mail uit om die persoon een licentie te geven.",
   "server.organization.guest": "Gast",

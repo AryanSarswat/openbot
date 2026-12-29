@@ -656,7 +656,8 @@ export const messages = {
   "server.organization.owner": "Questo server appartiene a {name}",
   "server.organization.access": "Solo le persone con una licenza possono entrare.",
   "server.organization.inviteDescription": "Gli inviti monouso scadono dopo 24 ore. Un link permanente non scade mai.",
-  "server.organization.emailHint": "Una persona senza licenza riceve una licenza libera dell’organizzazione.",
+  "server.organization.emailHint":
+    "Solo il proprietario o un admin dell’organizzazione può invitare una persona senza licenza. Riceve una licenza libera.",
   "server.organization.linkHint":
     "Con un link possono entrare solo le persone che hanno già una licenza. Per dare una licenza a una persona, invitala via email.",
   "server.organization.guest": "Ospite",

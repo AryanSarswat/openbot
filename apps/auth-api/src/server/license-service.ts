@@ -839,11 +839,16 @@ export class LicenseService {
     manager: "owner" | "admin",
     email: string,
   ): Effect.fn.Return<void, BillingError | BillingOperationError, LicenseDependencies> {
-    const { database } = yield* LicenseDependencies;
+    const { database, now } = yield* LicenseDependencies;
     const seat = yield* licenseSeatRow(database, owner.id, email);
     if (manager === "admin" && (email === owner.email || seat?.role === "admin")) return yield* organizationOwnerOnly();
     if (!seat) return;
-    if (rowPlan(license).tier === "team" && email !== owner.email && this.#onPersonRemoved) {
+    if (
+      rowPlan(license).tier === "team" &&
+      licenseEntitled(license, now()) &&
+      email !== owner.email &&
+      this.#onPersonRemoved
+    ) {
       const account = yield* this.#accountOf(email);
       yield* this.#onPersonRemoved(owner.id, { id: account, email }).pipe(
         Effect.mapError(

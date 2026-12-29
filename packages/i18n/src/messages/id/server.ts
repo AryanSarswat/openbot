@@ -785,7 +785,8 @@ export const messages = {
   "server.organization.access": "Hanya orang dengan lisensi yang dapat bergabung.",
   "server.organization.inviteDescription":
     "Undangan sekali pakai kedaluwarsa setelah 24 jam. Tautan permanen tidak pernah kedaluwarsa.",
-  "server.organization.emailHint": "Orang tanpa lisensi mendapat lisensi organisasi yang belum dipakai.",
+  "server.organization.emailHint":
+    "Hanya pemilik atau admin organisasi yang dapat mengundang orang tanpa lisensi. Mereka mendapat lisensi yang belum dipakai.",
   "server.organization.linkHint":
     "Hanya orang yang sudah punya lisensi yang dapat bergabung dengan tautan. Untuk memberi seseorang lisensi, undang lewat email.",
   "server.organization.guest": "Tamu",

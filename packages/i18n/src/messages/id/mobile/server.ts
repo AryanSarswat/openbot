@@ -563,7 +563,8 @@ export const messages = {
   "mobile.server.members.limitCount": { other: "{count} dari {limit} anggota" },
   "mobile.server.members.licensed": "Lisensi OpenBot",
   "mobile.server.organization.access": "Server ini milik {name}. Hanya orang dengan lisensi yang dapat bergabung.",
-  "mobile.server.organization.emailHint": "Orang tanpa lisensi mendapat lisensi organisasi yang belum dipakai.",
+  "mobile.server.organization.emailHint":
+    "Hanya pemilik atau admin organisasi yang dapat mengundang orang tanpa lisensi. Mereka mendapat lisensi yang belum dipakai.",
   "mobile.server.organization.linkHint":
     "Hanya orang yang sudah punya lisensi yang dapat bergabung dengan tautan. Untuk memberi seseorang lisensi, undang lewat email.",
   "mobile.server.organization.guest": "Tamu",

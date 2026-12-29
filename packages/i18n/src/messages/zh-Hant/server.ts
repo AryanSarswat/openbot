@@ -661,7 +661,7 @@ export const messages = {
   "server.organization.owner": "此伺服器屬於 {name}",
   "server.organization.access": "只有擁有許可證的人可以加入。",
   "server.organization.inviteDescription": "一次性邀請在 24 小時後過期。永久連結永不過期。",
-  "server.organization.emailHint": "沒有許可證的人會獲得該組織的一份空閒許可證。",
+  "server.organization.emailHint": "只有該組織的所有者或管理者可以邀請沒有許可證的人。對方會獲得一份空閒許可證。",
   "server.organization.linkHint": "只有已擁有許可證的人可以透過連結加入。要給某人許可證，請透過郵件邀請。",
   "server.organization.guest": "訪客",
   "server.organization.guestLicense": "來自其他組織的許可證",

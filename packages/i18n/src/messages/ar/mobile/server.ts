@@ -561,7 +561,8 @@ export const messages = {
   },
   "mobile.server.members.licensed": "ترخيص OpenBot",
   "mobile.server.organization.access": "هذا الخادم تابع لـ {name}. لا يمكن الانضمام إلا للأشخاص الذين لديهم ترخيص.",
-  "mobile.server.organization.emailHint": "يحصل الشخص الذي ليس لديه ترخيص على ترخيص غير مستخدم من المؤسسة.",
+  "mobile.server.organization.emailHint":
+    "يمكن لمالك المؤسسة أو مسؤولها فقط دعوة شخص ليس لديه ترخيص، ويحصل على ترخيص غير مستخدم.",
   "mobile.server.organization.linkHint":
     "لا ينضم عبر الرابط إلا من لديه ترخيص بالفعل. لمنح شخص ترخيصًا، ادعه عبر البريد الإلكتروني.",
   "mobile.server.organization.guest": "ضيف",

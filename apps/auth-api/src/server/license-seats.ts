@@ -28,11 +28,6 @@ const MOVE_SEAT_SQL = `UPDATE license_seats SET seat = ${FREE_SEAT_SQL}
   WHERE owner_user_id = ?1 AND seat = (SELECT MAX(seat) FROM license_seats WHERE owner_user_id = ?1)
     AND seat > ?2 AND ${FREE_SEAT_SQL} <= ?2`;
 
-const LICENSE_SEATS_SQL = `SELECT s.email, s.seat, s.role, CASE WHEN o.email = s.email THEN o.name END AS name,
-         o.email = s.email AS owner
-    FROM license_seats s JOIN users o ON o.id = s.owner_user_id
-   WHERE s.owner_user_id = ? ORDER BY owner DESC, s.seat`;
-
 const LICENSE_SEATS_BATCH_SQL = `SELECT s.owner_user_id, s.email, s.seat, s.role, CASE WHEN o.email = s.email THEN o.name END AS name,
          o.email = s.email AS owner
     FROM license_seats s JOIN users o ON o.id = s.owner_user_id
@@ -76,9 +71,7 @@ export function licenseSeats(
   database: D1Database,
   ownerId: string,
 ): Effect.Effect<LicenseSeatRow[], BillingError | BillingOperationError> {
-  return billingCall(() => database.prepare(LICENSE_SEATS_SQL).bind(ownerId).all<LicenseSeatRow>()).pipe(
-    Effect.map((rows) => rows.results),
-  );
+  return licenseSeatsForOwners(database, [ownerId]).pipe(Effect.map((grouped) => grouped.get(ownerId) ?? []));
 }
 
 export function licenseSeatRow(

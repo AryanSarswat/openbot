@@ -606,27 +606,56 @@ const tickCreditHolds = Effect.fn("CreditHolds.tick")(function* (
 });
 
 const tickCreditGrants = Effect.fn("CreditGrants.tick")(function* (
-  bindings: AnalyticsBindings & HostD1ModeBindings & Pick<WorkerBindings, "TOKEN_OWNER_READS">,
+  bindings: AnalyticsBindings &
+    RemoteAuthEventBindings &
+    Partial<Pick<WorkerBindings, HostedServerTickBindingKey>> &
+    Pick<WorkerBindings, "TOKEN_OWNER_READS">,
   now: number,
 ) {
   const { analytics, flush } = tickAnalytics(bindings);
+  const authEvents: Effect.Effect<void, RemoteFailure>[] = [];
+  const flushAuthEvents = Effect.suspend(() =>
+    Effect.forEach(
+      authEvents,
+      (delivery) =>
+        delivery.pipe(Effect.catch(() => Effect.sync(() => console.warn("Remote auth event delivery failed.")))),
+      { discard: true },
+    ),
+  );
   const seats = yield* sweepLicenseSeats({
     database: bindings.DB,
     hosts: hostD1Rows(bindings),
     now,
   });
   if (seats.licenses > 0 || seats.deleted > 0) console.info("License seat sweep completed.", seats);
-  const result = yield* new CreditGrants({
-    database: bindings.DB,
-    hosts: hostD1Rows(bindings),
-    billing: billingD1(bindings),
-    now: () => now,
-    analytics,
-    replicaOwnerReads: tokenOwnerReadsOn(bindings),
-  })
-    .sweep()
-    .pipe(Effect.ensuring(flush));
-  if (Object.values(result).some(Boolean)) console.info("Credit grant sweep completed.", result);
+  const remote =
+    bindings.REMOTE_TICKET_PRIVATE_JWK && bindings.REMOTE_TICKET_PUBLIC_JWKS && bindings.REMOTE_TICKET_KEY_ID
+      ? new RemoteControlPlane(bindings, {
+          schedule: (delivery) => {
+            authEvents.push(delivery);
+          },
+        })
+      : null;
+  yield* Effect.gen(function* () {
+    if (remote) {
+      const guests = yield* remote.sweepGuestMemberships().pipe(
+        Effect.catch(() => {
+          console.warn("Guest membership sweep failed.");
+          return Effect.succeed({ checked: 0, revoked: 0 });
+        }),
+      );
+      if (guests.revoked > 0) console.info("Guest membership sweep completed.", guests);
+    }
+    const result = yield* new CreditGrants({
+      database: bindings.DB,
+      hosts: hostD1Rows(bindings),
+      billing: billingD1(bindings),
+      now: () => now,
+      analytics,
+      replicaOwnerReads: tokenOwnerReadsOn(bindings),
+    }).sweep();
+    if (Object.values(result).some(Boolean)) console.info("Credit grant sweep completed.", result);
+  }).pipe(Effect.ensuring(Effect.all([flush, flushAuthEvents], { concurrency: "unbounded", discard: true })));
 });
 
 const tickCreditBalanceSnapshots = Effect.fn("CreditBalanceSnapshots.tick")(function* (

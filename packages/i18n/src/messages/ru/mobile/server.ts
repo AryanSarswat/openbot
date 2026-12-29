@@ -522,7 +522,8 @@ export const messages = {
   },
   "mobile.server.members.licensed": "Лицензия OpenBot",
   "mobile.server.organization.access": "Этот сервер принадлежит {name}. Присоединиться могут только люди с лицензией.",
-  "mobile.server.organization.emailHint": "Человек без лицензии получит свободную лицензию организации.",
+  "mobile.server.organization.emailHint":
+    "Пригласить человека без лицензии может только владелец или админ организации. Он получит свободную лицензию.",
   "mobile.server.organization.linkHint":
     "По ссылке могут присоединиться только люди, у которых уже есть лицензия. Чтобы дать человеку лицензию, пригласите его по почте.",
   "mobile.server.organization.guest": "Гость",

@@ -654,7 +654,8 @@ export const messages = {
   "server.organization.access": "Yalnızca lisansı olan kişiler katılabilir.",
   "server.organization.inviteDescription":
     "Tek kullanımlık davetlerin süresi 24 saat sonra dolar. Kalıcı bir bağlantının süresi dolmaz.",
-  "server.organization.emailHint": "Lisansı olmayan kişi, kuruluşun boş bir lisansını alır.",
+  "server.organization.emailHint":
+    "Lisansı olmayan bir kişiyi yalnızca kuruluşun sahibi veya bir admini davet edebilir. Boş bir lisans alır.",
   "server.organization.linkHint":
     "Bağlantıyla yalnızca zaten lisansı olan kişiler katılabilir. Birine lisans vermek için onu e-posta ile davet edin.",
   "server.organization.guest": "Konuk",

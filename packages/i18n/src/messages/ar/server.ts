@@ -807,7 +807,8 @@ export const messages = {
   "server.organization.access": "لا يمكن الانضمام إلا للأشخاص الذين لديهم ترخيص.",
   "server.organization.inviteDescription":
     "تنتهي صلاحية الدعوات ذات الاستخدام الواحد بعد 24 ساعة. الرابط الدائم لا تنتهي صلاحيته أبدًا.",
-  "server.organization.emailHint": "يحصل الشخص الذي ليس لديه ترخيص على ترخيص غير مستخدم من المؤسسة.",
+  "server.organization.emailHint":
+    "يمكن لمالك المؤسسة أو مسؤولها فقط دعوة شخص ليس لديه ترخيص، ويحصل على ترخيص غير مستخدم.",
   "server.organization.linkHint":
     "لا ينضم عبر الرابط إلا من لديه ترخيص بالفعل. لمنح شخص ترخيصًا، ادعه عبر البريد الإلكتروني.",
   "server.organization.guest": "ضيف",

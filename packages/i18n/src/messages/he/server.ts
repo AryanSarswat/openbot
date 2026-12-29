@@ -723,7 +723,7 @@ export const messages = {
   "server.organization.owner": "השרת הזה שייך ל־{name}",
   "server.organization.access": "רק אנשים עם רישיון יכולים להצטרף.",
   "server.organization.inviteDescription": "הזמנות חד־פעמיות פגות אחרי 24 שעות. קישור קבוע לא פג אף פעם.",
-  "server.organization.emailHint": "אדם ללא רישיון מקבל רישיון פנוי של הארגון.",
+  "server.organization.emailHint": "רק הבעלים או מנהל של הארגון יכול להזמין אדם ללא רישיון. הוא מקבל רישיון פנוי.",
   "server.organization.linkHint":
     "רק אנשים שכבר יש להם רישיון יכולים להצטרף באמצעות קישור. כדי לתת לאדם רישיון, יש להזמין אותו באימייל.",
   "server.organization.guest": "אורח",

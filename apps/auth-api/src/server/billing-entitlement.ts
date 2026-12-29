@@ -252,11 +252,6 @@ export interface OwnerLicenseRow {
 
 const HOST_OWNER_SQL = "SELECT owner_user_id FROM remote_hosts WHERE host_id = ?";
 
-const OWNER_LICENSES_SQL = `SELECT user_id AS owner_id, users, COALESCE(tier, 'team') AS tier, status, current_period_end,
-         ${organizationNameSql("licenses.user_id")} AS organization
-    FROM licenses
-  WHERE user_id = ? AND status IN ${OPEN_STATUSES_SQL} ORDER BY updated_at DESC`;
-
 const OWNER_LICENSES_BATCH_SQL = `SELECT user_id AS owner_id, users, COALESCE(tier, 'team') AS tier, status, current_period_end,
          ${organizationNameSql("licenses.user_id")} AS organization
     FROM licenses
@@ -311,10 +306,8 @@ export const ownerLicenseForHost = Effect.fn("Billing.ownerLicenseForHost")(func
     databases.hosts.prepare(HOST_OWNER_SQL).bind(hostId).first<{ owner_user_id: string }>(),
   );
   if (!host) return null;
-  const rows = yield* entitlementRead(() =>
-    databases.database.prepare(OWNER_LICENSES_SQL).bind(host.owner_user_id).all<OwnerLicenseRow>(),
-  );
-  return ownerLicenseFromRows(rows.results, now);
+  const licenses = yield* ownerLicensesForUsers(databases.database, [host.owner_user_id], now);
+  return licenses.get(host.owner_user_id) ?? null;
 });
 
 const LICENSED_USERS_SQL = `SELECT u.id AS user_id, s.owner_user_id, s.role, l.status, l.current_period_end

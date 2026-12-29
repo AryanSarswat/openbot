@@ -793,10 +793,11 @@ The service stores:
 - billing records when the account starts a paid plan: the Stripe customer ID, and for
   each subscription the Stripe subscription ID, plan, billing period, currency, price, status, period end,
   and whether it ends at the period end. For a license, it keeps the same fields and the number of
-  licenses in place of the plan. For each license that the buyer gives to a person, it keeps the email
-  address that the buyer typed, the account of the buyer and the time, also when no account uses that
-  address. It deletes this record when the buyer removes the person, 28 days after the last license of the
-  buyer ends, or when the account of the buyer or of the person is deleted. The buyer sees the email address, but not if an account uses it. The person
+  licenses in place of the plan. For each license that the buyer or an organization admin assigns to a person,
+  it keeps that email address, the account of the buyer and the time, also when no account uses that
+  address. Existing licenses were assigned automatically to current server members, using their account email.
+  It deletes this record when the buyer or an organization admin removes the person, 28 days after the last license of the
+  buyer ends, or when the account of the buyer or of the person is deleted. The buyer and organization admins see the email address of each license, but not if an account uses it. The person
   sees the name and email address of the buyer. The service also keeps the ID, type and receive time of each
   Stripe webhook event for 7 days, to ignore a repeated event. These records hold no card data.
   For a Team license, it also keeps the organization name (deleted when the buyer closes their account)

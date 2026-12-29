@@ -446,7 +446,8 @@ export const messages = {
   },
   "mobile.server.members.licensed": "OpenBot 许可证",
   "mobile.server.organization.access": "此服务器属于 {name}。只有拥有许可证的人可以加入。",
-  "mobile.server.organization.emailHint": "没有许可证的人会获得该组织的一份空闲许可证。",
+  "mobile.server.organization.emailHint":
+    "只有该组织的所有者或管理者可以邀请没有许可证的人。对方会获得一份空闲许可证。",
   "mobile.server.organization.linkHint": "只有已拥有许可证的人可以通过链接加入。要给某人许可证，请通过邮件邀请。",
   "mobile.server.organization.guest": "访客",
   "mobile.server.organization.noLicense": "无许可证",

@@ -464,7 +464,8 @@ export const messages = {
   },
   "mobile.server.members.licensed": "OpenBot lisansı",
   "mobile.server.organization.access": "Bu sunucu {name} kuruluşuna ait. Yalnızca lisansı olan kişiler katılabilir.",
-  "mobile.server.organization.emailHint": "Lisansı olmayan kişi, kuruluşun boş bir lisansını alır.",
+  "mobile.server.organization.emailHint":
+    "Lisansı olmayan bir kişiyi yalnızca kuruluşun sahibi veya bir admini davet edebilir. Boş bir lisans alır.",
   "mobile.server.organization.linkHint":
     "Bağlantıyla yalnızca zaten lisansı olan kişiler katılabilir. Birine lisans vermek için onu e-posta ile davet edin.",
   "mobile.server.organization.guest": "Konuk",

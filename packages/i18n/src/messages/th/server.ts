@@ -679,7 +679,7 @@ export const messages = {
   "server.organization.owner": "เซิร์ฟเวอร์นี้เป็นของ {name}",
   "server.organization.access": "เฉพาะคนที่มีไลเซนส์เท่านั้นที่เข้าร่วมได้",
   "server.organization.inviteDescription": "คำเชิญแบบใช้ครั้งเดียวหมดอายุหลัง 24 ชั่วโมง ลิงก์ถาวรไม่มีวันหมดอายุ",
-  "server.organization.emailHint": "คนที่ไม่มีไลเซนส์จะได้รับไลเซนส์ที่ยังว่างขององค์กร",
+  "server.organization.emailHint": "มีเพียงเจ้าของหรือผู้ดูแลขององค์กรเท่านั้นที่เชิญคนที่ไม่มีไลเซนส์ได้ โดยจะได้รับไลเซนส์ที่ยังว่าง",
   "server.organization.linkHint": "เฉพาะคนที่มีไลเซนส์อยู่แล้วเท่านั้นที่เข้าร่วมด้วยลิงก์ได้ หากต้องการให้ไลเซนส์แก่ใคร ให้เชิญทางอีเมล",
   "server.organization.guest": "ผู้เยี่ยมชม",
   "server.organization.guestLicense": "ไลเซนส์จากองค์กรอื่น",

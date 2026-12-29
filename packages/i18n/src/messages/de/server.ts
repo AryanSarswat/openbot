@@ -664,7 +664,8 @@ export const messages = {
   "server.organization.access": "Nur Personen mit einer Lizenz können beitreten.",
   "server.organization.inviteDescription":
     "Einmal-Einladungen laufen nach 24 Stunden ab. Ein dauerhafter Link läuft nie ab.",
-  "server.organization.emailHint": "Eine Person ohne Lizenz erhält eine freie Lizenz der Organisation.",
+  "server.organization.emailHint":
+    "Nur der Eigentümer oder ein Administrator der Organisation kann eine Person ohne Lizenz einladen. Sie erhält eine freie Lizenz.",
   "server.organization.linkHint":
     "Über einen Link können nur Personen beitreten, die schon eine Lizenz haben. Um jemandem eine Lizenz zu geben, lade die Person per E-Mail ein.",
   "server.organization.guest": "Gast",

@@ -445,7 +445,8 @@ export const messages = {
   "mobile.server.members.limitCount": { other: "멤버 {count}/{limit}명" },
   "mobile.server.members.licensed": "OpenBot 라이선스",
   "mobile.server.organization.access": "이 서버는 {name}에 속해 있습니다. 라이선스가 있는 사람만 참여할 수 있습니다.",
-  "mobile.server.organization.emailHint": "라이선스가 없는 사람은 조직의 사용하지 않는 라이선스를 받습니다.",
+  "mobile.server.organization.emailHint":
+    "조직 소유자 또는 관리자만 라이선스가 없는 사람을 초대할 수 있습니다. 사용하지 않는 라이선스가 부여됩니다.",
   "mobile.server.organization.linkHint":
     "이미 라이선스가 있는 사람만 링크로 참여할 수 있습니다. 라이선스를 주려면 이메일로 초대하세요.",
   "mobile.server.organization.guest": "게스트",

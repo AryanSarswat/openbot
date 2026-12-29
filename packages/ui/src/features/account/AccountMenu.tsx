@@ -59,8 +59,8 @@ function AccountLicensedItem(props: { accounts: AccountsMenu }) {
 export function AccountSelector(props: { accounts: AccountsMenu }) {
   const { t } = useText();
   return (
-    <DropdownMenu.Sub>
-      <div class="account-licensed-row" role="none">
+    <div class="account-licensed-row" role="none">
+      <DropdownMenu.Sub>
         <DropdownMenu.SubTrigger
           class="account-selector"
           aria-label={[t("account.switch.label"), props.accounts.active.email].join(", ")}
@@ -68,36 +68,36 @@ export function AccountSelector(props: { accounts: AccountsMenu }) {
           <AccountRow account={props.accounts.active} licensed={props.accounts.licensed} />
           <ChevronRight class="agent-context-submenu-chevron size-4" aria-hidden="true" />
         </DropdownMenu.SubTrigger>
-        <AccountLicensedItem accounts={props.accounts} />
-      </div>
-      <DropdownMenu.Portal>
-        <DropdownMenu.SubContent
-          class="ui-action-menu agent-context-menu account-list"
-          aria-label={t("account.switch.label")}
-        >
-          <div class="account-licensed-row" role="none">
-            <DropdownMenu.Item aria-current="true">
-              <AccountRow account={props.accounts.active} licensed={props.accounts.licensed} />
-              <Check class="size-4" aria-hidden="true" />
-            </DropdownMenu.Item>
-            <AccountLicensedItem accounts={props.accounts} />
-          </div>
-          <For each={props.accounts.saved} keyed={(account) => account.id}>
-            {(account) => (
-              <DropdownMenu.Item onSelectAfterClose={() => props.accounts.onSwitch(account().id)}>
-                <AccountRow account={account()} expired={account().expired} />
+        <DropdownMenu.Portal>
+          <DropdownMenu.SubContent
+            class="ui-action-menu agent-context-menu account-list"
+            aria-label={t("account.switch.label")}
+          >
+            <div class="account-licensed-row" role="none">
+              <DropdownMenu.Item aria-current="true">
+                <AccountRow account={props.accounts.active} licensed={props.accounts.licensed} />
+                <Check class="size-4" aria-hidden="true" />
               </DropdownMenu.Item>
-            )}
-          </For>
-          <DropdownMenu.Item class="server-menu-add" onSelectAfterClose={() => props.accounts.onAdd()}>
-            <span class="server-menu-add-circle" aria-hidden="true">
-              <Plus />
-            </span>
-            <span>{t("account.switch.add")}</span>
-          </DropdownMenu.Item>
-        </DropdownMenu.SubContent>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Sub>
+              <AccountLicensedItem accounts={props.accounts} />
+            </div>
+            <For each={props.accounts.saved} keyed={(account) => account.id}>
+              {(account) => (
+                <DropdownMenu.Item onSelectAfterClose={() => props.accounts.onSwitch(account().id)}>
+                  <AccountRow account={account()} expired={account().expired} />
+                </DropdownMenu.Item>
+              )}
+            </For>
+            <DropdownMenu.Item class="server-menu-add" onSelectAfterClose={() => props.accounts.onAdd()}>
+              <span class="server-menu-add-circle" aria-hidden="true">
+                <Plus />
+              </span>
+              <span>{t("account.switch.add")}</span>
+            </DropdownMenu.Item>
+          </DropdownMenu.SubContent>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Sub>
+      <AccountLicensedItem accounts={props.accounts} />
+    </div>
   );
 }
 

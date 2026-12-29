@@ -527,7 +527,8 @@ export const messages = {
   },
   "mobile.server.members.licensed": "Licencja OpenBot",
   "mobile.server.organization.access": "Ten serwer należy do {name}. Dołączyć mogą tylko osoby z licencją.",
-  "mobile.server.organization.emailHint": "Osoba bez licencji otrzyma wolną licencję organizacji.",
+  "mobile.server.organization.emailHint":
+    "Tylko właściciel lub administrator organizacji może zaprosić osobę bez licencji. Otrzyma ona wolną licencję.",
   "mobile.server.organization.linkHint":
     "Przez link mogą dołączyć tylko osoby, które mają już licencję. Aby dać komuś licencję, zaproś tę osobę e-mailem.",
   "mobile.server.organization.guest": "Gość",

@@ -432,7 +432,7 @@ export const messages = {
   "mobile.server.members.limitCount": { other: "สมาชิก {count} จาก {limit} คน" },
   "mobile.server.members.licensed": "ไลเซนส์ OpenBot",
   "mobile.server.organization.access": "เซิร์ฟเวอร์นี้เป็นของ {name} เฉพาะคนที่มีไลเซนส์เท่านั้นที่เข้าร่วมได้",
-  "mobile.server.organization.emailHint": "คนที่ไม่มีไลเซนส์จะได้รับไลเซนส์ที่ยังว่างขององค์กร",
+  "mobile.server.organization.emailHint": "มีเพียงเจ้าของหรือผู้ดูแลขององค์กรเท่านั้นที่เชิญคนที่ไม่มีไลเซนส์ได้ โดยจะได้รับไลเซนส์ที่ยังว่าง",
   "mobile.server.organization.linkHint": "เฉพาะคนที่มีไลเซนส์อยู่แล้วเท่านั้นที่เข้าร่วมด้วยลิงก์ได้ หากต้องการให้ไลเซนส์แก่ใคร ให้เชิญทางอีเมล",
   "mobile.server.organization.guest": "ผู้เยี่ยมชม",
   "mobile.server.organization.noLicense": "ไม่มีไลเซนส์",

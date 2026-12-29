@@ -660,7 +660,7 @@ export const messages = {
   "server.organization.owner": "此服务器属于 {name}",
   "server.organization.access": "只有拥有许可证的人可以加入。",
   "server.organization.inviteDescription": "一次性邀请在 24 小时后过期。永久链接永不过期。",
-  "server.organization.emailHint": "没有许可证的人会获得该组织的一份空闲许可证。",
+  "server.organization.emailHint": "只有该组织的所有者或管理者可以邀请没有许可证的人。对方会获得一份空闲许可证。",
   "server.organization.linkHint": "只有已拥有许可证的人可以通过链接加入。要给某人许可证，请通过邮件邀请。",
   "server.organization.guest": "访客",
   "server.organization.guestLicense": "来自其他组织的许可证",

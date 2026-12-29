@@ -661,7 +661,8 @@ export const messages = {
   "server.organization.access": "Solo pueden unirse personas con licencia.",
   "server.organization.inviteDescription":
     "Las invitaciones de un solo uso caducan a las 24 horas. Un enlace permanente no caduca nunca.",
-  "server.organization.emailHint": "Una persona sin licencia recibe una licencia libre de la organización.",
+  "server.organization.emailHint":
+    "Solo el propietario o un administrador de la organización puede invitar a una persona sin licencia. Recibe una licencia libre.",
   "server.organization.linkHint":
     "Con un enlace solo pueden unirse personas que ya tienen licencia. Para dar una licencia a una persona, invítala por correo.",
   "server.organization.guest": "Invitado",
