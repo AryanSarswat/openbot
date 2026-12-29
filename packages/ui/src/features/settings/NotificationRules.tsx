@@ -423,7 +423,10 @@ export function NotificationRules(props: NotificationRulesProps) {
       if (!rules) return [];
       const order: NotificationScope[] = ["server", "agent", "channel"];
       const name = (exception: NotificationException) => targetInfo(text, server, exception.scope, exception.id).name;
-      return [...rules.exceptions]
+      const offAgents = server.offline
+        ? []
+        : server.agents.filter((agent) => agent.offForEveryone && !findNotificationException(rules, "agent", agent.id));
+      return [...rules.exceptions, ...offAgents.map((agent) => notificationException("agent", agent.id, "default"))]
         .sort(
           (left, right) =>
             order.indexOf(left.scope) - order.indexOf(right.scope) ||
@@ -525,6 +528,12 @@ export function NotificationRules(props: NotificationRulesProps) {
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
+                    <Show when={!row().server.offline && info().agent?.offForEveryone?.canTurnOn}>
+                      <TurnOnAgentButton
+                        name={info().name}
+                        onTurnOn={() => props.onTurnOnAgent(row().server.id, row().exception.id)}
+                      />
+                    </Show>
                     <Button
                       type="button"
                       size="sm"

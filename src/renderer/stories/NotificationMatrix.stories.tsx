@@ -40,7 +40,7 @@ const LOCAL: NotificationMatrixServer = {
     agents: [
       agent("atlas", "Atlas", "Research", null),
       agent("scout", "Scout", "Morning news routine", "nothing"),
-      agent("ledger", "Ledger", "Invoices and receipts", null),
+      { ...agent("ledger", "Ledger", "Invoices and receipts", null), offForEveryone: { canTurnOn: true } },
     ],
   },
 };
@@ -58,7 +58,7 @@ const ACME: NotificationMatrixServer = {
     agents: [
       agent("nova", "Nova", "Support inbox", "all"),
       agent("pixel", "Pixel", "Design QA", null),
-      agent("echo", "Echo", "Release notes", null),
+      { ...agent("echo", "Echo", "Release notes", null), offForEveryone: { canTurnOn: false } },
     ],
   },
 };
