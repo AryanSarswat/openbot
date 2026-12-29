@@ -4707,6 +4707,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                                 port={dashboardCalls}
                                 server={server()}
                                 levels={hostAgentLevels}
+                                agents={workspace.profiles()}
                                 agentName={dashboardAgentName}
                                 chatLinkAgent={(link) =>
                                   link.serverId === serverId
