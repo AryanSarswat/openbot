@@ -224,6 +224,16 @@ function repositorySteps(paths: readonly string[], stepsOf: (path: string) => Sy
     .sort((left, right) => repositoryRank(left) - repositoryRank(right));
 }
 
+export function repositoryStages(steps: readonly SyncStep[]): SyncStep[][] {
+  const stages: SyncStep[][] = [];
+  for (const step of steps) {
+    const rank = repositoryRank(step);
+    stages[rank] = stages[rank] ?? [];
+    stages[rank].push(step);
+  }
+  return stages.filter((stage) => stage !== undefined);
+}
+
 export function conflictPath(path: string, machine: string, taken: (path: string) => boolean): string {
   const slash = path.lastIndexOf("/");
   const folder = path.slice(0, slash + 1);

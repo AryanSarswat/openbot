@@ -182,6 +182,8 @@ export class SyncFolder implements SyncSide {
     const temporary = join(dirname(target), `.${uploadId}${TEMPORARY_SUFFIX}`);
     yield* runnerIO(() => mkdir(dirname(target), { recursive: true, mode: 0o700 }));
     yield* this.#safePath(path);
+    if (finish && offset > 0 && !(yield* this.#isThere(temporary)))
+      return (yield* this.#currentHash(target)) === finish.hash;
     yield* Effect.acquireUseRelease(
       runnerIO(() => open(temporary, offset === 0 ? "w" : "r+", 0o600)),
       (handle) =>
@@ -194,7 +196,9 @@ export class SyncFolder implements SyncSide {
     if (!finish) return true;
     return yield* Effect.gen({ self: this }, function* () {
       const received = yield* this.#hashOf(temporary);
-      if (received !== finish.hash || (yield* this.#currentHash(target)) !== finish.expected) return false;
+      if (received !== finish.hash) return false;
+      const current = yield* this.#currentHash(target);
+      if (current !== finish.expected) return current === finish.hash;
       const mode = yield* this.#modeOf(target);
       const executable = finish.executable ?? (mode & 0o100) !== 0;
       yield* runnerIO(() => chmod(temporary, executable ? mode | ((mode & 0o444) >> 2) : mode & ~0o111));
@@ -208,7 +212,8 @@ export class SyncFolder implements SyncSide {
 
   readonly remove = Effect.fn("SyncFolder.remove")(function* (this: SyncFolder, path: string, expected: string) {
     const target = yield* this.#safePath(path);
-    if ((yield* this.#currentHash(target)) !== expected) return false;
+    const current = yield* this.#currentHash(target);
+    if (current !== expected) return current === null;
     yield* this.keepCopy(path);
     yield* runnerIO(() => unlink(target));
     yield* this.#removeEmptyParents(path);
@@ -274,6 +279,10 @@ export class SyncFolder implements SyncSide {
       executable: (info.mode & 0o100n) !== 0n,
     } satisfies RunnerFileEntry;
   });
+
+  #isThere(path: string): Effect.Effect<boolean> {
+    return Effect.promise(() => lstat(path).then(isThere, isNotThere));
+  }
 
   #hashOf(path: string): Effect.Effect<string, RunnerFailure> {
     return sha256File(path).pipe(toRunnerFailure);

@@ -24,12 +24,13 @@ import {
   isRepositoryDirection,
   planSync,
   type RepositoryDirection,
+  repositoryStages,
   type SyncStep,
 } from "./sync-plan";
 
 const logger = createOpenBotLogger("runner-sync");
 
-const COPIES_AT_ONCE = 4;
+const COPIES_AT_ONCE = 16;
 const RECOVERY_DAYS = 30;
 
 interface SyncRecord {
@@ -189,10 +190,13 @@ export class FolderSync {
         unfinished.set(repository.path, repository.direction);
         yield* this.#save(loaded.writePath, next, unfinished);
         const before = counts.unfinished;
-        for (const step of repository.steps) {
-          if (counts.unfinished > before && !copiesGitObject(step)) continue;
-          yield* run(step, repository.resumed);
-        }
+        for (const stage of repositoryStages(repository.steps))
+          yield* Effect.forEach(
+            stage,
+            (step) =>
+              counts.unfinished > before && !copiesGitObject(step) ? Effect.void : run(step, repository.resumed),
+            { concurrency: COPIES_AT_ONCE, discard: true },
+          );
         if (counts.unfinished === before) unfinished.delete(repository.path);
       }
     }).pipe(Effect.onExit(() => save));

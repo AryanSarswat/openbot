@@ -94,7 +94,7 @@ channel itself, such as a gap in the events, is a lost link.
   only in memory, and it only proves which server answers.
 - **Tunnel** (`src/main/runner-ssh/ssh-tunnel.ts`): the `ssh` program of the computer with
   `LocalForward` and keepalive. Forwards from the SSH settings of the user can fail without an effect on it. It checks the door each 10 seconds and when the
-  computer wakes, and opens again after 1 to 60 seconds. Another program can take the port, so the home never sends
+  computer wakes, and opens again after 0.25 to 15 seconds. Another program can take the port, so the home never sends
   the token: the door proves that it knows the token, and the home signs each request with it. A proof names the port
   and the start of the door, so another program cannot use it at the real door. A signature covers the body and
   a nonce that the door accepts once, so nobody can send a captured request again. The door also signs each answer with
@@ -132,10 +132,12 @@ with the hashes of the last copy (`runner-sync/`):
 - A `.git` folder moves as one unit and in one direction. The direction is saved before the first file, so a copy that
   stopped in the middle continues the same way. It moves only when no chat of the agent works on that runner (in
   `Shared`: no chat of any agent), and not while it has a lock file. When both sides
-  changed it, home wins and the runner's files go to its recovery folder. Git objects go first and are removed last. When
+  changed it, home wins and the runner's files go to its recovery folder. Git objects go first and are removed last. Files of the same stage go 16 at a time. When
   a file does not arrive, the branches and the old objects stay as they are until the next copy.
 - One file that cannot be read or written does not stop the others. OpenBot tries it again at the next copy, and shows a
-  problem in the chat when a file does not arrive in two copies. Only a lost link or a refusal stops the copy.
+  problem in the chat when a file does not arrive in two copies. Only a refusal stops the copy. When the link is lost during
+  a turn, the copy waits and continues with the same piece, so an agent does not start with old files and the result files
+  are at home when the turn ends. A write or a delete that is repeated because its answer was lost changes nothing.
 - A repository with a file that OpenBot does not copy (a link, or a pack over 100 MB) is not copied at all, because a
   part of it is a broken repository. It counts as a file that did not arrive.
 - The execute permission of a file is copied too. Windows has none, so a file from Windows keeps the permission that it

@@ -27,9 +27,9 @@ const HELLO_TIMEOUT_MS = 5_000;
 const HEARTBEAT_MS = 10_000;
 const LOST_HEARTBEATS = 2;
 const PROOF_KEPT_MS = 1_000;
-const RETRY_FIRST_MS = 1_000;
-const RETRY_MAX_MS = 60_000;
-const STABLE_MS = 30_000;
+const RETRY_FIRST_MS = 250;
+const RETRY_MAX_MS = 15_000;
+const STABLE_MS = 5_000;
 const HOLD_COMMAND = "cat || findstr x";
 const ERRORS_KEPT = 16_000;
 
@@ -267,7 +267,13 @@ export class SshTunnel {
     let errors = "";
     const child = yield* Effect.acquireRelease(
       Effect.sync(() =>
-        launch(sshArguments(target, [`LocalForward=127.0.0.1:${port} 127.0.0.1:${door.port}`], [HOLD_COMMAND])),
+        launch(
+          sshArguments(
+            target,
+            ["Compression=yes", `LocalForward=127.0.0.1:${port} 127.0.0.1:${door.port}`],
+            [HOLD_COMMAND],
+          ),
+        ),
       ),
       (started) => Effect.sync(() => endSsh(started)),
     );

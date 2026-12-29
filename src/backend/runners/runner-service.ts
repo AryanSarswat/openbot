@@ -245,7 +245,7 @@ export class RunnerService {
         root: slashRoot({ root: this.#openbotRoot, platform: runnerPlatform() }),
         turns: this.#turnsOn(runnerId),
         agentId: agent.id,
-        sync: (repositories) => this.#syncTurn(agent, runnerId, repositories),
+        sync: (repositories) => this.#syncTurn(agent, opened, repositories),
       });
       return runnerProcessLaunch({
         homeId: this.store.homeId,
@@ -492,10 +492,19 @@ export class RunnerService {
     repositories: IdleRepositories,
     progress?: (progress: SyncProgress) => void,
   ) {
-    const { computer, folder } = yield* this.#openRunner(runnerId);
+    return yield* this.#syncWith(agent, yield* this.#openRunner(runnerId), repositories, progress);
+  }).bind(this);
+
+  readonly #syncWith = Effect.fn("RunnerService.syncWith")(function* (
+    this: RunnerService,
+    agent: Pick<AgentSummary, "id" | "workspacePath">,
+    { computer, folder }: Pick<OpenRunner, "computer" | "folder">,
+    repositories: IdleRepositories,
+    progress?: (progress: SyncProgress) => void,
+  ) {
     const workspace = this.#folderOf(agent.workspacePath);
     if (workspace === null) return [];
-    const runner = { id: runnerId, name: computer.name, side: folder };
+    const runner = { id: computer.id, name: computer.name, side: folder };
     yield* runnerIO(() => mkdir(join(this.#openbotRoot, SHARED_FOLDER), { recursive: true }));
     const results: SyncResult[] = [];
     for (const [place, copies] of [
@@ -506,18 +515,20 @@ export class RunnerService {
         yield* this.#sync.sync({ runner, folder: place, repositories: copies, ...(progress ? { progress } : {}) }),
       );
     return results;
-  }).bind(this);
+  });
 
   readonly clearRecovery = Effect.suspend(() => clearOldRecovery(this.#recovery, Date.now()));
 
   readonly #syncTurn = Effect.fn("RunnerService.syncTurn")(function* (
     this: RunnerService,
     agent: Pick<AgentSummary, "id" | "workspacePath">,
-    runnerId: string,
+    opened: OpenRunner,
     repositories: IdleRepositories,
   ) {
+    const runnerId = opened.computer.id;
+    const runner = { computer: opened.computer, folder: this.#patientFolder(opened) };
     const synced = yield* Effect.result(
-      this.syncAgent(agent, runnerId, repositories, (progress) => this.#showSync(agent.id, runnerId, progress)).pipe(
+      this.#syncWith(agent, runner, repositories, (progress) => this.#showSync(agent.id, runnerId, progress)).pipe(
         Effect.ensuring(Effect.sync(() => this.#showSync(agent.id, runnerId, null))),
       ),
     );
@@ -545,6 +556,26 @@ export class RunnerService {
     if (this.#showProblem(`${agent.id}\n${runnerId}`, problem))
       logger.warn("The files of an agent did not synchronize with its runner.", { agentId: agent.id, error: cause });
   });
+
+  #patientFolder({ computer, folder, requests }: OpenRunner): RemoteFolder {
+    return new RemoteFolder(this.store.homeId, untilLinkReturns(requests, this.#link(computer.id)), folder.modes);
+  }
+
+  #syncUnlessLost(owner: Pick<AgentSummary, "id" | "workspacePath">, runnerId: string): Effect.Effect<void> {
+    const sync = this.syncAgent(owner, runnerId, noRepositories).pipe(Effect.ignore);
+    return Effect.raceFirst(sync, this.#linkLoss(runnerId));
+  }
+
+  #linkLoss(runnerId: string): Effect.Effect<void> {
+    return Effect.callback((resume) => {
+      const check = () => {
+        if (this.linkLost(runnerId)) resume(Effect.void);
+      };
+      this.#listeners.add(check);
+      check();
+      return Effect.sync(() => this.#listeners.delete(check));
+    });
+  }
 
   #showProblem(key: string, problem: string): boolean {
     if (this.#syncProblems.get(key) === problem) return false;
@@ -582,9 +613,10 @@ export class RunnerService {
     this: RunnerService,
     agentId: string,
     provider: RunnerProviderId,
-    { computer, folder, requests }: OpenRunner,
+    opened: OpenRunner,
     line: string,
   ) {
+    const { computer } = opened;
     const key = `${agentId}\n${computer.id}`;
     if (turnStart(provider, line) && this.#lostTransfers.delete(key)) this.#notify();
     if (!line.includes("Transfers")) return;
@@ -595,11 +627,7 @@ export class RunnerService {
         return name === GENERATED_FILES ? [] : [name];
       }),
     );
-    const patient = new RemoteFolder(
-      this.store.homeId,
-      untilLinkReturns(requests, this.#link(computer.id)),
-      folder.modes,
-    );
+    const patient = this.#patientFolder(opened);
     for (const transfer of transfers)
       yield* this.#sendTransfer(patient, `${SHARED_FOLDER}/Transfers/${transfer}`).pipe(
         Effect.catch(({ cause }) =>
@@ -640,10 +668,9 @@ export class RunnerService {
   ) {
     const workspace = this.#folderOf(owner.workspacePath);
     if (workspace === null) return yield* runnerFailed(sourceText("error.runner.fileMissing", { path }));
-    if (owner.runnerId) yield* this.syncAgent(owner, owner.runnerId, noRepositories).pipe(Effect.ignore);
+    if (owner.runnerId) yield* this.#syncUnlessLost(owner, owner.runnerId);
     const copy = readerRunnerId !== null && readerRunnerId !== owner.runnerId;
-    if (copy && this.#sync.knows(readerRunnerId, workspace))
-      yield* this.syncAgent(owner, readerRunnerId, noRepositories).pipe(Effect.ignore);
+    if (copy && this.#sync.knows(readerRunnerId, workspace)) yield* this.#syncUnlessLost(owner, readerRunnerId);
     const wanted = `${workspace}/${path}`;
     const { files } = yield* this.#home.list(workspace);
     const found = files.filter((file) => file.path === wanted || file.path.startsWith(`${wanted}/`));

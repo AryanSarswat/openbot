@@ -549,6 +549,44 @@ async function files(): Promise<void> {
   await first.lines.until("turn/completed");
   check("the problem ends with the next message", service.syncOf("agent-ada", RUNNER_ID).problem === null);
 
+  const loseOnce = (route: string, moment: "after" | "before") => {
+    let lost = false;
+    link[moment] = async (path: string) => {
+      if (lost || !path.endsWith(route)) return;
+      lost = true;
+      throw new Error("The link is lost.");
+    };
+  };
+  for (const [name, moment] of [
+    ["asked", "before"],
+    ["answered", "after"],
+  ] as const) {
+    write(workspace, "plan-now.txt", `plan ${name}`);
+    loseOnce("/files/write", moment);
+    first.child.stdin.write(turn({ read: join(workspace, "plan-now.txt") }));
+    const seen = await first.lines.until('"read"');
+    check(`an agent starts with the new file when the link is lost while it is ${name}`, seen.includes(`plan ${name}`));
+    await first.lines.until("turn/completed");
+    loseOnce("/files/read", moment);
+    first.child.stdin.write(turn({ write: { path: join(workspace, "result.txt"), text: `result ${name}` } }));
+    await first.lines.until("turn/completed");
+    const result = read(workspace, "result.txt");
+    check(
+      `a result is home at the end of the turn when the link is lost while it is ${name}`,
+      result === `result ${name}`,
+    );
+  }
+  rmSync(join(workspace, "plan-now.txt"));
+  loseOnce("/files/remove", "after");
+  first.child.stdin.write(turn({ say: "removed" }));
+  await first.lines.until("turn/completed");
+  check(
+    "a delete whose answer is lost is done once",
+    read(remoteWorkspace, "plan-now.txt") === null && read(workspace, "plan-now.txt") === null,
+  );
+  link.before = null;
+  link.after = null;
+
   write(homeRoot, "Shared/Transfers/generated/picture-1/one.txt", "one");
   write(homeRoot, "Shared/Transfers/generated/picture-2/two.txt", "two");
   first.child.stdin.write(turn({ read: join(homeRoot, "Shared/Transfers/generated/picture-1/one.txt") }));
@@ -619,7 +657,12 @@ async function files(): Promise<void> {
   });
   const third = start();
   await third.lines.until('"hello"');
-  link.dropNext = 1;
+  let listRefused = false;
+  link.before = async (path) => {
+    if (listRefused || !path.endsWith("/files/list")) return;
+    listRefused = true;
+    throw new RunnerRefused("The folder cannot be read.");
+  };
   third.child.stdin.write(turn({ say: "no sync" }));
   await third.lines.until("no sync");
   check("a problem of the file copy is announced", notices > 0, service.syncOf(ada.id, RUNNER_ID));
