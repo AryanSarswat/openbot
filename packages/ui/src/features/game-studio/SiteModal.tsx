@@ -1,23 +1,31 @@
-import { LIVE_CREDIT_CAP_MAX } from "@openbot/contracts/live-apps";
-import { Button, CopyButton, Dialog, IconButton, QrCode, ScanLine, SliderField, toast, X } from "@openbot/ui";
+import { LIVE_CREDIT_PRESETS } from "@openbot/contracts/live-apps";
+import { Button, CopyButton, Dialog, IconButton, Progress, QrCode, ScanLine, SlidingTabs, toast, X } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { useText } from "../../text";
 
 export type SiteState = "live" | "edits" | "paused" | "blocked";
 
-const LIMIT_STOPS = [0, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, LIVE_CREDIT_CAP_MAX];
+type SiteTier = (typeof LIVE_CREDIT_PRESETS)[number];
+
+const TIER_LABEL = {
+  0: "app.gameStudio.shareTierFree",
+  25: "app.gameStudio.shareTierSmall",
+  100: "app.gameStudio.shareTierMedium",
+  500: "app.gameStudio.shareTierLarge",
+} as const satisfies Record<SiteTier, string>;
+const LARGEST_TIER: SiteTier = 500;
 const NEAR_LIMIT = 0.8;
 const QR_SIZE = 168;
 
 export const isLimitReached = (cap: number, used: number) => cap > 0 && used >= cap;
 
-export const nextSiteLimit = (cap: number, used: number) =>
-  LIMIT_STOPS.find((stop) => stop > cap && stop > used) ?? null;
+export const nextSiteTier = (cap: number, used: number) =>
+  LIVE_CREDIT_PRESETS.find((tier) => tier > cap && tier > used) ?? null;
 
-function limitStops(...caps: number[]): number[] {
-  return [...new Set([...LIMIT_STOPS, ...caps])].sort((left, right) => left - right);
-}
+const siteTier = (cap: number): SiteTier => LIVE_CREDIT_PRESETS.find((tier) => tier >= cap) ?? LARGEST_TIER;
+
+const usedShare = (cap: number, used: number) => (cap > 0 ? Math.min(1, used / cap) : 0);
 
 function splitHost(url: string): { name: string; domain: string } {
   const { host } = new URL(url);
@@ -160,30 +168,27 @@ export function SiteFold(props: { open: boolean; children: JSX.Element }) {
   );
 }
 
-export function useSiteUsage() {
-  const { t, format } = useText();
-  return (cap: number, used: number) => {
-    if (cap <= 0) return t("app.gameStudio.shareLimitFree");
-    const credits = format.number(cap);
-    return used > 0
-      ? t("app.gameStudio.shareLimitUsed", { used: format.number(used), credits })
-      : t("app.gameStudio.shareLimitCredits", { credits });
-  };
+export function useSiteTierName() {
+  const { t } = useText();
+  return (cap: number) => t(TIER_LABEL[siteTier(cap)]);
 }
 
-export function SiteLimitField(props: {
-  cap: number;
-  used: number;
-  disabled?: boolean | undefined;
-  onSave: (cap: number) => Promise<boolean>;
-}) {
-  const { t } = useText();
-  const usage = useSiteUsage();
+export function SiteUsage(props: { cap: number; used: number }) {
+  const { t, format } = useText();
+  const percent = () => Math.floor(usedShare(props.cap, props.used) * 100);
+  return (
+    <div class="site-usage" data-level={percent() >= NEAR_LIMIT * 100 ? "warning" : undefined}>
+      <Progress value={percent()} aria-label={t("app.gameStudio.shareUsageLabel")} />
+      <span>{format.percent(percent() / 100)}</span>
+    </div>
+  );
+}
+
+export function SiteTierField(props: { cap: number; used: number; onSave: (cap: number) => Promise<boolean> }) {
+  const { t, format } = useText();
+  const tierName = useSiteTierName();
   const [draft, setDraft] = createSignal<number | null>(null);
   const cap = () => draft() ?? props.cap;
-  const stops = createMemo(() => limitStops(props.cap, cap()));
-  const usedShare = () => (cap() > 0 ? Math.min(1, props.used / cap()) : 0);
-  const stopAt = (index: number) => stops()[index] ?? 0;
   let wanted: number | null = null;
   let sending: number | null = null;
   let closed = false;
@@ -192,12 +197,9 @@ export function SiteLimitField(props: {
   });
 
   async function save(next: number) {
+    setDraft(next);
     if (sending !== null) {
       wanted = next === sending ? null : next;
-      return;
-    }
-    if (next === props.cap) {
-      setDraft(null);
       return;
     }
     wanted = next;
@@ -213,18 +215,30 @@ export function SiteLimitField(props: {
   }
 
   return (
-    <SliderField
-      class="site-limit"
-      label={t("app.gameStudio.shareLimitLabel")}
-      value={stops().indexOf(cap())}
-      minValue={0}
-      maxValue={stops().length - 1}
-      progress={usedShare()}
-      level={usedShare() >= NEAR_LIMIT ? "warning" : undefined}
-      disabled={props.disabled ?? false}
-      formatValue={(index) => usage(stopAt(index), props.used)}
-      onChange={(index) => setDraft(stopAt(index))}
-      onChangeEnd={(index) => void save(stopAt(index))}
-    />
+    <div class="site-tier">
+      <div class="site-tier-header">
+        <span>{t("app.gameStudio.shareUsageLabel")}</span>
+        <span>
+          {cap() > 0
+            ? t("app.gameStudio.shareTierMax", { credits: format.number(cap()) })
+            : t("app.gameStudio.shareTierNoCredits")}
+        </span>
+      </div>
+      <SlidingTabs.Root
+        value={String(siteTier(cap()))}
+        onChange={(value: string) => {
+          if (Number(value) !== siteTier(cap())) void save(Number(value));
+        }}
+      >
+        <SlidingTabs.List aria-label={t("app.gameStudio.shareUsageLabel")}>
+          <For each={LIVE_CREDIT_PRESETS}>
+            {(tier) => <SlidingTabs.Trigger value={String(tier)}>{tierName(tier)}</SlidingTabs.Trigger>}
+          </For>
+        </SlidingTabs.List>
+      </SlidingTabs.Root>
+      <SiteFold open={cap() > 0}>
+        <SiteUsage cap={cap()} used={props.used} />
+      </SiteFold>
+    </div>
   );
 }

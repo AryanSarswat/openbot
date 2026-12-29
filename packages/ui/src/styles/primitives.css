@@ -1154,21 +1154,6 @@ html.ui-textarea-resizing {
   background: var(--openbot-text-secondary);
 }
 
-.ui-slider-progress {
-  height: 100%;
-  display: block;
-  border-radius: inherit;
-  background: var(--openbot-text-primary);
-}
-
-.ui-slider-field[data-level="warning"] .ui-slider-progress {
-  background: var(--openbot-warning);
-}
-
-.ui-slider-field[data-level="warning"] .ui-slider-value {
-  color: var(--openbot-warning-text);
-}
-
 .ui-slider-thumb {
   top: calc(50% - (var(--openbot-switch-thumb) / 2));
   width: var(--openbot-switch-thumb);

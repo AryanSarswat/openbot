@@ -1483,8 +1483,8 @@ export const STORY_HOSTED_SITES: HostedSiteSummary[] = [
     expiresAt: null,
     updatedAt: "2026-08-12T09:00:00.000Z",
     serverId: "host-preview",
-    liveCreditCap: 50,
-    liveCreditsUsed: 50,
+    liveCreditCap: 25,
+    liveCreditsUsed: 25,
   },
   {
     id: "site-old-form",
@@ -1516,7 +1516,7 @@ export const STORY_SHARED_SITES = [
     url: "https://planning-poker-9c1e.openbot.site/",
     current: true,
     live: true,
-    liveCreditCap: 50,
-    liveCreditsUsed: 50,
+    liveCreditCap: 25,
+    liveCreditsUsed: 25,
   },
 ];

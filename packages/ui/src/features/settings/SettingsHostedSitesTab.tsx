@@ -9,12 +9,13 @@ import {
   SiteAddress,
   SiteCopyAction,
   SiteDot,
-  SiteLimitField,
   SiteLinkField,
   SiteModal,
   SiteModalHeader,
   type SiteState,
-  useSiteUsage,
+  SiteTierField,
+  SiteUsage,
+  useSiteTierName,
 } from "../game-studio/SiteModal";
 import type { SettingsHostedSitesStore } from "./stores/hosted-sites-store";
 
@@ -28,7 +29,7 @@ interface SettingsHostedSitesTabProps {
 
 export function SettingsHostedSitesTab(props: SettingsHostedSitesTabProps) {
   const { t, format } = useText();
-  const usage = useSiteUsage();
+  const tierName = useSiteTierName();
   const [managedId, setManagedId] = createSignal<string | null>(null);
   const sites = () => props.store.state.sites;
   const managed = () => sites().find((site) => site.id === managedId());
@@ -127,10 +128,13 @@ export function SettingsHostedSitesTab(props: SettingsHostedSitesTabProps) {
                       onOpen={() => props.onOpenSite(site.url)}
                     />
                   </div>
-                  <Show when={cap(site) > 0 && site.status === "active"}>
-                    <span class="hosted-site-usage" data-reached={reached(site) ? "" : undefined}>
-                      {usage(cap(site), used(site))}
-                    </span>
+                  <Show when={site.liveCreditCap !== undefined && site.status === "active"}>
+                    <div class="hosted-site-tier">
+                      <span>{tierName(cap(site))}</span>
+                      <Show when={cap(site) > 0}>
+                        <SiteUsage cap={cap(site)} used={used(site)} />
+                      </Show>
+                    </div>
                   </Show>
                   <Show when={props.canDelete}>
                     <Show
@@ -184,7 +188,7 @@ export function SettingsHostedSitesTab(props: SettingsHostedSitesTabProps) {
                   <SiteLinkField url={site().url} copy={false} onOpen={() => props.onOpenSite(site().url)} />
                   <Show when={props.canDelete && props.store.canManageLimits()}>
                     <div class="site-rows">
-                      <SiteLimitField
+                      <SiteTierField
                         cap={cap(site())}
                         used={used(site())}
                         onSave={(next) => props.store.setLiveCreditCap(site().id, next)}

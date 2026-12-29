@@ -12,14 +12,15 @@ import { useText } from "../../text";
 import { type CoverDraft, ShareExploreDetails } from "./ShareExploreDetails";
 import {
   isLimitReached,
-  nextSiteLimit,
+  nextSiteTier,
   SiteCopyAction,
   SiteFold,
-  SiteLimitField,
   SiteLinkField,
   SiteModal,
   SiteModalHeader,
   type SiteState,
+  SiteTierField,
+  useSiteTierName,
 } from "./SiteModal";
 
 export type ShareGame = (kind: StudioShareInput["kind"], id: string) => Promise<StudioShareResult>;
@@ -78,6 +79,7 @@ export function ShareGameDialog(props: {
   onClose: () => void;
 }) {
   const { t, format } = useText();
+  const tierName = useSiteTierName();
   const [stopping, setStopping] = createSignal<ShareProject | null>(null);
   const [stopPending, setStopPending] = createSignal(false);
   const [state, setState] = createStore<ShareState>({
@@ -454,7 +456,7 @@ export function ShareGameDialog(props: {
   const error = () => (state.problem && !slotsFull() ? t(PROBLEM_TEXT[state.problem]) : undefined);
   const canPublish = () => !published() || outdated() || listingChanged();
   const raiseTo = () =>
-    props.canSpendCredits && paused() && !canPublish() ? nextSiteLimit(state.cap, state.used) : null;
+    props.canSpendCredits && paused() && !canPublish() ? nextSiteTier(state.cap, state.used) : null;
   const publishLabel = () => {
     if (!published()) return t("app.gameStudio.sharePublishAction");
     if (listed() && !state.published && !outdated()) return t("app.gameStudio.sharePublish");
@@ -560,7 +562,7 @@ export function ShareGameDialog(props: {
                 />
               </Show>
               <Show when={showLimit()}>
-                <SiteLimitField cap={state.cap} used={state.used} onSave={saveCap} />
+                <SiteTierField cap={state.cap} used={state.used} onSave={saveCap} />
               </Show>
             </div>
           </Show>
@@ -601,7 +603,7 @@ export function ShareGameDialog(props: {
             >
               {(cap) => (
                 <Button type="button" fullWidth disabled={busy()} onClick={() => void raiseCap(cap())}>
-                  {t("app.gameStudio.shareRaiseLimit", { credits: format.number(cap()) })}
+                  {t("app.gameStudio.shareTierRaise", { tier: tierName(cap()), credits: format.number(cap()) })}
                 </Button>
               )}
             </Show>

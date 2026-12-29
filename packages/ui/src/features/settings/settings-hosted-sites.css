@@ -56,16 +56,13 @@
   color: inherit;
 }
 
-.hosted-site-usage {
+.hosted-site-tier {
+  width: 112px;
+  display: grid;
   flex: none;
-  color: var(--openbot-text-muted);
+  color: var(--openbot-text-primary);
   font-size: var(--openbot-text-md);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.hosted-site-usage[data-reached] {
-  color: var(--openbot-warning-text);
+  line-height: var(--openbot-leading-md);
 }
 
 .hosted-sites-empty {
@@ -84,7 +81,7 @@
     row-gap: var(--openbot-space-1);
   }
 
-  .hosted-site-usage {
+  .hosted-site-tier {
     order: 1;
     grid-column: 2 / -1;
   }
