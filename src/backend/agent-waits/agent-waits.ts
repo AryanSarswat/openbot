@@ -88,9 +88,8 @@ export class AgentWaits {
 
   openRequests(): OwnWorkRequest[] {
     return this.#store.all().flatMap(({ agentId, routineId, requestMessageId }) => {
-      const turnId = this.#mailbox.getDelivery(requestMessageId)?.delivery.turnId;
       const canWake = routineId ? this.#hooks.ownsRoutine(agentId, routineId) : this.#hooks.hasRoutine(agentId);
-      return turnId && canWake ? [{ agentId, turnId }] : [];
+      return canWake ? this.#mailbox.waitTurnIds(requestMessageId).map((turnId) => ({ agentId, turnId })) : [];
     });
   }
 
@@ -265,14 +264,14 @@ export class AgentWaits {
     if (!parsed.success) return openBotToolFailure(z.prettifyError(parsed.error));
     const agentId = this.#waitOwner(parsed.data.agentId, caller);
     const wait = this.#store.get(agentId, parsed.data.waitId);
+    const wakeDeliveryId = wait?.wakeDeliveryId ?? null;
     if (!this.#store.delete(agentId, parsed.data.waitId)) return this.#closeRefusal(agentId, parsed.data.waitId);
     if (wait && agentId === caller.agentId)
       this.#mailbox.noteClosedWaitRequest(agentId, params.turnId, wait.requestMessageId);
     this.#changed(agentId);
     const answerDue =
-      wait !== null &&
-      wait.wakeDeliveryId !== null &&
-      this.#hooks.wokenWaitClosed(caller.agentId, params.turnId, wait.wakeDeliveryId) === "answer-due";
+      wakeDeliveryId !== null &&
+      this.#hooks.wokenWaitClosed(caller.agentId, params.turnId, wakeDeliveryId) === "answer-due";
     return openBotToolResult({
       closed: parsed.data.waitId,
       ...(answerDue ? { status: "shown", note: ANSWER_DUE_NOTE } : {}),

@@ -6592,11 +6592,7 @@ export class TurnLifecycle {
       const awaitsEarlierRequest =
         continueMode !== "no" &&
         (this.#otherRequestWorkOpen(agentId, laneTaskId) ||
-          this.#mailbox.awaitsAcceptedRequest(
-            agentId,
-            laneTaskId,
-            deliveries.map(({ delivery }) => delivery.id),
-          ) ||
+          this.#mailbox.awaitsAcceptedRequest(agentId, laneTaskId, turnId) ||
           (yield* this.#waitsOnOwnSubagent(agentId, threadId, running)));
       const turnPlan = continuationPlan(
         snapshot.messages.find((message) => message.id === `${turnId}:plan`)?.plan ?? null,

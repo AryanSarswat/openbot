@@ -8965,6 +8965,120 @@ try {
     return { turns: 2 };
   });
 
+  for (const [first, second] of [
+    ["wait", "wait"],
+    ["wait", "channel"],
+    ["channel", "wait"],
+    ["channel", "thread"],
+    ["thread", "channel"],
+    ["helper", "thread"],
+  ] as const)
+    await check(`each part of an accepted request comes when it is ready: ${first} then ${second}`, async () => {
+      const tag = `${first}${second}`;
+      const lead = await createAgent(`Partlead${tag}`);
+      const worker = await createAgent(`Partworker${tag}`);
+      const member = await createAgent(`Partmember${tag}`);
+      const incoming = () =>
+        current.service
+          .listQueue(lead.id)
+          .deliveries.filter(({ sender }) => sender.kind === "agent" && sender.agentId === worker.id)
+          .map(({ text }) => text);
+      interface Part {
+        call: NonNullable<FakeTurn["calls"]>[number];
+        finish: () => Promise<void>;
+      }
+      const part = async (kind: "wait" | "channel" | "thread" | "helper", index: number): Promise<Part> => {
+        const release = join(root, `part-${tag}-${index}`);
+        const text = `Part ${index} is ready.`;
+        const brief = plan({
+          steps: [],
+          answer: `Built. ${plan({ steps: [], answer: text })}`,
+          holdUntil: release,
+        });
+        if (kind === "wait") {
+          const routine = waitRoutine(worker.id, `Part ${index}`);
+          const finish = async () => {
+            const wait = current.service.listWaits(worker.id).waits.find(({ routineId }) => routineId === routine.id);
+            assert.ok(wait, "The wait is open.");
+            const calls = [{ tool: "close_wait", arguments: { waitId: wait.id } }];
+            current.service.updateRoutine({
+              agentId: worker.id,
+              routineId: routine.id,
+              instruction: `Report. ${plan({ steps: [], answer: text, calls })}`,
+            });
+            await runCauseEffect(current.service.testRoutine({ agentId: worker.id, routineId: routine.id }));
+          };
+          return { call: { tool: "await_event", arguments: { note: "Wait for it.", routineId: routine.id } }, finish };
+        }
+        const finish = () => writeFile(release, "");
+        if (kind === "helper") return { call: asksAgent(member.id, brief), finish };
+        if (kind === "thread") return { call: { tool: "start_task", arguments: { title: "Build", brief } }, finish };
+        const channelId = await createWorkerChannel(`Parts ${tag} ${index}`, "Build", member.id);
+        const input = { channelId, recipientAgentIds: [member.id], text: brief };
+        return { call: { tool: "send_to_channel", arguments: input }, finish };
+      };
+      const parts = [await part(first, 1), await part(second, 2)];
+      const calls: NonNullable<FakeTurn["calls"]> = [...parts.map(({ call }) => call), accepts("I accept it.")];
+      const work = plan({ steps: [], answer: "It runs.", calls });
+      const asked = await send(
+        lead.id,
+        `Get both parts. ${plan({ steps: [], answer: "I asked.", calls: [asksAgent(worker.id, work)] })}`,
+      );
+      assert.equal(await settled(asked), "completed");
+      await waitFor("the acceptance", () => incoming().length === 1);
+      const isOpen = () => current.mailbox.awaitsTeammate(lead.id, null, null, true);
+      await parts[0]?.finish();
+      await waitFor("the first part", () => incoming().length === 2);
+      assert.equal(isOpen(), true, "The request is open while the second part works.");
+      await parts[1]?.finish();
+      await waitFor("the second part", () => incoming().length === 3);
+      await waitFor("the end of the hold", () => !isOpen() && queuesEnded(lead.id, worker.id));
+      assert.deepEqual(incoming(), ["I accept it.", "Part 1 is ready.", "Part 2 is ready."]);
+      return { parts: 2 };
+    });
+
+  for (const work of ["another routine closes the wait", "a thread opens the wait"] as const)
+    await check(`a wait of an accepted request sends only its own result when ${work}`, async () => {
+      const other = work === "another routine closes the wait";
+      const lead = await createAgent(`Closelead${other}`);
+      const worker = await createAgent(`Closeworker${other}`);
+      const routine = waitRoutine(worker.id, "Build event");
+      const morning = waitRoutine(worker.id, "Morning report");
+      const wait = { tool: "await_event", arguments: { note: "Wait for it.", routineId: routine.id } };
+      const brief = plan({ steps: [], answer: "The thread waits.", calls: [wait] });
+      const start = other ? wait : { tool: "start_task", arguments: { title: "Build", brief } };
+      const work42 = plan({ steps: [], answer: "It runs.", calls: [start, accepts("I accept it.")] });
+      const asked = await send(
+        lead.id,
+        `Get it. ${plan({ steps: [], answer: "I asked.", calls: [asksAgent(worker.id, work42)] })}`,
+      );
+      assert.equal(await settled(asked), "completed");
+      const incoming = () =>
+        current.service
+          .listQueue(lead.id)
+          .deliveries.filter(({ sender }) => sender.kind === "agent" && sender.agentId === worker.id)
+          .map(({ text }) => text);
+      const opened = await waitFor("the wait", () => current.service.listWaits(worker.id).waits[0]);
+      const before = other ? 1 : 2;
+      await waitFor("the first messages", () => incoming().length === before && queuesEnded(lead.id, worker.id));
+      assert.equal(current.mailbox.awaitsTeammate(lead.id, null, null, true), true, "The request is open.");
+      const closes = [{ tool: "close_wait", arguments: { waitId: opened.id } }];
+      const runs = other ? morning : routine;
+      const answer = other ? "Private words of the morning." : "Build 42 is good.";
+      current.service.updateRoutine({
+        agentId: worker.id,
+        routineId: runs.id,
+        instruction: `Report. ${plan({ steps: [], answer, calls: closes })}`,
+      });
+      await runCauseEffect(current.service.testRoutine({ agentId: worker.id, routineId: runs.id }));
+      await waitFor("the result", () => incoming().length > before && queuesEnded(lead.id, worker.id));
+      const results = incoming().slice(before);
+      assert.equal(results.length, 1, "The lead gets one message.");
+      if (other) assert.match(results[0] ?? "", /^Status: partial\n(?![\s\S]*Private words)/);
+      else assert.equal(results[0], answer);
+      return { results: 1 };
+    });
+
   for (const work of ["thread closes the wait", "person joins the channel request"] as const)
     await check(`a result comes back one time and private when a ${work}`, async () => {
       const joins = work === "person joins the channel request";
@@ -8997,7 +9111,7 @@ try {
             title: "Close",
             brief: plan({
               steps: [],
-              answer: "Build 42 is good.",
+              answer: `Built. ${plan({ steps: [], answer: "Build 42 is good." })}`,
               calls: [{ tool: "close_wait", arguments: { waitId: "$WAIT" } }],
             }),
           },
@@ -9033,17 +9147,19 @@ try {
         await waitFor("the first part", () =>
           chatMessages(worker.id).some(({ text }) => text === "Private words and part 1."),
         );
-        assert.equal(incoming().length, 1, "The lead gets nothing while the second channel works.");
+        await waitFor("the note for the first part", () => incoming().length === 2);
+        assert.equal(current.mailbox.awaitsTeammate(lead.id, null, null, true), true, "The second channel works.");
         await writeFile(`${release}-2`, "");
       }
-      await waitFor("the result", () => incoming().length > 1);
+      await waitFor("the result", () => incoming().length > (joins ? 2 : 1));
       await waitFor("the end of the hold", () => !current.mailbox.awaitsTeammate(lead.id, null, null, true));
       await waitFor("all turns to end", () => queuesEnded(lead.id, worker.id));
       const results = incoming()
         .slice(1)
         .map(({ text }) => text);
-      assert.equal(results.length, 1, "The lead gets one result.");
-      if (joins) assert.match(results[0] ?? "", /^Status: partial\n(?![\s\S]*(?:Private words|Status:))/);
+      assert.equal(results.length, joins ? 2 : 1, "The lead gets each part one time.");
+      if (joins)
+        for (const text of results) assert.match(text, /^Status: partial\n(?![\s\S]*(?:Private words|Status:))/);
       else assert.equal(results[0], "Build 42 is good.");
       return { results: 1 };
     });
