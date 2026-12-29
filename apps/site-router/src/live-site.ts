@@ -78,7 +78,9 @@ export class LiveSite extends DurableObject<LiveEnv> {
   readonly #purse: LivePurse;
   #owner: string | undefined;
   #name: string | undefined;
+  #siteId: string | null = null;
   #account: string | null = null;
+  #creditCap = 0;
   #waiting: number | undefined;
   #checked = { at: 0, open: true };
 
@@ -91,7 +93,9 @@ export class LiveSite extends DurableObject<LiveEnv> {
     this.#begin();
     this.#owner = this.#meta("owner");
     this.#name = this.#meta("name");
+    this.#siteId = this.#meta("siteId") ?? null;
     this.#account = this.#meta("account") ?? null;
+    this.#creditCap = Number(this.#meta("creditCap") ?? "0") || 0;
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -114,12 +118,21 @@ export class LiveSite extends DurableObject<LiveEnv> {
     return this.#addScore(await readBody(request, decodeScoreRequest));
   }
 
+  #leaseTarget() {
+    return {
+      app: this.#name ?? "",
+      account: this.#account,
+      siteId: this.#siteId,
+      creditCap: this.#creditCap,
+    };
+  }
+
   #pay(cost: number): Promise<boolean> {
-    return this.#purse.pay(cost, this.#name ?? "", this.#account);
+    return this.#purse.pay(cost, this.#leaseTarget());
   }
 
   #settle(cost: number): Promise<boolean> {
-    return this.#purse.payOrOwe(cost, this.#name ?? "", this.#account);
+    return this.#purse.payOrOwe(cost, this.#leaseTarget());
   }
 
   #closed(): Response {
@@ -210,6 +223,7 @@ export class LiveSite extends DurableObject<LiveEnv> {
   }
 
   #isPlayedOut(now: number): boolean {
+    if (this.#creditCap > 0) return false;
     return this.#playSeconds(now) >= LIVE_LIMITS.playerSecondsPerMonth;
   }
 
@@ -245,13 +259,27 @@ export class LiveSite extends DurableObject<LiveEnv> {
     return this.#sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = ?", key).toArray()[0]?.value;
   }
 
-  async #adopt({ owner, site, account }: LiveVisit): Promise<void> {
-    if (this.#owner === owner && (!account || this.#account === account)) return;
+  async #adopt({ owner, site, siteId, account, creditCap }: LiveVisit): Promise<void> {
+    const normalizedCap = Math.max(0, Math.trunc(creditCap));
+    if (
+      this.#owner === owner &&
+      (!account || this.#account === account) &&
+      (!siteId || this.#siteId === siteId) &&
+      this.#creditCap === normalizedCap
+    ) {
+      return;
+    }
     if (!this.#name) this.#begin();
     if (this.#owner && this.#owner !== owner)
       for (const table of ["answers", "shared", "scores", "boards"]) this.#sql.exec(`DELETE FROM ${table}`);
     this.#waiting = undefined;
-    for (const [key, value] of Object.entries({ owner, name: site, account }))
+    for (const [key, value] of Object.entries({
+      owner,
+      name: site,
+      siteId,
+      account,
+      creditCap: String(normalizedCap),
+    }))
       if (value)
         this.#sql.exec(
           "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2",
@@ -260,7 +288,9 @@ export class LiveSite extends DurableObject<LiveEnv> {
         );
     this.#owner = owner;
     this.#name = site;
+    this.#siteId = siteId ?? this.#siteId;
     this.#account = account ?? this.#account;
+    this.#creditCap = normalizedCap;
     await this.#plan(Date.now());
   }
 
@@ -285,7 +315,8 @@ export class LiveSite extends DurableObject<LiveEnv> {
     const name = this.#name;
     try {
       const [route, block] = await Promise.all([this.#route(), this.env.SITES.get(hostedSiteBlockKey(name))]);
-      const open = !block && route?.status === "active" && route.expiresAt !== null && route.expiresAt > now;
+      const open = !block && route?.status === "active" && (route.expiresAt === null || route.expiresAt > now);
+      if (route?.liveCreditCap !== undefined) this.#creditCap = Math.max(0, Math.trunc(route.liveCreditCap));
       this.#checked = { at: now, open };
     } catch {
       return this.#checked.open;
@@ -297,7 +328,8 @@ export class LiveSite extends DurableObject<LiveEnv> {
     try {
       const route = await this.#route();
       if (!route || route.status === "deleted") return true;
-      return (route.expiresAt ?? 0) + KEEP_AFTER_END_MS < now;
+      if (route.expiresAt === null) return false;
+      return route.expiresAt + KEEP_AFTER_END_MS < now;
     } catch {
       return false;
     }
@@ -314,7 +346,9 @@ export class LiveSite extends DurableObject<LiveEnv> {
     await this.ctx.storage.deleteAll();
     this.#owner = undefined;
     this.#name = undefined;
+    this.#siteId = null;
     this.#account = null;
+    this.#creditCap = 0;
     this.#waiting = undefined;
   }
 

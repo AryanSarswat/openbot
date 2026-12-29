@@ -1,20 +1,37 @@
 import type { HostedSiteSummary, HostedSitesDesktopApi } from "@openbot/contracts/ipc";
+import { LIVE_CREDIT_CAP_MAX } from "@openbot/contracts/live-apps";
+import type { StudioSharedSiteStatus } from "@openbot/contracts/studio-explore";
 import { createEffect, createStore } from "solid-js";
 import { currentText } from "../../../text";
+import type { ExploreShareHost, RemixGame, ShareGame } from "../../game-studio/ShareGameDialog";
 
 export type HostedSiteDeleteResult = "succeeded" | "failed";
+
+export type SettingsHostedSitesApi = Pick<HostedSitesDesktopApi, "list" | "delete"> &
+  Partial<Pick<HostedSitesDesktopApi, "setLiveCreditCap" | "buySiteSlots">>;
+
+export interface HostedSiteApps {
+  statuses: () => Promise<readonly StudioSharedSiteStatus[]>;
+  share: ShareGame;
+  remix?: RemixGame | undefined;
+  exploreHost: ExploreShareHost;
+}
 
 interface HostedSitesStoreProps {
   open: boolean;
   serverId: string;
-  hostedSitesApi?: Pick<HostedSitesDesktopApi, "list" | "delete"> | undefined;
+  hostedSitesApi?: SettingsHostedSitesApi | undefined;
+  apps?: HostedSiteApps | undefined;
   trackDelete?: (() => (result: HostedSiteDeleteResult) => void) | undefined;
 }
 
 interface HostedSitesPanel {
   busy: boolean;
+  buyingSlot: boolean;
+  savingSiteId: string | null;
   error: string | null;
   sites: HostedSiteSummary[];
+  appStatuses: StudioSharedSiteStatus[];
   limit: number | null;
   used: number;
   pendingDelete: HostedSiteSummary | null;
@@ -24,8 +41,11 @@ interface HostedSitesPanel {
 export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isActive: () => boolean) {
   const [hosting, setHosting] = createStore<HostedSitesPanel>({
     busy: false,
+    buyingSlot: false,
+    savingSiteId: null,
     error: null,
     sites: [],
+    appStatuses: [],
     limit: null,
     used: 0,
     pendingDelete: null,
@@ -48,13 +68,17 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
             const api = props.hostedSitesApi;
             const serverId = props.serverId;
             if (api) {
-              const list = await api.list(serverId);
+              const [list, appStatuses] = await Promise.all([
+                api.list(serverId),
+                props.apps?.statuses().catch(() => []) ?? [],
+              ]);
               if (serverId !== props.serverId) {
                 reloadRequested = true;
                 continue;
               }
               setHosting((state) => {
                 state.sites = list.sites;
+                state.appStatuses = [...appStatuses];
                 state.limit = list.limit;
                 state.used = list.used;
               });
@@ -83,10 +107,13 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
         setHosting((state) => {
           state.error = null;
           state.sites = [];
+          state.appStatuses = [];
           state.limit = null;
           state.used = 0;
           state.pendingDelete = null;
           state.deleteError = null;
+          state.savingSiteId = null;
+          state.buyingSlot = false;
         });
       }
       void load();
@@ -142,7 +169,82 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
     }
   }
 
-  return { requestDelete, cancelDelete, confirmDelete, load, state: hosting };
+  async function setLiveCreditCap(siteId: string, cap: number): Promise<boolean> {
+    const update = props.hostedSitesApi?.setLiveCreditCap;
+    if (!update || hosting.savingSiteId !== null) return false;
+    const clamped = Math.max(0, Math.min(LIVE_CREDIT_CAP_MAX, Math.trunc(cap)));
+    setHosting((state) => {
+      state.savingSiteId = siteId;
+      state.error = null;
+    });
+    try {
+      const updated = await update({ siteId, liveCreditCap: clamped }, props.serverId);
+      setHosting((state) => {
+        const index = state.sites.findIndex((site) => site.id === siteId);
+        if (index >= 0) state.sites[index] = updated;
+      });
+      return true;
+    } catch (error) {
+      setHosting((state) => {
+        const text = currentText();
+        state.error = text.errorMessage(error, text.t("settings.hostedSites.limitSaveFailed"));
+      });
+      return false;
+    } finally {
+      setHosting((state) => {
+        state.savingSiteId = null;
+      });
+    }
+  }
+
+  async function buySiteSlot(): Promise<boolean> {
+    const buy = props.hostedSitesApi?.buySiteSlots;
+    if (!buy || hosting.buyingSlot) return false;
+    setHosting((state) => {
+      state.buyingSlot = true;
+      state.error = null;
+    });
+    try {
+      await buy({ slots: 1 }, props.serverId);
+      await load();
+      return true;
+    } catch (error) {
+      setHosting((state) => {
+        const text = currentText();
+        state.error = text.errorMessage(error, text.t("settings.hostedSites.slotBuyFailed"));
+      });
+      return false;
+    } finally {
+      setHosting((state) => {
+        state.buyingSlot = false;
+      });
+    }
+  }
+
+  const appOf = (site: HostedSiteSummary) =>
+    hosting.appStatuses.find((status) => new URL(status.url).host === site.hostname);
+
+  function managedApp(site: HostedSiteSummary): { status: StudioSharedSiteStatus; apps: HostedSiteApps } | undefined {
+    const status = appOf(site);
+    return status && props.apps ? { status, apps: props.apps } : undefined;
+  }
+
+  const canManageLimits = () => Boolean(props.hostedSitesApi?.setLiveCreditCap);
+  const canBuySlots = () => Boolean(props.hostedSitesApi?.buySiteSlots);
+
+  return {
+    requestDelete,
+    cancelDelete,
+    confirmDelete,
+    setLiveCreditCap,
+    buySiteSlot,
+    appOf,
+    managedApp,
+    canManageLimits,
+    canBuySlots,
+    load,
+    state: hosting,
+  };
 }
 
 export type SettingsHostedSitesStore = ReturnType<typeof createSettingsHostedSitesStore>;

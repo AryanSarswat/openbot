@@ -188,6 +188,50 @@ export class HostedSiteDesktopService {
     });
   }
 
+  setLiveCreditCap(siteId: string, liveCreditCap: number): Effect.Effect<HostedSiteSummary, HostedSiteFailure> {
+    return Effect.gen({ self: this }, function* () {
+      const body = JSON.stringify({ liveCreditCap });
+      const credential = yield* siteSync(() => this.requestCredential());
+      if (credential) {
+        const result = yield* Effect.result(
+          this.auth
+            .requestAuthorized(
+              `/v1/sites/${encodeURIComponent(siteId)}/live-budget`,
+              { method: "PATCH", headers: { "Content-Type": "application/json", ...serverHeaders(credential) }, body },
+              decodeSiteSummary,
+            )
+            .pipe(toHostedSiteFailure),
+        );
+        if (Result.isSuccess(result)) return result.success;
+        if (this.desktopAccount || authErrorCode(result.failure.cause) !== "site_other_server")
+          return yield* result.failure;
+      }
+      return yield* this.auth
+        .requestAuthorized(
+          `/v1/sites/${encodeURIComponent(siteId)}/live-budget${UNLINKED_SCOPE}`,
+          { method: "PATCH", headers: { "Content-Type": "application/json" }, body },
+          decodeSiteSummary,
+        )
+        .pipe(toHostedSiteFailure);
+    });
+  }
+
+  buySiteSlots(
+    slots: number,
+  ): Effect.Effect<{ addedSlots: number; extraSlots: number; creditsCharged: number }, HostedSiteFailure> {
+    return this.auth
+      .requestAuthorized(
+        "/v1/sites/slots",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slots, requestId: randomUUID() }),
+        },
+        decodeBuySiteSlots,
+      )
+      .pipe(toHostedSiteFailure);
+  }
+
   listServerSites(): Effect.Effect<HostedSiteList, HostedSiteFailure> {
     return Effect.gen({ self: this }, function* () {
       const credential = yield* siteSync(() => this.requireServerCredential());
@@ -707,6 +751,28 @@ function uploadUnconfirmedFailure(pending: PendingUpload, failure: HostedSiteFai
   return new HostedSiteFailure({
     cause: new Error(sourceText("error.site.uploadUnconfirmed", { minutes, reason })),
   });
+}
+
+function decodeSiteSummary(value: unknown): HostedSiteSummary {
+  const site = parseHostedSiteSummary(value);
+  if (!site) throw new Error("The hosted site response is invalid.");
+  return site;
+}
+
+function decodeBuySiteSlots(value: unknown): { addedSlots: number; extraSlots: number; creditsCharged: number } {
+  if (
+    !isDynamicRecord(value) ||
+    typeof value.addedSlots !== "number" ||
+    typeof value.extraSlots !== "number" ||
+    typeof value.creditsCharged !== "number"
+  ) {
+    throw new Error("The site slot purchase response is invalid.");
+  }
+  return {
+    addedSlots: value.addedSlots,
+    extraSlots: value.extraSlots,
+    creditsCharged: value.creditsCharged,
+  };
 }
 
 function authErrorCode(error: unknown): string | null {

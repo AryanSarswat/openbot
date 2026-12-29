@@ -17,6 +17,7 @@ import type {
   BrowserDockPresentation,
   BrowserTakeoverPage,
   BusyMessageModePreference,
+  BuyHostedSiteSlotsInput,
   ChatBackgroundColor,
   ChatWindowTarget,
   DashboardWindowTarget,
@@ -54,6 +55,7 @@ import type {
   SetAppLogoColorPreferenceInput,
   SetDynamicIslandInteractiveInput,
   SetEnabledSkillInput,
+  SetHostedSiteLiveBudgetInput,
   SetupHistoryProvider,
   TelemetryPreference,
   UninstallSkillInput,
@@ -108,6 +110,7 @@ import {
   SETUP_HISTORY_PROVIDERS,
   UNSAVED_WORK_KINDS,
 } from "@openbot/contracts/ipc";
+import { isLiveCreditCap } from "@openbot/contracts/live-apps";
 import { isReferralCode } from "@openbot/contracts/referral";
 import {
   type DynamicRecord,
@@ -600,6 +603,24 @@ export function parseSetEnabledSkill(input: unknown): SetEnabledSkillInput {
 export function parseDeleteHostedSite(input: unknown): DeleteHostedSiteInput {
   if (!isObject(input)) throw new Error("Invalid site deletion.");
   return { siteId: requireString(input.siteId, "siteId", INPUT_LIMITS.identifier) };
+}
+
+export function parseSetHostedSiteLiveBudget(input: unknown): SetHostedSiteLiveBudgetInput {
+  if (!isObject(input)) throw new Error("Invalid live credit cap.");
+  const liveCreditCap = input.liveCreditCap;
+  if (!isLiveCreditCap(liveCreditCap)) throw new Error("Invalid live credit cap.");
+  return {
+    siteId: requireString(input.siteId, "siteId", INPUT_LIMITS.identifier),
+    liveCreditCap,
+  };
+}
+
+export function parseBuyHostedSiteSlots(input: unknown): BuyHostedSiteSlotsInput {
+  if (!isObject(input)) throw new Error("Invalid site slot count.");
+  const slots = input.slots;
+  if (typeof slots !== "number" || !Number.isSafeInteger(slots) || slots < 1 || slots > 50)
+    throw new Error("Invalid site slot count.");
+  return { slots };
 }
 
 export function parseInstallMarketplaceAgent(input: unknown): InstallMarketplaceAgentInput {

@@ -189,7 +189,7 @@ try {
 
   const first = sharedLink(await ask("share", web));
   assert.equal(first.current, true);
-  assert.ok(first.expiresAt > now + 29 * 86_400_000);
+  assert.equal(first.expiresAt, 0);
   const opened = await openLink(first.url);
   assert.equal(opened.status, 200);
   assert.ok(opened.text.includes("First game"));
@@ -254,20 +254,18 @@ try {
   pass("a copy of an app has the scripts next to its page");
 
   const DAY = 86_400_000;
-  const endSoon = async (agent = web) => {
+  const saveOldEndDate = async (agent: Game, expiresAt: number) => {
     const game = store.get(agent.id);
     assert.ok(game);
-    await runCauseEffect(store.set(agent.id, { ...game, expiresAt: Date.now() + 2 * DAY }));
-    await runCauseEffect(sharing.renewLinks());
+    await runCauseEffect(store.set(agent.id, { ...game, expiresAt }));
+    await runCauseEffect(sharing.clearOldEndDates());
     return sharedLink(await ask("status", agent));
   };
   await writeFile(join(scripted.workspacePath, "player.js"), "const secretPlan = 1;\n");
-  assert.ok((await endSoon(scripted)).expiresAt < Date.now() + 3 * DAY);
+  assert.equal((await saveOldEndDate(scripted, Date.now() + 2 * DAY)).expiresAt, 0);
   assert.ok(!(await (await fetch(remixAddress(scriptedLink.url))).text()).includes("secretPlan"));
-  await writeFile(join(scripted.workspacePath, "player.js"), playerScript);
-  assert.ok((await endSoon(scripted)).expiresAt > Date.now() + 29 * DAY);
   await ask("stop", scripted);
-  pass("a renewal does not publish changed sources of an app that friends can copy");
+  pass("an old end date goes away without a publish of the changed sources");
 
   await runCauseEffect(sharing.allowRemix(web.id, false));
   assert.equal(sharedLink(await ask("share", web)).url, first.url);
@@ -334,12 +332,10 @@ try {
   accountToken = token;
   pass("a second account cannot lose the link that the first account made");
 
-  assert.ok((await endSoon()).expiresAt < Date.now() + 3 * DAY);
+  const kept = await saveOldEndDate(web, Date.now() - DAY);
+  assert.deepEqual(kept, { kind: "shared", url: first.url, expiresAt: 0, current: false });
   await page(web, secondGame);
-  const renewed = await endSoon();
-  assert.equal(renewed.url, first.url);
-  assert.ok(renewed.expiresAt > Date.now() + 29 * DAY);
-  pass("a link that ends soon gets a new end date by itself, but never with a changed app");
+  pass("an app that is online stays shared after its old end date");
 
   const live = { status: 500, type: "application/json", deleted: 0, calls: "", answers: Promise.resolve() };
   const liveServer = createServer(async (request, response) => {
@@ -436,10 +432,10 @@ try {
   const endingGame = store.get(web.id);
   assert.ok(endingGame);
   await runCauseEffect(store.set(web.id, { ...endingGame, expiresAt: Date.now() + 2 * DAY }));
-  await Promise.all([runCauseEffect(sharing.renewLinks()), ask("stop", web)]);
+  await Promise.all([runCauseEffect(sharing.clearOldEndDates()), ask("stop", web)]);
   assert.deepEqual(await ask("status", web), { kind: "private" });
   await closed(raced.url);
-  pass("a renewal never opens a link again that the person stops at the same time");
+  pass("a cleared end date never opens a link again that the person stops at the same time");
 
   const last = sharedLink(await ask("share", web));
   assert.deepEqual(await ask("stop", web), { kind: "private" });

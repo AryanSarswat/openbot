@@ -133,6 +133,7 @@ export function prepareDevelopmentWorktree(): DevelopmentStateOutcome {
     env: { ...process.env, OPENBOT_DEV_INSTANCE_ID: instanceId },
   });
   execFileSync(process.execPath, ["run", "marketplace:seed:local"], options);
+  execFileSync(process.execPath, ["run", "studio-explore:seed:local"], options);
   return stateOutcome;
 }
 

@@ -15,14 +15,16 @@ import type {
   ServerSummary,
 } from "@openbot/contracts/ipc";
 import type { StudioAppResult, StudioCopyProblem } from "@openbot/contracts/studio-apps";
+import type { StudioExploreApp, StudioExploreHostInput } from "@openbot/contracts/studio-explore";
 import { STUDIO_APPS_CAPABILITY } from "@openbot/contracts/team-protocol/studio-apps-v1";
+import { STUDIO_EXPLORE_CAPABILITY } from "@openbot/contracts/team-protocol/studio-explore-v1";
 import { STUDIO_HISTORY_CAPABILITY } from "@openbot/contracts/team-protocol/studio-history-v1";
 import { STUDIO_SHARE_CAPABILITY } from "@openbot/contracts/team-protocol/studio-share-v1";
 import { toast } from "@openbot/ui";
 import { findModelOption } from "@openbot/ui/components/provider-accounts";
 import type { CreationPreference, DevelopmentCreation } from "@openbot/ui/features/agents/agent-creation-model";
 import { createFirstAgentDraft } from "@openbot/ui/features/agents/FirstAgentSetup";
-import { GameStudio, StudioFrame } from "@openbot/ui/features/game-studio/GameStudio";
+import { GameStudio, StudioFrame, type StudioSharedProjectState } from "@openbot/ui/features/game-studio/GameStudio";
 import { STARTERS } from "@openbot/ui/features/game-studio/starters";
 import type { SidebarAgentState } from "@openbot/ui/features/sidebar/sidebar-types";
 import { useText } from "@openbot/ui/text";
@@ -34,12 +36,21 @@ import { type ConversationRuntime, conversationRuntime } from "../conversation/c
 import { serverRoleCanAdminister, serverSupportsCapability } from "../servers/server-capabilities";
 import { createNarrowWindow } from "../window/narrow-window";
 import { AppStudioProject } from "./AppStudioProject";
+import { GameStudioExplorePanel } from "./GameStudioExplorePanel";
 import { createGameEngineStatus } from "./game-engine-status";
-import { copyProblem, savedAppProblem, trackedShare, trackedStudioAction } from "./game-studio-analytics";
+import {
+  copyProblem,
+  savedAppProblem,
+  trackExploreView,
+  trackedExploreHost,
+  trackedShare,
+  trackedStudioAction,
+} from "./game-studio-analytics";
 import type { GameStudioDraft, StudioModelChoice } from "./game-studio-draft";
 import { GAME_STUDIO_PROMPT } from "./game-studio-prompt";
 import { createStudioAnswers } from "./studio-answers";
 import { createStudioAppData } from "./studio-app-data";
+import { createStudioCoverCapture } from "./studio-cover-capture";
 import { resolveStudioModel } from "./studio-model";
 import type { StudioProject, StudioProjectPort } from "./studio-project-port";
 import { readStudioListHidden, writeStudioListHidden } from "./studio-projects-storage";
@@ -104,9 +115,37 @@ function stillStarting(status: AgentStatus) {
 
 export function GameStudioScreen(props: StudioScreenProps) {
   const { t, errorMessage } = useText();
+  const mounted = createScopeGuard();
   const draft = untrack(() => props.draft);
   const narrow = createNarrowWindow();
   const [listHidden, setListHidden] = createSignal(readStudioListHidden());
+  const [exploreRefresh, setExploreRefresh] = createSignal(0);
+  const [sharedStates, setSharedStates] = createSignal<Readonly<Record<string, StudioSharedProjectState>>>({});
+  let sharedRefreshToken = 0;
+  function refreshSharedStates(firstId = props.projects[0]?.id, enabled = supportsExploreHost()) {
+    const host = props.port.exploreHost;
+    if (!firstId || !host || !enabled) {
+      setSharedStates({});
+      return;
+    }
+    const token = ++sharedRefreshToken;
+    void host({ kind: "statuses", agentId: firstId })
+      .then((result) => {
+        if (!mounted() || token !== sharedRefreshToken || result.kind !== "statuses") return;
+        const next: Record<string, StudioSharedProjectState> = {};
+        for (const item of result.items) {
+          next[item.agentId] = {
+            current: item.current,
+            public: item.public,
+            live: item.live,
+            liveCreditCap: item.liveCreditCap,
+            liveCreditsUsed: item.liveCreditsUsed ?? 0,
+          };
+        }
+        setSharedStates(next);
+      })
+      .catch(() => undefined);
+  }
   function hideList(hidden: boolean) {
     setListHidden(hidden);
     writeStudioListHidden(hidden);
@@ -116,6 +155,11 @@ export function GameStudioScreen(props: StudioScreenProps) {
     props.ready && !!props.server && serverSupportsCapability(props.server, STUDIO_HISTORY_CAPABILITY);
   const supportsShare = () =>
     props.ready && !!props.server && serverSupportsCapability(props.server, STUDIO_SHARE_CAPABILITY);
+  const supportsExploreHost = () =>
+    props.ready &&
+    !!props.server &&
+    !!props.port.exploreHost &&
+    serverSupportsCapability(props.server, STUDIO_EXPLORE_CAPABILITY);
   const supportsData = () => supportsStudioApps(props);
   const [dataRevisions, setDataRevisions] = createSignal<Readonly<Record<string, number>>>({});
   async function eraseData(agentId: string) {
@@ -223,17 +267,139 @@ export function GameStudioScreen(props: StudioScreenProps) {
       actionToast.error(errorMessage(error, t("app.error.actionFailed")));
     }
   }
-  function share(kind: StudioShareInput["kind"], agentId: string) {
+  async function share(kind: StudioShareInput["kind"], agentId: string) {
     const input = { kind, agentId };
-    return trackedShare(input, props.server?.kind, () => props.port.share(input));
+    const result = await trackedShare(input, props.server?.kind, () => props.port.share(input));
+    if (kind === "stop" && result.kind === "private") setExploreRefresh((count) => count + 1);
+    return result;
   }
+  async function exploreHost(input: StudioExploreHostInput) {
+    const host = props.port.exploreHost;
+    if (!host) return { kind: "unavailable" as const };
+    const result = await trackedExploreHost(input, props.server?.kind, () => host(input));
+    if (
+      (input.kind === "publish" && result.kind === "published") ||
+      (input.kind === "unpublish" && result.kind === "unlisted")
+    ) {
+      setExploreRefresh((count) => count + 1);
+    }
+    return result;
+  }
+  const captureCover = createMemo(() => createStudioCoverCapture(props.port.capture, selected));
   async function remix(agentId: string, allow: boolean | null) {
     const result = await props.port.app({ kind: "remix", agentId, allow });
     return result.kind === "remix" ? result.allowed : null;
   }
+  function readyRemixModel() {
+    const selection: StudioModelChoice | null =
+      draft.state.model ?? resolveStudioModel(props.preference, props.models, props.status, props.development);
+    const option =
+      selection && findModelOption(props.models, props.status.providers, selection.provider, selection.model);
+    if (!selection || !option) return undefined;
+    return {
+      provider: selection.provider,
+      model: selection.model,
+      ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
+      ...(selection.fastMode && option.fastServiceTier
+        ? {
+            fastMode: true as const,
+            ...(selection.ultrafast && option.ultrafastServiceTier ? { ultrafast: true as const } : {}),
+          }
+        : {}),
+    };
+  }
+  async function remixExploreApp(app: StudioExploreApp): Promise<boolean> {
+    if (draft.state.sending || !mounted() || props.draft.serverId !== draft.serverId) return false;
+    if (!supportsData()) {
+      actionToast.warning(t("app.gameStudio.exploreRemixUnavailable"));
+      return false;
+    }
+    const model = readyRemixModel();
+    if (!props.ready || !model) {
+      if (!props.ready || stillStarting(props.status)) actionToast.warning(t("app.gameStudio.starting"));
+      else {
+        const connect = props.onConnect;
+        actionToast.error(
+          t("app.gameStudio.noModel"),
+          connect ? { action: { label: t("server.connection.manage"), onClick: connect } } : undefined,
+        );
+      }
+      return false;
+    }
+    const usedNames = [...props.agentNames, ...props.projects.map((project) => project.name)];
+    const { avatarSeed, avatarHue } = createFirstAgentDraft();
+    const input = draft.begin({
+      ...model,
+      initialMessage: app.url,
+      quietStart: true,
+      name: gameTitle(app.title || t("app.gameStudio.myGame"), usedNames),
+      avatarSeed,
+      avatarHue,
+      description: GAME_STUDIO_PROMPT,
+      firstRequest: true,
+    });
+    let agent: ClientAgentSummary | undefined;
+    let creationError: unknown;
+    const result = await trackedStudioAction(
+      "explore_remix",
+      props.server?.kind,
+      async (): Promise<StudioAppResult> => {
+        agent = await props.create(input).catch((error: unknown) => {
+          creationError = error;
+          throw error;
+        });
+        return props.port.app({ kind: "copy", agentId: agent.id, url: app.url });
+      },
+      copyProblem,
+      app.category,
+    ).catch((): StudioAppResult => ({ kind: "not-copied", problem: "failed" }));
+    if (agent && result.kind === "copied") {
+      const name = gameTitle(result.name || app.title, usedNames);
+      const { id } = agent;
+      if (mounted() && props.ready && props.draft.serverId === draft.serverId) props.onCreated(agent);
+      draft.finish(id);
+      await props.port.rename(id, name).catch(() => undefined);
+      return true;
+    }
+    if (agent) draft.discard();
+    else draft.finish(undefined);
+    if (agent) await props.port.remove(agent.id).catch(() => undefined);
+    if (mounted()) {
+      const problem = t(COPY_PROBLEM_TEXT[result.kind === "not-copied" ? result.problem : "failed"]);
+      actionToast.error(agent ? problem : errorMessage(creationError, problem));
+    }
+    return false;
+  }
+  const openExploreExternal = (url: string) => {
+    void conversationRuntime(props)
+      .openUrl(url)
+      .catch(() => actionToast.error(t("app.error.actionFailed")));
+  };
+  const renderExplore = () => {
+    const list = props.port.exploreList;
+    if (!list) return null;
+    return (
+      <GameStudioExplorePanel
+        active={draft.state.exploreOpen}
+        refreshVersion={exploreRefresh()}
+        canRemix={supportsData()}
+        allowLocalSites={import.meta.env.DEV}
+        list={list}
+        recordRemix={props.port.exploreRecordRemix}
+        onOpen={() => trackExploreView("explore_open", props.server?.kind)}
+        onPlay={(app) => trackExploreView("explore_play", props.server?.kind, app.category)}
+        onRemixApp={remixExploreApp}
+        onOpenExternal={openExploreExternal}
+        onNewApp={() => draft.selectProject(null)}
+      />
+    );
+  };
   const historyOpen = () => selected() !== null && historyId() === selected() && supportsHistory();
   const canDelete = () => props.ready && serverRoleCanAdminister(props.server);
   const showStarter = () => selected() === null || draft.state.sending;
+  const exploreHostAction = () => (supportsExploreHost() && canChange() ? exploreHost : undefined);
+  const exploreToggleAction = () => (props.port.exploreList ? draft.setExploreOpen : undefined);
+  const exploreRenderer = () => (props.port.exploreList ? renderExplore : undefined);
   const renderProject = (id: string | null) => {
     if (id === null) {
       return (
@@ -261,11 +427,28 @@ export function GameStudioScreen(props: StudioScreenProps) {
       />
     );
   };
+  const workingKey = createMemo(() =>
+    props.projects.map((project) => `${project.id}:${props.states?.[project.id]?.kind ?? ""}`).join(","),
+  );
+  createEffect(
+    () =>
+      [
+        supportsExploreHost(),
+        props.projects[0]?.id ?? "",
+        props.server?.id ?? "",
+        workingKey(),
+        selected() ?? "",
+      ] as const,
+    ([enabled, firstId]) => {
+      refreshSharedStates(firstId || undefined, enabled);
+    },
+  );
   return (
     <StudioFrame
       projects={projects()}
       selected={selected()}
       states={props.states}
+      sharedStates={sharedStates()}
       panels={panels()}
       narrow={narrow()}
       listHidden={listHidden()}
@@ -276,7 +459,13 @@ export function GameStudioScreen(props: StudioScreenProps) {
       historyOpen={historyOpen()}
       onHistory={supportsHistory() ? () => setHistoryId(selected()) : undefined}
       onShare={supportsShare() && canChange() ? share : undefined}
+      onSharedChange={refreshSharedStates}
       onRemix={supportsData() && canChange() ? remix : undefined}
+      onExploreHost={exploreHostAction()}
+      onCaptureCover={captureCover()}
+      exploreOpen={draft.state.exploreOpen}
+      onExploreOpenChange={exploreToggleAction()}
+      renderExplore={exploreRenderer()}
       hasGame={gamesFound()[selected() ?? ""] === true}
       onSaveApp={props.ready && props.port.saveApp ? (id) => void saveApp(id) : undefined}
       onExportWeb={props.ready && props.port.exportWeb ? (id) => void exportWeb(id) : undefined}

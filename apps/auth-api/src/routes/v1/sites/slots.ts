@@ -1,0 +1,33 @@
+import { createFileRoute } from "@tanstack/solid-router";
+import { Effect } from "effect";
+import { runApiResponse } from "../../../server/effect-runtime";
+import { HostedSiteInputError } from "../../../server/hosted-site-contract";
+import { readJsonObject } from "../../../server/json-body";
+import { parseBuySiteSlotsRequest } from "../../../server/live-app-credits";
+import {
+  apiError,
+  creditMediaErrorResponse,
+  hostedSiteErrorResponse,
+  json,
+  requestLiveAppCredits,
+  requestUser,
+} from "../../../server/request-auth";
+
+export const Route = createFileRoute("/v1/sites/slots")({
+  server: {
+    handlers: {
+      POST: ({ request }) =>
+        runApiResponse(
+          Effect.gen(function* () {
+            const user = yield* requestUser(request);
+            if (!user) return apiError(401, "unauthorized", "Sign in is required.");
+            const parsed = parseBuySiteSlotsRequest(yield* readJsonObject(request));
+            if (!parsed) return apiError(400, "invalid_request", "The site slot request is invalid.");
+            return json(yield* requestLiveAppCredits().buySiteSlots(user.id, parsed));
+          }),
+          (error) =>
+            error instanceof HostedSiteInputError ? hostedSiteErrorResponse(error) : creditMediaErrorResponse(error),
+        ),
+    },
+  },
+});

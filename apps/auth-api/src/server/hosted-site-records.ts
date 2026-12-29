@@ -29,6 +29,7 @@ export interface SiteRow {
   updated_at: number;
   expires_at: number | null;
   route_synced_at: number | null;
+  live_credit_cap?: number;
 }
 
 export interface DeploymentRow {
@@ -144,7 +145,7 @@ export function inactiveSiteError(status: SiteRow["status"]): HostedSiteInputErr
 }
 
 export function siteRouteIdentity(site: SiteRow): string {
-  return `${site.status}:${site.current_deployment_id ?? ""}:${site.expires_at ?? ""}`;
+  return `${site.status}:${site.current_deployment_id ?? ""}:${site.expires_at ?? ""}:${site.live_credit_cap ?? 0}`;
 }
 
 export function parseStoredSiteSummary(value: string): HostedSiteSummary {
@@ -179,6 +180,7 @@ export function parseStoredSiteSummary(value: string): HostedSiteSummary {
     expiresAt: parsed.expiresAt,
     updatedAt: parsed.updatedAt,
     serverId: isString(parsed.serverId) ? parsed.serverId : null,
+    ...(isNumber(parsed.liveCreditCap) ? { liveCreditCap: parsed.liveCreditCap } : {}),
   };
 }
 
@@ -204,6 +206,7 @@ export function mapSite(
     expiresAt: row.expires_at === null ? null : new Date(row.expires_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
     serverId: row.server_id ?? null,
+    liveCreditCap: row.live_credit_cap ?? 0,
   };
 }
 
@@ -227,11 +230,11 @@ export function hostedSitePage(
   localSiteOrigin?: string,
 ): HostedSitePage {
   if (!row || row.status === "uploading") return { state: "missing" };
-  if (row.status !== "active" || row.expires_at === null || row.expires_at <= now) return { state: "gone" };
+  if (row.status !== "active" || (row.expires_at !== null && row.expires_at <= now)) return { state: "gone" };
   return { state: "active", url: new URL(siteUrl(hostname, localSiteOrigin)).toString() };
 }
 
-function siteUrl(hostname: string, localSiteOrigin?: string): string {
+export function siteUrl(hostname: string, localSiteOrigin?: string): string {
   if (!localSiteOrigin) return `https://${hostname}`;
   const origin = new URL(localSiteOrigin);
   const label = hostname.slice(0, -`.${HOSTED_SITE_DOMAIN}`.length);

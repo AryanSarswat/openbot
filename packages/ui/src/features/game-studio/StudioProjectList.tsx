@@ -5,6 +5,7 @@ import {
   DropdownMenu,
   Ellipsis,
   Gamepad,
+  Globe2,
   LabelTooltip,
   LabelTooltipTrigger,
   Pencil,
@@ -17,16 +18,41 @@ import { useText } from "../../text";
 import { SidebarWaitIcon } from "../sidebar/SidebarAgentIndicator";
 import { SIDEBAR_WAIT_TITLE } from "../sidebar/sidebar-filtering";
 import type { SidebarAgentState } from "../sidebar/sidebar-types";
+import { isLimitReached, type SiteState } from "./SiteModal";
 
 export interface StudioListProject {
   id: string;
   name: string;
 }
 
+export interface StudioSharedProjectState {
+  current: boolean;
+  public: boolean;
+  live: boolean;
+  liveCreditCap: number;
+  liveCreditsUsed: number;
+}
+
+export function sharedSiteState(shared: StudioSharedProjectState): Exclude<SiteState, "blocked"> {
+  if (shared.live && isLimitReached(shared.liveCreditCap, shared.liveCreditsUsed)) return "paused";
+  return shared.current ? "live" : "edits";
+}
+
+const SITE_HINTS = {
+  live: "app.gameStudio.shareLiveHint",
+  edits: "app.gameStudio.shareLiveOutdatedHint",
+  paused: "app.gameStudio.shareStatusPaused",
+} as const;
+
+export const sharedSiteHint = (shared: StudioSharedProjectState) => SITE_HINTS[sharedSiteState(shared)];
+
 export interface StudioListProps {
   projects: readonly StudioListProject[];
   selected: string | null;
   states?: Readonly<Record<string, SidebarAgentState>> | undefined;
+  sharedStates?: Readonly<Record<string, StudioSharedProjectState>> | undefined;
+  exploreOpen?: boolean | undefined;
+  onExplore?: (() => void) | undefined;
   onSelect: (id: string | null) => void;
 }
 
@@ -63,6 +89,7 @@ function StudioProjectRow(props: {
   project: StudioListProject;
   selected: boolean;
   state: SidebarAgentState | undefined;
+  shared: StudioSharedProjectState | undefined;
   onSelect: () => void;
   onRename?: (() => void) | undefined;
   onDelete?: (() => void) | undefined;
@@ -73,6 +100,12 @@ function StudioProjectRow(props: {
   const state = () => (props.selected && props.state?.kind === "unread" ? undefined : props.state);
   const hasActions = () => !!props.onRename || !!props.onDelete;
   const menuLabel = () => t("files.action.moreActions", { name: props.project.name });
+  const sharedLabel = () => {
+    const shared = props.shared;
+    if (!shared) return undefined;
+    const published = shared.public && sharedSiteState(shared) === "live";
+    return t(published ? "app.gameStudio.sharePublished" : sharedSiteHint(shared));
+  };
   return (
     <ContextMenu.Root modal={false}>
       <ContextMenu.Trigger as="li" class="studio-row" disabled={!hasActions()}>
@@ -88,6 +121,13 @@ function StudioProjectRow(props: {
           <span class="studio-row-name" dir="auto">
             {props.project.name}
           </span>
+          <Show when={!state() && props.shared}>
+            {(shared) => (
+              <span class="studio-row-live-dot" data-state={sharedSiteState(shared())} title={sharedLabel()}>
+                <span class="sr-only">{sharedLabel()}</span>
+              </span>
+            )}
+          </Show>
           <StudioProjectMark state={state()} />
         </Button>
         <Show when={hasActions()}>
@@ -151,7 +191,8 @@ export function StudioProjectList(
   },
 ) {
   const { t } = useText();
-  const newCurrent = () => (props.selected === null ? "page" : undefined);
+  const newCurrent = () => (!props.exploreOpen && props.selected === null ? "page" : undefined);
+  const exploreCurrent = () => (props.exploreOpen ? "page" : undefined);
   return (
     <nav id={STUDIO_LIST_ID} class="studio-side" aria-label={t("app.gameStudio.projects")}>
       <div class="studio-row studio-row-new">
@@ -166,13 +207,28 @@ export function StudioProjectList(
           <span class="studio-row-name">{t("app.gameStudio.newProject")}</span>
         </Button>
       </div>
+      <Show when={props.onExplore}>
+        <div class="studio-row studio-row-explore">
+          <Button
+            type="button"
+            variant="ghost"
+            class="studio-row-open"
+            aria-current={exploreCurrent()}
+            onClick={() => props.onExplore?.()}
+          >
+            <Globe2 aria-hidden="true" />
+            <span class="studio-row-name">{t("app.gameStudio.explore")}</span>
+          </Button>
+        </div>
+      </Show>
       <ul class="studio-rows">
         <For each={props.projects} keyed={(project) => project.id}>
           {(project) => (
             <StudioProjectRow
               project={project()}
-              selected={props.selected === project().id}
+              selected={!props.exploreOpen && props.selected === project().id}
               state={props.states?.[project().id]}
+              shared={props.sharedStates?.[project().id]}
               onSelect={() => props.onSelect(project().id)}
               onRename={props.onRename && (() => props.onRename?.(project().id))}
               onDelete={props.onDelete && (() => props.onDelete?.(project().id))}

@@ -610,20 +610,17 @@ const scenarios: Record<Scenario, (account: Account) => Promise<void>> = {
     const free = account.addServer("free");
     const paid = account.addServer("paid");
     account.setPlan(paid, "starter");
-    const expectDays = async (step: string, server: Server | null, description: string | undefined, days: number) => {
+    const expectNoEnd = async (step: string, server: Server | null, description: string | undefined) => {
       const published = await account.publish(server, description);
       if (!published.ok) throw new Error(`${step}: ${published.code} ${published.message}`);
       const { sites } = await account.list(server);
       const site = sites.find(({ id }) => id === published.siteId);
-      const left = (Date.parse(site?.expiresAt ?? "") - Date.now()) / DAY;
-      record("shared-app-lifetime", step, Math.abs(left - days) < 0.1, `${left.toFixed(2)} days`);
+      record("shared-app-lifetime", step, site?.expiresAt === null, String(site?.expiresAt));
     };
-    await expectDays("a free app link stays for 30 days", null, SHARED_GAME_DESCRIPTION, 30);
-    await expectDays("a free server keeps an app link for 30 days", free, SHARED_GAME_DESCRIPTION, 30);
-    await expectDays("a paid server keeps an app link for a year", paid, SHARED_GAME_DESCRIPTION, 365);
-    await expectDays("a paid server keeps another site for 30 days", paid, undefined, 30);
-    account.setLicense(1, "active", Date.now() + 30 * DAY);
-    await expectDays("a license keeps an app link for a year", null, SHARED_GAME_DESCRIPTION, 365);
+    await expectNoEnd("a free app link has no end date", null, SHARED_GAME_DESCRIPTION);
+    await expectNoEnd("an app link of a free server has no end date", free, SHARED_GAME_DESCRIPTION);
+    await expectNoEnd("an app link of a paid server has no end date", paid, SHARED_GAME_DESCRIPTION);
+    await expectNoEnd("another site has no end date", paid, undefined);
   },
 
   async "replace-retry"(account) {

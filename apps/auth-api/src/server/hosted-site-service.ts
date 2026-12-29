@@ -10,6 +10,7 @@ import {
   hostedSiteDeploymentPrefix,
   hostedSiteRouteKey,
 } from "@openbot/contracts/hosted-sites";
+import { isLiveCreditCap } from "@openbot/contracts/live-apps";
 import { Effect, Result } from "effect";
 import { sha256 } from "./crypto";
 import {
@@ -54,9 +55,9 @@ import {
   liveUploadClaimsSql,
   resolveHostedSiteBucket,
   scopeServerId,
-  siteLifetime,
   siteOnServerSql,
 } from "./hosted-site-server";
+import { marketplaceCache, purgeCatalog } from "./marketplace-cache";
 
 export interface HostedSiteUploadSession {
   uploadId: string;
@@ -70,6 +71,10 @@ const CLEANUP_BATCH_SIZE = 50;
 export const UNSYNCED_SITES_SQL = `SELECT id FROM hosted_sites
   WHERE +status IN ('active', 'blocked', 'deleted', 'expired') AND route_synced_at IS NULL
   ORDER BY updated_at, id LIMIT ${CLEANUP_BATCH_SIZE}`;
+export const CLEAR_SITE_END_DATES_SQL = `UPDATE hosted_sites SET expires_at = NULL, route_synced_at = NULL
+  WHERE id IN (
+    SELECT id FROM hosted_sites WHERE status IN ('active', 'blocked') AND expires_at > ? LIMIT ${CLEANUP_BATCH_SIZE}
+  ) RETURNING id`;
 export const PRUNE_SITE_CREATION_EVENTS_SQL = "DELETE FROM site_creation_events WHERE created_at < ?";
 export const PRUNE_SITE_OPERATION_RECEIPTS_SQL = "DELETE FROM site_operation_receipts WHERE created_at < ?";
 export const SUPERSEDE_ACTIVE_DEPLOYMENTS_SQL = `UPDATE site_deployments SET status = 'superseded'
@@ -91,7 +96,11 @@ interface UploadTarget {
   uploaded: { size: number; mime_type: string } | null;
 }
 
+const REMOVE_SITES_PER_RUN = 10;
+
 export class HostedSiteService {
+  private readonly catalogCache: ReturnType<typeof marketplaceCache>;
+
   constructor(
     private readonly database: D1Database,
     private readonly bucket: R2Bucket,
@@ -101,7 +110,10 @@ export class HostedSiteService {
     private readonly batchUploadReads = false,
     private readonly main: D1Database | null = null,
     private readonly hosts?: D1Database,
-  ) {}
+    catalogCacheMode?: string,
+  ) {
+    this.catalogCache = marketplaceCache({ CATALOG_CACHE: catalogCacheMode });
+  }
 
   readonly list = Effect.fn("HostedSites.list")(
     { self: this },
@@ -116,7 +128,7 @@ export class HostedSiteService {
           .prepare(
             `SELECT s.*, COALESCE(d.file_count, 0) AS file_count, COALESCE(d.total_bytes, 0) AS total_bytes
          FROM hosted_sites s LEFT JOIN site_deployments d ON d.id = s.current_deployment_id
-         WHERE s.user_id = ? AND s.status IN ('active', 'blocked') AND s.expires_at > ? ${onServer ? `AND ${onServer.sql}` : ""}
+         WHERE s.user_id = ? AND s.status IN ('active', 'blocked') AND (s.expires_at IS NULL OR s.expires_at > ?) ${onServer ? `AND ${onServer.sql}` : ""}
          ORDER BY s.updated_at DESC`,
           )
           .bind(scope.userId, now, ...(onServer?.binds ?? []))
@@ -166,7 +178,7 @@ export class HostedSiteService {
         const site = yield* this.requireOwnedSiteEffect(userId, request.siteId);
         yield* siteDecode(() => requireSiteInBucket(site, serverId));
         if (site.status !== "active") return yield* inactiveSiteError(site.status);
-        if (!site.expires_at || site.expires_at <= now) return yield* inactiveSiteError("expired");
+        if (site.expires_at !== null && site.expires_at <= now) return yield* inactiveSiteError("expired");
         const needed = uploads - HOSTED_SITE_LIMITS.concurrentUploads + 1;
         if (needed > 0 && (yield* this.abandonSupersededUploadsEffect(userId, site.id, now, needed)) < needed) {
           return yield* new HostedSiteInputError(
@@ -188,7 +200,7 @@ export class HostedSiteService {
                    WHERE user_id = ? AND status = 'uploading' AND upload_expires_at > ?) < ?
               AND EXISTS (
                 SELECT 1 FROM hosted_sites
-                WHERE id = ? AND user_id = ? AND status = 'active' AND expires_at > ?
+                WHERE id = ? AND user_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?)
                   AND current_deployment_id IS ?
               ) RETURNING 1 AS changed`,
             )
@@ -226,7 +238,8 @@ export class HostedSiteService {
         if (insert.results.length !== 1) {
           const currentSite = yield* this.requireOwnedSiteEffect(userId, site.id);
           if (currentSite.status !== "active") return yield* inactiveSiteError(currentSite.status);
-          if (!currentSite.expires_at || currentSite.expires_at <= now) return yield* inactiveSiteError("expired");
+          if (currentSite.expires_at !== null && currentSite.expires_at <= now)
+            return yield* inactiveSiteError("expired");
           if (currentSite.current_deployment_id !== site.current_deployment_id) {
             return yield* new HostedSiteInputError(409, "activation_superseded", "A newer site deployment is active.");
           }
@@ -575,7 +588,7 @@ export class HostedSiteService {
               yield* this.deleteEmptyUploadingSiteEffect(site.id);
               return yield* new HostedSiteInputError(409, "upload_expired", "This upload session has expired.");
             }
-            if (site.status === "active" && (!site.expires_at || site.expires_at <= now)) {
+            if (site.status === "active" && site.expires_at !== null && site.expires_at <= now) {
               yield* this.abandonDeploymentEffect(deployment);
               yield* this.deleteDeploymentEffect(site.id, deployment.id);
               return yield* inactiveSiteError("expired");
@@ -697,6 +710,13 @@ export class HostedSiteService {
                RETURNING id`,
                 )
                 .bind(site.id, site.id),
+              database
+                .prepare(
+                  `UPDATE studio_explore_apps SET unpublished_at = ?, updated_at = ?
+               WHERE site_id = ? AND unpublished_at IS NULL
+                 AND EXISTS (SELECT 1 FROM hosted_sites WHERE id = ? AND status = 'deleted')`,
+                )
+                .bind(now, now, site.id, site.id),
             ];
             if (site.status !== "deleted") {
               statements.push(
@@ -708,6 +728,7 @@ export class HostedSiteService {
               );
             }
             const results = yield* siteCall(() => database.batch(statements));
+            yield* purgeCatalog(this.catalogCache, "studioApps");
             const deploymentIds = yield* siteDecode(() => deploymentResultIds(batchResult(results[1])));
             yield* this.publishAuthoritativeRouteEffect(site.id);
             yield* this.deleteBlockMarkerEffect(site.id, site.hostname).pipe(
@@ -719,6 +740,26 @@ export class HostedSiteService {
             );
           }),
       );
+    },
+    (operation) => operation.pipe(Effect.provide(HostedSiteStorage.layer(this.database, this.bucket))),
+  );
+
+  readonly removeAllOf = Effect.fn("HostedSites.removeAllOf")(
+    { self: this },
+    function* (userId: string) {
+      const { database } = yield* HostedSiteStorage;
+      const owned = yield* siteCall(() =>
+        database
+          .prepare("SELECT id FROM hosted_sites WHERE user_id = ? AND status != 'deleted' LIMIT ?")
+          .bind(userId, REMOVE_SITES_PER_RUN)
+          .all<{ id: string }>(),
+      );
+      for (const { id } of owned.results) {
+        yield* this.delete({ kind: "account", userId }, id, `account-deletion-${id}`);
+      }
+      if (owned.results.length === REMOVE_SITES_PER_RUN) return { finished: false };
+      yield* siteCall(() => database.prepare("DELETE FROM account_site_limits WHERE user_id = ?").bind(userId).run());
+      return { finished: true };
     },
     (operation) => operation.pipe(Effect.provide(HostedSiteStorage.layer(this.database, this.bucket))),
   );
@@ -781,6 +822,109 @@ export class HostedSiteService {
     (operation) => operation.pipe(Effect.provide(HostedSiteStorage.layer(this.database, this.bucket))),
   );
 
+  readonly setLiveCreditCap = Effect.fn("HostedSites.setLiveCreditCap")(
+    { self: this },
+    function* (scope: HostedSiteScope, siteId: string, liveCreditCap: number) {
+      const { database } = yield* HostedSiteStorage;
+
+      if (!isLiveCreditCap(liveCreditCap)) {
+        return yield* new HostedSiteInputError(400, "invalid_live_credit_cap", "The monthly credit cap is invalid.");
+      }
+      const site = yield* this.requireOwnedSiteEffect(scope.userId, siteId);
+      yield* siteDecode(() => requireSiteInBucket(site, scopeServerId(scope)));
+      if (site.status !== "active") return yield* inactiveSiteError(site.status);
+      const now = this.now();
+      if (site.expires_at !== null && site.expires_at <= now) return yield* inactiveSiteError("expired");
+      yield* siteCall(() =>
+        database
+          .prepare(
+            `UPDATE hosted_sites SET live_credit_cap = ?, route_synced_at = NULL, updated_at = ?
+             WHERE id = ? AND user_id = ? AND status = 'active'`,
+          )
+          .bind(liveCreditCap, now, site.id, scope.userId)
+          .run(),
+      );
+      yield* this.reconcileRouteAndMarkerEffect(site.id);
+      return yield* this.summaryForSiteEffect(scope.userId, site.id);
+    },
+    (operation) => operation.pipe(Effect.provide(HostedSiteStorage.layer(this.database, this.bucket))),
+  );
+
+  readonly setAccountSiteLimit = Effect.fn("HostedSites.setAccountSiteLimit")(
+    { self: this },
+    function* (userId: string, customLimit: number | null) {
+      const { database } = yield* HostedSiteStorage;
+
+      if (
+        customLimit !== null &&
+        (!Number.isSafeInteger(customLimit) || customLimit < 1 || customLimit > HOSTED_SITE_LIMITS.accountSites)
+      ) {
+        return yield* new HostedSiteInputError(400, "invalid_site_limit", "The site limit is invalid.");
+      }
+      const now = this.now();
+      yield* siteCall(() =>
+        database
+          .prepare(
+            `INSERT INTO account_site_limits(user_id, extra_slots, custom_limit, updated_at)
+             VALUES (?, 0, ?, ?)
+             ON CONFLICT(user_id) DO UPDATE SET custom_limit = excluded.custom_limit, updated_at = excluded.updated_at`,
+          )
+          .bind(userId, customLimit, now)
+          .run(),
+      );
+      return { userId, customLimit };
+    },
+    (operation) => operation.pipe(Effect.provide(HostedSiteStorage.layer(this.database, this.bucket))),
+  );
+
+  readonly setServerSiteLimit = Effect.fn("HostedSites.setServerSiteLimit")(
+    { self: this },
+    function* (serverId: string, ownerUserId: string, siteLimit: number) {
+      const { database } = yield* HostedSiteStorage;
+
+      if (!Number.isSafeInteger(siteLimit) || siteLimit < 1 || siteLimit > HOSTED_SITE_LIMITS.accountSites) {
+        return yield* new HostedSiteInputError(400, "invalid_site_limit", "The site limit is invalid.");
+      }
+      const now = this.now();
+      yield* siteCall(() =>
+        database
+          .prepare(
+            `INSERT INTO server_site_limits(server_id, owner_user_id, site_limit, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(server_id) DO UPDATE SET owner_user_id = excluded.owner_user_id, site_limit = excluded.site_limit, updated_at = excluded.updated_at`,
+          )
+          .bind(serverId, ownerUserId, siteLimit, now, now)
+          .run(),
+      );
+      return { serverId, ownerUserId, siteLimit };
+    },
+    (operation) => operation.pipe(Effect.provide(HostedSiteStorage.layer(this.database, this.bucket))),
+  );
+
+  readonly setPaidSiteSlots = Effect.fn("HostedSites.setPaidSiteSlots")(
+    { self: this },
+    function* (userId: string, paidSlots: number) {
+      const { database } = yield* HostedSiteStorage;
+
+      const extraSlots = Math.min(HOSTED_SITE_LIMITS.accountSites, paidSlots);
+      const row = yield* siteCall(() =>
+        database
+          .prepare(
+            `INSERT INTO account_site_limits(user_id, extra_slots, custom_limit, updated_at)
+             VALUES (?, ?, NULL, ?)
+             ON CONFLICT(user_id) DO UPDATE SET
+               extra_slots = MAX(account_site_limits.extra_slots, excluded.extra_slots),
+               updated_at = excluded.updated_at
+             RETURNING extra_slots`,
+          )
+          .bind(userId, extraSlots, this.now())
+          .first<{ extra_slots: number }>(),
+      );
+      return { userId, extraSlots: row?.extra_slots ?? extraSlots };
+    },
+    (operation) => operation.pipe(Effect.provide(HostedSiteStorage.layer(this.database, this.bucket))),
+  );
+
   readonly setBlocked = Effect.fn("HostedSites.setBlocked")(
     { self: this },
     function* (siteId: string, blocked: boolean) {
@@ -803,7 +947,7 @@ export class HostedSiteService {
       if (blocked) {
         status = "blocked";
         allowedStatuses = "('active', 'blocked')";
-      } else if (!site.current_deployment_id || !site.expires_at || site.expires_at <= now) {
+      } else if (!site.current_deployment_id || (site.expires_at !== null && site.expires_at <= now)) {
         status = "expired";
         allowedStatuses = "('blocked', 'active', 'expired')";
       } else {
@@ -815,7 +959,7 @@ export class HostedSiteService {
           database
             .prepare(
               `UPDATE hosted_sites SET status = ?, blocked_at = ?, route_synced_at = NULL, updated_at = ?
-             WHERE id = ? AND status IN ${allowedStatuses} AND (? = 0 OR expires_at > ?) RETURNING 1 AS changed`,
+             WHERE id = ? AND status IN ${allowedStatuses} AND (? = 0 OR expires_at IS NULL OR expires_at > ?) RETURNING 1 AS changed`,
             )
             .bind(status, blocked ? now : null, now, site.id, blocked ? 1 : 0, now),
           database
@@ -837,6 +981,19 @@ export class HostedSiteService {
              )`,
             )
             .bind(crypto.randomUUID(), site.id, blocked ? "block" : "unblock", now, site.id, status, now),
+          ...(blocked
+            ? [
+                database
+                  .prepare(
+                    `UPDATE studio_explore_apps SET unpublished_at = ?, updated_at = ?
+                   WHERE site_id = ? AND unpublished_at IS NULL
+                     AND EXISTS (
+                       SELECT 1 FROM hosted_sites WHERE id = ? AND status = ? AND updated_at = ?
+                     )`,
+                  )
+                  .bind(now, now, site.id, site.id, status, now),
+              ]
+            : []),
         ]),
       ).pipe(Effect.result);
       if (Result.isFailure(written)) {
@@ -853,6 +1010,7 @@ export class HostedSiteService {
         if (current?.expires_at != null && current.expires_at <= now) return yield* inactiveSiteError("expired");
         return yield* new HostedSiteInputError(409, "site_not_active", "This site cannot be blocked or unblocked.");
       }
+      if (blocked) yield* purgeCatalog(this.catalogCache, "studioApps");
       yield* this.reconcileRouteAndMarkerEffect(site.id);
       for (const deploymentId of yield* siteDecode(() => deploymentResultIds(batchResult(results[1])))) {
         yield* this.deleteDeploymentEffect(site.id, deploymentId);
@@ -900,6 +1058,11 @@ export class HostedSiteService {
           yield* this.deleteDeploymentEffect(upload.site_id, upload.id);
         }
 
+        const clearedEndDates = yield* siteCall(() =>
+          database.prepare(CLEAR_SITE_END_DATES_SQL).bind(now).all<{ id: string }>(),
+        );
+        hasMore ||= clearedEndDates.results.length === CLEANUP_BATCH_SIZE;
+
         const unsyncedSites = yield* siteCall(() => database.prepare(UNSYNCED_SITES_SQL).all<{ id: string }>());
         hasMore ||= unsyncedSites.results.length === CLEANUP_BATCH_SIZE;
         for (const site of unsyncedSites.results) {
@@ -942,7 +1105,7 @@ export class HostedSiteService {
           database
             .prepare(
               `SELECT * FROM hosted_sites
-           WHERE status IN ('active', 'blocked') AND expires_at <= ? LIMIT ${CLEANUP_BATCH_SIZE}`,
+           WHERE status IN ('active', 'blocked') AND expires_at IS NOT NULL AND expires_at <= ? LIMIT ${CLEANUP_BATCH_SIZE}`,
             )
             .bind(now)
             .all<SiteRow>(),
@@ -955,7 +1118,7 @@ export class HostedSiteService {
               database
                 .prepare(
                   `UPDATE hosted_sites SET status = 'expired', route_synced_at = NULL, updated_at = ?
-               WHERE id = ? AND status IN ('active', 'blocked') AND expires_at <= ? RETURNING 1 AS changed`,
+               WHERE id = ? AND status IN ('active', 'blocked') AND expires_at IS NOT NULL AND expires_at <= ? RETURNING 1 AS changed`,
                 )
                 .bind(now, site.id, now),
               database
@@ -1043,8 +1206,7 @@ export class HostedSiteService {
 
       const previousDeployment = deployment.base_deployment_id;
       const bucket = yield* resolveHostedSiteBucket(database, userId, site.server_id, now, this.main, this.hosts);
-      const expiresAt =
-        now + (yield* siteLifetime(this.main ?? database, bucket, userId, deployment.site_description, now));
+      const expiresAt = null;
       const room = bucketHasRoomSql(bucket, userId, site.id, now);
       const results = yield* siteCall(() =>
         database.batch([
@@ -1054,9 +1216,8 @@ export class HostedSiteService {
            route_synced_at = NULL,
            updated_at = ?, title = ?, description = ?, framework = ?, spa_fallback = ?
            WHERE id = ? AND user_id = ? AND status IN ('uploading', 'active')
-             AND (status = 'uploading' OR expires_at > ?)
+             AND (status = 'uploading' OR expires_at IS NULL OR expires_at > ?)
              AND (
-               -- An active site already holds its slot, so a replacement is allowed after a downgrade.
                status = 'active' OR (${room.sql})
              )
              AND current_deployment_id IS ?
@@ -1139,7 +1300,7 @@ export class HostedSiteService {
           if (currentDeployment.upload_expires_at <= now) {
             return yield* new HostedSiteInputError(409, "upload_expired", "This upload session has expired.");
           }
-          if (currentSite.status === "active" && (!currentSite.expires_at || currentSite.expires_at <= now)) {
+          if (currentSite.status === "active" && currentSite.expires_at !== null && currentSite.expires_at <= now) {
             return yield* inactiveSiteError("expired");
           }
           if (currentSite.status === "uploading" && !(yield* this.bucketHasRoomEffect(userId, bucket, site.id, now))) {
@@ -1253,9 +1414,17 @@ export class HostedSiteService {
             database
               .prepare(
                 `UPDATE hosted_sites SET route_synced_at = ?
-             WHERE id = ? AND status = ? AND current_deployment_id IS ? AND expires_at IS ?`,
+             WHERE id = ? AND status = ? AND current_deployment_id IS ? AND expires_at IS ?
+               AND live_credit_cap = ?`,
               )
-              .bind(this.now(), before.id, before.status, before.current_deployment_id, before.expires_at)
+              .bind(
+                this.now(),
+                before.id,
+                before.status,
+                before.current_deployment_id,
+                before.expires_at,
+                before.live_credit_cap ?? 0,
+              )
               .run(),
           );
           return;
@@ -1297,6 +1466,7 @@ export class HostedSiteService {
       return {
         version: 1,
         accountKey,
+        liveCreditCap: site.live_credit_cap ?? 0,
         status: "active",
         siteId: site.id,
         deploymentId: deployment.id,

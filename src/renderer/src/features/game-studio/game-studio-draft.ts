@@ -20,6 +20,7 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
   const files = createStudioFiles(serverId);
   const [state, setState] = createStore<{
     projectId: string | null;
+    exploreOpen: boolean;
     drafts: Record<string, string>;
     hiddenPreviews: Record<string, boolean>;
     chatSizes: Record<string, StudioChatSize>;
@@ -31,6 +32,7 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
     sending: boolean;
   }>({
     projectId: readStudioSelection(key),
+    exploreOpen: false,
     drafts: {},
     hiddenPreviews: {},
     chatSizes: {},
@@ -53,7 +55,13 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
   function selectProject(id: string | null) {
     setState((draft) => {
       draft.projectId = id;
+      draft.exploreOpen = false;
       draft.play = null;
+    });
+  }
+  function setExploreOpen(open: boolean) {
+    setState((draft) => {
+      draft.exploreOpen = open;
     });
   }
   function playProject(id: string) {
@@ -148,7 +156,8 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
     }
     setState((draft) => {
       if (createdId) {
-        if (draft.projectId === null) draft.projectId = createdId;
+        if (draft.projectId === null || draft.exploreOpen) draft.projectId = createdId;
+        draft.exploreOpen = false;
         if (starter) draft.starters[createdId] = starter;
         else draft.typed = "";
         if (opensApp && draft.projectId === createdId) draft.play = { id: createdId, inPage: true };
@@ -170,6 +179,7 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
     finish,
     discard,
     selectProject,
+    setExploreOpen,
     playProject,
     finishPlayRequest,
     forgetProject,

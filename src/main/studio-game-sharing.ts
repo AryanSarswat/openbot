@@ -14,10 +14,21 @@ import {
   WEB_GAME_FILE,
 } from "@openbot/contracts/game-studio";
 import { HOSTED_SITE_UPLOAD_LIMITS } from "@openbot/contracts/hosted-sites";
-import type { AgentSummary } from "@openbot/contracts/ipc";
+import type { AgentSummary, HostedSiteSummary } from "@openbot/contracts/ipc";
 import { LIVE_APP_FILE } from "@openbot/contracts/live-apps";
-import { isString } from "@openbot/contracts/runtime-values";
+import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { StudioAnswer } from "@openbot/contracts/studio-apps";
+import {
+  STUDIO_EXPLORE_COVER_MAX_BYTES,
+  STUDIO_EXPLORE_TITLE_LIMIT,
+  type StudioExploreApp,
+  type StudioExploreCategory,
+  type StudioExploreCoverMimeType,
+  type StudioExploreHostInput,
+  type StudioExploreHostProblem,
+  type StudioExploreHostResult,
+  type StudioSharedSiteStatus,
+} from "@openbot/contracts/studio-explore";
 import { containsPostSecret, createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Schema, Semaphore } from "effect";
 import { gameProject } from "../backend/agent/game-build";
@@ -28,7 +39,7 @@ import { isMissingFileError } from "../backend/file-errors";
 import type { DashboardPageSites } from "./dashboard-page-publisher";
 import { gamePageSource, gamePageWithoutPack, htmlText } from "./game-page";
 import { type GameSource, gameSources, sourceHash } from "./game-sources";
-import type { SharedGame, SharedGamesStore } from "./shared-games-store";
+import type { SharedGame, SharedGameExplore, SharedGamesStore } from "./shared-games-store";
 import {
   collectLiveAnswers,
   createLiveKeys,
@@ -62,9 +73,34 @@ const PAYLOAD_TOO_LARGE = 413;
 const TEXT_FILE =
   /^\.(?:cfg|csv|css|gd|gdshader|gdshaderinc|godot|gltf|html|js|json|jsx|mjs|res|scn|svg|tres|ts|tscn|tsx|txt|xml)$/iu;
 const EMBEDDED_FILE = /;base64,([A-Za-z0-9+/=]+)/gu;
+const BASE64_TEXT = /^[A-Za-z0-9+/]+={0,2}$/u;
 const GONE = new Set(["site_deleted", "site_expired"]);
 const TOO_LARGE = new Set(["site_too_large", "file_too_large"]);
+const NOT_FOUND_CODES = new Set(["not_found", "app_not_found"]);
+const COVER_ERROR_CODES = new Set(["cover_invalid", "cover_too_large", "invalid_cover"]);
+const DESCRIPTION_ERROR_CODES = new Set(["description_required", "description_invalid", "invalid_description"]);
+const SECRET_ERROR_CODES = new Set(["secret", "contains_secret"]);
+const CREDIT_ERROR_CODES = new Set(["insufficient_credits", "not_enough_credits", "credits_spend_not_enough"]);
+const LIMIT_ERROR_CODES = new Set(["site_limit", "site_limit_max"]);
 const logger = createOpenBotLogger("studio-game-sharing");
+
+export interface StudioExplorePublishInput {
+  siteId: string;
+  title: string;
+  description: string;
+  category: StudioExploreCategory;
+  allowsRemix: boolean;
+  coverBase64?: string | undefined;
+  coverMimeType?: StudioExploreCoverMimeType | undefined;
+  coverAspectRatio?: number | undefined;
+  keepCover?: boolean | undefined;
+  showCreatorAvatar?: boolean | undefined;
+}
+
+export interface StudioExploreApi {
+  publish(input: StudioExplorePublishInput): Effect.Effect<StudioExploreApp, unknown>;
+  unpublish(appId: string): Effect.Effect<void, unknown>;
+}
 
 interface StudioGameSharingOptions {
   store: SharedGamesStore;
@@ -74,6 +110,7 @@ interface StudioGameSharingOptions {
   localSites: boolean;
   signedIn: () => boolean;
   saveAnswers: (agentId: string, answers: StudioAnswer[]) => Effect.Effect<void, { readonly cause: unknown }>;
+  exploreApi?: StudioExploreApi | undefined;
 }
 
 class StudioShareFailure extends Schema.TaggedError<StudioShareFailure>()("StudioShareFailure", {
@@ -86,9 +123,17 @@ function failureCode(cause: unknown): string | undefined {
   return cause instanceof Error && "code" in cause && isString(cause.code) ? cause.code : undefined;
 }
 
+function isExpired(expiresAt: number, now = Date.now()): boolean {
+  return expiresAt > 0 && expiresAt <= now;
+}
+
+function isPastGrace(expiresAt: number, now = Date.now()): boolean {
+  return expiresAt > 0 && expiresAt + KEPT_AFTER_END_MS < now;
+}
+
 function isGone(cause: unknown, expiresAt: number): boolean {
   const code = failureCode(cause);
-  return code === "site_not_found" ? expiresAt <= Date.now() : code !== undefined && GONE.has(code);
+  return code === "site_not_found" ? isExpired(expiresAt) : code !== undefined && GONE.has(code);
 }
 
 function pageHoldsSecret(html: string): boolean {
@@ -111,6 +156,80 @@ function shareProblem(cause: unknown): StudioShareProblem {
   return refusedSize || (code && TOO_LARGE.has(code)) ? "large" : "failed";
 }
 
+function exploreFailure(error: unknown): StudioShareFailure {
+  const cause = isDynamicRecord(error) && !(error instanceof Error) && "cause" in error ? error.cause : error;
+  return new StudioShareFailure({ cause });
+}
+
+function exploreProblem(cause: unknown): StudioExploreHostProblem {
+  const code = failureCode(cause);
+  const status = cause instanceof Error && "status" in cause && typeof cause.status === "number" ? cause.status : 0;
+  if (status === 402 || (code && CREDIT_ERROR_CODES.has(code))) return "credits";
+  if (code && LIMIT_ERROR_CODES.has(code)) return "limit";
+  if (code && COVER_ERROR_CODES.has(code)) return "cover";
+  if (code && DESCRIPTION_ERROR_CODES.has(code)) return "description";
+  if (code && SECRET_ERROR_CODES.has(code)) return "secret";
+  return shareProblem(cause);
+}
+
+function isNotFound(cause: unknown): boolean {
+  const status = cause instanceof Error && "status" in cause && typeof cause.status === "number" ? cause.status : null;
+  const code = failureCode(cause);
+  return status === 404 || (code !== undefined && NOT_FOUND_CODES.has(code));
+}
+
+function detectCoverMimeType(bytes: Uint8Array): StudioExploreCoverMimeType | null {
+  if (
+    bytes.byteLength >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  )
+    return "image/png";
+  if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  )
+    return "image/webp";
+  return null;
+}
+
+function validateExploreCover(
+  base64: string,
+  mimeType: StudioExploreCoverMimeType | undefined,
+): { base64: string; mimeType: StudioExploreCoverMimeType } | null {
+  const normalized = base64.trim();
+  if (!normalized || normalized.length % 4 !== 0 || !BASE64_TEXT.test(normalized)) return null;
+  const bytes = Buffer.from(normalized, "base64");
+  if (bytes.byteLength === 0 || bytes.byteLength > STUDIO_EXPLORE_COVER_MAX_BYTES) return null;
+  const detected = detectCoverMimeType(bytes);
+  if (!detected || (mimeType !== undefined && mimeType !== detected)) return null;
+  return { base64: normalized, mimeType: detected };
+}
+
+function liveUsageOf(
+  game: SharedGame,
+  listed: readonly HostedSiteSummary[],
+): { liveCreditCap: number; liveCreditsUsed?: number } {
+  const saved = game.liveCreditCap ?? 0;
+  const site = game.live ? listed.find((candidate) => candidate.id === game.siteId) : undefined;
+  if (!site) return { liveCreditCap: saved };
+  return { liveCreditCap: site.liveCreditCap ?? saved, liveCreditsUsed: site.liveCreditsUsed ?? 0 };
+}
+
 function hostedPage(html: string, title: string): string {
   if (!gamePageSource(html)) return html;
   const name = htmlText(title);
@@ -124,13 +243,6 @@ function hostedPage(html: string, title: string): string {
 
 function contentHash(html: string): string {
   return createHash("sha256").update(html).digest("hex");
-}
-
-function isSharedVersion(
-  version: Pick<SharedGame, "contentHash" | "remixHash">,
-  shared: SharedGame | undefined,
-): boolean {
-  return version.contentHash === shared?.contentHash && version.remixHash === shared.remixHash;
 }
 
 export class StudioGameSharing implements StudioShareHost {
@@ -147,7 +259,7 @@ export class StudioGameSharing implements StudioShareHost {
   start(): void {
     this.#running = true;
     this.resumeDeletes();
-    const run = () => Effect.runFork(this.#collectAll().pipe(Effect.andThen(() => this.renewLinks())));
+    const run = () => Effect.runFork(this.#collectAll().pipe(Effect.andThen(() => this.clearOldEndDates())));
     this.#timer = setInterval(run, TIMER_MS);
     this.#timer.unref();
     run();
@@ -269,7 +381,7 @@ export class StudioGameSharing implements StudioShareHost {
 
   #link(agentId: string): LiveLink | undefined {
     const game = this.#options.store.get(agentId);
-    if (!game?.live || game.expiresAt + KEPT_AFTER_END_MS < Date.now()) return undefined;
+    if (!game?.live || isPastGrace(game.expiresAt)) return undefined;
     return { url: game.url, live: game.live };
   }
 
@@ -286,25 +398,19 @@ export class StudioGameSharing implements StudioShareHost {
     );
   }
 
-  renewLinks(): Effect.Effect<void> {
-    return Effect.forEach(
-      this.#options.store.endingGames(Date.now() + SHARED_LINK_RENEW_MS),
-      (agentId) => Effect.suspend(() => (this.#running ? this.#renewLink(agentId) : Effect.void)),
-      { discard: true },
-    );
-  }
-
-  readonly #renewLink = Effect.fn("StudioGameSharing.renewLink")(function* (this: StudioGameSharing, agentId: string) {
-    const agent = this.#options.agent(agentId);
-    const siteId = this.#active(agentId)?.siteId;
-    if (!agent || !siteId || !this.#options.signedIn()) return;
-    const shared = yield* this.#status(agent);
-    if (shared.kind === "shared" && shared.current)
-      yield* this.#change("share", this.#share(agent, siteId)).pipe(Effect.ignore);
+  readonly clearOldEndDates = Effect.fn("StudioGameSharing.clearOldEndDates")(function* (
+    this: StudioGameSharing,
+  ): Effect.fn.Return<void> {
+    const { store } = this.#options;
+    const ending = store.endingSites(Date.now() + SHARED_LINK_RENEW_MS);
+    if (ending.length === 0) return;
+    const endless = new Set((yield* this.#listedSites()).filter((site) => site.expiresAt === null).map(({ id }) => id));
+    const online = ending.filter((siteId) => endless.has(siteId));
+    if (online.length > 0) yield* store.clearEndDates(online).pipe(Effect.ignore);
   });
 
   #deleteLiveData({ url, live, expiresAt }: SharedGame): Effect.Effect<void> {
-    if (!live || expiresAt + KEPT_AFTER_END_MS < Date.now()) return Effect.void;
+    if (!live || isPastGrace(expiresAt)) return Effect.void;
     return deleteLiveData({ url, live }).pipe(
       Effect.asVoid,
       Effect.catch(({ cause }) =>
@@ -316,7 +422,61 @@ export class StudioGameSharing implements StudioShareHost {
   request(input: StudioShareInput, agent: AgentSummary): Effect.Effect<StudioShareResult, StudioShareFailure> {
     if (input.kind === "status") return this.#status(agent);
     if (!this.#options.signedIn()) return Effect.succeed({ kind: "refused", problem: "signIn" });
-    return this.#change(input.kind, input.kind === "share" ? this.#share(agent) : this.#stopSharing(agent.id));
+    return this.#change(input.kind, input.kind === "share" ? this.#shareUnlocked(agent) : this.#stopSharing(agent.id));
+  }
+
+  explore(
+    input: StudioExploreHostInput,
+    agent: AgentSummary,
+  ): Effect.Effect<StudioExploreHostResult, StudioShareFailure> {
+    if (input.kind === "status") return this.#exploreStatus(agent);
+    if (input.kind === "statuses") return this.#sharedStatuses();
+    if (!this.#options.signedIn()) return Effect.succeed({ kind: "refused", problem: "signIn" });
+    if (input.kind === "liveBudget")
+      return this.#changeExplore("liveBudget", this.#setLiveBudget(agent.id, input.liveCreditCap));
+    if (input.kind === "buySiteSlot") return this.#changeExplore("buySiteSlot", this.#buySiteSlot(input.slots ?? 1));
+    if (input.kind === "unpublish") return this.#changeExplore("unpublish", this.#unpublishExplore(agent.id));
+    const { exploreApi } = this.#options;
+    if (!exploreApi) return Effect.succeed({ kind: "unavailable" });
+    const trimmedTitle = (input.title?.trim() || agent.name).slice(0, STUDIO_EXPLORE_TITLE_LIMIT).trim();
+    const title = trimmedTitle || agent.name.slice(0, STUDIO_EXPLORE_TITLE_LIMIT);
+    const description = input.description.trim();
+    if (!description) return Effect.succeed({ kind: "refused", problem: "description" });
+    if (containsPostSecret(title) || containsPostSecret(description))
+      return Effect.succeed({ kind: "refused", problem: "secret" });
+    const cover =
+      input.coverBase64 !== undefined ? validateExploreCover(input.coverBase64, input.coverMimeType) : undefined;
+    if (input.coverBase64 !== undefined && !cover) return Effect.succeed({ kind: "refused", problem: "cover" });
+    return this.#changeExplore(
+      "publish",
+      this.#publishExplore(agent, exploreApi, {
+        title,
+        description,
+        category: input.category,
+        allowsRemix: input.allowsRemix,
+        ...(cover ? { coverBase64: cover.base64, coverMimeType: cover.mimeType } : {}),
+        ...(input.coverAspectRatio !== undefined ? { coverAspectRatio: input.coverAspectRatio } : {}),
+        ...(input.keepCover !== undefined ? { keepCover: input.keepCover } : {}),
+        ...(input.showCreatorAvatar !== undefined ? { showCreatorAvatar: input.showCreatorAvatar } : {}),
+      }),
+    );
+  }
+
+  #changeExplore(
+    kind: StudioExploreHostInput["kind"],
+    operation: Effect.Effect<StudioExploreHostResult, StudioShareFailure>,
+  ): Effect.Effect<StudioExploreHostResult> {
+    return this.#queue.withPermit(
+      operation.pipe(
+        Effect.catch(({ cause }) =>
+          Effect.sync((): StudioExploreHostResult => {
+            logger.warn("Could not change an App Studio explore listing.", { kind, cause: toLogValue(cause) });
+            return { kind: "refused", problem: exploreProblem(cause) };
+          }),
+        ),
+        Effect.uninterruptible,
+      ),
+    );
   }
 
   #change(
@@ -390,8 +550,22 @@ export class StudioGameSharing implements StudioShareHost {
 
   #active(agentId: string): SharedGame | undefined {
     const game = this.#options.store.get(agentId);
-    return game && !game.stopped && game.expiresAt > Date.now() ? game : undefined;
+    return game && !game.stopped && !isExpired(game.expiresAt) ? game : undefined;
   }
+
+  readonly #isCurrent = Effect.fn("StudioGameSharing.isCurrent")(function* (
+    this: StudioGameSharing,
+    agent: AgentSummary,
+    game: SharedGame,
+  ): Effect.fn.Return<boolean> {
+    const html = yield* this.#page(agent).pipe(Effect.orElseSucceed(() => null));
+    return (
+      html !== null &&
+      contentHash(hostedPage(html, agent.name)) === game.contentHash &&
+      (game.remix ?? false) === this.allowsRemix(agent.id) &&
+      (!!game.live || !!gamePageSource(html) || !usesLiveFeatures(html))
+    );
+  });
 
   readonly #status = Effect.fn("StudioGameSharing.status")(function* (
     this: StudioGameSharing,
@@ -399,23 +573,174 @@ export class StudioGameSharing implements StudioShareHost {
   ): Effect.fn.Return<StudioShareResult> {
     const game = this.#active(agent.id);
     if (!game) return { kind: "private" };
-    const html = yield* this.#page(agent).pipe(Effect.orElseSucceed(() => null));
-    const current =
-      html !== null &&
-      contentHash(hostedPage(html, agent.name)) === game.contentHash &&
-      (game.remix ?? false) === this.allowsRemix(agent.id) &&
-      (!!game.live || !!gamePageSource(html) || !usesLiveFeatures(html));
+    const current = yield* this.#isCurrent(agent, game);
     return { kind: "shared", url: game.url, expiresAt: game.expiresAt, current };
   });
 
-  readonly #share = Effect.fn("StudioGameSharing.share")(function* (
+  readonly #exploreStatus = Effect.fn("StudioGameSharing.exploreStatus")(function* (
     this: StudioGameSharing,
     agent: AgentSummary,
-    renewedSiteId?: string,
+  ): Effect.fn.Return<StudioExploreHostResult> {
+    const game = this.#active(agent.id);
+    if (!game) {
+      const html = yield* this.#page(agent).pipe(Effect.orElseSucceed(() => null));
+      return {
+        kind: "unlisted",
+        live: html !== null && !gamePageSource(html) && usesLiveFeatures(html),
+        liveCreditCap: 0,
+      };
+    }
+    const live = Boolean(game.live);
+    const usage = yield* this.#liveUsage(game);
+    if (!game.explore) return { kind: "unlisted", live, ...usage };
+    const current = yield* this.#isCurrent(agent, game);
+    return {
+      kind: "published",
+      ...game.explore,
+      url: game.url,
+      expiresAt: game.expiresAt,
+      current,
+      live,
+      ...usage,
+    };
+  });
+
+  readonly #liveUsage = Effect.fn("StudioGameSharing.liveUsage")(function* (
+    this: StudioGameSharing,
+    game: SharedGame,
+  ): Effect.fn.Return<{ liveCreditCap: number; liveCreditsUsed?: number }> {
+    return liveUsageOf(game, game.live ? yield* this.#listedSites() : []);
+  });
+
+  readonly #listedSites = Effect.fn("StudioGameSharing.listedSites")(function* (
+    this: StudioGameSharing,
+  ): Effect.fn.Return<HostedSiteSummary[]> {
+    const { sites, signedIn } = this.#options;
+    if (!sites.list || !signedIn()) return [];
+    const listed = yield* sites.list().pipe(Effect.orElseSucceed(() => ({ sites: [] })));
+    return listed.sites;
+  });
+
+  readonly #sharedStatuses = Effect.fn("StudioGameSharing.sharedStatuses")(function* (
+    this: StudioGameSharing,
+  ): Effect.fn.Return<StudioExploreHostResult> {
+    const items: StudioSharedSiteStatus[] = [];
+    const shared = this.#options.store.allGames().filter(([, game]) => !game.stopped && !isExpired(game.expiresAt));
+    const listed = shared.some(([, game]) => game.live && game.liveCreditCap) ? yield* this.#listedSites() : [];
+    for (const [agentId, game] of shared) {
+      const agent = this.#options.agent(agentId);
+      if (!agent) continue;
+      const current = yield* this.#isCurrent(agent, game);
+      items.push({
+        agentId,
+        url: game.url,
+        current,
+        public: Boolean(game.explore),
+        live: Boolean(game.live),
+        ...liveUsageOf(game, listed),
+      });
+    }
+    return { kind: "statuses", items };
+  });
+
+  readonly #setLiveBudget = Effect.fn("StudioGameSharing.setLiveBudget")(function* (
+    this: StudioGameSharing,
+    agentId: string,
+    liveCreditCap: number,
+  ): Effect.fn.Return<StudioExploreHostResult, StudioShareFailure> {
+    const { store, sites } = this.#options;
+    const game = this.#active(agentId);
+    if (!game || !sites.setLiveCreditCap) return { kind: "unavailable" };
+    const updated = yield* sites.setLiveCreditCap(game.siteId, liveCreditCap).pipe(
+      Effect.catch((failure) => {
+        if (isGone(failure.cause, game.expiresAt)) {
+          return store.forgetSite(game.siteId).pipe(Effect.ignore, Effect.andThen(Effect.fail(failure)));
+        }
+        return Effect.fail(failure);
+      }),
+      rewrap,
+    );
+    const nextCap = updated.liveCreditCap ?? liveCreditCap;
+    yield* store.set(agentId, { ...game, liveCreditCap: nextCap }).pipe(rewrap);
+    return {
+      kind: "liveBudget",
+      liveCreditCap: nextCap,
+      ...(updated.liveCreditsUsed === undefined ? {} : { liveCreditsUsed: updated.liveCreditsUsed }),
+    };
+  });
+
+  readonly #buySiteSlot = Effect.fn("StudioGameSharing.buySiteSlot")(function* (
+    this: StudioGameSharing,
+    slots: number,
+  ): Effect.fn.Return<StudioExploreHostResult, StudioShareFailure> {
+    const { sites } = this.#options;
+    if (!sites.buySiteSlots) return { kind: "unavailable" };
+    const result = yield* sites.buySiteSlots(slots).pipe(rewrap);
+    return { kind: "slotAdded", ...result };
+  });
+
+  readonly #publishExplore = Effect.fn("StudioGameSharing.publishExplore")(function* (
+    this: StudioGameSharing,
+    agent: AgentSummary,
+    exploreApi: StudioExploreApi,
+    input: Omit<StudioExplorePublishInput, "siteId">,
+  ): Effect.fn.Return<StudioExploreHostResult, StudioShareFailure> {
+    yield* this.allowRemix(agent.id, input.allowsRemix);
+    const shared = yield* this.#shareUnlocked(agent);
+    if (shared.kind === "refused") return { kind: "refused", problem: shared.problem };
+    if (shared.kind !== "shared") return { kind: "refused", problem: "failed" };
+    const game = this.#active(agent.id);
+    if (!game) return { kind: "refused", problem: "failed" };
+    const app = yield* exploreApi.publish({ siteId: game.siteId, ...input }).pipe(Effect.mapError(exploreFailure));
+    const explore: SharedGameExplore = {
+      appId: app.id,
+      title: app.title,
+      description: app.description,
+      category: app.category,
+      coverUrl: app.coverUrl,
+      coverAspectRatio: app.coverAspectRatio,
+      allowsRemix: app.allowsRemix,
+      remixes: app.remixes,
+      featured: app.featured,
+      updatedAt: app.updatedAt,
+    };
+    yield* this.#options.store.set(agent.id, { ...game, explore }).pipe(rewrap);
+    return {
+      kind: "published",
+      ...explore,
+      url: game.url,
+      expiresAt: game.expiresAt,
+      current: true,
+      live: Boolean(game.live),
+      liveCreditCap: game.liveCreditCap ?? 0,
+    };
+  });
+
+  readonly #unpublishExplore = Effect.fn("StudioGameSharing.unpublishExplore")(function* (
+    this: StudioGameSharing,
+    agentId: string,
+  ): Effect.fn.Return<StudioExploreHostResult, StudioShareFailure> {
+    const { store, exploreApi } = this.#options;
+    const game = store.get(agentId);
+    if (game?.explore?.appId && exploreApi) {
+      yield* exploreApi.unpublish(game.explore.appId).pipe(
+        Effect.mapError(exploreFailure),
+        Effect.catch((failure) => (isNotFound(failure.cause) ? Effect.void : Effect.fail(failure))),
+      );
+    }
+    if (game?.explore) {
+      const { explore: _, ...rest } = game;
+      yield* store.set(agentId, rest).pipe(rewrap);
+    }
+    return { kind: "unlisted" };
+  });
+
+  readonly #shareUnlocked = Effect.fn("StudioGameSharing.share")(function* (
+    this: StudioGameSharing,
+    agent: AgentSummary,
   ): Effect.fn.Return<StudioShareResult, StudioShareFailure> {
     const { store } = this.#options;
     const previous = this.#active(agent.id);
-    if (renewedSiteId && previous?.siteId !== renewedSiteId) return { kind: "private" };
     const source = yield* this.#page(agent);
     if (source === null) return { kind: "refused", problem: "empty" };
     const problem = yield* this.#pageProblem(agent, source);
@@ -427,7 +752,6 @@ export class StudioGameSharing implements StudioShareHost {
       contentHash: contentHash(html),
       ...(remix ? { remix: true, remixHash: contentHash(remix.text) } : {}),
     };
-    if (renewedSiteId && !isSharedVersion(hashes, previous)) return { kind: "private" };
     const files: Record<string, string> = remix ? { [STUDIO_REMIX_FILE]: remix.text } : {};
     if (Buffer.byteLength(html) + Buffer.byteLength(remix?.text ?? "") > HOSTED_SITE_UPLOAD_LIMITS.totalBytes)
       return { kind: "refused", problem: "large" };
@@ -438,18 +762,26 @@ export class StudioGameSharing implements StudioShareHost {
     if (previous && live && !previous.live)
       yield* store.set(agent.id, { ...previous, live, contentHash: "" }).pipe(rewrap);
     const title = agent.name.slice(0, TITLE_LIMIT);
-    const site = yield* this.#publish(agent.id, { html, files }, title, live, previous, !renewedSiteId);
-    const expiresAt = Date.parse(site.expiresAt ?? "");
-    const game = {
+    const site = yield* this.#publish(agent.id, { html, files }, title, live, previous);
+    const parsedExpiresAt = site.expiresAt === null ? 0 : Date.parse(site.expiresAt);
+    const expiresAt = Number.isFinite(parsedExpiresAt) ? parsedExpiresAt : 0;
+    const explore =
+      previous?.explore && site.id === previous.siteId
+        ? { ...previous.explore, allowsRemix: this.allowsRemix(agent.id) }
+        : undefined;
+    const game: SharedGame = {
       siteId: site.id,
       url: site.url,
       expiresAt,
       live: live ?? previous?.live,
+      liveCreditCap: site.liveCreditCap ?? previous?.liveCreditCap ?? 0,
       ...hashes,
+      ...(explore ? { explore } : {}),
     };
-    const saved = Number.isFinite(expiresAt)
-      ? store.set(agent.id, game).pipe(rewrap)
-      : Effect.fail(new StudioShareFailure({ cause: new Error("The site has no end date.") }));
+    const saved =
+      site.expiresAt === null || Number.isFinite(parsedExpiresAt)
+        ? store.set(agent.id, game).pipe(rewrap)
+        : Effect.fail(new StudioShareFailure({ cause: new Error("The site has an invalid end date.") }));
     yield* saved.pipe(
       Effect.tapError(() => (site.id === previous?.siteId ? Effect.void : this.#deleteSite(game).pipe(Effect.ignore))),
     );
@@ -490,7 +822,6 @@ export class StudioGameSharing implements StudioShareHost {
     title: string,
     live: LiveKeys | undefined,
     previous: SharedGame | undefined,
-    replaceGone: boolean,
   ) {
     const { sites, folder } = this.#options;
     return Effect.acquireUseRelease(
@@ -519,9 +850,7 @@ export class StudioGameSharing implements StudioShareHost {
                   .replace({ ...input, siteId: previous.siteId }, [folder])
                   .pipe(
                     Effect.catch((failure) =>
-                      replaceGone && isGone(failure.cause, previous.expiresAt)
-                        ? publishAgain(previous)
-                        : Effect.fail(failure),
+                      isGone(failure.cause, previous.expiresAt) ? publishAgain(previous) : Effect.fail(failure),
                     ),
                   ),
           ),

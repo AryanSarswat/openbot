@@ -14,6 +14,8 @@ export interface HostedSiteSummary {
   expiresAt: string | null;
   updatedAt: string;
   serverId: string | null;
+  liveCreditCap?: number;
+  liveCreditsUsed?: number;
 }
 
 export interface HostedSiteList {
@@ -35,4 +37,19 @@ export interface ReplaceHostedSiteInput extends PublishHostedSiteInput {
 
 export interface DeleteHostedSiteInput {
   siteId: string;
+}
+
+export interface SetHostedSiteLiveBudgetInput {
+  siteId: string;
+  liveCreditCap: number;
+}
+
+export interface BuyHostedSiteSlotsInput {
+  slots: number;
+}
+
+export interface HostedSiteSlotPurchaseResult {
+  addedSlots: number;
+  extraSlots: number;
+  creditsCharged: number;
 }

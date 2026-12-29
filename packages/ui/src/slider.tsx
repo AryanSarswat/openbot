@@ -10,6 +10,8 @@ export interface SliderFieldProps {
   minValue: number;
   maxValue: number;
   step?: number;
+  progress?: number | undefined;
+  level?: "warning" | undefined;
   disabled?: boolean;
   formatValue: (value: number) => string;
   onChange?: (value: number) => void;
@@ -42,6 +44,7 @@ export function SliderField(props: SliderFieldProps): JSX.Element {
   return (
     <SliderPrimitive.Root
       data-slot="slider"
+      data-level={props.level}
       class={cx("ui-slider-field", props.class)}
       value={[props.value]}
       minValue={props.minValue}
@@ -64,7 +67,11 @@ export function SliderField(props: SliderFieldProps): JSX.Element {
         data-cuelume-select={props.disabled ? undefined : ""}
         data-cuelume-emphasis="subtle"
       >
-        <SliderPrimitive.Fill class="ui-slider-fill" />
+        <SliderPrimitive.Fill class="ui-slider-fill">
+          <Show when={props.progress !== undefined}>
+            <span class="ui-slider-progress" style={{ width: `${(props.progress ?? 0) * 100}%` }} />
+          </Show>
+        </SliderPrimitive.Fill>
         <SliderPrimitive.Thumb
           class="ui-slider-thumb"
           style={{ left: `${percent()}%` }}

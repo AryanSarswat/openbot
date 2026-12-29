@@ -66,6 +66,7 @@ import {
 import { SettingsHostedSitesTab } from "@openbot/ui/features/settings/SettingsHostedSitesTab";
 import {
   createSettingsHostedSitesStore,
+  type HostedSiteApps,
   type HostedSiteDeleteResult,
 } from "@openbot/ui/features/settings/stores/hosted-sites-store";
 import { useText } from "@openbot/ui/text";
@@ -237,7 +238,9 @@ export interface ServerSettingsModalProps {
 }
 
 export interface ServerHostedSitesOptions {
-  api: Pick<HostedSitesDesktopApi, "list" | "delete">;
+  api: Pick<HostedSitesDesktopApi, "list" | "delete"> &
+    Partial<Pick<HostedSitesDesktopApi, "setLiveCreditCap" | "buySiteSlots">>;
+  apps?: HostedSiteApps | undefined;
   onOpenSite: (url: string) => void;
   trackDelete?: () => (result: HostedSiteDeleteResult) => void;
   onSeePlans?: (() => void) | undefined;
@@ -678,6 +681,9 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
       },
       get hostedSitesApi() {
         return props.hostedSites?.api;
+      },
+      get apps() {
+        return props.hostedSites?.apps;
       },
       get trackDelete() {
         return props.hostedSites?.trackDelete;

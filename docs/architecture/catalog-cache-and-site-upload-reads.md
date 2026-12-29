@@ -104,8 +104,8 @@ deploy. Old catalog entries end within 60 s. The upload mode has no state.
 
 ## Other finding
 
-The D1 query `SELECT 1 FROM hosted_sites WHERE user_id = ? AND status = 'active' AND expires_at > ?
-AND server_id IS NULL LIMIT 1` is in `adoptUnlinkedHostedSites`
+The D1 query `SELECT 1 FROM hosted_sites WHERE user_id = ? AND status = 'active' AND
+(expires_at IS NULL OR expires_at > ?) AND server_id IS NULL LIMIT 1` is in `adoptUnlinkedHostedSites`
 (`apps/auth-api/src/server/hosted-site-server.ts`). Only the host register request
 (POST `/v2/remote/hosts/register`) runs it, not the upload path. It already uses the replica
 session.

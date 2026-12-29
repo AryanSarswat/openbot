@@ -1,4 +1,9 @@
-import type { HostedSiteList, HostedSiteStatus, HostedSiteSummary } from "./ipc-hosted-sites";
+import type {
+  HostedSiteList,
+  HostedSiteSlotPurchaseResult,
+  HostedSiteStatus,
+  HostedSiteSummary,
+} from "./ipc-hosted-sites";
 import { isBoolean, isDynamicRecord, isNumber, isOneOf, isString } from "./runtime-values";
 
 export const HOSTED_SITE_UPLOAD_LIMITS = {
@@ -14,6 +19,8 @@ export const HOSTED_SITE_UNLINKED_LIMIT = 3;
 export const HOSTED_SITE_SHARED_FREE_LIMIT = 3;
 
 export const HOSTED_SITE_ACCOUNT_LIMIT = 300;
+export const HOSTED_SITE_EXTRA_SLOT_CREDITS = 5;
+export const HOSTED_SITE_EXTRA_SLOT_MODEL_ID = "hosted-site-slots";
 
 const HOSTED_SITE_LIMIT_REASONS = ["shared", "account"] as const;
 export type HostedSiteLimitReason = (typeof HOSTED_SITE_LIMIT_REASONS)[number];
@@ -106,6 +113,34 @@ export function parseHostedSiteSummary(value: unknown): HostedSiteSummary | null
     expiresAt: value.expiresAt,
     updatedAt: value.updatedAt,
     serverId: isString(value.serverId) ? value.serverId : null,
+    ...(isNumber(value.liveCreditCap) && Number.isSafeInteger(value.liveCreditCap) && value.liveCreditCap >= 0
+      ? { liveCreditCap: value.liveCreditCap }
+      : {}),
+    ...(isNumber(value.liveCreditsUsed) && Number.isSafeInteger(value.liveCreditsUsed) && value.liveCreditsUsed >= 0
+      ? { liveCreditsUsed: value.liveCreditsUsed }
+      : {}),
+  };
+}
+
+export function parseHostedSiteSlotPurchaseResult(value: unknown): HostedSiteSlotPurchaseResult | null {
+  if (
+    !isDynamicRecord(value) ||
+    !isNumber(value.addedSlots) ||
+    !Number.isSafeInteger(value.addedSlots) ||
+    value.addedSlots < 1 ||
+    !isNumber(value.extraSlots) ||
+    !Number.isSafeInteger(value.extraSlots) ||
+    value.extraSlots < 1 ||
+    !isNumber(value.creditsCharged) ||
+    !Number.isSafeInteger(value.creditsCharged) ||
+    value.creditsCharged < 1
+  ) {
+    return null;
+  }
+  return {
+    addedSlots: value.addedSlots,
+    extraSlots: value.extraSlots,
+    creditsCharged: value.creditsCharged,
   };
 }
 
@@ -136,6 +171,7 @@ export interface HostedSiteRouteManifest {
   spaFallback: boolean;
   files: Record<string, HostedSiteRouteFile>;
   accountKey?: string;
+  liveCreditCap?: number;
 }
 
 export function hostedSiteDeploymentPrefix(siteId: string, deploymentId: string | null): string {
@@ -186,5 +222,8 @@ export function decodeHostedSiteRouteManifest(value: unknown): HostedSiteRouteMa
     spaFallback: value.spaFallback,
     files,
     ...(isString(value.accountKey) ? { accountKey: value.accountKey } : {}),
+    ...(isNumber(value.liveCreditCap) && Number.isSafeInteger(value.liveCreditCap) && value.liveCreditCap >= 0
+      ? { liveCreditCap: value.liveCreditCap }
+      : {}),
   };
 }

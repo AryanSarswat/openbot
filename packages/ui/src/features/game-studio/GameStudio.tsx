@@ -8,6 +8,7 @@ import {
   Ellipsis,
   Eraser,
   ExternalLink,
+  Globe2,
   History,
   IconButton,
   LabelTooltip,
@@ -21,14 +22,20 @@ import {
   Trash2,
 } from "@openbot/ui";
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import controller from "../../assets/game-studio/controller.webp";
 import { useText } from "../../text";
 import type { AgentDockChatVoice } from "../agent-dock/AgentDockChat";
 import type { SendShortcut } from "../conversation/send-shortcut";
 import { PageHeader } from "../window/PageHeader";
 import { GameActionsSlot } from "./game-actions-slot";
-import { type RemixGame, type ShareGame, ShareGameDialog } from "./ShareGameDialog";
+import {
+  type CaptureStudioCover,
+  type ExploreShareHost,
+  type RemixGame,
+  type ShareGame,
+  ShareGameDialog,
+} from "./ShareGameDialog";
 import { StudioAnswersDialog } from "./StudioAnswersDialog";
 import { StudioComposer, type StudioModelPicker } from "./StudioComposer";
 import { createStudioDrop, hasStudioFiles, type StudioFileControls } from "./StudioFiles";
@@ -38,9 +45,26 @@ import {
   RenameProjectDialog,
   type StudioProjectActions,
 } from "./StudioProjectDialogs";
-import { STUDIO_LIST_ID, type StudioListProject, type StudioListProps, StudioProjectList } from "./StudioProjectList";
+import {
+  STUDIO_LIST_ID,
+  type StudioListProject,
+  type StudioListProps,
+  StudioProjectList,
+  type StudioSharedProjectState,
+  sharedSiteHint,
+  sharedSiteState,
+} from "./StudioProjectList";
 import { StudioStarters } from "./StudioStarters";
 import { EXAMPLE_IDEAS } from "./starters";
+
+const SHARE_LABELS = {
+  live: "app.gameStudio.shareLive",
+  edits: "app.gameStudio.shareUpdate",
+  paused: "settings.hostedSites.paused",
+} as const;
+
+export type { CaptureStudioCover, ExploreShareHost } from "./ShareGameDialog";
+export type { StudioSharedProjectState } from "./StudioProjectList";
 
 export function StudioFrame(
   props: StudioListProps &
@@ -54,7 +78,13 @@ export function StudioFrame(
       historyOpen: boolean;
       onHistory?: (() => void) | undefined;
       onShare?: ShareGame | undefined;
+      onSharedChange?: (() => void) | undefined;
       onRemix?: RemixGame | undefined;
+      onExploreHost?: ExploreShareHost | undefined;
+      onCaptureCover?: CaptureStudioCover | undefined;
+      exploreOpen?: boolean | undefined;
+      onExploreOpenChange?: ((open: boolean) => void) | undefined;
+      renderExplore?: (() => JSX.Element) | undefined;
       hasGame: boolean;
       onSaveApp?: ((id: string) => void) | undefined;
       onExportWeb?: ((id: string) => void) | undefined;
@@ -64,20 +94,32 @@ export function StudioFrame(
 ) {
   const { t, format } = useText();
   const [narrowList, setNarrowList] = createSignal(false);
+  const [exploreMounted, setExploreMounted] = createSignal(false);
+  const hasExplore = () => Boolean(props.renderExplore && props.onExploreOpenChange);
+  const exploreActive = () => Boolean(props.exploreOpen && hasExplore());
   const hasList = () => props.projects.length > 0;
   const listShown = () => hasList() && (props.narrow ? narrowList() : !props.listHidden);
   const listOnly = () => props.narrow && listShown();
   const listExpanded = () => (listShown() ? "true" : "false");
   const listLabel = () => t(listShown() ? "app.gameStudio.hideList" : "app.gameStudio.showList");
-  const showsProject = () => props.selected !== null && !listOnly();
+  const showsProject = () => !exploreActive() && props.selected !== null && !listOnly();
+  createEffect(exploreActive, (active) => {
+    if (active) setExploreMounted(true);
+  });
   const toggleList = () => {
     if (props.narrow) setNarrowList(!narrowList());
     else props.onListHiddenChange(!props.listHidden);
   };
+  const openExplore = () => {
+    setNarrowList(false);
+    props.onExploreOpenChange?.(true);
+  };
   const select = (id: string | null) => {
     setNarrowList(false);
+    props.onExploreOpenChange?.(false);
     props.onSelect(id);
   };
+  const exploreHandler = () => (hasExplore() ? openExplore : undefined);
   const previewExpanded = () => (props.previewOpen ? "true" : "false");
   const previewLabel = () => t(props.previewOpen ? "app.gameStudio.hidePreview" : "app.gameStudio.showPreview");
   const newLabel = () => t("app.gameStudio.newProject");
@@ -95,9 +137,21 @@ export function StudioFrame(
   const remove = () => (props.onDelete ? (id: string) => setDeleting(find(id)) : undefined);
   const canOpenHistory = () => !!props.onHistory && !props.historyOpen;
   const selectedProject = () => find(props.selected);
+  const selectedShared = (): StudioSharedProjectState | undefined =>
+    props.selected ? props.sharedStates?.[props.selected] : undefined;
   const canShareNow = () => !!props.onShare && props.hasGame && !props.historyOpen;
+  const shareButtonTooltip = () => {
+    const shared = selectedShared();
+    return t(shared ? sharedSiteHint(shared) : "app.gameStudio.share");
+  };
+  const shareButtonLabel = () => {
+    const shared = selectedShared();
+    if (!shared) return t("settings.profile.share.action");
+    return t(SHARE_LABELS[sharedSiteState(shared)]);
+  };
   const pageName = () => {
     if (listOnly()) return t("app.gameStudio.projects");
+    if (exploreActive()) return t("app.gameStudio.explore");
     return selectedProject()?.name ?? newLabel();
   };
   const hasGameActions = () =>
@@ -109,7 +163,7 @@ export function StudioFrame(
     !!props.onEraseData;
   const hasProjectActions = () => !!rename() || !!remove();
   const slot = (id: string | null) =>
-    id !== null && props.selected === id && !props.historyOpen ? gameActions() : undefined;
+    !exploreActive() && id !== null && props.selected === id && !props.historyOpen ? gameActions() : undefined;
   return (
     <main class="studio-page" data-list={listShown() ? "" : undefined}>
       <PageHeader title={t("app.rail.gameStudio")} hideTitle frame="window" class="studio-header">
@@ -126,15 +180,50 @@ export function StudioFrame(
             >
               <PanelLeft aria-hidden="true" />
             </IconButton>
-            <Show when={!listShown() && props.selected !== null}>
+            <Show when={!listShown() && (props.selected !== null || exploreActive())}>
               <IconButton type="button" variant="ghost" label={newLabel()} onClick={() => select(null)}>
                 <Plus aria-hidden="true" />
               </IconButton>
+            </Show>
+            <Show when={hasExplore() && !listShown() && !exploreActive()}>
+              <Button type="button" variant="ghost" size="sm" class="studio-header-explore" onClick={openExplore}>
+                <Globe2 aria-hidden="true" />
+                <span>{t("app.gameStudio.explore")}</span>
+              </Button>
             </Show>
           </div>
           <span class="studio-page-name" dir="auto">
             {pageName()}
           </span>
+        </Show>
+        <Show when={!hasList() && hasExplore()}>
+          <div class="studio-list-controls">
+            <Show
+              when={exploreActive()}
+              fallback={
+                <Button type="button" variant="ghost" size="sm" class="studio-header-explore" onClick={openExplore}>
+                  <Globe2 aria-hidden="true" />
+                  <span>{t("app.gameStudio.explore")}</span>
+                </Button>
+              }
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="studio-header-explore"
+                onClick={() => select(null)}
+              >
+                <Plus aria-hidden="true" />
+                <span>{newLabel()}</span>
+              </Button>
+            </Show>
+          </div>
+          <Show when={exploreActive()}>
+            <span class="studio-page-name" dir="auto">
+              {t("app.gameStudio.explore")}
+            </span>
+          </Show>
         </Show>
         <Show when={showsProject()}>
           <div class="studio-project-actions">
@@ -157,18 +246,22 @@ export function StudioFrame(
               </LabelTooltip>
             </Show>
             <Show when={canShareNow()}>
-              <LabelTooltip content={t("app.gameStudio.share")}>
+              <LabelTooltip content={shareButtonTooltip()}>
                 <LabelTooltipTrigger
                   as={Button}
                   type="button"
                   variant="secondary"
                   size="sm"
                   class="studio-share-button"
-                  aria-label={t("settings.profile.share.action")}
+                  aria-label={shareButtonLabel()}
                   onClick={() => setSharing(selectedProject())}
                 >
-                  <Share2 aria-hidden="true" />
-                  <span>{t("settings.profile.share.action")}</span>
+                  <Show when={selectedShared()} fallback={<Share2 aria-hidden="true" />}>
+                    {(shared) => (
+                      <span class="studio-share-dot" data-state={sharedSiteState(shared())} aria-hidden="true" />
+                    )}
+                  </Show>
+                  <span>{shareButtonLabel()}</span>
                 </LabelTooltipTrigger>
               </LabelTooltip>
             </Show>
@@ -276,6 +369,9 @@ export function StudioFrame(
           projects={props.projects}
           selected={props.selected}
           states={props.states}
+          sharedStates={props.sharedStates}
+          exploreOpen={exploreActive()}
+          onExplore={exploreHandler()}
           onSelect={select}
           onRename={rename()}
           onDelete={remove()}
@@ -283,18 +379,34 @@ export function StudioFrame(
       </Show>
       <For each={props.panels}>
         {(id) => (
-          <div class="studio-panel" hidden={props.selected !== id || listOnly()} inert={props.selected !== id}>
+          <div
+            class="studio-panel"
+            hidden={exploreActive() || props.selected !== id || listOnly()}
+            inert={exploreActive() || props.selected !== id || listOnly()}
+          >
             <GameActionsSlot value={() => slot(id)}>{props.renderProject(id)}</GameActionsSlot>
           </div>
         )}
       </For>
+      <Show when={exploreMounted() && hasExplore()}>
+        <div
+          class="studio-panel studio-explore-panel"
+          hidden={!exploreActive() || listOnly()}
+          inert={!exploreActive() || listOnly()}
+        >
+          {props.renderExplore?.()}
+        </div>
+      </Show>
       <Show when={props.onShare && sharing()} keyed>
         {(project) => (
           <ShareGameDialog
             project={project}
             others={props.projects.filter((other) => other.id !== project.id)}
             onShare={async (kind, id) => (await props.onShare?.(kind, id)) ?? { kind: "unavailable" }}
+            onSharedChange={props.onSharedChange}
             onRemix={props.onRemix}
+            onExploreHost={props.onExploreHost}
+            onCaptureCover={props.onCaptureCover}
             onClose={() => setSharing(undefined)}
           />
         )}

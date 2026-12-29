@@ -13,8 +13,22 @@ import {
   type StudioShareResult,
 } from "@openbot/contracts/game-studio";
 import type { ChatWindowTarget } from "@openbot/contracts/ipc";
+import { integerInRange } from "@openbot/contracts/ipc-bounded-values";
+import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { isStudioAppResult, parseStudioAppInput, type StudioAppResult } from "@openbot/contracts/studio-apps";
+import {
+  isStudioExploreHostResult,
+  isStudioExploreListResult,
+  isStudioExploreRecordRemixResult,
+  parseStudioExploreHostInput,
+  parseStudioExploreListInput,
+  parseStudioExploreRecordRemixInput,
+  type StudioExploreHostResult,
+  type StudioExploreListResult,
+  type StudioExploreRecordRemixResult,
+} from "@openbot/contracts/studio-explore";
 import { STUDIO_APPS_CAPABILITY, STUDIO_APPS_ROUTE } from "@openbot/contracts/team-protocol/studio-apps-v1";
+import { STUDIO_EXPLORE_CAPABILITY, STUDIO_EXPLORE_ROUTE } from "@openbot/contracts/team-protocol/studio-explore-v1";
 import { STUDIO_HISTORY_CAPABILITY } from "@openbot/contracts/team-protocol/studio-history-v1";
 import { STUDIO_SHARE_CAPABILITY, STUDIO_SHARE_ROUTE } from "@openbot/contracts/team-protocol/studio-share-v1";
 import { sourceText } from "@openbot/i18n/source";
@@ -23,6 +37,7 @@ import type { IpcMainInvokeEvent, WebContents } from "electron";
 import { type GameProject, gameProject } from "../../backend/agent/game-build";
 import type { AgentService } from "../../backend/agent-service";
 import { runCauseEffect } from "../../backend/effect-boundary";
+import type { CentralAuthManager } from "../central-auth-manager";
 import type { RemoteServerManager } from "../remote-server-manager";
 import { agentRequest } from "./agent-inputs";
 import { parseChatWindowTarget } from "./app-inputs";
@@ -30,12 +45,38 @@ import { authorizedHandler, eventHandler, type IpcGroupHandlers } from "./define
 import { routeToServer } from "./route-to-server";
 
 const SHARE_TIMEOUT_MS = 180_000;
+const EXPLORE_LIST_TIMEOUT_MS = 15_000;
+
+function decodeExploreList(value: unknown): StudioExploreListResult {
+  if (!isStudioExploreListResult(value)) throw new Error(sourceText("error.team.requestFailed"));
+  return value;
+}
+
+function decodeExploreRemix(value: unknown): StudioExploreRecordRemixResult {
+  if (isStudioExploreRecordRemixResult(value)) return value;
+  if (isDynamicRecord(value) && integerInRange(value.remixes, 0, Number.MAX_SAFE_INTEGER))
+    return { ok: true, remixes: value.remixes };
+  throw new Error(sourceText("error.team.requestFailed"));
+}
+
+async function fetchPublicExploreList(url: string): Promise<StudioExploreListResult> {
+  const response = await fetch(url, { method: "GET", signal: AbortSignal.timeout(EXPLORE_LIST_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(sourceText("error.team.requestFailed"));
+  return decodeExploreList(await response.json());
+}
 
 interface GameStudioIpcDependencies {
   service: Pick<
     AgentService,
-    "copiedStudioApp" | "studioApp" | "studioHistory" | "studioShare" | "finishStudioGame" | "listAgents"
+    | "copiedStudioApp"
+    | "studioApp"
+    | "studioExplore"
+    | "studioHistory"
+    | "studioShare"
+    | "finishStudioGame"
+    | "listAgents"
   >;
+  centralAuth: Pick<CentralAuthManager, "hasSession" | "requestAuthorized" | "resolveApiUrl">;
   engineStatus: () => GameEngineStatus;
   saveApp: (project: GameProject, title: string, copied: boolean) => Promise<SaveGameAppResult>;
   exportWeb: (project: GameProject, title: string) => Promise<SaveGameAppResult>;
@@ -53,6 +94,7 @@ interface GameStudioIpcDependencies {
 
 export function gameStudioIpcHandlers({
   service,
+  centralAuth,
   engineStatus,
   saveApp,
   exportWeb,
@@ -65,6 +107,8 @@ export function gameStudioIpcHandlers({
   const authorize = (event: IpcMainInvokeEvent) => {
     if (!isGameWindow(event.sender)) throw new Error(sourceText("error.backend.windowUnavailable"));
   };
+  const resolveMediaUrl = (url: string | null): string | null =>
+    url?.startsWith("/v1/") ? centralAuth.resolveApiUrl(url) : url;
   return {
     gameStudio: {
       engine: eventHandler((event) => {
@@ -152,6 +196,74 @@ export function gameStudioIpcHandlers({
             );
           },
         }),
+      ),
+      exploreList: authorizedHandler(authorize, parseStudioExploreListInput, async (_event, query) => {
+        const params = new URLSearchParams();
+        const trimmed = query.query?.trim();
+        if (trimmed) params.set("query", trimmed);
+        if (query.category !== undefined) params.set("category", query.category);
+        if (query.sort !== undefined) params.set("sort", query.sort);
+        if (query.cursor !== undefined) params.set("cursor", query.cursor);
+        if (query.limit !== undefined) params.set("limit", String(query.limit));
+        const search = params.toString();
+        const path = `/v1/studio/explore/apps${search ? `?${search}` : ""}`;
+        const raw = centralAuth.hasSession()
+          ? await runCauseEffect(centralAuth.requestAuthorized(path, { method: "GET" }, decodeExploreList))
+          : await fetchPublicExploreList(centralAuth.resolveApiUrl(path));
+        return {
+          ...raw,
+          items: raw.items.map((item) => ({
+            ...item,
+            coverUrl: resolveMediaUrl(item.coverUrl),
+            creatorAvatarUrl: resolveMediaUrl(item.creatorAvatarUrl),
+          })),
+        };
+      }),
+      exploreRecordRemix: authorizedHandler(
+        authorize,
+        parseStudioExploreRecordRemixInput,
+        async (_event, { appId, receiptId }) => {
+          if (!centralAuth.hasSession()) return { ok: false };
+          try {
+            return await runCauseEffect(
+              centralAuth.requestAuthorized(
+                `/v1/studio/explore/apps/${encodeURIComponent(appId)}/remix`,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ receiptId }),
+                },
+                decodeExploreRemix,
+              ),
+            );
+          } catch {
+            return { ok: false };
+          }
+        },
+      ),
+      exploreHost: authorizedHandler(
+        authorize,
+        agentRequest(parseStudioExploreHostInput),
+        async (_event, { payload, serverId }) => {
+          const result = await routeToServer<StudioExploreHostResult>(serverId, {
+            local: () => runCauseEffect(service.studioExplore(payload)),
+            remote: (id) => {
+              if (!remoteServers.supportsCapability(id, STUDIO_EXPLORE_CAPABILITY)) return { kind: "unavailable" };
+              return runCauseEffect(
+                remoteServers.request(
+                  id,
+                  STUDIO_EXPLORE_ROUTE,
+                  (value) => {
+                    if (!isStudioExploreHostResult(value)) throw new Error(sourceText("error.team.requestFailed"));
+                    return value;
+                  },
+                  { method: "POST", body: payload, timeoutMs: SHARE_TIMEOUT_MS },
+                ),
+              );
+            },
+          });
+          return result.kind === "published" ? { ...result, coverUrl: resolveMediaUrl(result.coverUrl) } : result;
+        },
       ),
       history: authorizedHandler(authorize, agentRequest(parseStudioHistoryInput), (_event, { payload, serverId }) =>
         routeToServer<StudioHistoryResult>(serverId, {

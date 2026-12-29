@@ -388,6 +388,7 @@ import { STORAGE_SHARED_CAPABILITY } from "./storage-shared-v1";
 import { STORAGE_USER_FILES_CAPABILITY } from "./storage-user-files-v1";
 import { STORAGE_WORKFLOW_FILES_CAPABILITY } from "./storage-workflow-files-v1";
 import { STUDIO_APPS_CAPABILITY } from "./studio-apps-v1";
+import { STUDIO_EXPLORE_CAPABILITY } from "./studio-explore-v1";
 import { STUDIO_HISTORY_CAPABILITY } from "./studio-history-v1";
 import { STUDIO_SHARE_CAPABILITY } from "./studio-share-v1";
 import { TEAM_SUBAGENTS_CAPABILITY } from "./subagents-v1";
@@ -763,6 +764,7 @@ export {
   STORAGE_DISK_CAPABILITY,
   STORAGE_USER_FILES_CAPABILITY,
   STUDIO_APPS_CAPABILITY,
+  STUDIO_EXPLORE_CAPABILITY,
   STUDIO_HISTORY_CAPABILITY,
   STUDIO_SHARE_CAPABILITY,
   SYNC_CAPABILITY,
@@ -1386,6 +1388,7 @@ const TEAM_CAPABILITY_REGISTRY = [
   [AGENT_COMPACTION_SIZE_CAPABILITY, V10],
   [BROWSER_LOCAL_HTTP_SIGN_IN_CAPABILITY, V10],
   [WHATSAPP_NOTICE_LANGUAGE_CAPABILITY, V10],
+  [STUDIO_EXPLORE_CAPABILITY, V10],
 ] as const satisfies readonly (readonly [string, TeamCapabilityPlacement])[];
 
 export const TEAM_CURRENT_CAPABILITIES = TEAM_CAPABILITY_REGISTRY.map(([capability]) => capability);
@@ -1406,6 +1409,7 @@ export const TEAM_CLIENT_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string
   CONTEXT_ESTIMATE_CAPABILITY,
   BROWSER_LOCAL_HTTP_SIGN_IN_CAPABILITY,
   EMAIL_SEND_REFUSALS_CAPABILITY,
+  AGENT_WAITS_EVENTS_CAPABILITY,
 ]);
 export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
   OUTLOOK_MCP_CAPABILITY,
@@ -1416,6 +1420,7 @@ export const TEAM_HOST_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>(
   AGENT_COMPACTION_SIZE_CAPABILITY,
   TEAM_BROWSER_VIEW_FILE_CHOOSER_CAPABILITY,
   WHATSAPP_NOTICE_LANGUAGE_CAPABILITY,
+  STUDIO_EXPLORE_CAPABILITY,
 ]);
 export const TEAM_HOST_CAPABILITIES: readonly TeamCurrentCapability[] = TEAM_CURRENT_CAPABILITIES.filter(
   (capability) => !TEAM_CLIENT_ONLY_CAPABILITIES.has(capability),
@@ -1468,6 +1473,7 @@ export const TEAM_BOOTSTRAP_CAPABILITIES = capabilitiesWhere((placement) => plac
 export const TEAM_COMPUTER_ONLY_CAPABILITIES: ReadonlySet<string> = new Set<string>([
   STUDIO_HISTORY_CAPABILITY,
   STUDIO_SHARE_CAPABILITY,
+  STUDIO_EXPLORE_CAPABILITY,
   CHANNEL_THREADS_CAPABILITY,
 ]);
 export const TEAM_WATCH_CAPABILITIES: ReadonlySet<string> = new Set<string>(
