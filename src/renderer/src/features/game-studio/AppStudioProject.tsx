@@ -40,6 +40,7 @@ export function AppStudioProject(
     onCloseHistory: () => void;
     hasGame: boolean | undefined;
     onGameFound: (found: boolean) => void;
+    onStageFilled: (filled: boolean) => void;
     dataRevision: number;
     onAnswered: () => void;
   },
@@ -79,6 +80,11 @@ export function AppStudioProject(
   const files = draft.files.controls(id, runtime.agent);
   const change = (value: string) => draft.changeProjectDraft(id, value);
   const messages = createStudioMessages(id, port, () => props.active && props.ready);
+  const [playerFilled, setPlayerFilled] = createSignal<boolean>();
+  const stageFilled = createMemo(() => playerFilled() ?? messages.started());
+  createEffect(stageFilled, (filled) => {
+    props.onStageFilled(filled);
+  });
   const step = () => {
     if (testing() && messages.helpers().length === 0) return "testing";
     return messages.started() ? "changing" : "making";
@@ -271,7 +277,7 @@ export function AppStudioProject(
       id={id}
       name={title()}
       active={props.active}
-      previewOpen={stageOpen()}
+      previewOpen={props.historyOpen || (props.previewOpen && stageFilled())}
       chatSize={draft.state.chatSizes[id]}
       onResizeChat={(dimension, pixels) => draft.resizeChat(id, dimension, pixels)}
       messages={chat()}
@@ -353,6 +359,7 @@ export function AppStudioProject(
               started={messages.started()}
               onTesting={setTesting}
               onGameFound={props.onGameFound}
+              onStageFilled={setPlayerFilled}
               onFirstApp={firstApp}
               playRequested={props.active && draft.state.play?.id === id ? draft.state.play : undefined}
               onPlayRequested={draft.finishPlayRequest}

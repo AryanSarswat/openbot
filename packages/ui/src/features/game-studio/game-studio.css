@@ -64,42 +64,64 @@
   }
 }
 
-.studio-page .studio-header.page-header > .studio-tabs {
+.studio-page .studio-header.page-header > .studio-tab-area {
+  position: relative;
   display: flex;
-  min-width: 0;
   flex: 0 1 auto;
+  min-width: 0;
+  max-width: 720px;
+  align-self: stretch;
   align-items: center;
   gap: var(--openbot-space-1);
-  -webkit-app-region: no-drag;
 }
 
-.studio-tabs .studio-tab {
+.studio-tab-list {
+  --side-panel-tab-fade: var(--openbot-space-6);
+  scroll-padding-inline: var(--side-panel-tab-fade);
+  overscroll-behavior-inline: contain;
+}
+
+.studio-tab-list .studio-tab {
+  width: var(--side-panel-tab-basis);
+  min-width: min(128px, 100%);
+}
+
+.studio-tab-list .studio-explore-tab {
+  width: auto;
+  min-width: max-content;
+}
+
+.studio-explore-tab .side-panel-tab-select {
+  padding-inline-start: var(--openbot-space-2);
+}
+
+.studio-explore-icon {
+  width: var(--openbot-icon-sm);
+  height: var(--openbot-icon-sm);
   flex: none;
-  gap: var(--openbot-space-1-5);
-  padding-inline: var(--openbot-space-2);
-  color: var(--openbot-text-secondary);
+  opacity: 0.7;
 }
 
-.studio-tabs .studio-tab:last-child {
-  min-width: 0;
-  max-width: 240px;
-  flex: 0 1 auto;
+.studio-moving-tab .studio-tab-list :is(.studio-tab, .side-panel-tab-select) {
+  cursor: grabbing;
 }
 
-.studio-tabs .studio-tab:hover {
-  color: var(--openbot-text-primary);
+.studio-tab-list .studio-tab[data-drop]::after {
+  position: absolute;
+  inset-block: var(--openbot-space-1);
+  width: var(--openbot-space-0-5);
+  background: var(--openbot-onboarding-free);
+  border-radius: var(--openbot-radius-pill);
+  pointer-events: none;
+  content: "";
 }
 
-.studio-tabs .studio-tab[aria-current="page"] {
-  background: color-mix(in srgb, var(--openbot-text-primary) 10%, transparent);
-  color: var(--openbot-text-primary);
+.studio-tab-list .studio-tab[data-drop="start"]::after {
+  inset-inline-start: 0;
 }
 
-.studio-tab-name {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.studio-tab-list .studio-tab[data-drop="end"]::after {
+  inset-inline-end: 0;
 }
 
 .studio-side {
@@ -1231,8 +1253,11 @@
   .studio-share-button span {
     display: none;
   }
-  .studio-tab:not([aria-current="page"]) .studio-tab-name {
-    display: none;
+}
+@container studio-page (max-width: 424px) {
+  .studio-tab-list {
+    --side-panel-tab-fade: var(--openbot-space-1);
+    scroll-padding-inline: var(--openbot-space-0-5);
   }
 }
 .studio-project[data-stacked] {

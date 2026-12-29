@@ -13,7 +13,9 @@
 ### Changed
 
 - App Studio has a new icon and a new cover picture that show an app, not a game controller.
-- **New app**, **Explore** and the open app are now tabs at the top of App Studio. They always stay at the same place.
+- App Studio has browser-style tabs again: each open app has a tab that you can move and close. **Explore** is
+  always the first tab.
+- The preview side of App Studio stays hidden until your app has something to show, so the chat gets the full width.
 - Shared App Studio apps and other sites on `openbot.site` no longer expire. They stay online until you stop
   sharing them or delete your account.
 - **Sites** in the server settings shows the state, the size and the usage of each site, and you can update, limit or stop a

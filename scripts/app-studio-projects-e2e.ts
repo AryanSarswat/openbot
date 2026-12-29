@@ -149,7 +149,8 @@ async function checkBuiltPages(page: Page) {
   await downloading(0.4);
   await loading.waitFor();
   await downloading(null);
-  await player.getByRole("button", { name: t("app.gameStudio.ideaKeepGoing"), exact: true }).click();
+  await player.waitFor({ state: "hidden" });
+  await studio.getByRole("button", { name: t("app.gameStudio.ideaKeepGoing"), exact: true }).click();
   await page.waitForFunction((value) => value.turns > 0 && value.listings > 0, game);
   await game.evaluate((value) => {
     value.page = true;
@@ -168,7 +169,9 @@ async function checkBuiltPages(page: Page) {
   await server("OpenBot team").waitFor();
   const builds = await page.evaluate(() => window.gameBuilds.length);
   await openApp(fox);
-  await player.getByText(t("app.gameStudio.idle"), { exact: true }).waitFor();
+  await studio.locator(".studio-tab").getByRole("tab", { name: fox, exact: true, selected: true }).waitFor();
+  await studio.locator(".studio-project:visible").waitFor();
+  await player.waitFor({ state: "hidden" });
   assert.equal(await loading.count(), 0);
   assert.equal(await page.evaluate(() => window.gameBuilds.length), builds);
   report.checks.push("The download of the game tools on this computer does not show on a joined server.");
@@ -188,9 +191,9 @@ async function checkProblems(page: Page) {
   await savedApps.waitFor({ timeout: 40_000 });
   const game = await hideGamePage(page);
   await savedApps.getByRole("button", { name: rocket, exact: true }).click();
-  await player.getByText(t("app.gameStudio.idle"), { exact: true }).waitFor();
   await builds(1);
-  await button(t("app.gameStudio.ideaKeepGoing")).waitFor();
+  await studio.getByRole("button", { name: t("app.gameStudio.ideaKeepGoing"), exact: true }).waitFor();
+  await player.waitFor({ state: "hidden" });
   report.checks.push("A game with no page is built when it opens. Keep making my game is there when nothing happens.");
   await tools({ downloading: 0.4 });
   await player.getByText(t("app.gameStudio.engineLoading"), { exact: true }).waitFor();
@@ -614,7 +617,9 @@ async function checkShare(page: Page) {
   const menuShare = page.getByRole("menuitem", { name: t("app.gameStudio.share"), exact: true });
   const openMenu = () => studio.getByRole("button", { name: t("chat.actions.more"), exact: true }).click();
   await savedApps.getByRole("button", { name: fox, exact: true }).click();
-  await studio.getByText(t("app.gameStudio.idle"), { exact: true }).waitFor();
+  await studio.locator(".studio-tab").getByRole("tab", { name: fox, exact: true, selected: true }).waitFor();
+  await studio.locator(".studio-project:visible").waitFor();
+  await studio.locator(".game-player:visible").waitFor({ state: "hidden" });
   assert.equal(await shareButton.count(), 0);
   await openMenu();
   await menuShare.waitFor();
@@ -707,7 +712,9 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   const app = (name: string) => list.locator(".studio-row-open").filter({ has: page.getByText(name, { exact: true }) });
   const heading = studio.getByRole("heading", { name: t("app.rail.gameStudio"), exact: true });
   const selectedApp = list.locator('[aria-current="page"]');
-  const currentTab = studio.locator('.studio-tabs [aria-current="page"]');
+  const tab = (name: string) => studio.getByRole("tab", { name, exact: true });
+  const currentTab = studio.getByRole("tab", { selected: true });
+  const openTabs = () => studio.locator(".studio-tab:not(.studio-explore-tab)").getByRole("tab").allInnerTexts();
   const appNames = () => list.locator(".studio-rows .studio-row-name").allInnerTexts();
   const hideList = button(t("app.gameStudio.hideList"));
   const showList = button(t("app.gameStudio.showList"));
@@ -727,6 +734,24 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   const discussion = current.locator(".studio-discussion");
   const stage = current.locator(".studio-stage");
   const divider = studio.getByRole("separator", { name: t("app.gameStudio.resizeChat") });
+  async function checkTabShape() {
+    await studio.locator(".tab-shape:not([data-hidden])").waitFor({ state: "attached" });
+    await page.waitForFunction(() => {
+      const selected = document
+        .querySelector('.studio-tab [role="tab"][aria-selected="true"]')
+        ?.getBoundingClientRect();
+      const shape = document.querySelector(".studio-tab-area .tab-shape")?.getBoundingClientRect();
+      const header = document.querySelector(".studio-header")?.getBoundingClientRect();
+      return (
+        !!selected &&
+        !!shape &&
+        !!header &&
+        Math.abs(shape.left - selected.left) < 1 &&
+        Math.abs(shape.right - selected.right) < 1 &&
+        Math.abs(shape.bottom - header.bottom) <= 1.5
+      );
+    });
+  }
   const settled = () =>
     page.waitForFunction(() =>
       document
@@ -1038,11 +1063,13 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   await newProject.click();
   await editor.fill(nextIdea);
   assert.deepEqual(await appNames(), [rocket]);
-  await app(rocket).click();
+  assert.deepEqual(await openTabs(), [rocket, t("app.gameStudio.newProject")]);
+  await tab(rocket).click();
   assert.equal(await editor.innerText(), firstDraft);
-  await newProject.click();
+  await tab(t("app.gameStudio.newProject")).click();
   assert.equal(await editor.innerText(), nextIdea);
   await openStarter(fox);
+  assert.deepEqual(await openTabs(), [rocket, fox]);
   assert.ok(await stage.isVisible());
   assert.equal((await discussion.boundingBox())?.width, left.width);
   const unread = await page.evaluateHandle(async (name) => {
@@ -1163,7 +1190,35 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   await rail(t("app.rail.gameStudio")).click();
   await log.getByText(t("app.gameStudio.starterReady"), { exact: true }).waitFor();
   assert.equal(await currentTab.innerText(), farm);
+  assert.deepEqual(await openTabs(), [rocket, fox, farm]);
   report.checks.push("A late response selects the new project.");
+  await checkTabShape();
+  await tab(farm).dragTo(tab(rocket));
+  assert.deepEqual(await openTabs(), [farm, rocket, fox]);
+  await tab(farm).press("Alt+Shift+ArrowRight");
+  assert.deepEqual(await openTabs(), [rocket, farm, fox]);
+  await tab(farm).press("ArrowRight");
+  await tab(fox).and(currentTab).waitFor();
+  await tab(rocket).click({ button: "middle" });
+  assert.deepEqual(await openTabs(), [farm, fox]);
+  await tab(fox).click();
+  await page.keyboard.press("Delete");
+  await tab(farm).and(currentTab).and(page.locator(":focus")).waitFor();
+  await openProject(fox);
+  await tab(fox).hover();
+  await studio.locator(`.studio-tab-close[title="${t("browser.tab.closeNamed", { name: fox })}"]`).click();
+  await tab(farm).and(currentTab).waitFor();
+  assert.deepEqual(await openTabs(), [farm]);
+  assert.deepEqual(await appNames(), [farm, fox, rocket]);
+  for (const name of [rocket, fox, farm]) await openProject(name);
+  await tab(farm).dragTo(tab(fox));
+  assert.deepEqual(await openTabs(), [rocket, fox, farm]);
+  await checkTabShape();
+  await settled();
+  await page.screenshot({ path: resolve(out, "tabs.png") });
+  report.checks.push(
+    "Each open app has a tab. Pointer and keyboard actions move, select and close tabs. A closed app stays in the list.",
+  );
   assert.deepEqual(await appNames(), [farm, fox, rocket]);
   await score.click();
   await switchProject(rocket);
@@ -1182,7 +1237,7 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   await newProject.click();
   await studio.locator(".studio-start").waitFor();
   assert.equal(await currentTab.innerText(), t("app.gameStudio.newProject"));
-  await studio.locator(".studio-tabs").getByRole("button", { name: farm, exact: true }).click();
+  await tab(farm).click();
   assert.equal(await currentTab.innerText(), farm);
   assert.equal(await score.innerText(), "1");
   await showList.click();
@@ -1308,10 +1363,11 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
     assert.equal(await currentTab.innerText(), rocket);
     await showList.click();
     await app(rocket).and(selectedApp).waitFor();
+    assert.deepEqual(await openTabs(), [rocket, fox, farm, t("app.gameStudio.newProject")]);
     assert.deepEqual(await appNames(), order);
     assert.equal((await editor.innerText()).trim(), "");
     await page.screenshot({ path: resolve(out, "restored.png") });
-    report.checks.push("A reload opens the same app again and keeps the list hidden. The input is empty.");
+    report.checks.push("A reload opens the same tabs and app again and keeps the list hidden. The input is empty.");
 
     const serverMenu = (name: string) => rail(t("server.menu.open", { name }));
     async function chooseServer(from: string, to: string) {
@@ -1362,18 +1418,24 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
     await openStarter(t("app.gameStudio.race"));
     assert.equal((await appNames())[0], t("app.gameStudio.race"));
     await page.reload();
-    await studio.locator(".studio-start").waitFor({ timeout: 40_000 });
-    await app(rocket).waitFor();
+    await app(farm).and(selectedApp).waitFor({ timeout: 40_000 });
+    assert.equal(await tab(t("app.gameStudio.race")).count(), 0);
+    assert.equal(await currentTab.innerText(), farm);
     assert.deepEqual(await appNames(), order);
+    await newProject.click();
+    await studio.locator(".studio-start").waitFor();
     assert.equal(await gameMenu.count(), 0);
     await settled();
     await page.screenshot({ path: resolve(out, "my-apps.png") });
-    report.checks.push("If the selected app is missing after a reload, the start page opens beside the list.");
+    report.checks.push("If the selected app is missing after a reload, its tab closes and the tab beside it opens.");
 
     await openProject(farm);
-    await stage.getByText(t("app.gameStudio.idle"), { exact: true }).waitFor();
+    await app(farm).and(selectedApp).waitFor();
+    await stage.waitFor({ state: "hidden" });
+    assert.equal(await hidePreview.count(), 0);
+    assert.equal(await showPreview.count(), 0);
     assert.equal(await button(t("app.gameStudio.play")).count(), 0);
-    report.checks.push("A game with no page yet has a clear message and no Play button.");
+    report.checks.push("A game with no page yet shows only the chat, with no empty preview and no preview button.");
 
     await openProject(rocket);
     const messageCount = await log.locator(".studio-message").count();
@@ -1436,9 +1498,20 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
     await menuItem(t("common.delete")).click();
     await deletion.getByRole("button", { name: t("common.delete"), exact: true }).click();
     await deletion.waitFor({ state: "detached" });
-    await studio.locator(".studio-start").waitFor();
+    await app(comet).waitFor({ state: "detached" });
+    assert.equal(await tab(comet).count(), 0);
+    assert.deepEqual(await openTabs(), [farm, fox]);
+    assert.equal(await currentTab.innerText(), farm);
     assert.deepEqual(await appNames(), [fox, farm]);
     report.checks.push("Rename and delete work from the list and the app menu. Cancel keeps the project.");
+    await tab(fox).press("Delete");
+    await tab(farm).press("Delete");
+    await studio.locator(".studio-start").waitFor();
+    await page.reload();
+    await studio.locator(".studio-start").waitFor({ timeout: 40_000 });
+    await app(farm).waitFor();
+    assert.deepEqual(await openTabs(), [t("app.gameStudio.newProject")]);
+    report.checks.push("Closed tabs stay closed after a reload. The apps stay in the list.");
   }
 }
 
@@ -1469,7 +1542,7 @@ async function check(story: (typeof stories)[number] | "problems" | "builds" | "
         await page.evaluate(() =>
           [
             ...document.querySelectorAll(
-              ".studio-side,.studio-row-open[aria-current],.studio-panel:not([hidden]),[role=dialog]",
+              ".studio-side,.studio-tab-list,.studio-tab,.tab-shape,.studio-panel:not([hidden]),[role=dialog]",
             ),
           ].map((el) => ({ class: el.className, rect: el.getBoundingClientRect().toJSON(), scroll: el.scrollLeft })),
         ),

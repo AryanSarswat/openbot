@@ -182,16 +182,22 @@ export function GameStudioScreen(props: StudioScreenProps) {
   const projectIds = createMemo(() => new Set(props.projects.map((project) => project.id)));
   createEffect(
     () => {
-      const id = draft.state.projectId;
-      return !!id && props.ready && props.server?.id === draft.serverId && !projectIds().has(id);
+      if (!props.ready || props.server?.id !== draft.serverId) return [];
+      const available = projectIds();
+      return draft.state.tabs.filter((id) => id !== null && !available.has(id));
     },
     (missing) => {
-      if (missing) draft.selectProject(null);
+      if (missing.length) draft.closeTabs(missing);
     },
   );
   const selected = createMemo(() => {
     const id = draft.state.projectId;
     return id && projectIds().has(id) ? id : null;
+  });
+  const tabs = createMemo(() => {
+    const open = draft.state.tabs.filter((id) => id === null || projectIds().has(id));
+    if (selected() === null && !draft.state.exploreOpen && !open.includes(null)) open.push(null);
+    return open;
   });
   const projects = createMemo(() => newestFirst(props.projects));
   const answers = createStudioAnswers(
@@ -201,7 +207,7 @@ export function GameStudioScreen(props: StudioScreenProps) {
   const canChange = () => answers.canChange(selected());
   const recent = createMemo<readonly string[]>((before = []) => {
     const id = selected();
-    const kept = before.filter((project) => project !== id && projectIds().has(project));
+    const kept = before.filter((project) => project !== id && tabs().includes(project));
     return id ? [id, ...kept].slice(0, READY_PROJECTS) : kept;
   });
   const panels = createMemo(() => [null, ...[...recent()].sort()]);
@@ -226,6 +232,7 @@ export function GameStudioScreen(props: StudioScreenProps) {
     }
   }
   const [gamesFound, setGamesFound] = createSignal<Readonly<Record<string, boolean>>>({});
+  const [stagesFilled, setStagesFilled] = createSignal<Readonly<Record<string, boolean>>>({});
   const [savedExports, setSavedExports] = createSignal<Readonly<Record<string, boolean>>>({});
   const engine = createGameEngineStatus(untrack(() => props.port.engine));
   async function saveApp(id: string) {
@@ -425,6 +432,7 @@ export function GameStudioScreen(props: StudioScreenProps) {
         dataRevision={dataRevisions()[id] ?? 0}
         onAnswered={() => answers.refresh(id)}
         onGameFound={(found) => setGamesFound((games) => ({ ...games, [id]: found }))}
+        onStageFilled={(filled) => setStagesFilled((stages) => ({ ...stages, [id]: filled }))}
       />
     );
   };
@@ -455,7 +463,13 @@ export function GameStudioScreen(props: StudioScreenProps) {
       listHidden={listHidden()}
       onListHiddenChange={hideList}
       onSelect={draft.selectProject}
+      onOpen={draft.openProject}
+      tabs={tabs()}
+      sending={draft.state.sending}
+      onCloseTabs={draft.closeTabs}
+      onMoveTab={draft.moveTab}
       previewOpen={draft.previewOpen()}
+      hasPreview={stagesFilled()[selected() ?? ""] === true}
       onTogglePreview={draft.togglePreview}
       historyOpen={historyOpen()}
       onHistory={supportsHistory() ? () => setHistoryId(selected()) : undefined}

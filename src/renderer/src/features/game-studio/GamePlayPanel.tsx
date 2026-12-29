@@ -55,6 +55,7 @@ export function GamePlayPanel(props: {
   screenAction?: GameScreenAction | undefined;
   onTesting?: (testing: boolean) => void;
   onGameFound?: (found: boolean) => void;
+  onStageFilled?: (filled: boolean) => void;
   onFirstApp?: () => void;
   onPlaying?: (revision: string) => void;
   playRequested?: { inPage: boolean } | undefined;
@@ -361,6 +362,14 @@ export function GamePlayPanel(props: {
     if (readFailed() || props.unreachable) return "offline";
     if (problem()) return problem() === "broken" ? "failed" : "blocked";
     return entries() ? "empty" : "loading";
+  });
+  const filled = createMemo(() => {
+    const current = phase();
+    if (current === "loading") return undefined;
+    return current !== "empty" && (current !== "making" || preparing());
+  });
+  createEffect(filled, (value) => {
+    if (value !== undefined) props.onStageFilled?.(value);
   });
   createEffect(
     () => phase() === "updated" && !working() && page()?.revision === fixing()?.revision,

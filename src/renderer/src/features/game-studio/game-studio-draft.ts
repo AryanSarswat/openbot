@@ -4,7 +4,14 @@ import type { CreationModelChoice } from "@openbot/ui/features/agents/agent-crea
 import type { StudioChatSize } from "@openbot/ui/features/game-studio/StudioProjectView";
 import { createEffect, createMemo, createRoot, createStore, getOwner, runWithOwner, untrack } from "solid-js";
 import { createStudioFiles } from "./studio-files";
-import { readStudioSelection, studioSelectionKey, writeStudioSelection } from "./studio-projects-storage";
+import {
+  readStudioSelection,
+  readStudioTabs,
+  studioSelectionKey,
+  studioTabsKey,
+  writeStudioSelection,
+  writeStudioTabs,
+} from "./studio-projects-storage";
 
 export interface StudioModelChoice extends CreationModelChoice {
   fastMode?: boolean | undefined;
@@ -17,8 +24,11 @@ export function sameFiles(first: readonly string[] = [], second: readonly string
 
 function createGameStudioDraft(serverId: string | undefined, accountId: string | undefined) {
   const key = studioSelectionKey(serverId, accountId);
+  const tabsKey = studioTabsKey(serverId, accountId);
+  const savedProject = readStudioSelection(key);
   const files = createStudioFiles(serverId);
   const [state, setState] = createStore<{
+    tabs: (string | null)[];
     projectId: string | null;
     exploreOpen: boolean;
     drafts: Record<string, string>;
@@ -31,7 +41,8 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
     model: StudioModelChoice | undefined;
     sending: boolean;
   }>({
-    projectId: readStudioSelection(key),
+    tabs: readStudioTabs(tabsKey, savedProject),
+    projectId: savedProject,
     exploreOpen: false,
     drafts: {},
     hiddenPreviews: {},
@@ -52,8 +63,21 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
       { defer: true },
     );
   }
+  if (tabsKey) {
+    createEffect(
+      () => [...state.tabs],
+      (tabs) => {
+        writeStudioTabs(tabsKey, tabs);
+      },
+      { defer: true },
+    );
+  }
+  const hasIdea = () => !!state.typed || state.sending || files.held(null);
   function selectProject(id: string | null) {
+    const keepsIdea = hasIdea();
     setState((draft) => {
+      if (!draft.tabs.length && id && keepsIdea) draft.tabs.push(null);
+      if (!draft.tabs.includes(id)) draft.tabs.push(id);
       draft.projectId = id;
       draft.exploreOpen = false;
       draft.play = null;
@@ -64,8 +88,34 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
       draft.exploreOpen = open;
     });
   }
-  function playProject(id: string) {
+  function openProject(id: string) {
     selectProject(id);
+    if (!hasIdea()) closeTabs([null]);
+  }
+  function closeTabs(ids: readonly (string | null)[]) {
+    setState((draft) => {
+      const closing = new Set(ids);
+      const active = draft.tabs.indexOf(draft.projectId);
+      const remaining = draft.tabs.filter((id) => !closing.has(id));
+      if (closing.has(draft.projectId)) {
+        const before = draft.tabs.slice(0, active).filter((id) => !closing.has(id)).length;
+        draft.projectId = remaining[Math.min(before, remaining.length - 1)] ?? null;
+        draft.play = null;
+      }
+      draft.tabs = remaining;
+    });
+  }
+  function moveTab(id: string | null, target: string | null) {
+    setState((draft) => {
+      const from = draft.tabs.indexOf(id);
+      const to = draft.tabs.indexOf(target);
+      if (from < 0 || to < 0 || from === to) return;
+      draft.tabs.splice(from, 1);
+      draft.tabs.splice(to, 0, id);
+    });
+  }
+  function playProject(id: string) {
+    openProject(id);
     setState((draft) => {
       delete draft.hiddenPreviews[id];
       draft.play = { id, inPage: false };
@@ -77,8 +127,8 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
     });
   }
   function forgetProject(id: string) {
+    closeTabs([id]);
     setState((draft) => {
-      if (draft.projectId === id) draft.projectId = null;
       delete draft.drafts[id];
       delete draft.hiddenPreviews[id];
       delete draft.chatSizes[id];
@@ -156,6 +206,9 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
     }
     setState((draft) => {
       if (createdId) {
+        const index = draft.tabs.indexOf(null);
+        if (index >= 0) draft.tabs.splice(index, 1);
+        if (!draft.tabs.includes(createdId)) draft.tabs.splice(index < 0 ? draft.tabs.length : index, 0, createdId);
         if (draft.projectId === null || draft.exploreOpen) draft.projectId = createdId;
         draft.exploreOpen = false;
         if (starter) draft.starters[createdId] = starter;
@@ -179,6 +232,9 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
     finish,
     discard,
     selectProject,
+    openProject,
+    closeTabs,
+    moveTab,
     setExploreOpen,
     playProject,
     finishPlayRequest,
