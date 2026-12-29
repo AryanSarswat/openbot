@@ -16,7 +16,7 @@ import {
   DashboardView,
 } from "@openbot/ui/features/dashboard/DashboardView";
 import { currentText } from "@openbot/ui/text";
-import { createEffect, Show, untrack } from "solid-js";
+import { createEffect, createMemo, Show, untrack } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { appPort } from "../../app-port";
 import { createShortcut } from "../../keyboard-shortcut-preference";
@@ -91,7 +91,7 @@ export function DashboardScreen(props: {
       selected: pages.selected(),
       mainPageId: pages.mainPageId(),
     });
-  const activePage = () => activeView().pageId;
+  const activePage = createMemo(() => activeView().pageId);
   const tabControl: DashboardCardTabsControl = {
     get tabs() {
       return store.tabs();
