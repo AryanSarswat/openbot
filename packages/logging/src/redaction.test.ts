@@ -880,10 +880,10 @@ describe("redactOwnText", () => {
   });
 
   it("masks a login password that is not filled yet and a value of a connected app after an ordinary label", () => {
-    const passwords = ["moonlight", "48213", "quiet river"];
+    const passwords = ["moonlight!", "48213", "quiet river", "amber-fox_9"];
     replaceSecretValueGroup(group, [{ values: passwords, allowShort: true, onlyBeforePublish: true }]);
-    registerAppValues(["magpie"]);
-    for (const value of ["moonlight", "48213", "quiet", "magpie"]) {
+    registerAppValues(["key=magpie"]);
+    for (const value of ["moonlight!", "moonlight", "48213", "quiet", "amber-fox", "magpie"]) {
       expect(redactOwnText(`Tokens: ${value}.`)).toBe("Tokens: [redacted]");
       expect(redactOwnText(`**Secretaria: ${value}**`)).toBe("**Secretaria: [redacted]");
     }

@@ -756,9 +756,13 @@ function isOrdinaryAssignment(label: string, value: string): boolean {
   return gap !== "" && word !== undefined && word.length <= ORDINARY_WORD_MAX_LENGTH && !isPartOfSavedValue(word);
 }
 
+const WORD_BREAK = /[^\p{L}\p{M}\p{N}]+/u;
+
 function isPartOfSavedValue(word: string): boolean {
-  const holdsWord = (value: string) => value.includes(word) && value.split(/\s+/u).includes(word);
-  return publishCheckValues.values.some(holdsWord) || [...appValues].some(holdsWord);
+  const parts = word.split(WORD_BREAK);
+  const holdsPart = (value: string) =>
+    parts.some((part) => value.includes(part)) && value.split(WORD_BREAK).some((piece) => parts.includes(piece));
+  return publishCheckValues.values.some(holdsPart) || [...appValues].some(holdsPart);
 }
 
 function redactSerializedJson(value: string, emails: boolean): string | null {
