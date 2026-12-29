@@ -165,6 +165,10 @@ function customWidgetLayout(
     let zoom = 1;
     const px = (value: number) => (value > 0 ? Math.max(1, Math.round(value * zoom)) : value);
     const pxOrNull = (value: number | null) => (value === null ? null : px(value));
+    const contentWidth = (node: DesignNode) => {
+      if (!node.flexH || node.type === "stack" || node.type === "text") return node.w;
+      return node.type === "spacer" ? node.size : 0;
+    };
     const zoomed = (node: DesignNode): DesignNode => {
       const box = { w: px(node.w), h: px(node.h) };
       switch (node.type) {
@@ -177,7 +181,7 @@ function customWidgetLayout(
             radius: px(node.radius),
             children: node.children.map(zoomed),
           };
-          const widths = stack.children.map((child) => child.w);
+          const widths = stack.children.map(contentWidth);
           const inner =
             stack.axis === "h" ? widths.reduce((sum, value) => sum + value, gapsOf(stack)) : Math.max(0, ...widths);
           return { ...stack, w: inner + stack.padding * 2 };
