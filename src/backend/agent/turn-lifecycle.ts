@@ -3574,6 +3574,7 @@ export class TurnLifecycle {
   ): boolean {
     const taskId = this.#taskForThread(agentId, threadId);
     const turnIds = turnIdsOfRequest(turnId, deliveries);
+    const cutTurnIds = new Set(deliveries.map(({ restartedTurnId }) => restartedTurnId));
     return (
       this.#runOutcome(turnId, deliveries) === "shown" ||
       messages.some(
@@ -3582,6 +3583,7 @@ export class TurnLifecycle {
           message.turnId !== undefined &&
           message.turnId !== turnId &&
           turnIds.has(message.turnId) &&
+          !(cutTurnIds.has(message.turnId) && isUnfinishedText(message)) &&
           showsResult(message),
       ) ||
       [...turnIds].some((id) => this.#mailbox.sentFromTurn(agentId, id).length > 0) ||
@@ -9995,6 +9997,10 @@ function hasText(item: { text?: unknown }): boolean {
 
 function replaysStartedResult({ delivery, restartedResult, restartedTurnId }: DeliveryContext): boolean {
   return restartedResult === true && restartedTurnId !== undefined && answeredRequestId(delivery) !== null;
+}
+
+function isUnfinishedText(message: ConversationMessage): boolean {
+  return message.status === "interrupted" && !message.attachments?.length;
 }
 
 function showsResult(message: ConversationMessage): boolean {

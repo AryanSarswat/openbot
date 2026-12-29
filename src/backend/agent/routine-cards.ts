@@ -338,7 +338,9 @@ export class RoutineCards {
       this.#store.database.readTurnAssistantMessages(run.agentId, id),
     );
     return !answers.some(
-      (message) => (isAgentAnswer(message) && !isNoUpdateAnswer(message.text)) || message.attachments?.length,
+      (message) =>
+        (isAgentAnswer(message) && message.status !== "interrupted" && !isNoUpdateAnswer(message.text)) ||
+        message.attachments?.length,
     );
   }
 
@@ -566,13 +568,9 @@ export class RoutineCards {
     const context = run.deliveryId ? this.#mailbox.getDelivery(run.deliveryId) : null;
     const turnId = context?.delivery.turnId;
     const cutTurnId = context?.restartedTurnId;
-    return [
-      ...new Set([
-        ...(cutTurnId ? [cutTurnId] : []),
-        ...(context?.planContinuation?.turnIds ?? []),
-        ...(turnId ? [turnId] : []),
-      ]),
-    ];
+    const planTurnIds = context?.planContinuation?.turnIds ?? [];
+    const cut = cutTurnId && !planTurnIds.includes(cutTurnId) ? [cutTurnId] : [];
+    return [...new Set([...cut, ...planTurnIds, ...(turnId ? [turnId] : [])])];
   }
 
   #publish(
