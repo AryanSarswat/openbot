@@ -8,6 +8,11 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const appsDir = join(projectRoot, "catalog", "studio-explore", "apps");
 const coversDir = join(projectRoot, "catalog", "studio-explore", "covers");
 
+const requestedSlugs = new Set(process.argv.slice(2));
+const capturedApps = STUDIO_EXPLORE_SEED_APPS.filter(
+  ({ slug }) => requestedSlugs.size === 0 || requestedSlugs.has(slug),
+);
+
 async function main(): Promise<void> {
   await mkdir(coversDir, { recursive: true });
   const browser = await chromium.launch({
@@ -21,7 +26,7 @@ async function main(): Promise<void> {
     });
     const converterPage = await context.newPage();
 
-    for (const app of STUDIO_EXPLORE_SEED_APPS) {
+    for (const app of capturedApps) {
       const htmlPath = join(appsDir, `${app.slug}.html`);
       const html = await readFile(htmlPath, "utf8");
       const page = await context.newPage();
