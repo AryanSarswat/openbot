@@ -1740,7 +1740,9 @@ the ⌘1-9 order. It stays in the mention picker, and its unread replies count f
 hidden agent that waits for the user (a question, an approval or a browser
 handoff) shows in "Needs you". When the server level is "all" and the user set no level for the
 agent, a hidden agent notifies at "needs-me" (`agentNotificationLevel`), on the desktop, the web
-client and the host's push to a phone. A failed turn does not notify at that level.
+client and the host's push to a phone. A failed turn does not notify at that level. The Dynamic Island
+and the phone's Live Activity, from the phone and from the host, leave out the unread replies of a
+hidden agent, but still show its work, failed turns and requests.
 
 Up to version 0.68.0 a hide stopped the agent: the host refused its messages with
 `error.backend.recipientHidden`, held its queue and did not run its routines. The first start of a
