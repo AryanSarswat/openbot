@@ -176,6 +176,15 @@
   font-weight: 400;
 }
 
+.studio-row .studio-row-open:has(> .studio-app-icon) {
+  padding-inline-start: calc((var(--openbot-control-sm) - 20px) / 2 - 1px);
+}
+
+.studio-side-links .studio-row-open {
+  gap: calc(var(--openbot-space-1-5) + (20px - var(--openbot-icon-sm)) / 2);
+  padding-inline-start: calc((var(--openbot-control-sm) - var(--openbot-icon-sm)) / 2 - 1px);
+}
+
 .studio-row .studio-row-open > svg {
   width: var(--openbot-icon-sm);
   height: var(--openbot-icon-sm);
