@@ -1118,7 +1118,7 @@ async function runnerInstructionsFit(): Promise<void> {
         .at(-1) ?? ""
     );
   };
-  const longJob = { linux: "long job: setsid nohup", darwin: "long job: perl" };
+  const longJob = { linux: "setsid nohup", darwin: "perl -MPOSIX" };
   check(
     "the instructions name the commands of the computer that runs them",
     given("runner").includes(longJob[platform]) &&
@@ -1133,7 +1133,7 @@ async function runnerInstructionsFit(): Promise<void> {
   );
   check(
     "an agent on a runner is not told to wake itself with a script of the home computer",
-    given("home").includes("lets local scripts wake you") && !given("runner").includes("lets local scripts wake you"),
+    given("home").includes("Local script wake:") && !given("runner").includes("Local script wake:"),
   );
   await close();
   await world.close();

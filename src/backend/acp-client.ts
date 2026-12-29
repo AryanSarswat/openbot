@@ -195,9 +195,15 @@ import {
   withoutMcpServersParam,
 } from "./mcp-provider-shapes";
 import { mcpSecretValues, redactMcpValues } from "./mcp-redaction";
-import { type RelayedMcpToolOutcome, type StdioMcpRelay, startStdioMcpRelay } from "./mcp-stdio-relay";
+import {
+  type RelayedMcpToolOutcome,
+  type StdioMcpLaunch,
+  type StdioMcpRelay,
+  startStdioMcpRelay,
+} from "./mcp-stdio-relay";
 import { McpToolCheck } from "./mcp-tool-check";
 import { startMcpToolFilterRelay } from "./mcp-tool-filter-relay";
+import type { McpAddresses, McpAddressLease } from "./opencode-host";
 import { insideFoldersOnDisk } from "./path-containment";
 import { PendingServerRequests } from "./pending-server-requests";
 import type { SpawnTarget } from "./process-confinement";
@@ -728,7 +734,7 @@ export interface AcpHistoryPersistence {
   ) => Effect.Effect<void, ProviderClientOperationError>;
 }
 
-const ACP_SESSION_IDLE_RELEASE_MS = 5 * 60_000;
+const ACP_SESSION_IDLE_RELEASE_MS = 15 * 60_000;
 
 export const ACP_SESSION_PROCESS_START_TIMEOUT_MS = 180_000;
 
@@ -738,7 +744,7 @@ const COMPACT_COMMAND = "/compact";
 
 const ACP_COMPACTION_CONTEXT_RATIO = 0.6;
 
-const ACP_IDLE_SESSION_LIMIT = 1;
+const ACP_IDLE_SESSION_LIMIT = 4;
 
 const ACP_IDLE_COMPUTER_USE_PROCESS_LIMIT = 3;
 
@@ -967,6 +973,7 @@ export interface AcpProviderOptions {
   mcpToolRuntimes?: McpToolRuntimeSource | undefined;
   mcpEndpoint?: McpEndpointSource | undefined;
   mcpReconnect?: McpReconnectSource | undefined;
+  mcpAddresses?: McpAddressLease | undefined;
   authenticate?(
     connection: ClientSideConnection,
     initialization: InitializeResponse,
@@ -1053,7 +1060,8 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   readonly #cli: AgentCliInfo;
   #probing = false;
   #promptAnswered = false;
-  readonly #bridge = new LocalMcpBridge();
+  #bridge = new LocalMcpBridge();
+  #mcpAddresses: McpAddresses | null = null;
   readonly #sharedRelays = new Map<string, SharedStdioRelay>();
   readonly #directoryMcpServers = new Map<string, { names: Set<string>; agents: Set<string | null> }>();
   readonly #silentMcpServers = new Set<string>();
@@ -1452,6 +1460,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   start(): void {
     if (this.running) return;
     this.#scope = Scope.makeUnsafe();
+    this.#takeMcpAddresses();
     if (this.#flavor.toolLoopRefusal)
       this.#toolLoopCheck = new McpToolCheck("opencode", this.#scope, !!this.options.confine);
     this.#promptAnswered = false;
@@ -1500,7 +1509,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
           this.#stopSubagents();
           this.#serverRequests.rejectAll("ACP session stopped.");
           this.#cancelledPermissionCalls.clear();
-          yield* this.#bridge.close().pipe(toProviderClientOperationError);
+          yield* this.#leaveMcpAddresses();
         }),
       )
       .pipe(
@@ -1517,6 +1526,20 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       { concurrency: "unbounded", discard: true },
     );
   }, Effect.uninterruptible);
+
+  #takeMcpAddresses(): void {
+    if (this.#mcpAddresses || !this.options.mcpAddresses) return;
+    this.#mcpAddresses = this.options.mcpAddresses.take();
+    this.#bridge = this.#mcpAddresses.bridge;
+  }
+
+  #leaveMcpAddresses(): Effect.Effect<void, ProviderClientOperationError> {
+    const addresses = this.#mcpAddresses;
+    if (!addresses || !this.options.mcpAddresses) return this.#bridge.close().pipe(toProviderClientOperationError);
+    this.#mcpAddresses = null;
+    this.#bridge = new LocalMcpBridge();
+    return this.options.mcpAddresses.park(addresses);
+  }
 
   #leftoverSessions(): readonly string[] {
     const ids = new Set(this.#discardedSessions);
@@ -1749,14 +1772,19 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     sessionId: string,
     resumes = false,
   ): Effect.fn.Return<void, ProviderClientOperationError> {
+    const released = resumes ? this.#threads.released(sessionId) : undefined;
+    const thread = this.#threads.get(sessionId);
+    if (resumes) {
+      if (thread) this.#keepStoppedPrompts(thread);
+      else if (released) this.#keepPrompts(sessionId, released);
+    }
     this.#threads.forget(sessionId);
-    this.#turnContext.forget(sessionId);
-    stoppedSessionPrompts.delete(this.#stoppedPromptsKey(sessionId));
     if (!resumes) {
+      this.#turnContext.forget(sessionId);
+      stoppedSessionPrompts.delete(this.#stoppedPromptsKey(sessionId));
       this.#answeredModels.delete(sessionId);
       stoppedUnsentPrompts.delete(sessionId);
     }
-    const thread = this.#threads.get(sessionId);
     if (thread) {
       this.#showCommandWait(thread, false);
       yield* this.#threads.close(thread).pipe(toProviderClientOperationError);
@@ -2328,6 +2356,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
           yield* turn.steerLock.withPermit(
             this.#steerByPrompt(thread, turn, blocks, isRecord(params) && params.steerDuringCommand === true),
           );
+        if (isRecord(params) && Array.isArray(params.input)) this.#turnContext.noteSteer(threadId, params.input);
         turn.lastActivityAt = Date.now();
         turn.modelRetries = 0;
         return yield* providerSync(() => decoder({ turnId: turn.id }));
@@ -3577,6 +3606,14 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     );
   });
 
+  #untilStop<T>(work: Effect.Effect<T>): Effect.Effect<T | null> {
+    return Effect.acquireUseRelease(
+      Effect.forkIn(work, this.#scope, { startImmediately: true }),
+      (fiber) => Fiber.await(fiber).pipe(Effect.map((done) => (Exit.isSuccess(done) ? done.value : null))),
+      (fiber) => Fiber.interrupt(fiber),
+    );
+  }
+
   readonly #filterMcpTools = Effect.fn("AcpAgentClient.filterMcpTools")(function* (
     this: AcpAgentClient,
     servers: readonly AcpMcpServer[],
@@ -3631,23 +3668,24 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       Effect.forEach(used.splice(0), release, { discard: true, concurrency: "unbounded" }),
     );
     const byName = new Map<string, StdioMcpRelay>();
-    const relayed = yield* Effect.forEach(servers, (server) =>
-      Effect.gen({ self: this }, function* () {
-        if ("type" in server || !relaysAcpStdioServer(stdioRelay, server)) return server;
-        const key = this.#flavor.mcpServersPerDirectory ? JSON.stringify([cwd, server.name]) : null;
-        const launch = JSON.stringify([server.command, server.args, server.env, server.cwd]);
-        const shared = key === null ? undefined : this.#sharedRelays.get(key);
-        const entry: SharedStdioRelay = shared ?? [];
-        const newest = entry.at(-1);
-        const reused = newest?.launch === launch ? newest : null;
-        const generation: StdioRelayGeneration = reused ?? { launch, relay: Deferred.makeUnsafe(), users: 0 };
-        generation.users += 1;
-        used.push({ key, entry, generation });
-        if (key !== null && !shared) this.#sharedRelays.set(key, entry);
-        if (!reused) {
-          entry.push(generation);
-          yield* Effect.exit(
-            startStdioMcpRelay({
+    const relayed = yield* Effect.forEach(
+      servers,
+      (server) =>
+        Effect.gen({ self: this }, function* () {
+          if ("type" in server || !relaysAcpStdioServer(stdioRelay, server)) return server;
+          const key = this.#flavor.mcpServersPerDirectory ? JSON.stringify([cwd, server.name]) : null;
+          const launch = JSON.stringify([server.command, server.args, server.env, server.cwd]);
+          const shared = key === null ? undefined : this.#sharedRelays.get(key);
+          const entry: SharedStdioRelay = shared ?? [];
+          const newest = entry.at(-1);
+          const reused = newest?.launch === launch ? newest : null;
+          const generation: StdioRelayGeneration = reused ?? { launch, relay: Deferred.makeUnsafe(), users: 0 };
+          generation.users += 1;
+          used.push({ key, entry, generation });
+          if (key !== null && !shared) this.#sharedRelays.set(key, entry);
+          if (!reused) {
+            entry.push(generation);
+            const stdio: StdioMcpLaunch = {
               command: server.command,
               args: server.args,
               env: {
@@ -3663,24 +3701,35 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
                   server.name,
                   sourceText("error.backend.mcpServerStartAbandoned", { provider: this.#label }),
                 ),
-            }),
-          ).pipe(
-            Effect.flatMap((started) => {
-              if (Exit.isFailure(started)) generation.launch = "";
-              return Deferred.done(generation.relay, started);
-            }),
-            Effect.uninterruptible,
-          );
-        }
-        const relay = yield* Deferred.await(generation.relay);
-        byName.set(server.name, relay);
-        return {
-          type: "http" as const,
-          name: server.name,
-          url: relay.url,
-          headers: [{ name: "Authorization", value: `Bearer ${relay.token}` }],
-        };
-      }),
+            };
+            const kept =
+              key === null || !this.#mcpAddresses
+                ? Effect.succeed(null)
+                : this.#mcpAddresses.relays.open(key, stdio, (work) => this.#untilStop(work));
+            yield* Effect.uninterruptibleMask((restore) =>
+              Effect.exit(restore(kept)).pipe(
+                Effect.flatMap((opened) =>
+                  Exit.isSuccess(opened) && opened.value
+                    ? Effect.succeed(Exit.succeed(opened.value))
+                    : Effect.exit(startStdioMcpRelay(stdio)),
+                ),
+                Effect.flatMap((started) => {
+                  if (Exit.isFailure(started)) generation.launch = "";
+                  return Deferred.done(generation.relay, started);
+                }),
+              ),
+            );
+          }
+          const relay = yield* Deferred.await(generation.relay);
+          byName.set(server.name, relay);
+          return {
+            type: "http" as const,
+            name: server.name,
+            url: relay.url,
+            headers: [{ name: "Authorization", value: `Bearer ${relay.token}` }],
+          };
+        }),
+      { concurrency: "unbounded" },
     ).pipe(Effect.onError(() => close));
     return { servers: relayed, close, byName };
   });
@@ -4161,7 +4210,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     const command = first?.type === "text" && isSlashCommand(first.text);
     const sendInstructions =
       !command &&
-      thread.developerInstructions &&
+      Boolean(thread.developerInstructions) &&
       (thread.instructionsSent !== thread.developerInstructions ||
         (thread.contextUsed === null && thread.promptsSinceInstructions > ACP_INSTRUCTIONS_REFRESH_PROMPTS));
     if (sendInstructions) this.#turnContext.resend(thread.id);

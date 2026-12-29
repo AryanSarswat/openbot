@@ -21,7 +21,7 @@ import { ChunkedServerResponse } from "./chunked-server-response";
 import { runCauseEffect } from "./effect-boundary";
 import { type McpOperationError, mcpCall, mcpFailure, mcpResult, mcpSync } from "./mcp-effects";
 import { type DynamicToolResult, isRecord, PROVIDER_STOPPED_WAITING } from "./protocol";
-import type { ProviderClientOperationError } from "./provider-client-effects";
+import { type ProviderClientOperationError, providerFailure } from "./provider-client-effects";
 
 interface DynamicToolDefinition {
   type: "function";
@@ -224,6 +224,7 @@ export class LocalMcpBridge {
     const closes = this.#closes;
     if (this.#closing) return yield* mcpFailure(new Error("The local OpenBot MCP bridge closed."));
     yield* this.#listen();
+    this.#server?.ref();
     if (closes !== this.#closes) return yield* mcpFailure(new Error("The local OpenBot MCP bridge closed."));
     const member = new BridgeMember(threadId, activeTurnId, namespaces);
     const directoryKey = directory === undefined ? null : JSON.stringify(directory);
@@ -355,7 +356,7 @@ export class LocalMcpBridge {
       if (members[index] === member) members.splice(index, 1);
     }
     if (members.length) return;
-    for (const token of tokens) this.#routes.delete(token);
+    for (const token of tokens) if (this.#routes.get(token) === route) this.#routes.delete(token);
     if (shareKey === null || this.#openShared.get(shareKey) !== route) return;
     this.#openShared.delete(shareKey);
     this.#closedShared.set(shareKey, route);
@@ -376,6 +377,17 @@ export class LocalMcpBridge {
     member.calledAt = null;
     this.#routes.set(token, route);
     if (route.shareKey !== null) this.#openShared.set(route.shareKey, route);
+  }
+
+  park(): void {
+    this.#closes += 1;
+    for (const [shareKey, route] of [...this.#closedShared, ...this.#openShared])
+      this.#closedShared.set(shareKey, parkedRoute(route));
+    this.#routes.clear();
+    this.#openShared.clear();
+    this.#trafficEvents = [];
+    this.#silentSockets.clear();
+    this.#server?.unref();
   }
 
   readonly close = Effect.fn("LocalMcpBridge.close")(function* (this: LocalMcpBridge) {
@@ -678,6 +690,22 @@ export class LocalMcpBridge {
     return null;
   }
 }
+
+function parkedRoute(route: BridgeRoute): BridgeRoute {
+  return {
+    ...route,
+    namespace: { ...route.namespace, tools: [] },
+    members: [],
+    call: () => Effect.fail(providerFailure(new Error("The local OpenBot MCP bridge is not in use."))),
+    running: new Map(),
+    reached: false,
+    sentBy: new BridgeMember("", () => null, []),
+    listedAt: null,
+    listedTimes: [],
+    exchanges: [],
+  };
+}
+
 const readJsonBody = Effect.fn("LocalMcpBridge.readJsonBody")(function* (
   request: IncomingMessage,
 ): Effect.fn.Return<JSONRPCMessage | JSONRPCMessage[] | undefined, McpOperationError> {
