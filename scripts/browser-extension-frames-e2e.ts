@@ -58,6 +58,23 @@ const lockedPage = `<title>Locked</title><body style="position:fixed;top:-1500px
 <input id="above"><div style="height:1600px"></div><input id="shown">
 <div style="position:relative;overflow:hidden;width:300px;height:40px"><div style="position:absolute;left:-1200px;width:2000px"><input id="slide" style="margin-left:1210px"></div></div>
 <canvas id="lockedDrawing" width="60" height="30"></canvas></body>`;
+const editorsPage = `<title>Editors</title><input id="before"><input id="other">
+<input id="late" readonly onfocus="this.removeAttribute('readonly')"><input id="fixed" readonly>
+<div id="context" role="textbox" tabindex="0" style="width:200px;height:30px"></div><canvas id="contextCanvas" tabindex="0" width="200" height="30"></canvas>
+<div id="drawn" contenteditable="true" style="min-height:20px"></div><outer-field id="nested"></outer-field>
+<div id="layer" style="width:200px;height:30px"></div><textarea id="layerInput" style="position:absolute;left:-9999px"></textarea>
+<button id="picker">Choose member</button><canvas id="sheet" width="200" height="30"></canvas>
+<script>
+const show = (node) => { const context = new EditContext(); node.editContext = context; context.addEventListener("textupdate", () => { node.dataset.text = context.text; }); };
+show(document.getElementById("context")); show(contextCanvas);
+drawn.addEventListener("beforeinput", (event) => { event.preventDefault(); const { data } = event; requestAnimationFrame(() => setTimeout(() => { drawn.textContent = data; }, 30)); });
+const define = (name, html) => customElements.define(name, class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: "open", delegatesFocus: true }).innerHTML = html; } });
+define("inner-field", '<input type="password">'); define("outer-field", "<inner-field></inner-field>");
+layer.onmousedown = (event) => { event.preventDefault(); layerInput.focus(); };
+const popup = (id) => { if (!document.getElementById(id)) document.body.append(Object.assign(document.createElement("input"), { id })); return document.getElementById(id); };
+picker.onclick = () => { const search = popup("search"); search.focus(); search.onblur = () => setTimeout(() => search.focus()); };
+sheet.onmousedown = (event) => { event.preventDefault(); popup("cell").focus(); };
+</script>`;
 const framed = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -76,11 +93,13 @@ const top = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   fetch: (request) =>
-    new URL(request.url).pathname === "/locked"
-      ? htmlPage(lockedPage)
-      : new URL(request.url).pathname === "/groups"
-        ? htmlPage(
-            `<title>Groups ${run}</title><input id="note"><input id="secret" type="password"><plain-box>Plain</plain-box>
+    new URL(request.url).pathname === "/editors"
+      ? htmlPage(editorsPage)
+      : new URL(request.url).pathname === "/locked"
+        ? htmlPage(lockedPage)
+        : new URL(request.url).pathname === "/groups"
+          ? htmlPage(
+              `<title>Groups ${run}</title><input id="note"><input id="secret" type="password"><plain-box>Plain</plain-box>
 <canvas id="drawing" width="60" height="30"></canvas><div id="sink" contenteditable style="position:absolute;left:-5000px;width:20px;height:20px"></div>
 <script>drawing.onmousedown = (event) => { event.preventDefault(); sink.focus(); };</script><iframe src="${framedOrigin}/group" style="width:600px;height:400px"></iframe>
 <div style="height:100px;overflow:auto"><input id="paneNote"><div style="height:2000px"></div><canvas id="paneDrawing" width="60" height="30"></canvas></div>
@@ -93,8 +112,8 @@ const top = Bun.serve({
 <div dir="rtl" style="position:relative;overflow:auto;width:300px;height:60px"><div style="position:absolute;right:1500px;top:0"><input id="gridNote"></div><canvas id="gridDrawing" width="60" height="30"></canvas></div>
 <div style="height:3000px"></div><canvas id="farDrawing" width="60" height="30"></canvas><div id="topSink" contenteditable style="position:absolute;top:-9999px;width:20px;height:20px"></div>
 <script>farDrawing.onmousedown = (event) => { event.preventDefault(); topSink.focus({ preventScroll: true }); };</script>`,
-          )
-        : htmlPage(`<title>Outer ${run}</title><h1>Outer page</h1>
+            )
+          : htmlPage(`<title>Outer ${run}</title><h1>Outer page</h1>
 <iframe src="${framedOrigin}/report" style="width:600px;height:240px;border:4px solid #888"></iframe>
 <iframe title="Text editor area" srcdoc="${editor}" style="width:600px;height:120px"></iframe>`),
 });
@@ -428,6 +447,48 @@ try {
     assert.equal(await locked.locator(`#${id}`).inputValue(), "");
   }
   await locked.close();
+
+  const editors = await context.newPage();
+  const editorsTab = await editors.goto(`${topUrl}editors`).then(() => extensionTabId(worker, `${topUrl}editors`));
+  const typeIn = (css: string, text: string) =>
+    command({ kind: "type", tabId: editorsTab, target: { css }, text, submit: false });
+  const clickOn = (css: string) => command({ kind: "click", tabId: editorsTab, target: { css } });
+  const textIn = (css: string) =>
+    editors.locator(css).evaluate((node) => (node instanceof HTMLElement ? (node.dataset.text ?? node.innerText) : ""));
+  await typeIn("#before", "Before");
+  for (const css of ["#context", "#contextCanvas"]) {
+    await typeIn(css, "Edit");
+    assert.equal(await textIn(css), "Edit", "An editor with its own edit context takes the text.");
+  }
+  await typeIn("#late", "Late");
+  assert.equal(await editors.locator("#late").inputValue(), "Late", "A field that opens on focus takes the text.");
+  await assert.rejects(typeIn("#fixed", "Lost"), /does not take text/, "A read-only field takes no text.");
+  await typeIn("#drawn", "Drawn");
+  assert.equal(await textIn("#drawn"), "Drawn", "An editor that draws the text later has the text.");
+  const beforeNested = (await asks()).length;
+  await typeIn("#nested", "Nested");
+  assert.equal(await editors.locator("#nested input").inputValue(), "Nested");
+  assert.ok(
+    (await asks()).slice(beforeNested).some((ask) => ask.kind === "password"),
+    "A password field in nested elements asks the password approval.",
+  );
+  await assert.rejects(typeIn("#layer", "Lost"), /does not take text/);
+  for (const [css, field] of [
+    ["#layer", "#layerInput"],
+    ["#picker", "#search"],
+    ["#sheet", "#cell"],
+  ] as const) {
+    await editors.locator("#before").focus();
+    await clickOn(css);
+    await typeIn(css, "Clicked");
+    assert.equal(await editors.locator(field).inputValue(), "Clicked", `The click on ${css} chose the field.`);
+    if (css === "#picker") await editors.locator(field).evaluate((search) => search.remove());
+  }
+  await typeIn("#other", "Other");
+  await assert.rejects(typeIn("#sheet", "Lost"), /did not take the focus/, "A later choice ends the click.");
+  assert.equal(await editors.locator("#other").inputValue(), "Other");
+  assert.equal(await editors.locator("#before").inputValue(), "Before", "No text went into the first field.");
+  await editors.close();
 
   const made: Record<string, string> = {};
   report.made = made;
