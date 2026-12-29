@@ -2,6 +2,7 @@ import {
   type ChatWindowTarget,
   GLIDE_ENTRY_HEIGHT,
   GLIDE_TOOLBAR_HEIGHT,
+  type GlideTalkKey,
   type GlideTarget,
   type GlideWorkspace,
   type GlobalShortcutKey,
@@ -44,6 +45,7 @@ const GLIDE_CLOSE_LIMIT_MS = 750;
 const GLIDE_REOPEN_LIMIT_MS = 3_000;
 const DRAFT_LIFETIME_MS = 60_000;
 const HOLD_CHECK_MS = 30;
+const TALK_KEY_DEBOUNCE_TICKS = 2;
 const SHORT_PRESS_MS = 300;
 const HOLD_LIMIT_MS = 120_000;
 const SESSION_PANEL = { width: 432, height: 360 };
@@ -57,6 +59,7 @@ interface ScreenAskOptions extends DesktopShortcutOptions {
   available: boolean;
   onShortcutRecording: (recording: boolean) => void;
   holdShortcut: (shortcut: GlobalShortcutKey) => ShortcutHold | null;
+  watchTalkKey?: (talkKey: GlideTalkKey, excludeCode: string | null) => ShortcutHold | null;
   assistantSupported: (serverId: string) => boolean;
   createAssistant: (panel: AssistantPanel) => AssistantSession;
   screen: {
@@ -114,6 +117,16 @@ interface TalkHold {
   held: ShortcutHold;
   startedAt: number;
   opened: boolean;
+  timer: ReturnType<typeof setInterval>;
+}
+
+interface TalkKeyWatch {
+  entry: SelectionWindow;
+  key: string;
+  held: ShortcutHold;
+  ticks: number;
+  active: boolean;
+  waitForRelease: boolean;
   timer: ReturnType<typeof setInterval>;
 }
 
@@ -220,6 +233,7 @@ export class ScreenAskWindowController {
   #used = false;
   #modeShown = true;
   #talkHold: TalkHold | null = null;
+  #talkKeyWatch: TalkKeyWatch | null = null;
   #standbyFailed = false;
   #destroyed = false;
   readonly #followed = new WeakSet<BrowserWindow>();
@@ -334,6 +348,7 @@ export class ScreenAskWindowController {
       this.#modeShown = this.modeAvailable;
       this.#shortcutChanged();
     }
+    this.#syncTalkKeyWatch();
     this.#scheduleStandby();
     return { askScreen, screenMode };
   }
@@ -373,6 +388,7 @@ export class ScreenAskWindowController {
     const shortcut = this.#workspace?.modeShortcut;
     const held = this.#workspace?.glide.input === "push" && shortcut ? this.#options.holdShortcut(shortcut) : null;
     if (!held) return false;
+    this.#cancelGlobalTalkKey();
     if (!quick) this.openMode();
     if (this.#selection?.session?.kind !== "quick") return true;
     this.#talkHold = {
@@ -407,6 +423,97 @@ export class ScreenAskWindowController {
   #endTalkHold(): void {
     clearInterval(this.#talkHold?.timer);
     this.#talkHold = null;
+    if (this.#talkKeyWatch) {
+      this.#talkKeyWatch.ticks = 0;
+      this.#talkKeyWatch.waitForRelease = true;
+    }
+  }
+
+  #stopTalkKeyWatch(): void {
+    const watch = this.#talkKeyWatch;
+    if (!watch) return;
+    clearInterval(watch.timer);
+    this.#talkKeyWatch = null;
+    if (watch.active) this.#sendTalk(false);
+  }
+
+  #cancelGlobalTalkKey(): void {
+    const watch = this.#talkKeyWatch;
+    if (!watch) return;
+    watch.ticks = 0;
+    if (watch.active) {
+      watch.active = false;
+      this.#sendTalk(false);
+    }
+  }
+
+  #syncTalkKeyWatch(): void {
+    const entry = this.#selection;
+    const workspace = this.#workspace;
+    const talkKey = workspace?.talkKey;
+    if (
+      !entry?.shown ||
+      entry.session?.kind !== "quick" ||
+      entry.window.isDestroyed() ||
+      workspace?.glide.input !== "push" ||
+      !talkKey ||
+      !this.#options.watchTalkKey
+    ) {
+      this.#stopTalkKeyWatch();
+      return;
+    }
+    const excludeCode = workspace.modeShortcut?.code ?? null;
+    const key = `${talkKey.ctrl}:${talkKey.alt}:${talkKey.shift}:${talkKey.meta}:${talkKey.code ?? ""}:${excludeCode ?? ""}`;
+    if (this.#talkKeyWatch?.entry === entry && this.#talkKeyWatch.key === key) return;
+    this.#stopTalkKeyWatch();
+    const held = this.#options.watchTalkKey(talkKey, excludeCode);
+    if (!held) return;
+    const watch: TalkKeyWatch = {
+      entry,
+      key,
+      held,
+      ticks: 0,
+      active: false,
+      waitForRelease: false,
+      timer: setInterval(() => this.#pollTalkKey(), HOLD_CHECK_MS),
+    };
+    this.#talkKeyWatch = watch;
+  }
+
+  #pollTalkKey(): void {
+    const watch = this.#talkKeyWatch;
+    const entry = this.#selection;
+    if (!watch || !entry?.shown || entry.session?.kind !== "quick" || entry.window.isDestroyed()) {
+      this.#stopTalkKeyWatch();
+      return;
+    }
+    if (this.#talkHold || entry.confirming) {
+      this.#cancelGlobalTalkKey();
+      return;
+    }
+    const down = watch.held();
+    if (!watch.active && entry.window.isFocused()) {
+      watch.ticks = 0;
+      watch.waitForRelease = down;
+      return;
+    }
+    if (watch.waitForRelease) {
+      if (!down) watch.waitForRelease = false;
+      watch.ticks = 0;
+      return;
+    }
+    if (down) {
+      if (!watch.active && ++watch.ticks >= TALK_KEY_DEBOUNCE_TICKS) {
+        watch.active = true;
+        this.#sendTalk(true);
+      }
+      return;
+    }
+    watch.ticks = 0;
+    if (watch.active) {
+      watch.active = false;
+      this.#sendTalk(false);
+    }
   }
 
   #sendTalk(held: boolean): void {
@@ -554,6 +661,7 @@ export class ScreenAskWindowController {
     entry.shown = true;
     if (entry.session?.kind !== "quick") return;
     if (this.#talkHold) this.#sendTalk(true);
+    this.#syncTalkKeyWatch();
     this.#scheduleStandby(GLIDE_STANDBY_DELAY_MS);
   }
 
@@ -1201,6 +1309,7 @@ export class ScreenAskWindowController {
     const entry = this.#selection;
     this.#clearDraft();
     this.#endTalkHold();
+    this.#stopTalkKeyWatch();
     this.#selection = null;
     clearTimeout(entry?.deadline);
     entry?.abort.abort();

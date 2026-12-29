@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import type { GlobalShortcutKey } from "@openbot/contracts/ipc";
+import type { GlideTalkKey, GlobalShortcutKey } from "@openbot/contracts/ipc";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import type * as Koffi from "koffi";
 import { LAYOUT_INDEPENDENT_KEY_CODES } from "./mac-hotkey-probe";
@@ -51,6 +51,7 @@ const MAC_ANSI_KEY_CODES: ReadonlyMap<string, number> = new Map([
   ["KeyJ", 0x26],
   ["Quote", 0x27],
   ["KeyK", 0x28],
+  ["Enter", 0x24],
   ["Semicolon", 0x29],
   ["Backslash", 0x2a],
   ["Comma", 0x2b],
@@ -59,9 +60,11 @@ const MAC_ANSI_KEY_CODES: ReadonlyMap<string, number> = new Map([
   ["KeyM", 0x2e],
   ["Period", 0x2f],
   ["Backquote", 0x32],
+  ["IntlBackslash", 0x0a],
 ]);
 const WINDOWS_KEYS: ReadonlyMap<string, number> = new Map([
   ["Tab", 0x09],
+  ["Enter", 0x0d],
   ["Escape", 0x1b],
   ["Space", 0x20],
   ["ArrowLeft", 0x25],
@@ -79,6 +82,7 @@ const WINDOWS_KEYS: ReadonlyMap<string, number> = new Map([
   ["Backslash", 0xdc],
   ["BracketRight", 0xdd],
   ["Quote", 0xde],
+  ["IntlBackslash", 0xe2],
 ]);
 const WINDOWS_F1 = 0x70;
 const MODIFIERS = ["shift", "ctrl", "alt", "meta"] as const;
@@ -145,6 +149,22 @@ export function holdShortcut(shortcut: GlobalShortcutKey): ShortcutHold | null {
     return held() ? held : null;
   } catch (error) {
     logger.warn("Unable to read whether the Glide shortcut is held:", toLogValue(error));
+    return null;
+  }
+}
+
+export function watchTalkKey(talkKey: GlideTalkKey, excludeCode: string | null = null): ShortcutHold | null {
+  try {
+    const states = readKeyStates();
+    if (!states) return null;
+    const targetCode = talkKey.code;
+    const excluded = excludeCode && excludeCode !== targetCode ? excludeCode : null;
+    return () =>
+      MODIFIERS.every((modifier) => states.modifierDown(modifier) === talkKey[modifier]) &&
+      (targetCode === null || states.keyDown(targetCode)) &&
+      (excluded === null || !states.keyDown(excluded));
+  } catch (error) {
+    logger.warn("Unable to read whether the Glide talk key is held:", toLogValue(error));
     return null;
   }
 }

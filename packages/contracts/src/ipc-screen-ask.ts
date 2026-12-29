@@ -11,7 +11,12 @@ import {
 import { type AgentModelId, type ClientAgentModelOption, isAgentModel } from "./ipc-agent-identity";
 import type { ChatWindowTarget } from "./ipc-app-auth";
 import { integerInRange, isBoundedString, isIdentifier } from "./ipc-bounded-values";
-import { type GlobalShortcutKey, type GlobalShortcutStatus, isGlobalShortcutKey } from "./ipc-global-shortcut";
+import {
+  type GlobalShortcutKey,
+  type GlobalShortcutStatus,
+  globalShortcutKeyName,
+  isGlobalShortcutKey,
+} from "./ipc-global-shortcut";
 import { isBoolean, isDynamicRecord, isOneOf, isValueArray } from "./runtime-values";
 import { screenInkColor } from "./screen-ink-v1";
 import { isScreenAssistantProvider } from "./team-protocol/screen-assistant-v1";
@@ -85,10 +90,38 @@ export function isGlideTarget(value: unknown): value is GlideTarget {
   return isDynamicRecord(value) && Object.keys(value).length === 1 && isIdentifier(value.serverId);
 }
 
+export interface GlideTalkKey {
+  readonly code: string | null;
+  readonly ctrl: boolean;
+  readonly alt: boolean;
+  readonly shift: boolean;
+  readonly meta: boolean;
+}
+
+export function isGlideTalkKey(value: unknown): value is GlideTalkKey {
+  if (
+    !isDynamicRecord(value) ||
+    Object.keys(value).length !== 5 ||
+    !isBoolean(value.ctrl) ||
+    !isBoolean(value.alt) ||
+    !isBoolean(value.shift) ||
+    !isBoolean(value.meta)
+  )
+    return false;
+  if (value.code === null) {
+    return [value.ctrl, value.alt, value.shift, value.meta].filter(Boolean).length >= 2;
+  }
+  return (
+    typeof value.code === "string" &&
+    (value.code === "Enter" || value.code === "IntlBackslash" || globalShortcutKeyName(value.code) !== undefined)
+  );
+}
+
 export interface GlideWorkspace {
   serverId: string;
   serverName: string;
   modeShortcut?: GlobalShortcutKey | null;
+  talkKey?: GlideTalkKey | null;
   glide: GlidePreferences;
 }
 
@@ -96,7 +129,8 @@ export function isGlideWorkspace(value: unknown): value is GlideWorkspace {
   return (
     hasGlideFields(value) &&
     Object.keys(value).every(
-      (key) => key === "serverId" || key === "serverName" || key === "modeShortcut" || key === "glide",
+      (key) =>
+        key === "serverId" || key === "serverName" || key === "modeShortcut" || key === "talkKey" || key === "glide",
     )
   );
 }
@@ -107,6 +141,7 @@ function hasGlideFields(value: unknown): value is GlideWorkspace {
     isIdentifier(value.serverId) &&
     isBoundedString(value.serverName, AGENT_DOCK_LIMITS.displayLabel) &&
     (value.modeShortcut === undefined || value.modeShortcut === null || isGlobalShortcutKey(value.modeShortcut)) &&
+    (value.talkKey === undefined || value.talkKey === null || isGlideTalkKey(value.talkKey)) &&
     isGlidePreferences(value.glide)
   );
 }

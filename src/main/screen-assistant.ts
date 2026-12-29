@@ -3164,7 +3164,7 @@ export class ScreenAssistant {
       if (firstAction?.kind === "click") this.#previewAt(firstBound?.center ?? firstAction);
       let prepared = plan.actions && preparation && !raised ? yield* Fiber.join(preparation) : null;
       if (prepared && Result.isFailure(prepared) && target) {
-        yield* desktop.inputWindow(this.#front(true), target, this.#raise);
+        yield* desktop.inputWindow(this.#targetVisible(target), target, this.#raise);
         prepared = yield* Effect.result(desktop.prepareClick(target));
       }
       if (prepared && Result.isFailure(prepared)) return yield* Effect.fail(prepared.failure);
@@ -3451,7 +3451,7 @@ export class ScreenAssistant {
         if (usesPointer(action)) this.#canvasCursor = drawing;
         this.#previewAt(button?.center ?? (action.kind === "click" || action.kind === "scroll" ? action : null));
         if (!button && !prepared && target && repeatedPoint && usesPointer(action)) {
-          if (index === from && i === 0) yield* desktop.inputWindow(this.#front(true), target, this.#raise);
+          if (index === from && i === 0) yield* desktop.inputWindow(this.#targetVisible(target), target, this.#raise);
           prepared = yield* desktop.prepareClick(target);
         }
         const next = actions[index + 1];

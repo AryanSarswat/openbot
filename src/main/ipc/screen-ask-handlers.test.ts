@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import {
   DEFAULT_GLIDE_PREFERENCES,
+  IPC_ENDPOINTS,
   isScreenAskImage,
   type ScreenAskImage,
   type ScreenAskSnapshot,
@@ -112,14 +113,21 @@ function bind(controller: ScreenAskIpcDependencies["screenAsk"]) {
   return call;
 }
 
-function consentWindow(topInset = 0) {
+function consentWindow(topInset = 0, watchTalkKey?: () => () => boolean) {
   const bounds = { x: 0, y: 0, width: 900, height: 600 };
   const workArea = { ...bounds, y: topInset, height: bounds.height - topInset };
   const display = { id: 2, label: "External monitor", bounds, workArea, scaleFactor: 1 };
   let visible = false;
   let focused = false;
   const picker = Object.assign(new BrowserWindow(), {
-    webContents: Object.assign(new EventEmitter(), { id: PICKER }),
+    webContents: Object.assign(new EventEmitter(), {
+      id: PICKER,
+      send: vi.fn(),
+      isDestroyed: () => false,
+      isLoadingMainFrame: () => false,
+      getURL: () => "openbot-app://app/helper.html?surface=screen-ask",
+      mainFrame: { isDestroyed: () => false, detached: false },
+    }),
     isDestroyed: () => false,
     isVisible: () => visible,
     isFocused: () => focused,
@@ -179,6 +187,7 @@ function consentWindow(topInset = 0) {
     shortcuts: { register: vi.fn(), unregister: vi.fn(), isRegistered: vi.fn(() => false) },
     shortcutInUse: () => false,
     holdShortcut: () => null,
+    ...(watchTalkKey && { watchTalkKey }),
     getMainWindow: () => null,
     presentMainWindow: vi.fn(),
     createWindow: () => picker,
@@ -684,6 +693,73 @@ describe("screen selection access", () => {
       const input = { ...workspace, shortcut: valid };
       call("configure", frame(MAIN), input);
       expect(controller.configure).toHaveBeenLastCalledWith(input);
+    }
+    expect(() =>
+      call("configure", frame(MAIN), {
+        ...workspace,
+        talkKey: { ctrl: true, alt: false, shift: false, meta: false, code: null },
+      }),
+    ).toThrow();
+    const talkInput = {
+      ...workspace,
+      talkKey: { ctrl: true, alt: true, shift: false, meta: false, code: null },
+    };
+    call("configure", frame(MAIN), talkInput);
+    expect(controller.configure).toHaveBeenLastCalledWith(talkInput);
+  });
+
+  it("triggers push-to-talk from the talk key while Glide is open and unfocused", async () => {
+    vi.useFakeTimers();
+    let held = false;
+    const { call, controller, picker } = consentWindow(0, () => () => held);
+    try {
+      call("configure", frame(MAIN), {
+        ...workspace,
+        glide: { ...workspace.glide, input: "push" },
+        talkKey: { ctrl: true, alt: true, shift: false, meta: false, code: null },
+      });
+      call("openMode", frame(MAIN), { serverId: workspace.serverId });
+      await call("takeSnapshot", frame(PICKER));
+      call("ready", frame(PICKER));
+      picker.blur();
+      held = true;
+      vi.advanceTimersByTime(90);
+      expect(picker.webContents.send).toHaveBeenCalledWith(IPC_ENDPOINTS.screenAsk.modeChange.channel, {
+        mode: "talk",
+        held: true,
+      });
+      picker.webContents.send.mockClear();
+      call("configure", frame(MAIN), {
+        ...workspace,
+        glide: { ...workspace.glide, input: "push" },
+        talkKey: { ctrl: true, alt: true, shift: false, meta: false, code: null },
+      });
+      expect(picker.webContents.send).not.toHaveBeenCalled();
+      held = false;
+      vi.advanceTimersByTime(60);
+      expect(picker.webContents.send).toHaveBeenLastCalledWith(IPC_ENDPOINTS.screenAsk.modeChange.channel, {
+        mode: "talk",
+        held: false,
+      });
+      picker.webContents.send.mockClear();
+      picker.focus();
+      held = true;
+      vi.advanceTimersByTime(90);
+      expect(picker.webContents.send).not.toHaveBeenCalled();
+      picker.blur();
+      vi.advanceTimersByTime(90);
+      expect(picker.webContents.send).not.toHaveBeenCalled();
+      held = false;
+      vi.advanceTimersByTime(30);
+      held = true;
+      vi.advanceTimersByTime(60);
+      expect(picker.webContents.send).toHaveBeenCalledWith(IPC_ENDPOINTS.screenAsk.modeChange.channel, {
+        mode: "talk",
+        held: true,
+      });
+    } finally {
+      controller.destroy();
+      vi.useRealTimers();
     }
   });
 

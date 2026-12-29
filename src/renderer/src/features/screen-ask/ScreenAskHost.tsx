@@ -20,6 +20,7 @@ import { attentionKey, sameData } from "../agents/agent-runtime-snapshot";
 import { useAgents } from "../agents/agents-context";
 import { useConversation } from "../conversation/conversation-context";
 import { conversationPort } from "../conversation/conversation-port";
+import { useVoiceTalkKey } from "../conversation/voice-talk-key";
 import { useServers } from "../servers/servers-context";
 import { glidePreferences } from "./glide-preference";
 import { screenAskPort } from "./screen-ask-port";
@@ -42,6 +43,7 @@ export function ScreenAskHost() {
   const { selectAgent } = useNavigation();
   const threads = useAgentThreads();
   const { activeTurns, approvals, pendingPrompts, queues, failedTurns } = useTurns();
+  const glideTalkKey = useVoiceTalkKey(undefined, "glide");
   const [watch, setWatch] = createSignal<ScreenAskTarget | null>(null);
   const [page, setPage] = createSignal<{
     target: ScreenAskTarget;
@@ -69,6 +71,7 @@ export function ScreenAskHost() {
         serverId: server.id,
         serverName: server.name.slice(0, AGENT_DOCK_LIMITS.displayLabel),
         modeShortcut: modeShortcut.shortcut(),
+        talkKey: glideTalkKey().key,
         glide: glidePreferences(),
       };
       return selected

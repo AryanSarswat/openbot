@@ -638,7 +638,7 @@ import {
 import { electronFetch, sessionFetch } from "./session-fetch";
 import { readSetupState, startupDatabaseState, writeSetupState } from "./setup-store";
 import { SHARED_GAMES_FILE, SharedGamesStore } from "./shared-games-store";
-import { holdShortcut } from "./shortcut-key-state";
+import { holdShortcut, watchTalkKey } from "./shortcut-key-state";
 import { OWNER_PIN_KEY, SidebarPinStore, sidebarPinKeyForPerson } from "./sidebar-pin-store";
 import { SignInRelayClient } from "./sign-in-relay-client";
 import { agentPrintedLink, SignInRelayHost } from "./sign-in-relay-host";
@@ -1725,6 +1725,7 @@ export async function createApplicationServices({
         screen,
         ...desktopShortcuts,
         holdShortcut,
+        watchTalkKey,
         assistantSupported: (serverId) =>
           serverId === LOCAL_SERVER_ID || remoteServers?.supportsCapability(serverId, GLIDE_CAPABILITY) === true,
         createAssistant: (panel) =>
