@@ -1,5 +1,4 @@
 import type { ServerResponse } from "node:http";
-import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import {
   decodeRunnerClaimRequest,
   decodeRunnerDoorRequest,
@@ -38,7 +37,7 @@ import type { RunnerHost } from "../../backend/runners/runner-process-host";
 import type { FolderListing } from "../../backend/runners/sync-folder";
 import { HttpError } from "./http-error";
 import type { RouteOutcome, TeamApiRequestContext } from "./request-context";
-import { readJson, validInput } from "./request-helpers";
+import { parseJsonBody, readJson, validInput } from "./request-helpers";
 
 const LISTING_KEPT_MS = 60_000;
 const ENTRY_CHARACTERS = 150;
@@ -138,15 +137,14 @@ export async function routeRunner(
   context: RunnerRequestContext,
   runner: RunnerHost | undefined,
   doors?: RunnerDoors,
-  onlyHomeId?: string,
+  signed?: { readonly homeId: string; readonly body: Buffer },
 ): Promise<RouteOutcome> {
   const { method, url, request, json, member } = context;
   if (method !== "POST" || !RUNNER_CODECS.has(url.pathname)) return "unmatched";
   if (!runner) throw new HttpError(400, sourceText("error.runner.off"));
   if (member.role !== "owner") throw new HttpError(403, sourceText("error.runner.ownerOnly"));
-  const body = await readJson(request);
-  if (onlyHomeId !== undefined && !(isDynamicRecord(body) && body.homeId === onlyHomeId))
-    throw new HttpError(403, sourceText("error.runner.ownerOnly"));
+  const body = signed ? parseJsonBody(request, signed.body) : await readJson(request);
+  if (signed && body.homeId !== signed.homeId) throw new HttpError(403, sourceText("error.runner.ownerOnly"));
   switch (url.pathname) {
     case RUNNER_ROUTES.open:
       return json(200, await run(runner.open(decode(decodeRunnerOpenRequest, body))));

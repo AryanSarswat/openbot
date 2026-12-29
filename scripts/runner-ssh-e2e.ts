@@ -1,4 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
@@ -578,14 +579,21 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
   );
   const captured = heard.flatMap((line) => (line.startsWith("POST ") ? [line.slice(5)] : []));
   check("home sends no request to another program after a pause", captured.length === 0, captured);
+  const otherHome = JSON.stringify({ homeId: service.store.homeId, homeRun: "other" });
   const oldPlace = { port: runnerStore.doorPort ?? 0, challenge: first.challenge };
-  captured.push(doorRequestProof(runnerDoorKey(tokens.at(-1) ?? ""), oldPlace, RUNNER_ROUTES.open));
+  captured.push(
+    doorRequestProof(runnerDoorKey(tokens.at(-1) ?? ""), oldPlace, {
+      path: RUNNER_ROUTES.open,
+      nonce: NONCE,
+      body: otherHome,
+    }),
+  );
   const replayed = await Promise.all(
     captured.map((authorization) =>
       fetch(`http://127.0.0.1:${runnerStore.doorPort}${RUNNER_ROUTES.open}`, {
         method: "POST",
         headers: { authorization, "x-openbot-home": service.store.homeId, [RUNNER_NONCE_HEADER]: NONCE },
-        body: JSON.stringify({ homeId: service.store.homeId, homeRun: "other" }),
+        body: otherHome,
       }).then(({ status }) => status),
     ),
   );
@@ -605,16 +613,27 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
   const greeting = await sayHello();
   const { challenge } = await greeting.json();
   check("a home with a door is known", greeting.status === 200 && token.length === 64);
+  const sends = (path: string, body: string, headers: Record<string, string>) =>
+    fetch(`http://127.0.0.1:${soldPort}${path}`, { method: "POST", headers, body }).then(({ status }) => status);
+  const signs = (path: string, body: string, sent = token) => {
+    const nonce = randomUUID().replaceAll("-", "");
+    const proof = doorRequestProof(runnerDoorKey(sent), { port: soldPort, challenge }, { path, nonce, body });
+    return { authorization: proof, "x-openbot-home": "home-1", [RUNNER_NONCE_HEADER]: nonce };
+  };
+  const listing = (homeId: string) => JSON.stringify({ homeId, folder: "Shared", after: null });
   const asks = (path: string, homeId: string, sent = token) =>
-    fetch(`http://127.0.0.1:${soldPort}${path}`, {
-      method: "POST",
-      headers: {
-        authorization: doorRequestProof(runnerDoorKey(sent), { port: soldPort, challenge }, path),
-        "x-openbot-home": "home-1",
-        [RUNNER_NONCE_HEADER]: NONCE,
-      },
-      body: JSON.stringify({ homeId, folder: "Shared", after: null }),
-    }).then(({ status }) => status);
+    sends(path, listing(homeId), signs(path, listing(homeId), sent));
+  const captive = signs(RUNNER_ROUTES.listFiles, listing("home-1"));
+  const otherBody = JSON.stringify({ homeId: "home-1", folder: "Agents/ada", after: null });
+  check(
+    "a captured signature does not open another body",
+    (await sends(RUNNER_ROUTES.listFiles, otherBody, captive)) === 401,
+  );
+  check(
+    "a captured request works only once",
+    (await sends(RUNNER_ROUTES.listFiles, listing("home-1"), captive)) === 200 &&
+      (await sends(RUNNER_ROUTES.listFiles, listing("home-1"), captive)) === 401,
+  );
   check("the token opens the files of its home", (await asks(RUNNER_ROUTES.listFiles, "home-1")) === 200);
   check("the door refuses a wrong token", (await asks(RUNNER_ROUTES.listFiles, "home-1", "x".repeat(64))) === 401);
   check("the token of a home does not open another home", (await asks(RUNNER_ROUTES.listFiles, "home-2")) === 403);

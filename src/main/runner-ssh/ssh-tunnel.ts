@@ -195,7 +195,7 @@ export class SshTunnel {
       redirect: "error",
       headers: {
         "content-type": "application/json",
-        authorization: doorRequestProof(key, place, path),
+        authorization: doorRequestProof(key, place, { path, nonce, body }),
         [RUNNER_HOME_HEADER]: this.#options.homeId,
         [RUNNER_NONCE_HEADER]: nonce,
       },

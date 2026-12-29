@@ -1089,6 +1089,46 @@ async function spentOnRunner(): Promise<void> {
   await world.close();
 }
 
+async function lostLinkProbe(): Promise<void> {
+  const world = await newWorld("agents-probe");
+  const { link, runners, close } = await world.openHome();
+  const workspacePath = join(world.root, "home", "OpenBot", "Agents", "probe");
+  mkdirSync(workspacePath, { recursive: true });
+  const { cli, launchProcess } = await runCauseEffect(
+    runners.launch(RUNNER_ID, "codex", { id: "probe", workspacePath }),
+  );
+  const client = new CodexAppServerClient(
+    cli.executable,
+    6_000,
+    undefined,
+    undefined,
+    [],
+    undefined,
+    launchProcess,
+    cli.version,
+  );
+  const seen: string[] = [];
+  client.on("notification", ({ method }) => seen.push(method));
+  client.start();
+  await runCauseEffect(client.request("initialize", {}, decodeRecordResponse));
+  const input = [{ type: "text", text: "STEP:held-probe" }];
+  const answer = await runCauseEffect(
+    client.request("turn/start", { threadId: "thread-probe", input }, decodeRecordResponse),
+  );
+  const expectedTurnId = getString(getRecord(answer, "turn"), "id");
+  setLink(link, false);
+  const steered = { threadId: "thread-probe", expectedTurnId, input };
+  for (let request = 0; request < 3; request += 1)
+    await runCauseEffect(client.request("turn/steer", steered, decodeRecordResponse)).catch(() => undefined);
+  check("requests with no answer do not end Codex while the link is lost", client.running && !seen.includes("error"));
+  setLink(link, true);
+  world.release("held-probe");
+  check("the turn ends well when the link returns", await until(() => seen.includes("turn/completed"), 15_000), seen);
+  await runCauseEffect(client.stop());
+  await close();
+  await world.close();
+}
+
 async function runnerInstructionsFit(): Promise<void> {
   const world = await newWorld("agents-platform");
   const { host } = world;
@@ -1741,6 +1781,7 @@ const scenarios = {
   waitingLane,
   appTools,
   quietCommand,
+  lostLinkProbe,
   limits,
   steeredTeammate,
   noteBeforeJoinedMessage,

@@ -138,8 +138,9 @@ async function files(): Promise<void> {
   await sync(false);
   check("a repository waits for the end of the turn", read(workspace, "repo/.git/index") === "a");
   write(remoteWorkspace, "repo/.git/index.lock", "");
-  await sync();
+  const lockedAt = [await sync(), await sync()].map(([files]) => files?.incomplete);
   check("a locked repository is not copied", read(workspace, "repo/.git/index") === "a");
+  check("a Git lock that stays is reported at the second copy", lockedAt.join() === "0,1", lockedAt);
   rmSync(join(remoteWorkspace, "repo/.git/index.lock"));
   await sync();
   check("a repository change comes home as a unit", read(workspace, "repo/.git/index") === "b");
@@ -401,6 +402,14 @@ async function files(): Promise<void> {
     });
     return { child, lines: new Lines(child) };
   };
+  const long = launch.launchProcess({
+    command: launch.cli.executable,
+    args: ["app-server", "x".repeat(300_000)],
+    cwd: workspace,
+    env: {},
+  });
+  const refusal = await new Promise<string>((done) => long.once("error", (error) => done(error.message)));
+  check("an argument that is too long has a clear problem", refusal.includes("too long"), refusal);
   const first = start();
   const hello = JSON.parse(await first.lines.until('"hello"'));
   check("the process runs in the runner workspace, shown with the home path", hello.cwd === workspace, hello.cwd);
@@ -986,15 +995,16 @@ async function files(): Promise<void> {
   const back = windows.lineToHome(JSON.stringify({ path: "C:\\Users\\ada\\OpenBot\\Runner\\h1\\Agents\\a\\b.txt" }));
   check("paths change back from a Windows runner", JSON.parse(back).path === "/Users/ada/OpenBot/Agents/a/b.txt", back);
   check(
-    "secrets and folders are not in the sent variables",
+    "the sent variables hold the settings of the CLI, with no secrets and folders",
     Object.keys(
       runnerVariables({
         ANTHROPIC_API_KEY: "x",
         CLAUDE_CONFIG_DIR: "/x",
         CLAUDE_CODE_OAUTH_TOKEN: "x",
         DISABLE_AUTOUPDATER: "1",
+        MCP_CONNECTION_NONBLOCKING: "0",
       }),
-    ).join() === "DISABLE_AUTOUPDATER",
+    ).join() === "DISABLE_AUTOUPDATER,MCP_CONNECTION_NONBLOCKING",
   );
 }
 

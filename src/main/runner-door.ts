@@ -7,12 +7,15 @@ import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { runCauseEffect } from "../backend/effect-boundary";
 import type { RunnerHost } from "../backend/runners/runner-process-host";
 import type { RunnerStore } from "../backend/runners/runner-store";
+import { readBodyWithin } from "./http-body";
 import { listenLoopback } from "./listen-loopback";
 import { HttpError } from "./team-api/http-error";
+import { JSON_LIMIT } from "./team-api/request-helpers";
 import { type RunnerDoors, routeRunner } from "./team-api/route-runner";
 
 const logger = createOpenBotLogger("runner-door");
 const TRIAL_MS = 2 * 60_000;
+const NONCES_KEPT = 50_000;
 const NONCE = /^[a-f0-9]{32}$/u;
 
 export const RUNNER_HELLO_PATH = "/hello";
@@ -37,8 +40,18 @@ export function doorHelloProof(key: string, { port, challenge }: DoorPlace, nonc
   return createHmac("sha256", key).update(`hello\n${port}\n${challenge}\n${nonce}`).digest("hex");
 }
 
-export function doorRequestProof(key: string, { port, challenge }: DoorPlace, path: string): string {
-  return createHmac("sha256", key).update(`request\n${port}\n${challenge}\n${path}`).digest("hex");
+export interface DoorRequest {
+  readonly path: string;
+  readonly nonce: string;
+  readonly body: string | Buffer;
+}
+
+export function doorRequestProof(key: string, { port, challenge }: DoorPlace, request: DoorRequest): string {
+  const { path, nonce, body } = request;
+  return createHmac("sha256", key)
+    .update(`request\n${port}\n${challenge}\n${path}\n${nonce}\n`)
+    .update(body)
+    .digest("hex");
 }
 
 export interface DoorAnswer {
@@ -71,6 +84,7 @@ export class RunnerDoor implements RunnerDoors {
   #server: Server | null = null;
   #port: Promise<number> | null = null;
   #challenge = "";
+  readonly #usedNonces = new Set<string>();
   readonly #trials = new Map<string, { readonly key: string; readonly timer: ReturnType<typeof setTimeout> }>();
   #stopWatching: (() => void) | null = null;
 
@@ -146,9 +160,21 @@ export class RunnerDoor implements RunnerDoors {
       store.doorPort ?? undefined,
     );
     this.#server = server;
-    this.#challenge = newToken();
+    this.#renewChallenge();
     await runCauseEffect(store.setDoorPort(port));
     return port;
+  }
+
+  #renewChallenge(): void {
+    this.#challenge = newToken();
+    this.#usedNonces.clear();
+  }
+
+  #useNonce(nonce: string): boolean {
+    if (this.#usedNonces.has(nonce)) return false;
+    this.#usedNonces.add(nonce);
+    if (this.#usedNonces.size >= NONCES_KEPT) this.#renewChallenge();
+    return true;
   }
 
   async #place(): Promise<DoorPlace> {
@@ -191,10 +217,13 @@ export class RunnerDoor implements RunnerDoors {
       const key = this.#keyOf(homeId);
       const proof = request.headers.authorization ?? "";
       const nonce = request.headers[RUNNER_NONCE_HEADER];
-      const place = await this.#place();
+      if (homeId === null || key === null || typeof nonce !== "string" || !NONCE.test(nonce))
+        throw new HttpError(401, sourceText("error.runner.ownerOnly"));
       const path = url.pathname;
-      const signed = key !== null && sameText(proof, doorRequestProof(key, place, path));
-      if (homeId === null || !signed || typeof nonce !== "string" || !NONCE.test(nonce))
+      const body = await readBodyWithin(request, JSON_LIMIT);
+      if (body === null) throw new HttpError(413, sourceText("error.team.requestTooLarge"));
+      const place = await this.#place();
+      if (!sameText(proof, doorRequestProof(key, place, { path, nonce, body })) || !this.#useNonce(nonce))
         throw new HttpError(401, sourceText("error.runner.ownerOnly"));
       proofOf = (status, text) => doorAnswerProof(key, place, { path, nonce, status, text });
       const outcome = await routeRunner(
@@ -208,7 +237,7 @@ export class RunnerDoor implements RunnerDoors {
         },
         this.#options.host,
         this,
-        homeId,
+        { homeId, body },
       );
       if (outcome !== "handled") throw new HttpError(404, sourceText("error.team.requestFailed"));
     } catch (error) {

@@ -115,6 +115,7 @@ export class FolderSync {
   readonly #home: SyncFolder;
   readonly #recordsDirectory: string;
   readonly #locks = new Map<string, Semaphore.Semaphore>();
+  readonly #lockedRepositories = new Map<string, readonly string[]>();
 
   constructor(options: FolderSyncOptions) {
     this.#home = options.home;
@@ -205,9 +206,15 @@ export class FolderSync {
       });
     return {
       unfinished: counts.unfinished,
-      incomplete: repositories ? plan.incomplete.length : null,
+      incomplete: repositories ? plan.incomplete.length + this.#stillLocked(record, plan.locked) : null,
     } satisfies SyncResult;
   });
+
+  #stillLocked(key: string, locked: readonly string[]): number {
+    const before = this.#lockedRepositories.get(key) ?? [];
+    this.#lockedRepositories.set(key, locked);
+    return locked.filter((repository) => before.includes(repository)).length;
+  }
 
   readonly #apply = Effect.fn("FolderSync.apply")(function* (
     this: FolderSync,

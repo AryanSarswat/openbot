@@ -6776,6 +6776,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   #mayRecoverOrphanedDeliveries(lane: DeliveryLane): boolean {
     if (this.#stopping || !this.#boot.hasUnfinishedRecovery(lane)) return false;
+    if (this.awaitsRunner(lane.agentId, lane.laneId)) return false;
     const agent = this.#store.list().find((candidate) => candidate.id === lane.agentId);
     if (agent === undefined) return false;
     return (

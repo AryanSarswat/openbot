@@ -96,7 +96,8 @@ channel itself, such as a gap in the events, is a lost link.
   `LocalForward` and keepalive. Forwards from the SSH settings of the user can fail without an effect on it. It checks the door each 10 seconds and when the
   computer wakes, and opens again after 1 to 60 seconds. Another program can take the port, so the home never sends
   the token: the door proves that it knows the token, and the home signs each request with it. A proof names the port
-  and the start of the door, so another program cannot use it at the real door. The door also signs each answer with
+  and the start of the door, so another program cannot use it at the real door. A signature covers the body and
+  a nonce that the door accepts once, so nobody can send a captured request again. The door also signs each answer with
   the nonce of its request, and the home refuses an answer with no valid proof. After a failed request the tunnel
   stays closed until the door proves itself again, and after a pause of 1 second the home asks for that proof
   before it sends a request. The remote command is `cat` (`findstr` on Windows with

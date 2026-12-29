@@ -3,7 +3,6 @@ import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 import { PassThrough } from "node:stream";
-import { StringDecoder } from "node:string_decoder";
 import { agentProviderName } from "@openbot/contracts/agent-providers";
 import {
   decodeRunnerClaimAnswer,
@@ -23,7 +22,7 @@ import {
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger } from "@openbot/logging";
 import { Effect, Exit, Fiber, Result, Scope, Semaphore } from "effect";
-import { LineTooLongError, PROVIDER_LINE_LIMIT_BYTES } from "../jsonl";
+import { LineSplitter, LineTooLongError } from "../jsonl";
 import { isPathInside } from "../path-containment";
 import type { LaunchedProcess, ProcessLaunch, ProcessLaunchOptions, SessionWaitQuery } from "../process-launch";
 import { getString } from "../protocol";
@@ -191,33 +190,12 @@ class RemoteProcess extends EventEmitter implements LaunchedProcess {
   }
 }
 
-class LineTranslator {
-  readonly #decoder = new StringDecoder("utf8");
-  readonly #translate: (line: string) => string;
-  readonly #provider: RunnerProviderId;
-  #held = "";
+function newLines(provider: RunnerProviderId): LineSplitter {
+  return new LineSplitter(() => new LineTooLongError(agentProviderName(provider)));
+}
 
-  constructor(provider: RunnerProviderId, translate: (line: string) => string) {
-    this.#provider = provider;
-    this.#translate = translate;
-  }
-
-  push(chunk: Buffer): string[] {
-    this.#held += this.#decoder.write(chunk);
-    if (!this.#held.includes("\n")) {
-      if (this.#held.length > PROVIDER_LINE_LIMIT_BYTES) throw new LineTooLongError(agentProviderName(this.#provider));
-      return [];
-    }
-    const lines = this.#held.split("\n");
-    this.#held = lines.pop() ?? "";
-    return lines.map((line) => `${this.#translate(line)}\n`);
-  }
-
-  rest(): string {
-    const rest = this.#held + this.#decoder.end();
-    this.#held = "";
-    return rest === "" ? "" : this.#translate(rest);
-  }
+function takeLines(lines: LineSplitter, chunk: Buffer): Effect.Effect<string[], RunnerFailure> {
+  return runnerSync(() => Array.from(lines.push(chunk), (line) => line.toString("utf8")));
 }
 
 function keepTrying<Answer>(
@@ -420,8 +398,8 @@ const claimRun = Effect.fn("RunnerLink.claimRun")(function* (context: RunnerLaun
   );
   const lines: JournalLine[] = [];
   const held = {
-    stdin: new LineTranslator(context.provider, asIs),
-    stdout: new LineTranslator(context.provider, asIs),
+    stdin: newLines(context.provider),
+    stdout: newLines(context.provider),
   };
   let after = 0;
   while (after < claim.last) {
@@ -440,12 +418,8 @@ const claimRun = Effect.fn("RunnerLink.claimRun")(function* (context: RunnerLaun
       if (seq > claim.last) break;
       after = seq;
       if (stream === "stderr") continue;
-      for (const line of yield* runnerSync(() => held[stream].push(Buffer.from(data, "base64"))))
-        lines.push({
-          input: stream === "stdin",
-          line: context.paths.lineToHome(line.replace(/\n$/u, "")),
-          seen: seq <= claim.seen,
-        });
+      for (const line of yield* takeLines(held[stream], Buffer.from(data, "base64")))
+        lines.push({ input: stream === "stdin", line: context.paths.lineToHome(line), seen: seq <= claim.seen });
     }
   }
   logger.info("Connected again to a provider process on a runner.", {
@@ -459,10 +433,6 @@ const claimRun = Effect.fn("RunnerLink.claimRun")(function* (context: RunnerLaun
     lastWrite: claim.lastWrite,
   } satisfies RunState;
 });
-
-function asIs(line: string): string {
-  return line;
-}
 
 function asError(cause: unknown): Error {
   return cause instanceof Error ? cause : new Error(String(cause));
@@ -485,8 +455,11 @@ const startRequest = Effect.fn("RunnerLink.startRequest")(function* (
     files.push({ token, text: context.paths.lineToRunner(text) });
     args.push(`${LAUNCH_FILE_ARGUMENT}${token}`);
   }
-  const size = JSON.stringify([args, files]).length;
-  if (size > RUNNER_LIMITS.launchFileText * 2) return yield* runnerFailed(sourceText("error.runner.launchTooLarge"));
+  const tooLarge =
+    args.some((argument) => argument.length > RUNNER_LIMITS.argument) ||
+    files.some(({ text }) => text.length > RUNNER_LIMITS.launchFileText) ||
+    Buffer.byteLength(JSON.stringify([args, files])) > RUNNER_LIMITS.launchFileText * 2;
+  if (tooLarge) return yield* runnerFailed(sourceText("error.runner.launchTooLarge"));
   return {
     homeId: context.homeId,
     homeRun: context.homeRun,
@@ -512,7 +485,7 @@ const sendInput = Effect.fn("RunnerLink.sendInput")(function* (
   child: RemoteProcess,
   run: RunState,
 ) {
-  const lines = new LineTranslator(context.provider, asIs);
+  const lines = newLines(context.provider);
   let seq = run.lastWrite;
   const send = (data: Buffer, end: boolean) =>
     Effect.suspend(() => {
@@ -552,10 +525,10 @@ const sendInput = Effect.fn("RunnerLink.sendInput")(function* (
   for (;;) {
     const next = yield* runnerIO(() => input.next());
     if (next.done) break;
-    for (const line of yield* runnerSync(() => lines.push(next.value))) yield* takeLine(line.replace(/\n$/u, ""));
+    for (const line of yield* takeLines(lines, next.value)) yield* takeLine(line);
   }
   if (context.link.detached()) return;
-  const rest = lines.rest();
+  const rest = lines.rest().toString("utf8");
   if (rest !== "") yield* takeLine(rest);
   yield* send(Buffer.alloc(0), true);
 });
@@ -575,10 +548,9 @@ const receiveOutput = Effect.fn("RunnerLink.receiveOutput")(function* (
   child: RemoteProcess,
   run: RunState,
 ) {
-  const translate = (line: string) => context.paths.lineToHome(line);
   const streams = {
-    stdout: new LineTranslator(context.provider, translate),
-    stderr: new LineTranslator(context.provider, translate),
+    stdout: newLines(context.provider),
+    stderr: newLines(context.provider),
   };
   let after = run.after;
   for (;;) {
@@ -595,10 +567,10 @@ const receiveOutput = Effect.fn("RunnerLink.receiveOutput")(function* (
     for (const { seq, stream, data } of answer.output) {
       if (seq <= after || stream === "stdin") continue;
       after = seq;
-      for (const line of yield* runnerSync(() => streams[stream].push(Buffer.from(data, "base64")))) {
-        if (stream === "stderr") child.stderr.write(line);
+      for (const line of yield* takeLines(streams[stream], Buffer.from(data, "base64"))) {
+        const text = context.paths.lineToHome(line);
+        if (stream === "stderr") child.stderr.write(`${text}\n`);
         else {
-          const text = line.replace(/\n$/u, "");
           yield* run.order.withPermit(
             Effect.suspend(() =>
               Effect.forEach(run.attach?.output(text) ?? [text], (shown) => deliver(context, child, shown), {
@@ -610,8 +582,10 @@ const receiveOutput = Effect.fn("RunnerLink.receiveOutput")(function* (
       }
     }
     if (!answer.exit) continue;
-    child.stdout.write(streams.stdout.rest());
-    child.stderr.write(streams.stderr.rest());
+    for (const stream of ["stdout", "stderr"] as const) {
+      const rest = streams[stream].rest().toString("utf8");
+      if (rest !== "") child[stream].write(context.paths.lineToHome(rest));
+    }
     child.end(answer.exit.code, signalName(answer.exit.signal));
     return;
   }

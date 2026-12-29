@@ -33,6 +33,7 @@ export interface SyncPlan {
   readonly steps: readonly SyncStep[];
   readonly repositories: readonly RepositoryPlan[];
   readonly incomplete: readonly string[];
+  readonly locked: readonly string[];
 }
 
 interface SyncPlanInput {
@@ -93,6 +94,7 @@ export function planSync(input: SyncPlanInput): SyncPlan {
   const repositories = new Map<string, string[]>();
   const partial = new Set([...input.home.skipped, ...input.runner.skipped].map(repositoryOf));
   const incomplete: string[] = [];
+  const locked: string[] = [];
   const version = (file: RunnerFileEntry | undefined) => file && fileVersion(file, input.modes);
   const changed = (files: Files, paths: readonly string[]) =>
     paths.some((path) => version(files.get(path)) !== base.get(path));
@@ -112,9 +114,10 @@ export function planSync(input: SyncPlanInput): SyncPlan {
   const plannedRepositories: RepositoryPlan[] = [];
   if (input.repositories)
     for (const [repository, paths] of repositories) {
-      if (repositoryLocked(home, runner, paths)) continue;
-      if (partial.has(repository)) {
-        if (paths.some((path) => version(home.get(path)) !== version(runner.get(path)))) incomplete.push(repository);
+      const isLocked = repositoryLocked(home, runner, paths);
+      if (isLocked || partial.has(repository)) {
+        if (paths.some((path) => version(home.get(path)) !== version(runner.get(path))))
+          (isLocked ? locked : incomplete).push(repository);
         continue;
       }
       planRepository(repository, paths);
@@ -183,7 +186,7 @@ export function planSync(input: SyncPlanInput): SyncPlan {
     return runnerChanged ? "to-home" : "to-runner";
   }
 
-  return { same, forgotten, steps, repositories: plannedRepositories, incomplete };
+  return { same, forgotten, steps, repositories: plannedRepositories, incomplete, locked };
 }
 
 function pathOf(step: SyncStep): string {

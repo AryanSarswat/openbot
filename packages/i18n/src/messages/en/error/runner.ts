@@ -12,7 +12,7 @@ export const messages = defineMessages("error.runner", {
   "error.runner.providerUnsupported": "{provider} cannot run on another computer yet. Use Claude or ChatGPT.",
   "error.runner.providerSignIn": "{provider} is not ready on {name}. Install it and sign in there.",
   "error.runner.repositoriesIncomplete":
-    "Git repositories that were not copied to the other computer: {count}. They have a link or a file over 100 MB.",
+    "Git repositories that were not copied to the other computer: {count}. They have a link, a file over 100 MB, or a Git lock that stays.",
   "error.runner.signInExpired":
     "{provider} is not signed in on the computer that runs this chat. Sign in there, then send the message again.",
   "error.runner.throughLink": "{path} goes through a link. OpenBot does not copy it.",

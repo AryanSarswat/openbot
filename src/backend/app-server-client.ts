@@ -2246,8 +2246,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     const probes: Fiber.Fiber<void>[] = [];
     const asleep = now - check.at - CODEX_STALL_CHECK_MS;
     check.at = now;
-    if (this.#launchProcess?.outputDelayed?.())
-      for (const clock of this.#turnClocks.values()) clock.lastActivityAt = now;
+    if (this.#outputDelayed()) for (const clock of this.#turnClocks.values()) clock.lastActivityAt = now;
     for (const [key, clock] of this.#turnClocks) {
       if (asleep > CODEX_STALL_CHECK_MS) clock.lastActivityAt = Math.min(now, clock.lastActivityAt + asleep);
       const silentFor = now - clock.lastActivityAt;
@@ -2446,14 +2445,20 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     }
   }
 
+  #outputDelayed(): boolean {
+    return this.#launchProcess?.outputDelayed?.() === true;
+  }
+
   #checkAnswering(child: StreamedProcess | null, timeoutMs: number): void {
     if (this.#probing || !child || this.#process !== child || timeoutMs < this.#requestTimeoutMs) return;
+    if (this.#outputDelayed()) return;
     this.#probing = true;
     Effect.runFork(
       this.request("config/read", { includeLayers: false }, decodeRecordResponse).pipe(
         Effect.catch((failure) =>
           Effect.sync(() => {
             if (this.#process !== child || !(failure.cause instanceof RequestTimeoutError)) return;
+            if (this.#outputDelayed()) return;
             this.#fail(new Error(sourceText("error.provider.codexUnresponsive")), child);
           }),
         ),
