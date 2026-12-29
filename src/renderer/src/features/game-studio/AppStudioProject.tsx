@@ -32,7 +32,6 @@ export function AppStudioProject(
   props: StudioScreenProps & {
     id: string;
     active: boolean;
-    previewOpen: boolean;
     downloading: number | null;
     building: boolean;
     problem: GameProblem | undefined;
@@ -40,7 +39,6 @@ export function AppStudioProject(
     onCloseHistory: () => void;
     hasGame: boolean | undefined;
     onGameFound: (found: boolean) => void;
-    onStageFilled: (filled: boolean) => void;
     dataRevision: number;
     onAnswered: () => void;
   },
@@ -69,7 +67,8 @@ export function AppStudioProject(
   const [testing, setTesting] = createSignal(false);
   const [ideas, setIdeas] = createSignal<readonly string[]>([]);
   const focus = () => setFocusRequest((value) => value + 1);
-  const stageOpen = () => props.previewOpen || props.historyOpen;
+  const [running, setRunning] = createSignal(false);
+  const [versionShown, setVersionShown] = createSignal(false);
   const closeHistory = () => {
     props.onCloseHistory();
     focus();
@@ -80,11 +79,6 @@ export function AppStudioProject(
   const files = draft.files.controls(id, runtime.agent);
   const change = (value: string) => draft.changeProjectDraft(id, value);
   const messages = createStudioMessages(id, port, () => props.active && props.ready);
-  const [playerFilled, setPlayerFilled] = createSignal<boolean>();
-  const stageFilled = createMemo(() => playerFilled() ?? messages.started());
-  createEffect(stageFilled, (filled) => {
-    props.onStageFilled(filled);
-  });
   const step = () => {
     if (testing() && messages.helpers().length === 0) return "testing";
     return messages.started() ? "changing" : "making";
@@ -277,7 +271,7 @@ export function AppStudioProject(
       id={id}
       name={title()}
       active={props.active}
-      previewOpen={props.historyOpen || (props.previewOpen && stageFilled())}
+      previewOpen={running() || (props.historyOpen && versionShown())}
       chatSize={draft.state.chatSizes[id]}
       onResizeChat={(dimension, pixels) => draft.resizeChat(id, dimension, pixels)}
       messages={chat()}
@@ -327,6 +321,7 @@ export function AppStudioProject(
             restoring={restoring()}
             onRead={port.history}
             preparePreview={props.runtime ? undefined : desktopVersionPreview}
+            onVersionShown={setVersionShown}
             onRestore={(target, current) => restore(target, current.id, current)}
             onClose={closeHistory}
             isAppShortcut={isChatVisualAppShortcut}
@@ -339,7 +334,6 @@ export function AppStudioProject(
             <GamePlayPanel
               projectId={id}
               revision={revision() + props.dataRevision}
-              previewOpen={stageOpen()}
               downloading={props.downloading}
               building={props.building}
               problem={props.problem}
@@ -359,9 +353,9 @@ export function AppStudioProject(
               started={messages.started()}
               onTesting={setTesting}
               onGameFound={props.onGameFound}
-              onStageFilled={setPlayerFilled}
+              onRunning={setRunning}
               onFirstApp={firstApp}
-              playRequested={props.active && draft.state.play?.id === id ? draft.state.play : undefined}
+              playRequested={props.active && draft.state.play === id}
               onPlayRequested={draft.finishPlayRequest}
               canSend={canSend()}
               onAsk={(request) => void ask(request)}

@@ -32,12 +32,11 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
     projectId: string | null;
     exploreOpen: boolean;
     drafts: Record<string, string>;
-    hiddenPreviews: Record<string, boolean>;
     chatSizes: Record<string, StudioChatSize>;
     pointed: Record<string, string>;
     typed: string;
     starters: Record<string, StudioStarterApp>;
-    play: { id: string; inPage: boolean } | null;
+    play: string | null;
     model: StudioModelChoice | undefined;
     sending: boolean;
   }>({
@@ -45,7 +44,6 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
     projectId: savedProject,
     exploreOpen: false,
     drafts: {},
-    hiddenPreviews: {},
     chatSizes: {},
     pointed: {},
     typed: "",
@@ -117,8 +115,7 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
   function playProject(id: string) {
     openProject(id);
     setState((draft) => {
-      delete draft.hiddenPreviews[id];
-      draft.play = { id, inPage: false };
+      draft.play = id;
     });
   }
   function finishPlayRequest() {
@@ -130,19 +127,9 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
     closeTabs([id]);
     setState((draft) => {
       delete draft.drafts[id];
-      delete draft.hiddenPreviews[id];
       delete draft.chatSizes[id];
       delete draft.starters[id];
       delete draft.pointed[id];
-    });
-  }
-  const previewOpen = (id = state.projectId) => !id || !state.hiddenPreviews[id];
-  function togglePreview() {
-    setState((draft) => {
-      const id = draft.projectId;
-      if (!id) return;
-      if (draft.hiddenPreviews[id]) delete draft.hiddenPreviews[id];
-      else draft.hiddenPreviews[id] = true;
     });
   }
   function resizeChat(id: string, dimension: keyof StudioChatSize, pixels: number | undefined) {
@@ -213,7 +200,7 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
         draft.exploreOpen = false;
         if (starter) draft.starters[createdId] = starter;
         else draft.typed = "";
-        if (opensApp && draft.projectId === createdId) draft.play = { id: createdId, inPage: true };
+        if (opensApp && draft.projectId === createdId) draft.play = createdId;
       }
       draft.sending = false;
     });
@@ -239,8 +226,6 @@ function createGameStudioDraft(serverId: string | undefined, accountId: string |
     playProject,
     finishPlayRequest,
     forgetProject,
-    previewOpen,
-    togglePreview,
     resizeChat,
     changeProjectDraft,
     changePointed,

@@ -105,8 +105,6 @@ export const messages = {
   "app.gameStudio.noModel": "App Studio kann noch keine Apps machen. Verbinde zuerst eine KI in den Einstellungen.",
   "app.gameStudio.noVersions": "Hier erscheinen deine Versionen.",
   "app.gameStudio.playNew": "Neue Version öffnen",
-  "app.gameStudio.inWindow": "Deine App ist in einem anderen Fenster geöffnet.",
-  "app.gameStudio.playHere": "Hier öffnen",
   "app.gameStudio.ideas": "Ideen für Änderungen",
   "app.gameStudio.ideaLevel": "Etwas Neues hinzufügen",
   "app.gameStudio.ideaSound": "Mehr Sounds hinzufügen",
@@ -195,10 +193,6 @@ export const messages = {
   "app.gameStudio.engineLoading": "Deine Werkzeuge werden vorbereitet…",
   "app.gameStudio.engineOnce": "Das passiert nur einmal.",
   "app.gameStudio.share": "Mit Freunden teilen",
-  "app.gameStudio.shareIntro": "Du bekommst einen Link. Wer ihn hat, kann deine App im Webbrowser benutzen.",
-  "app.gameStudio.shareMake": "Link erstellen",
-  "app.gameStudio.shareMaking": "Dein Link wird erstellt…",
-  "app.gameStudio.shareLink": "Link zur App",
   "app.gameStudio.shareCode": "QR-Code des App-Links",
   "app.gameStudio.shareCodeToggle": "QR-Code anzeigen",
   "app.gameStudio.copyHint":
@@ -218,7 +212,6 @@ export const messages = {
     "Nicht genug Credits. Kaufe Credits unter Einstellungen > Credits oder beende das Teilen einer anderen App.",
   "app.gameStudio.shareSlotAction": "Platz hinzufügen · {credits} Credits",
   "app.gameStudio.shareSlotAdded": "Website-Platz hinzugefügt.",
-  "app.gameStudio.shareOld": "Deine Freunde sehen noch eine ältere Version deiner App.",
   "app.gameStudio.shareEnding":
     "Der Link funktioniert ab {date} nicht mehr. Aktualisiere ihn, um ihn länger zu behalten.",
   "app.gameStudio.shareUpdate": "Aktualisieren",

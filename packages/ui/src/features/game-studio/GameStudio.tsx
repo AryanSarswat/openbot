@@ -14,7 +14,6 @@ import {
   LabelTooltipTrigger,
   ListChecks,
   PanelLeft,
-  PanelRight,
   Pencil,
   Plus,
   Share2,
@@ -80,9 +79,6 @@ export function StudioFrame(
       narrow: boolean;
       listHidden: boolean;
       onListHiddenChange: (hidden: boolean) => void;
-      previewOpen: boolean;
-      hasPreview: boolean;
-      onTogglePreview: () => void;
       historyOpen: boolean;
       onHistory?: (() => void) | undefined;
       onShare?: ShareGame | undefined;
@@ -137,8 +133,6 @@ export function StudioFrame(
     props.onOpen(id);
   };
   const exploreHandler = () => (hasExplore() ? openExplore : undefined);
-  const previewExpanded = () => (props.previewOpen ? "true" : "false");
-  const previewLabel = () => t(props.previewOpen ? "app.gameStudio.hidePreview" : "app.gameStudio.showPreview");
   const menuLabel = () => t("chat.actions.more");
   const [menuOpen, setMenuOpen] = createSignal(false);
   const [gameActions, setGameActions] = createSignal<HTMLElement>();
@@ -356,19 +350,6 @@ export function StudioFrame(
                   </DropdownMenu.Content>
                 </DropdownMenu.Portal>
               </DropdownMenu.Root>
-            </Show>
-            <Show when={props.hasPreview && !props.historyOpen}>
-              <IconButton
-                type="button"
-                class="studio-preview-toggle"
-                variant="ghost"
-                label={previewLabel()}
-                aria-expanded={previewExpanded()}
-                aria-controls={`studio-preview-${props.selected}`}
-                onClick={props.onTogglePreview}
-              >
-                <PanelRight aria-hidden="true" />
-              </IconButton>
             </Show>
           </div>
         </Show>

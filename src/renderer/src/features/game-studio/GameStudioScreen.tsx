@@ -232,7 +232,6 @@ export function GameStudioScreen(props: StudioScreenProps) {
     }
   }
   const [gamesFound, setGamesFound] = createSignal<Readonly<Record<string, boolean>>>({});
-  const [stagesFilled, setStagesFilled] = createSignal<Readonly<Record<string, boolean>>>({});
   const [savedExports, setSavedExports] = createSignal<Readonly<Record<string, boolean>>>({});
   const engine = createGameEngineStatus(untrack(() => props.port.engine));
   async function saveApp(id: string) {
@@ -425,14 +424,12 @@ export function GameStudioScreen(props: StudioScreenProps) {
         downloading={engine().downloading}
         building={engine().building.includes(id)}
         problem={engine().problems[id]}
-        previewOpen={draft.previewOpen(id)}
         historyOpen={active() && historyOpen()}
         onCloseHistory={() => setHistoryId(null)}
         hasGame={gamesFound()[id]}
         dataRevision={dataRevisions()[id] ?? 0}
         onAnswered={() => answers.refresh(id)}
         onGameFound={(found) => setGamesFound((games) => ({ ...games, [id]: found }))}
-        onStageFilled={(filled) => setStagesFilled((stages) => ({ ...stages, [id]: filled }))}
       />
     );
   };
@@ -468,9 +465,6 @@ export function GameStudioScreen(props: StudioScreenProps) {
       sending={draft.state.sending}
       onCloseTabs={draft.closeTabs}
       onMoveTab={draft.moveTab}
-      previewOpen={draft.previewOpen()}
-      hasPreview={stagesFilled()[selected() ?? ""] === true}
-      onTogglePreview={draft.togglePreview}
       historyOpen={historyOpen()}
       onHistory={supportsHistory() ? () => setHistoryId(selected()) : undefined}
       onShare={supportsShare() && canChange() ? share : undefined}

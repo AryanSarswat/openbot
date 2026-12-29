@@ -141,22 +141,28 @@ async function checkBuiltPages(page: Page) {
   const openApp = (name: string) => apps.getByRole("button", { name, exact: true }).click();
   const downloading = (value: number | null) =>
     page.evaluate((next) => window.setGameTools({ downloading: next, building: [], problems: {} }), value);
-  const loading = player.getByText(t("app.gameStudio.engineLoading"), { exact: true });
+  const loading = studio
+    .locator(".studio-status:visible")
+    .getByText(t("app.gameStudio.engineLoading"), { exact: true });
   await page.goto(`${storybook}/iframe.html?id=features-app-studio--saved-projects&viewMode=story`);
   await apps.waitFor({ timeout: 40_000 });
   const game = await hideGamePage(page);
   await openApp(rocket);
   await downloading(0.4);
   await loading.waitFor();
+  assert.equal(await player.count(), 0);
   await downloading(null);
-  await player.waitFor({ state: "hidden" });
+  await loading.waitFor({ state: "detached" });
   await studio.getByRole("button", { name: t("app.gameStudio.ideaKeepGoing"), exact: true }).click();
   await page.waitForFunction((value) => value.turns > 0 && value.listings > 0, game);
   await game.evaluate((value) => {
     value.page = true;
   });
-  await player.getByRole("button", { name: t("app.gameStudio.play"), exact: true }).waitFor();
-  report.checks.push("A page that is built after the AI finished its work shows without a click.");
+  await studio.getByRole("button", { name: t("app.gameStudio.play"), exact: true }).waitFor();
+  assert.equal(await player.count(), 0);
+  report.checks.push(
+    "A page that is built after the AI finished its work gets an Open button. The right side stays closed.",
+  );
 
   const server = (name: string) =>
     page.locator(".window-rail").getByRole("button", { name: t("server.menu.open", { name }), exact: true });
@@ -180,7 +186,8 @@ async function checkBuiltPages(page: Page) {
 async function checkProblems(page: Page) {
   const studio = page.locator(".studio-page");
   const player = studio.locator(".game-player:visible");
-  const button = (name: string) => player.getByRole("button", { name, exact: true });
+  const status = studio.locator(".studio-status:visible");
+  const button = (name: string) => studio.getByRole("button", { name, exact: true });
   const agentId = "project-1";
   const idle: GameEngineStatus = { downloading: null, building: [], problems: {} };
   const tools = (status: Partial<GameEngineStatus>) =>
@@ -196,31 +203,32 @@ async function checkProblems(page: Page) {
   await player.waitFor({ state: "hidden" });
   report.checks.push("A game with no page is built when it opens. Keep making my game is there when nothing happens.");
   await tools({ downloading: 0.4 });
-  await player.getByText(t("app.gameStudio.engineLoading"), { exact: true }).waitFor();
+  await status.getByText(t("app.gameStudio.engineLoading"), { exact: true }).waitFor();
   await tools({ problems: { [agentId]: "offline" } });
-  await player.getByText(t("app.gameStudio.toolsOffline"), { exact: true }).waitFor();
+  await status.getByText(t("app.gameStudio.toolsOffline"), { exact: true }).waitFor();
   await page.screenshot({ path: resolve(out, "problem-offline.png") });
   await button(t("common.retry")).click();
   await builds(2);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await builds(3);
   await tools({ problems: { [agentId]: "space" } });
-  await player.getByText(t("app.gameStudio.computerFull"), { exact: true }).waitFor();
+  await status.getByText(t("app.gameStudio.computerFull"), { exact: true }).waitFor();
   await button(t("common.retry")).click();
   await builds(4);
   await tools({ problems: { [agentId]: "broken" } });
-  await player.getByText(t("app.gameStudio.gameBroken"), { exact: true }).waitFor();
+  await status.getByText(t("app.gameStudio.gameBroken"), { exact: true }).waitFor();
   await button(t("app.gameStudio.issue")).waitFor();
   report.checks.push("No internet, a full computer and a broken game each show plain words and one button.");
   await game.evaluate((value) => {
     value.page = true;
     window.dispatchEvent(new Event("focus"));
   });
-  await player.getByText(t("app.gameStudio.changeBroken"), { exact: true }).waitFor();
+  await status.getByText(t("app.gameStudio.changeBroken"), { exact: true }).waitFor();
   await button(t("app.gameStudio.play")).waitFor();
   await page.screenshot({ path: resolve(out, "problem-change.png") });
   await page.setViewportSize({ width: 380, height: 620 });
-  assert.ok(await player.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+  assert.equal(await player.count(), 0);
+  assert.ok(await status.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
   await page.screenshot({ path: resolve(out, "problem-change-narrow.png") });
   await page.setViewportSize({ width: 1140, height: 760 });
   await button(t("app.gameStudio.issue")).click();
@@ -228,7 +236,7 @@ async function checkProblems(page: Page) {
   await log.getByText(t("app.gameStudio.issue"), { exact: true }).waitFor();
   await log.locator(".studio-message").nth(2).waitFor();
   await tools({});
-  await player.getByText(t("app.gameStudio.changeBroken"), { exact: true }).waitFor({ state: "detached" });
+  await status.getByText(t("app.gameStudio.changeBroken"), { exact: true }).waitFor({ state: "detached" });
   report.checks.push("A change that does not work keeps the version before it and offers Fix it.");
   const resetsAt = Math.floor(Date.now() / 1_000) + 3_600;
   await page.evaluate(
@@ -307,6 +315,7 @@ async function checkProblems(page: Page) {
   await log.getByText("What color is the sky?", { exact: true }).waitFor();
   assert.equal(await answer.inputValue(), "");
   report.checks.push("A typed answer stays when the same question arrives again. A new question starts empty.");
+  await page.setViewportSize({ width: 1140, height: 480 });
   await page.goto(`${storybook}/iframe.html?id=features-app-studio--helpers-at-work&viewMode=story`);
   const row = (name: string) =>
     studio
@@ -529,7 +538,7 @@ async function checkFiles(page: Page) {
     .getByRole("navigation", { name: t("app.gameStudio.projects"), exact: true })
     .getByRole("button", { name: fox, exact: true })
     .click();
-  await studio.getByRole("button", { name: t("app.gameStudio.playHere"), exact: true }).click();
+  await studio.getByRole("button", { name: t("app.gameStudio.play"), exact: true }).click();
   const game = await studio.locator(".studio-stage:visible iframe").boundingBox();
   assert.ok(game);
   const mouse = await page.context().newCDPSession(page);
@@ -729,6 +738,7 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
     await gameMenu.click();
     await menuItem(t("app.gameStudio.history")).click();
   };
+  const openApp = button(t("app.gameStudio.play"));
   const hidePreview = button(t("app.gameStudio.hidePreview"));
   const showPreview = button(t("app.gameStudio.showPreview"));
   const discussion = current.locator(".studio-discussion");
@@ -807,8 +817,8 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
     assert.equal(await restore.count(), 0);
     await page.keyboard.press("Escape");
     await history.waitFor({ state: "detached" });
-    await showPreview.click();
-    await button(t("app.gameStudio.playHere")).click();
+    assert.equal(await stage.isVisible(), false);
+    await openApp.click();
     await running.locator("#star").click();
     await example.evaluate((fn) => fn("busy"));
     await openHistory();
@@ -990,30 +1000,27 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
     "One picture opens a finished app that runs at once. Its ideas change it. Restart starts it again.",
   );
   const openWindow = button(t("conversation.sidePanel.openWindow"));
-  const playHere = button(t("app.gameStudio.playHere"));
   assert.deepEqual(await stage.locator("iframe").boundingBox(), right);
   assert.equal(await stage.getByRole("button").count(), 0);
   assert.equal(await button(t("chat.visual.fullScreen")).count(), 0);
   await page.screenshot({ path: resolve(out, "playing.png") });
   await openWindow.click();
-  await stage.getByText(t("app.gameStudio.inWindow"), { exact: true }).waitFor();
+  await showPreview.waitFor();
+  assert.equal(await stage.isVisible(), false);
   assert.equal(await stage.locator("iframe").count(), 0);
   assert.equal(await openWindow.count(), 0);
   await page.screenshot({ path: resolve(out, "in-window.png") });
-  await playHere.click();
-  await score.getByText("0", { exact: true }).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.gameWindowCalls.slice(-2)), ["open", "close"]);
-  await openWindow.click();
-  await playHere.waitFor();
+  await showPreview.click();
+  assert.deepEqual(await page.evaluate(() => window.gameWindowCalls.slice(-2)), ["open", "open"]);
+  assert.equal(await stage.isVisible(), false);
   await page.evaluate(() => window.closeGameWindows());
-  await button(t("app.gameStudio.play")).click();
-  await stage.getByText(t("app.gameStudio.inWindow"), { exact: true }).waitFor();
-  await playHere.click();
+  await openApp.click();
+  await score.getByText("0", { exact: true }).waitFor();
   await score.click();
   assert.equal(await score.innerText(), "1");
   assert.deepEqual(await stage.locator("iframe").boundingBox(), right);
   report.checks.push(
-    "The game fills the whole preview. Its buttons are in the top row. It moves to its own window and back, and runs in one place only.",
+    "The game fills the whole preview. Its buttons are in the top row. In its own window it leaves the right side, and Open brings it back.",
   );
   const squeezed = await stage.locator(".game-player-stage").evaluate((el) => {
     const frame = el.querySelector("iframe");
@@ -1044,22 +1051,20 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   await page.screenshot({ path: resolve(out, "resized.png") });
   report.checks.push("Dragging and arrow keys resize both panes without restarting play or changing the draft.");
   await hidePreview.click();
-  await showPreview.waitFor();
+  await openApp.waitFor();
   assert.equal(await stage.isVisible(), false);
-  assert.equal(await showPreview.getAttribute("aria-expanded"), "false");
+  assert.equal(await stage.locator("iframe").count(), 0);
   assert.equal(await divider.count(), 0);
   assert.equal(await editor.innerText(), firstDraft);
   const expanded = await discussion.boundingBox();
   assert.ok(expanded && expanded.width > left.width);
-  await showPreview.press("Enter");
-  await hidePreview.waitFor();
-  assert.equal(await hidePreview.getAttribute("aria-expanded"), "true");
+  await page.screenshot({ path: resolve(out, "closed.png") });
+  await openApp.press("Enter");
+  await score.getByText("0", { exact: true }).waitFor();
   assert.equal((await discussion.boundingBox())?.width, resized.width);
-  await button(t("app.gameStudio.play")).waitFor();
-  assert.equal(await stage.locator("iframe").count(), 0);
   await hidePreview.press("Space");
-  await showPreview.waitFor();
-  report.checks.push("Chat is on the left. Hide game stops the game and keeps the draft.");
+  await openApp.waitFor();
+  report.checks.push("The right side shows only while the app runs. Hide app stops it and keeps the draft.");
   await newProject.click();
   await editor.fill(nextIdea);
   assert.deepEqual(await appNames(), [rocket]);
@@ -1097,11 +1102,9 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   report.checks.push("A reply in an app that is not open shows a dot in the list until the user opens that app.");
   await studio.locator(".studio-prompt[data-recording]").waitFor({ state: "detached" });
   assert.deepEqual(await appNames(), [fox, rocket]);
-  assert.ok(await showPreview.isVisible());
   assert.equal(await stage.isVisible(), false);
-  await showPreview.click();
+  await openApp.click();
   await divider.waitFor();
-  await button(t("app.gameStudio.play")).waitFor();
   assert.equal((await discussion.boundingBox())?.width, resized.width);
   await divider.press("Home");
   assert.equal((await discussion.boundingBox())?.width, Number(await divider.getAttribute("aria-valuemin")));
@@ -1109,7 +1112,7 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   assert.equal((await discussion.boundingBox())?.width, Number(await divider.getAttribute("aria-valuemax")));
   await divider.dblclick();
   assert.equal((await discussion.boundingBox())?.width, left.width);
-  report.checks.push("Each project remembers its split and preview setting. Double-click restores the default size.");
+  report.checks.push("Each project remembers its split. Double-click restores the default size.");
   assert.equal(await editor.innerText(), firstDraft);
   assert.ok(!(await log.innerText()).includes(followUp));
   await app(fox).press("Enter");
@@ -1129,7 +1132,8 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   await page.screenshot({ path: resolve(out, "new-version.png") });
   await gameFile.evaluate((change) => change("offline"));
   await button(t("app.gameStudio.playNew")).click();
-  await stage.getByText(t("app.gameStudio.webFailed"), { exact: true }).waitFor();
+  await studio.locator(".studio-status:visible").getByText(t("app.gameStudio.webFailed"), { exact: true }).waitFor();
+  assert.equal(await stage.isVisible(), false);
   await gameFile.evaluate((change) => change("good"));
   await button(t("common.retry")).click();
   await score.getByText("0", { exact: true }).waitFor();
@@ -1264,8 +1268,7 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   assert.ok(wide && wide.width === left.width + 80);
   await hidePreview.click();
   await page.setViewportSize({ width: 380, height: 620 });
-  await showPreview.click();
-  await button(t("app.gameStudio.playHere")).click();
+  await openApp.click();
   await score.click();
   await studio.locator('.studio-resizer[aria-orientation="horizontal"]').waitFor();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -1299,15 +1302,12 @@ async function checkStudio(page: Page, story: (typeof stories)[number]) {
   await divider.press("ArrowDown");
   assert.equal((await discussion.boundingBox())?.height, bottom.height + 8);
   await hidePreview.click();
-  await showPreview.waitFor();
+  await openApp.waitFor();
   const taller = await discussion.boundingBox();
   assert.ok(taller && taller.height > bottom.height);
-  await showPreview.click();
-  await stage.waitFor();
-  assert.equal((await discussion.boundingBox())?.height, bottom.height + 8);
-  assert.equal(await openWindow.count(), 0);
-  await button(t("app.gameStudio.playHere")).click();
+  await openApp.click();
   await score.waitFor();
+  assert.equal((await discussion.boundingBox())?.height, bottom.height + 8);
   await page.screenshot({ path: resolve(out, "narrow-playing.png") });
   const restart = button(t("app.gameStudio.restart"));
   for (const control of [restart, openWindow, gameMenu, newProject, hidePreview, editor, send]) {

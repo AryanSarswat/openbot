@@ -32,7 +32,7 @@ const LISTINGS_AFTER_TURN = 10;
 export function GamePlayPanel(props: {
   projectId: string;
   revision: number;
-  previewOpen: boolean;
+  alwaysOpen?: boolean | undefined;
   downloading: number | null;
   building: boolean;
   problem: GameProblem | undefined;
@@ -55,10 +55,10 @@ export function GamePlayPanel(props: {
   screenAction?: GameScreenAction | undefined;
   onTesting?: (testing: boolean) => void;
   onGameFound?: (found: boolean) => void;
-  onStageFilled?: (filled: boolean) => void;
+  onRunning?: (running: boolean) => void;
   onFirstApp?: () => void;
   onPlaying?: (revision: string) => void;
-  playRequested?: { inPage: boolean } | undefined;
+  playRequested?: boolean | undefined;
   onPlayRequested?: () => void;
   canSend: boolean;
   onAsk: (request: string) => void;
@@ -85,6 +85,7 @@ export function GamePlayPanel(props: {
   const [reload, setReload] = createSignal(0);
   const [page, setPage] = createSignal<GamePreview>();
   const [opening, setOpening] = createSignal(false);
+  const [replaying, setReplaying] = createSignal(false);
   const [failure, setFailure] = createSignal<"failed" | "offline">();
   const [pageError, setPageError] = createSignal<string | null>();
   const [picking, setPicking] = createSignal(false);
@@ -103,12 +104,17 @@ export function GamePlayPanel(props: {
   let previewRequest = 0;
   let loadedRevision = 0;
   let laterListings = 0;
+  let replayId = 0;
 
   createEffect(
     () => ({ busy: working(), loaded: shown(), tick: reload(), revision: props.revision }),
     ({ busy, loaded, revision }) => {
       if (!loaded) return;
-      if (revision !== loadedRevision) stopWeb();
+      if (revision !== loadedRevision) {
+        if (untrack(() => !props.alwaysOpen && (page() || opening()))) setReplaying(true);
+        replayId++;
+        stopWeb();
+      }
       let stale = false;
       let timer: ReturnType<typeof setTimeout>;
       const read = async () => {
@@ -120,10 +126,16 @@ export function GamePlayPanel(props: {
           if (revision !== loadedRevision) {
             loadedRevision = revision;
             const restored = gameSource(listing.entries, props.messages);
-            if (props.previewOpen && !inWindow() && restored && !restored.attachment) void play(restored);
+            const ticket = replayId;
+            if ((props.alwaysOpen || replaying()) && !inWindow() && restored && !restored.attachment)
+              await play(restored);
+            if (mounted() && ticket === replayId) setReplaying(false);
           }
         } catch {
-          if (!stale) setReadFailed(true);
+          if (!stale) {
+            setReadFailed(true);
+            setReplaying(false);
+          }
         }
         if (stale) return;
         laterListings = busy ? LISTINGS_AFTER_TURN : laterListings - 1;
@@ -143,12 +155,9 @@ export function GamePlayPanel(props: {
     },
     { defer: true },
   );
-  createEffect(
-    () => props.previewOpen && !inWindow(),
-    (shown) => {
-      if (!shown) stopWeb();
-    },
-  );
+  createEffect(inWindow, (away) => {
+    if (away) hide();
+  });
   createEffect(
     working,
     (busy) => {
@@ -198,7 +207,7 @@ export function GamePlayPanel(props: {
   );
   let openedFirst = false;
   createEffect(
-    () => firstTurn() && testing() && shown() && props.previewOpen && !inWindow() && !page(),
+    () => firstTurn() && testing() && shown() && !inWindow() && !page(),
     (first) => {
       if (!first || openedFirst) return;
       openedFirst = true;
@@ -233,6 +242,11 @@ export function GamePlayPanel(props: {
     setPage(undefined);
     setFailure(undefined);
     setOpening(false);
+  }
+
+  function hide() {
+    setReplaying(false);
+    stopWeb();
   }
 
   async function play(current = source()): Promise<"broken" | "offline" | undefined> {
@@ -284,7 +298,7 @@ export function GamePlayPanel(props: {
   }
 
   async function openWindow(gameWindow: GameWindowPort, open = () => gameWindow.open(agentId)) {
-    stopWeb();
+    hide();
     try {
       await open();
     } catch {
@@ -296,24 +310,14 @@ export function GamePlayPanel(props: {
     const { gameWindow } = props;
     const current = phase();
     if (gameWindow && current === "window") return openWindow(gameWindow);
-    if (gameWindow && (current === "ready" || current === "windowUpdated"))
+    if (gameWindow && current === "windowUpdated")
       return openWindow(gameWindow, () =>
         trackedStudioAction("play", props.serverKind, async () => {
-          if (current === "windowUpdated") gameWindow.reload(agentId);
+          gameWindow.reload(agentId);
           await gameWindow.open(agentId);
         }),
       );
     return playInPage();
-  }
-
-  async function playHere() {
-    try {
-      await props.gameWindow?.close(agentId);
-    } catch {
-      actionToast.error(t("app.error.actionFailed"));
-      return;
-    }
-    if (mounted()) await playInPage();
   }
 
   function screenAction(): GameScreenAction | undefined {
@@ -363,13 +367,9 @@ export function GamePlayPanel(props: {
     if (problem()) return problem() === "broken" ? "failed" : "blocked";
     return entries() ? "empty" : "loading";
   });
-  const filled = createMemo(() => {
-    const current = phase();
-    if (current === "loading") return undefined;
-    return current !== "empty" && (current !== "making" || preparing());
-  });
-  createEffect(filled, (value) => {
-    if (value !== undefined) props.onStageFilled?.(value);
+  const running = createMemo(() => replaying() || phase() === "playing" || phase() === "updated");
+  createEffect(running, (value) => {
+    props.onRunning?.(value);
   });
   createEffect(
     () => phase() === "updated" && !working() && page()?.revision === fixing()?.revision,
@@ -381,16 +381,11 @@ export function GamePlayPanel(props: {
   );
   const appKnown = () => inWindow() || entries() !== undefined || readFailed();
   createEffect(
-    () =>
-      phase() !== "loading" && appKnown() && props.playRequested
-        ? { ...props.playRequested, reached: phase() }
-        : undefined,
-    (request) => {
-      if (!request) return;
-      const { reached, inPage } = request;
+    () => (phase() !== "loading" && appKnown() && props.playRequested ? phase() : undefined),
+    (reached) => {
+      if (!reached) return;
       props.onPlayRequested?.();
-      if (inPage && reached === "ready") void playInPage();
-      else if (reached === "ready" || reached === "window" || reached === "windowUpdated") void playNow();
+      if (reached === "ready" || reached === "window" || reached === "windowUpdated") void playNow();
     },
   );
   const canAsk = () => !props.working && props.canSend;
@@ -403,7 +398,7 @@ export function GamePlayPanel(props: {
       phase={phase()}
       preview={page()}
       downloading={props.downloading}
-      pending={opening()}
+      pending={opening() || replaying()}
       improving={firstTurn()}
       onSave={data.save}
       onAnswer={(form, fields) => void data.answer(form, fields).then(() => props.onAnswered?.())}
@@ -433,7 +428,7 @@ export function GamePlayPanel(props: {
       onRetryBuild={() => props.onBuild?.()}
       screenAction={screenAction()}
       onPlay={() => void playNow()}
-      onPlayHere={() => void playHere()}
+      onHide={props.alwaysOpen ? undefined : hide}
       onOpenLink={(url) => void runtime.openUrl(url).catch(() => actionToast.error(t("app.error.actionFailed")))}
       isAppShortcut={isChatVisualAppShortcut}
     />

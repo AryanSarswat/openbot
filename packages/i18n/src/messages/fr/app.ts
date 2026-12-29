@@ -105,8 +105,6 @@ export const messages = {
   "app.gameStudio.noModel": "App Studio ne peut pas encore créer d’apps. Connecte d’abord une IA dans les réglages.",
   "app.gameStudio.noVersions": "Tes versions apparaîtront ici.",
   "app.gameStudio.playNew": "Ouvrir la nouvelle version",
-  "app.gameStudio.inWindow": "Ton app est ouverte dans une autre fenêtre.",
-  "app.gameStudio.playHere": "Ouvrir ici",
   "app.gameStudio.ideas": "Idées de changements",
   "app.gameStudio.ideaLevel": "Ajoute quelque chose de nouveau",
   "app.gameStudio.ideaSound": "Ajoute plus de sons",
@@ -194,11 +192,6 @@ export const messages = {
   "app.gameStudio.engineLoading": "Préparation de tes outils…",
   "app.gameStudio.engineOnce": "Cela n’arrive qu’une seule fois.",
   "app.gameStudio.share": "Partager avec des amis",
-  "app.gameStudio.shareIntro":
-    "Vous obtenez un lien. Toute personne qui l’a peut utiliser votre app dans un navigateur web.",
-  "app.gameStudio.shareMake": "Créer un lien",
-  "app.gameStudio.shareMaking": "Création de votre lien…",
-  "app.gameStudio.shareLink": "Lien de l’app",
   "app.gameStudio.shareCode": "Code QR du lien de l’app",
   "app.gameStudio.shareCodeToggle": "Afficher le code QR",
   "app.gameStudio.copyHint": "On vous a envoyé le lien d’une app ? Collez-le ici pour faire votre propre version.",
@@ -216,7 +209,6 @@ export const messages = {
     "Crédits insuffisants. Achetez des crédits dans Réglages > Crédits ou arrêtez le partage d’une autre application.",
   "app.gameStudio.shareSlotAction": "Ajouter un emplacement · {credits} crédits",
   "app.gameStudio.shareSlotAdded": "Emplacement de site ajouté.",
-  "app.gameStudio.shareOld": "Vos amis voient encore une ancienne version de votre app.",
   "app.gameStudio.shareEnding":
     "Le lien cesse de fonctionner le {date}. Mettez-le à jour pour le garder plus longtemps.",
   "app.gameStudio.shareUpdate": "Mettre à jour",

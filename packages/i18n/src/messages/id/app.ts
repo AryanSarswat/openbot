@@ -104,8 +104,6 @@ export const messages = {
   "app.gameStudio.noModel": "App Studio belum bisa membuat aplikasi. Hubungkan AI di Pengaturan terlebih dahulu.",
   "app.gameStudio.noVersions": "Versi Anda akan muncul di sini.",
   "app.gameStudio.playNew": "Buka versi baru",
-  "app.gameStudio.inWindow": "Aplikasi Anda terbuka di jendela lain.",
-  "app.gameStudio.playHere": "Buka di sini",
   "app.gameStudio.ideas": "Ide perubahan",
   "app.gameStudio.ideaLevel": "Tambahkan sesuatu yang baru",
   "app.gameStudio.ideaSound": "Tambah lebih banyak suara",
@@ -193,11 +191,6 @@ export const messages = {
   "app.gameStudio.engineLoading": "Menyiapkan alat Anda…",
   "app.gameStudio.engineOnce": "Ini hanya terjadi sekali.",
   "app.gameStudio.share": "Bagikan ke teman",
-  "app.gameStudio.shareIntro":
-    "Anda mendapat tautan. Siapa pun yang memilikinya bisa menggunakan aplikasi Anda di browser web.",
-  "app.gameStudio.shareMake": "Buat tautan",
-  "app.gameStudio.shareMaking": "Membuat tautan Anda…",
-  "app.gameStudio.shareLink": "Tautan aplikasi",
   "app.gameStudio.shareCode": "Kode QR tautan aplikasi",
   "app.gameStudio.shareCodeToggle": "Tampilkan kode QR",
   "app.gameStudio.copyHint":
@@ -216,7 +209,6 @@ export const messages = {
     "Kredit tidak cukup. Beli kredit di Pengaturan > Kredit, atau berhenti berbagi aplikasi lain.",
   "app.gameStudio.shareSlotAction": "Tambah slot · {credits} kredit",
   "app.gameStudio.shareSlotAdded": "Slot situs ditambahkan.",
-  "app.gameStudio.shareOld": "Teman Anda masih melihat versi lama aplikasi Anda.",
   "app.gameStudio.shareEnding": "Tautan berhenti berfungsi pada {date}. Perbarui agar bertahan lebih lama.",
   "app.gameStudio.shareUpdate": "Perbarui",
   "app.gameStudio.shareStop": "Berhenti berbagi",

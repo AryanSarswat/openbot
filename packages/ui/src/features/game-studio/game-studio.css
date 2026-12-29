@@ -289,9 +289,14 @@
   margin-inline: var(--openbot-space-1);
   padding: 0 var(--openbot-space-2);
 }
-.studio-header .studio-preview-toggle[aria-expanded="true"]:not(:hover) {
-  background: transparent;
-  color: var(--openbot-text-muted);
+.studio-game-actions .studio-open-button {
+  gap: var(--openbot-space-1-5);
+  height: var(--openbot-control-sm);
+  min-height: 0;
+  padding: 0 var(--openbot-space-2);
+}
+.studio-game-actions .studio-open-button svg {
+  fill: currentColor;
 }
 .studio-game-menu {
   --ui-menu-panel-shadow: 0 0 0 1px var(--ui-menu-edge);
@@ -1071,7 +1076,7 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
-.studio-workspace .studio-project[data-preview-closed] > .studio-discussion {
+.studio-workspace .studio-project[data-preview-closed] > :is(.studio-discussion, .studio-versions) {
   grid-area: 1 / 1;
   width: min(100%, 864px);
   justify-self: center;
@@ -1206,6 +1211,13 @@
     opacity: 0.3;
   }
 }
+.studio-status .game-player-notice {
+  justify-content: space-between;
+  padding: var(--openbot-space-2) var(--openbot-space-4) 0;
+}
+.studio-status .game-player-notice > button {
+  flex: none;
+}
 .studio-ideas-row {
   margin-block: var(--openbot-space-1) calc(-1 * var(--openbot-space-1));
 }
@@ -1245,12 +1257,13 @@
   }
 }
 @container studio-page (max-width: 640px) {
-  .studio-project-actions .studio-share-button {
+  .studio-project-actions :is(.studio-share-button, .studio-open-button) {
     width: var(--openbot-control-sm);
     margin-inline: 0;
     padding: 0;
   }
-  .studio-share-button span {
+  .studio-share-button span,
+  .studio-open-button span:not(.ui-spinner) {
     display: none;
   }
 }
