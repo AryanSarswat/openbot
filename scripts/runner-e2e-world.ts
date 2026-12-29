@@ -7,11 +7,12 @@ import { RUNNER_CODECS } from "@openbot/contracts/team-protocol/runner-v1";
 import { Effect } from "effect";
 import { claudeMachineSignIn } from "../src/backend/claude-client";
 import type { LaunchedProcess } from "../src/backend/process-launch";
-import { RunnerClosed, RunnerFailure, RunnerProcessGone, RunnerRefused } from "../src/backend/runners/runner-failure";
+import { RunnerFailure } from "../src/backend/runners/runner-failure";
 import { RunnerHost } from "../src/backend/runners/runner-process-host";
 import { type RunnerComputers, RunnerService } from "../src/backend/runners/runner-service";
 import { RunnerStore } from "../src/backend/runners/runner-store";
 import { RunnerDoor } from "../src/main/runner-door";
+import { refusedWith } from "../src/main/runner-services";
 import { HttpError } from "../src/main/team-api/http-error";
 import { type RunnerDoors, routeRunner } from "../src/main/team-api/route-runner";
 import { type E2eCheck, finishChecks, makeRecord } from "./e2e-report";
@@ -270,10 +271,8 @@ export async function runnerWorld(
             });
             const answer = await response.json();
             await link.after?.(path);
-            if (response.status === 404) throw new RunnerProcessGone("gone");
-            if (response.status === 400) throw new RunnerRefused(JSON.stringify(answer));
-            if (response.status < 500 && !response.ok) throw new RunnerClosed(JSON.stringify(answer));
-            if (!response.ok) throw new Error(JSON.stringify(answer));
+            const problem = JSON.stringify(answer);
+            if (!response.ok) throw refusedWith(response.status, problem) ?? new Error(problem);
             return decode(answer);
           } finally {
             clearTimeout(timer);

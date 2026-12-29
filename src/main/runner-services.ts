@@ -32,7 +32,7 @@ function refusal(cause: unknown): RunnerRefused | null {
   return cause instanceof RemoteRequestError ? refusedWith(cause.status, cause.message) : null;
 }
 
-function refusedWith(status: number | null, message: string): RunnerRefused | null {
+export function refusedWith(status: number | null, message: string): RunnerRefused | null {
   if (status === null || !REFUSED_STATUS.has(status)) return null;
   if (status === 404) return new RunnerProcessGone(message);
   return status === 400 ? new RunnerRefused(message) : new RunnerClosed(message);
@@ -121,10 +121,10 @@ export const runnerInstallScript = Effect.tryPromise({
     const response = await fetch(INSTALL_SERVER_SCRIPT_URL, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(INSTALL_SCRIPT_MS)]),
     });
-    if (!response.ok) throw new Error(sourceText("error.runner.installScript"));
-    return response.text();
+    if (!response.ok) throw new Error(`The download failed with status ${response.status}.`);
+    return await response.text();
   },
-  catch: (cause) => new RunnerFailure({ cause }),
+  catch: (cause) => new RunnerFailure({ cause: new Error(sourceText("error.runner.installScript"), { cause }) }),
 });
 
 interface RunnerChoicesOptions {
