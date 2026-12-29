@@ -394,8 +394,8 @@ try {
   const steeredSteps = await Promise.all(
     (["opencode", "copilot"] as const).flatMap((provider) =>
       ["tool", "thinking", "text"].flatMap((steerAt) =>
-        ["0", "1"].map(async (thinks) => {
-          const name = `${provider}-${steerAt}${thinks === "1" ? "-then-thinks" : ""}`;
+        (provider === "opencode" ? ["0", "1", "inside"] : ["0", "1"]).map(async (thinks) => {
+          const name = `${provider}-${steerAt}-thinks-${thinks}`;
           const env = { FAKE_STEER_AT: steerAt, FAKE_THINK_ANSWER: thinks };
           return [name, await chatOf(name, env, { provider })] as const;
         }),

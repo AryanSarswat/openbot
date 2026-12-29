@@ -6515,7 +6515,8 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     }
     if (update.sessionUpdate === "agent_thought_chunk" && update.content.type === "text") {
       if (update.content.text.trim()) turn.reasoned = true;
-      if (startsStep(turn, contentMessageId(update), null)) this.#endStepBeforeSteerReply(turn);
+      const thoughtOf = contentMessageId(update)?.replace(this.#flavor.thoughtPartIds ?? "", "") ?? null;
+      if (startsStep(turn, thoughtOf, null)) this.#endStepBeforeSteerReply(turn);
       const part = update.content.text ? this.#thoughtPart(update) : null;
       const opensPart = part !== null && turn.thoughtPart !== null && part !== turn.thoughtPart;
       turn.thoughtPart = part ?? turn.thoughtPart;

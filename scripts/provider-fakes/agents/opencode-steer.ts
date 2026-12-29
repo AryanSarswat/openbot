@@ -32,6 +32,7 @@ function answerSteer(peer: AcpPeer, sessionId: string, steer: string): void {
   steered.set(sessionId, index);
   if (index === 1 && !steerAt) sayInMessage(peer, sessionId, "msg-ready", heldReply ? "</think>Ready." : "dy.");
   setTimeout(() => {
+    const thinksInside = process.env.FAKE_THINK_ANSWER === "inside";
     if (process.env.FAKE_THINK_ANSWER === "1")
       peer.update(sessionId, {
         sessionUpdate: "agent_thought_chunk",
@@ -45,7 +46,15 @@ function answerSteer(peer: AcpPeer, sessionId: string, steer: string): void {
         _meta: { "opencode/retry": { attempt: 2, error: { message: "Provider overloaded" } } },
       });
     }
-    sayInMessage(peer, sessionId, `msg-answer-${index}`, `answer: ${steer}`);
+    if (thinksInside) {
+      sayInMessage(peer, sessionId, `msg-answer-${index}`, "answer: ");
+      peer.update(sessionId, {
+        sessionUpdate: "agent_thought_chunk",
+        messageId: `msg-answer-${index}:reasoning:0`,
+        content: { type: "text", text: "The user asks why." },
+      });
+    }
+    sayInMessage(peer, sessionId, `msg-answer-${index}`, thinksInside ? steer : `answer: ${steer}`);
     if (index < steersPerTurn) return;
     const prompt = open.get(sessionId);
     open.delete(sessionId);
