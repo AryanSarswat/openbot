@@ -28,7 +28,7 @@ export function GameStudioExplorePanel(props: {
   onOpenExternal: (url: string) => void;
   onNewApp: () => void;
 }) {
-  const { t, errorMessage } = useText();
+  const { t } = useText();
   const mounted = createScopeGuard();
   const [state, setState] = createStore<{
     items: StudioExploreApp[];
@@ -129,9 +129,9 @@ export function GameStudioExplorePanel(props: {
         draft.loadingMore = false;
         draft.error = null;
       });
-    } catch (error) {
+    } catch {
       if (!mounted() || sequence !== requestSequence) return;
-      const message = errorMessage(error, t("app.gameStudio.exploreLoadFailed"));
+      const message = t("app.gameStudio.exploreLoadFailed");
       moreFailed = append;
       setState((draft) => {
         draft.loading = false;
