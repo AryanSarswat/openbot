@@ -1867,6 +1867,8 @@ async function unfinishedSignInCases(auth: Awaited<ReturnType<typeof startAuthor
 async function missingSignInPageCases() {
   type Publishes = "nothing" | "default-addresses" | "issuer-name" | "issuer-metadata";
   let publishes: Publishes = "nothing";
+  let metadataStatus = 404;
+  let registrationStatus = 404;
   let base = "";
   const server = createServer(async (request, response) => {
     const path = request.url?.split("?")[0];
@@ -1887,38 +1889,35 @@ async function missingSignInPageCases() {
         response_types_supported: ["code"],
         code_challenge_methods_supported: ["S256"],
       });
-    else json(response, 404, { error: "not_found" });
+    else json(response, path === "/register" ? registrationStatus : metadataStatus, { error: "not_found" });
   });
   const port = await freePort();
   await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
   base = `http://127.0.0.1:${port}`;
   const url = `${base}/mcp`;
   const { records, storage } = memoryStorage();
-  const opened: string[] = [];
-  const oauth: McpOAuth = new McpOAuth({
-    storage,
-    openExternal: async (page) => {
-      opened.push(new URL(page).pathname);
-      oauth.cancelSignIn(url);
-    },
-    redirectUrl: REDIRECT_URL,
-  });
   const signIn = async (offer: Publishes, record?: McpOAuthRecord) => {
     publishes = offer;
     if (record) records.set(url, record);
-    opened.length = 0;
+    const opened: string[] = [];
+    const oauth: McpOAuth = new McpOAuth({
+      storage,
+      openExternal: async (page) => {
+        opened.push(new URL(page).pathname);
+        oauth.cancelSignIn(url);
+      },
+      redirectUrl: REDIRECT_URL,
+    });
     const config = mcpServerConfig({ name: "No sign-in page", url });
     const { error } = await runCauseEffect(inspectMcpServer(config, DEADLINE_MS, undefined, oauth, "here"));
-    return {
-      error,
-      opened: [...opened],
-      signedIn: oauth.signedIn(url),
-      needsSignIn: oauth.needsSignIn(url),
-      record: records.get(url),
-    };
+    const state = { signedIn: oauth.signedIn(url), needsSignIn: oauth.needsSignIn(url) };
+    await runCauseEffect(oauth.close());
+    return { error, opened, ...state, record: records.get(url) };
   };
   const app = { clientId: "user-entered" };
   const { client, tokens } = expiredRecord(`${base}/`);
+  assert.ok(client && tokens);
+  const withoutIssuer = <T extends { issuer?: unknown }>({ issuer: _issuer, ...rest }: T) => rest;
   const takesKey = {
     error: sourceText("error.backend.mcpServerBearerKey"),
     opened: [],
@@ -1930,6 +1929,13 @@ async function missingSignInPageCases() {
       app: { app },
       lost: { client, lostAt: Date.now() },
       renewalFailed: { client, tokens, obtainedAt: Date.now(), renewalFailedAt: Date.now() },
+      issuerless: {
+        client: withoutIssuer(client),
+        tokens: withoutIssuer(tokens),
+        obtainedAt: Date.now(),
+        renewalFailedAt: Date.now(),
+        discovery: { authorizationServerUrl: `${base}/` },
+      },
     } satisfies Record<string, McpOAuthRecord>)) {
       const { record: kept, ...result } = await signIn("nothing", record);
       assert.deepEqual(result, takesKey, `A server with no sign-in page and a saved ${name} sign-in.`);
@@ -1937,6 +1943,20 @@ async function missingSignInPageCases() {
       assert.equal(typeof signInPageMissingAt, "number");
       assert.deepEqual(JSON.parse(JSON.stringify(rest)), record, `The saved ${name} sign-in was changed.`);
     }
+
+    metadataStatus = 429;
+    const limited = await signIn("nothing", { app });
+    assert.deepEqual(limited.opened, [], "A limited metadata lookup opened a guessed page.");
+    assert.equal(limited.error, sourceText("error.backend.mcpSignInMetadataUnreadable"));
+    assert.equal(limited.needsSignIn, true, "A limited metadata lookup hid that the server needs a sign-in.");
+    metadataStatus = 404;
+    assert.deepEqual((await signIn("issuer-metadata")).opened, ["/issuer/authorize"]);
+
+    registrationStatus = 503;
+    const unavailable = await signIn("nothing", { client, lostAt: Date.now() });
+    assert.deepEqual(unavailable.opened, ["/authorize"], "A busy /register stopped the sign-in of a saved client.");
+    assert.equal(unavailable.needsSignIn, true);
+    registrationStatus = 404;
 
     const found = await signIn("issuer-metadata", { app, signInPageMissingAt: Date.now() });
     assert.deepEqual(found.opened, ["/issuer/authorize"]);
@@ -1955,13 +1975,14 @@ async function missingSignInPageCases() {
     return {
       missingSignInPage: {
         noMetadata: "no page, asks for the API key, saved sign-in kept",
+        metadataLookupLimited: "no page, still needs a sign-in, next try opens the page",
+        registrationUnavailable: "a saved client opens /authorize",
         metadataFoundLater: "opens its page",
         issuerWithoutMetadata: "no page, still needs a sign-in",
         registersAtDefaultAddress: "opens /authorize",
       },
     };
   } finally {
-    await runCauseEffect(oauth.close());
     await new Promise<void>((done) => {
       server.close(() => done());
       server.closeAllConnections();

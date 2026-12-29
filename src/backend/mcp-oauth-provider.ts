@@ -55,7 +55,7 @@ import {
 import type { GoogleMcpUsage } from "./google-mcp-usage";
 import { readLimitedBody } from "./limited-body";
 import { McpOperationError, mcpCall, mcpFailure, mcpSync, toMcpOperationError } from "./mcp-effects";
-import { withHostSignInMetadata } from "./mcp-host-sign-in-metadata";
+import { hasNoMetadata, withHostSignInMetadata } from "./mcp-host-sign-in-metadata";
 import {
   isMicrosoftEntraIssuer,
   isMicrosoftSignInApp,
@@ -1155,8 +1155,9 @@ class McpOAuthClientProvider implements OAuthClientProvider {
   #registrationStatus: number | null = null;
   #redirectRefused = false;
   #signInPageMissing = false;
-  #registeredWithoutMetadata = false;
+  #usesDefaultAddresses = false;
   #metadataAnswered = false;
+  #metadataUnreached = false;
 
   constructor(options: ClientProviderOptions) {
     this.#options = options;
@@ -1429,7 +1430,7 @@ class McpOAuthClientProvider implements OAuthClientProvider {
 
   get signInServerMissing(): boolean {
     const discovery = this.#discoveryState;
-    if (this.#signInPageMissing) return !discovery?.resourceMetadata;
+    if (this.#signInPageMissing) return !discovery?.resourceMetadata && !this.#metadataUnreached;
     return (
       this.#registrationPending &&
       this.#registrationStatus !== null &&
@@ -1476,9 +1477,17 @@ class McpOAuthClientProvider implements OAuthClientProvider {
     return this.#metadataAnswered && !this.#discoveryState?.authorizationServerMetadata;
   }
 
-  #watchMetadata(input: string | URL, response: Response): Response {
-    if (response.ok && namesAuthorizationServerMetadata(input)) this.#metadataAnswered = true;
-    return response;
+  async #watchMetadata(input: string | URL, answer: Promise<Response>): Promise<Response> {
+    const lookup = URL.parse(String(input))?.pathname.includes("/.well-known/") === true;
+    try {
+      const response = await answer;
+      if (response.ok && namesAuthorizationServerMetadata(input)) this.#metadataAnswered = true;
+      if (lookup && !response.ok && !hasNoMetadata(response.status)) this.#metadataUnreached = true;
+      return response;
+    } catch (error) {
+      if (lookup) this.#metadataUnreached = true;
+      throw error;
+    }
   }
 
   watchRegistration(fetch: FetchLike): FetchLike {
@@ -1489,9 +1498,11 @@ class McpOAuthClientProvider implements OAuthClientProvider {
       try {
         const response = await send(input, init);
         if (await registersClient(response)) return response;
+        this.#usesDefaultAddresses = !response.ok && !NO_REGISTRATION_STATUSES.has(response.status);
         await response.body?.cancel();
       } catch (error) {
         if (init?.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+        this.#usesDefaultAddresses = true;
       }
       this.#registrationPending = false;
       return Response.json(saved, { status: 201 });
@@ -1505,7 +1516,7 @@ class McpOAuthClientProvider implements OAuthClientProvider {
 
   #sendRegistration(fetch: FetchLike): FetchLike {
     return async (input, init) => {
-      if (!this.#registers(input, init)) return this.#watchMetadata(input, await fetch(input, init));
+      if (!this.#registers(input, init)) return this.#watchMetadata(input, fetch(input, init));
       let request = this.#withOfflineAccessRegistration(init);
       let response = await fetch(input, request);
       const withoutRefreshGrant = await this.#withoutUnsupportedRefreshGrant(response, request);
@@ -1636,7 +1647,7 @@ class McpOAuthClientProvider implements OAuthClientProvider {
     return runCauseEffect(
       Effect.gen({ self: this }, function* () {
         if (this.#registrationPending && !this.#discoveryState?.authorizationServerMetadata)
-          this.#registeredWithoutMetadata = true;
+          this.#usesDefaultAddresses = true;
         const registered = this.#registrationPending;
         this.#registrationPending = false;
         this.#registrationStatus = null;
@@ -1821,7 +1832,7 @@ class McpOAuthClientProvider implements OAuthClientProvider {
       Effect.gen({ self: this }, function* () {
         if (this.#options.isAbandoned() || this.#options.isSettled()) return;
         if (!this.#options.state) return yield* mcpFailure(new Error(sourceText("error.backend.mcpSignInNoBrowser")));
-        if (!this.#discoveryState?.authorizationServerMetadata && !this.#registeredWithoutMetadata)
+        if (!this.#discoveryState?.authorizationServerMetadata && !this.#usesDefaultAddresses)
           return yield* this.#refuseGuessedSignInPage();
         if (!isAuthorizationUrlSafe(authorizationUrl))
           return yield* mcpFailure(new Error(sourceText("error.backend.mcpSignInNotWebPage")));
@@ -2008,7 +2019,10 @@ class McpOAuthClientProvider implements OAuthClientProvider {
   ): Effect.fn.Return<never, McpOperationError> {
     this.#signInPageMissing = true;
     if (!this.#discoveryState?.resourceMetadata)
-      yield* this.#save({ signInPageMissingAt: Date.now(), discovery: undefined });
+      yield* this.#save({
+        ...(hasUnboundCredentials(this.#record()) ? {} : { discovery: undefined }),
+        ...(this.signInServerMissing ? { signInPageMissingAt: Date.now() } : {}),
+      });
     return yield* mcpFailure(new Error(sourceText("error.backend.mcpSignInMetadataUnreadable")));
   });
 
@@ -2350,6 +2364,8 @@ async function refusesRedirectAddress(response: Response): Promise<boolean> {
   const error = await registrationErrorCode(response);
   return error === "invalid_redirect_uri" || error === "invalid_client_metadata" || error === "invalid_request";
 }
+
+const NO_REGISTRATION_STATUSES: ReadonlySet<number> = new Set([401, 404, 405, 410]);
 
 async function registersClient(response: Response): Promise<boolean> {
   if (!response.ok) return false;
