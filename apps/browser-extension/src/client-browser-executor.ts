@@ -2044,6 +2044,8 @@ async function pageLocate(input: {
       field.matches(`${fields}, [role=textbox], [role=combobox], [role=searchbox]`)
     );
   };
+  const shownAt = (left: number, top: number) =>
+    document.elementsFromPoint(left, top).find((found) => found.localName !== "openbot-agent-overlay");
   let element: Element | null = null;
   if ("ref" in target) {
     const found = globalThis.openbotRefs?.get(target.ref)?.deref();
@@ -2086,9 +2088,7 @@ async function pageLocate(input: {
     }
     if (namedDropdown && !(element && takesText(element))) element = namedDropdown;
   } else {
-    element =
-      document.elementsFromPoint(target.x, target.y).find((found) => found.localName !== "openbot-agent-overlay") ??
-      null;
+    element = shownAt(target.x, target.y) ?? null;
     while (element?.shadowRoot) {
       const inner = element.shadowRoot.elementFromPoint(target.x, target.y);
       if (!inner || inner === element) break;
@@ -2192,8 +2192,6 @@ async function pageLocate(input: {
     const shown = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return shown !== null && !node.contains(shown);
   };
-  const shownAt = (left: number, top: number) =>
-    document.elementsFromPoint(left, top).find((found) => found.localName !== "openbot-agent-overlay");
   const scrolledBy = (node: Element) => {
     const parents = withParents(node).slice(1);
     return {
@@ -2229,7 +2227,8 @@ async function pageLocate(input: {
     if (!active || !(isWritable(active) || isOpaque(active))) return null;
     if (ownsFocus(active)) return active;
     const press = globalThis.openbotPress;
-    const chosenByClick = press && (press.chosen ? press.chosen.deref() === active : press.before?.deref() !== active);
+    const chosenByClick =
+      press && press.before?.deref() !== active && (!press.chosen || press.chosen.deref() === active);
     const liesOver = shownAt(x, y) === active;
     if (press && (chosenByClick || liesOver) && isWritable(active) && holdsPressed()) {
       press.chosen = new WeakRef(active);

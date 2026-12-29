@@ -72,7 +72,7 @@ const editorsPage = `<title>Editors</title><input id="before"><input id="other">
 <div id="context" role="textbox" tabindex="0" style="width:200px;height:30px"></div><canvas id="contextCanvas" tabindex="0" width="200" height="30"></canvas>
 <div id="drawn" contenteditable="true" style="min-height:20px"></div><outer-field id="nested"></outer-field>
 <div id="layer" style="width:200px;height:30px"></div><textarea id="layerInput" style="position:absolute;left:-9999px"></textarea>
-<button id="picker">Choose member</button><button id="assign">Assign</button><div id="cell2" style="width:150px;height:24px">b</div><input id="message"><canvas id="chart" width="60" height="30"></canvas>
+<button id="picker">Choose member</button><button id="bold" onmousedown="event.preventDefault()">Bold</button><button id="assign">Assign</button><div id="cell2" style="width:150px;height:24px">b</div><input id="message"><canvas id="chart" width="60" height="30"></canvas>
 <div style="width:0;height:0;overflow:hidden"><div style="position:fixed;right:0;bottom:80px"><input id="dialogField"></div><div style="position:absolute;right:0;top:0"><input id="menuField"></div></div><input id="from">
 <div id="code" style="position:relative;width:200px;height:60px"><div style="position:absolute;overflow:hidden;width:3px;height:0"><textarea id="codeInput" style="width:1000px;height:20px"></textarea></div><div id="one" style="height:30px">one</div><div id="three" style="height:30px">three</div></div>
 <iframe id="layerFrame" srcdoc="<div id=pad role=button aria-label=Pad style='width:80px;height:30px'></div><textarea id=padInput style='position:absolute;left:-9999px'></textarea><script>pad.onmousedown = (event) => { event.preventDefault(); padInput.focus(); };</script>" style="width:200px;height:60px"></iframe><canvas id="sheet" width="200" height="30"></canvas>
@@ -566,6 +566,11 @@ try {
   await command({ kind: "press", tabId: editorsTab, key: "Enter" });
   await typeIn("#cell2", "Cell");
   assert.equal(await editors.locator("#cellEditor").inputValue(), "Cell", "The cell editor lies over the cell.");
+  await editors.locator("#message").focus();
+  await clickOn("#bold");
+  await command({ kind: "press", tabId: editorsTab, key: "End" });
+  await assert.rejects(typeIn("#bold", "Lost"), /does not take text/, "The click did not move the focus.");
+  assert.equal(await editors.locator("#message").inputValue(), "");
   await clickOn("#title");
   await assert.rejects(
     typeIn("#summary", "Lost"),
