@@ -34,9 +34,17 @@ function withThreadUnread(
   agentId: string,
   state: AgentTaskReadState,
 ): ThreadUnreadByAgent | undefined {
+  const others = (stored?.[agentId] ?? NO_READ_LIST).filter((read) => read.taskId !== state.taskId);
+  return withAgentReads(stored, agentId, [...others, state]);
+}
+
+function withAgentReads(
+  stored: ThreadUnreadByAgent | undefined,
+  agentId: string,
+  listed: readonly AgentTaskReadState[],
+): ThreadUnreadByAgent | undefined {
   if (!stored) return stored;
-  const others = (stored[agentId] ?? NO_READ_LIST).filter((read) => read.taskId !== state.taskId);
-  const reads = state.unreadCount > 0 ? [...others, state] : others;
+  const reads = listed.filter((read) => read.unreadCount > 0);
   if (reads.length === 0) {
     if (!(agentId in stored)) return stored;
     return Object.fromEntries(Object.entries(stored).filter(([id]) => id !== agentId));
@@ -178,8 +186,13 @@ export function useMarkAgentThreadsRead(serverId: string, agentId: string): () =
   const workspace = useMobileWorkspaceReader();
   return useCallback(async () => {
     const { loadAgentThreadReads, loadAgentTaskConversation, markAgentThreadRead } = workspace();
+    const reads = await loadAgentThreadReads(agentId, serverId);
+    queryClient.setQueryData<AgentTaskReadState[]>(queryKeys.agentThreadReads(queryScope, serverId, agentId), reads);
+    queryClient.setQueryData<ThreadUnreadByAgent>(queryKeys.agentThreadUnread(queryScope, serverId), (stored) =>
+      withAgentReads(stored, agentId, reads),
+    );
     const failures: unknown[] = [];
-    for (const { taskId, unreadCount } of await loadAgentThreadReads(agentId, serverId)) {
+    for (const { taskId, unreadCount } of reads) {
       if (unreadCount === 0) continue;
       try {
         const { messages } = await loadAgentTaskConversation({ agentId, taskId }, serverId);
