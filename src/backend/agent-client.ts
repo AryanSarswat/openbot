@@ -94,6 +94,7 @@ export interface AgentClient {
   readonly provider: AgentProvider;
   readonly onRunner?: boolean;
   readonly commandPlatform?: NodeJS.Platform;
+  readonly runnerId?: string | undefined;
   readonly cliVersion?: string;
   readonly contextCompaction?: "events" | "request" | "native" | "handoff" | "unsupported";
   readonly compactsOnDemand?: boolean;

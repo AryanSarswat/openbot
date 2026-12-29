@@ -458,6 +458,7 @@ export class ThreadLifecycle {
     this.#hooks = options.hooks;
     this.#archiveRetries = new CodexArchiveRetries({
       path: () => join(this.#store.database.userDataPath, "provider-archive-retries.json"),
+      runnerOf: (threadId) => this.#hooks.sessionRunner?.(threadId) ?? null,
       logFailure: (provider, error) => this.#hooks.logReleaseFailure(provider, error),
     });
     this.#mcpServers = options.mcpServers;
@@ -1016,6 +1017,8 @@ export class ThreadLifecycle {
         });
       if ((this.#hooks.sessionRunner?.(session.externalSessionId) ?? null) !== (currentAgent.runnerId ?? null)) {
         this.#compaction.forgetThread(session.externalSessionId);
+        const steps = yield* this.readWorkSteps(session);
+        if (steps !== null) yield* this.saveWorkSteps(session, steps);
         return yield* replaceSession("configuration-change");
       }
       if (
@@ -1168,7 +1171,7 @@ export class ThreadLifecycle {
     const releasing = this.#idleReleases.get(externalThreadId);
     if (releasing) yield* Deferred.await(releasing);
     const client = this.#conversation.openClientFor(externalThreadId) ?? agentClient;
-    if (!client?.running) return;
+    if (!client?.running || !this.#archiveRetries.isOnComputerOf(client, externalThreadId)) return;
     const work = yield* Effect.result(client.archiveEndsWork?.(externalThreadId) ?? Effect.succeed(false));
     if (Result.isFailure(work) || work.success) return;
     if (
@@ -1581,7 +1584,10 @@ export class ThreadLifecycle {
     client: AgentClient,
     externalThreadId: string,
   ) {
-    yield* this.#archiveRetries.archive(client, externalThreadId);
+    const holder = this.#archiveRetries.isOnComputerOf(client, externalThreadId)
+      ? undefined
+      : this.#conversation.openClientFor(externalThreadId);
+    yield* this.#archiveRetries.archive(holder?.running ? holder : client, externalThreadId);
   }, Effect.uninterruptible);
 
   readonly #deleteRoutineSession = Effect.fn("ThreadLifecycle.deleteRoutineSession")(function* (

@@ -18,7 +18,7 @@ import { Deferred, Effect, Result } from "effect";
 import type { AgentCliInfo } from "../cli";
 import { isPathInside } from "../path-containment";
 import type { ProcessLaunch, ProcessLaunchOptions } from "../process-launch";
-import { clearOldRecovery, FolderSync, type SyncProgress, type SyncResult } from "./folder-sync";
+import { clearOldRecovery, copyFileBetween, FolderSync, type SyncProgress, type SyncResult } from "./folder-sync";
 import { runKeyOf, turnStart } from "./run-protocol";
 import { type RunnerFailure, RunnerRefused, runnerFailed, runnerIO } from "./runner-failure";
 import {
@@ -279,6 +279,7 @@ export class RunnerService {
       launchProcess: Object.assign(launch, {
         remote: true as const,
         platform: opened.answer.platform,
+        runnerId,
         outputDelayed: () => this.linkLost(runnerId),
         continuesPrompt: (messageId: string) => this.#promptSent(messageId),
       }),
@@ -584,9 +585,9 @@ export class RunnerService {
       if (tries === TRANSFER_TRIES)
         return yield* runnerFailed(sourceText("error.runner.fileNotCopied", { path: posix.basename(first.path) }));
       for (const file of missing)
-        yield* this.#sync
-          .send(this.#home, folder, file, sent.get(file.path) ?? null)
-          .pipe(Effect.orElseSucceed(() => false));
+        yield* copyFileBetween(this.#home, folder, file, sent.get(file.path) ?? null).pipe(
+          Effect.orElseSucceed(() => false),
+        );
     }
   });
 
@@ -628,7 +629,7 @@ export class RunnerService {
     let missing = false;
     for (const [target, file] of targets)
       if (there.get(target) !== file.hash)
-        missing = !(yield* this.#sync.send(this.#home, folder, file, there.get(target) ?? null, target)) || missing;
+        missing = !(yield* copyFileBetween(this.#home, folder, file, there.get(target) ?? null, target)) || missing;
     if (missing) return yield* runnerFailed(sourceText("error.runner.fileNotCopied", { path }));
   });
 

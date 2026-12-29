@@ -6,7 +6,7 @@ import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Fiber, Result, Semaphore } from "effect";
 import { writeJsonFileAtomically } from "../../backend/atomic-json-file";
-import { type RunnerFailure, toRunnerFailure } from "../../backend/runners/runner-failure";
+import { type RunnerFailure, runnerSync, toRunnerFailure } from "../../backend/runners/runner-failure";
 import { readVersionedJsonFile, type VersionedJsonFormat } from "../../backend/versioned-json-store";
 import type { SecretStorageCipher } from "../secret-storage-cipher";
 import { launchSsh, parseSshAddress, type SshLaunch, type SshTarget, sshAddress, sshFailed } from "./ssh-command";
@@ -378,7 +378,9 @@ export class RunnerSsh {
     address: string,
     { port, token }: SshDoor,
   ) {
-    const door = this.#options.cipher.encrypt(JSON.stringify({ port, token })).toString("base64");
+    const door = yield* runnerSync(() =>
+      this.#options.cipher.encrypt(JSON.stringify({ port, token })).toString("base64"),
+    );
     this.#saved.set(serverId, { address, door });
     yield* this.#save();
   });

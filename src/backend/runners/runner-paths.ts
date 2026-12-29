@@ -10,6 +10,7 @@ const SEPARATOR = String.raw`(?:\\{1,4}|/)`;
 const ROOT_END = String.raw`(?![A-Za-z0-9_\-]|\.[A-Za-z0-9])`;
 const NOT_IN_A_PATH = /[\r\n"'`<>|*?]/u;
 const PATH_TAIL = /^[^\s"'`<>|*?]*/u;
+const QUOTES = "\"'`";
 
 function escaped(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
@@ -21,6 +22,12 @@ function rootPattern({ root, platform }: MachineRoot): string {
     .split(platform === "win32" ? /[\\/]/u : "/")
     .map(escaped)
     .join(platform === "win32" ? SEPARATOR : "/");
+}
+
+function tailOf(after: string, before: string): string {
+  const [line = ""] = after.split(/[\r\n]/u, 1);
+  const quoteEnd = before !== "" && QUOTES.includes(before) ? line.indexOf(before) : -1;
+  return quoteEnd === -1 ? (PATH_TAIL.exec(after)?.[0] ?? "") : line.slice(0, quoteEnd);
 }
 
 export function slashRoot({ root, platform }: MachineRoot): string {
@@ -42,7 +49,7 @@ function pathTranslator(from: MachineRoot, to: MachineRoot, aliases: readonly st
       end = match.index + match[0].length;
       if (!windowsTail) continue;
       const after = text.slice(end, matches[index + 1]?.index);
-      const tail = onlyPath ? after : (PATH_TAIL.exec(after)?.[0] ?? "");
+      const tail = onlyPath ? after : tailOf(after, text.charAt(match.index - 1));
       result += tail.replace(/\\{1,4}(?=[^\\])/gu, "/");
       end += tail.length;
     }

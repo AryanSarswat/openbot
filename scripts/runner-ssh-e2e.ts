@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { ServerSummary } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { RUNNER_ROUTES } from "@openbot/contracts/team-protocol/runner-v1";
-import { Effect, Result } from "effect";
+import { Cause, Effect, Exit, Result } from "effect";
 import { RunnerFailure } from "../src/backend/runners/runner-failure";
 import { RunnerService } from "../src/backend/runners/runner-service";
 import { RemoteWorkflowError } from "../src/main/remote-service-effects";
@@ -134,7 +134,7 @@ async function newWorld(name: string) {
   const link = newLink();
   const { store, computers } = await world.home(link);
   const tokens: string[] = [];
-  const state = { registered: true, foreign: false, doorsOpened: 0, claims: 0, tokens };
+  const state = { registered: true, foreign: false, storageLocked: false, doorsOpened: 0, claims: 0, tokens };
   const summary: ServerSummary = {
     id: RUNNER_ID,
     name: "Office VPS",
@@ -183,7 +183,10 @@ async function newWorld(name: string) {
       path: join(world.homeData, "openbot-runner-ssh-v1.json"),
       cipher: {
         canPersist: () => true,
-        encrypt: (value) => Buffer.from(Buffer.from(value).toString("hex")),
+        encrypt: (value) => {
+          if (state.storageLocked) throw new Error("The secret storage is locked.");
+          return Buffer.from(Buffer.from(value).toString("hex"));
+        },
         decrypt: (value) => Buffer.from(value.toString(), "hex").toString(),
       },
       homeId: () => store.homeId,
@@ -336,7 +339,15 @@ async function overSsh({ ssh, link, state, sshd, start, gate, openGate, newRoute
   await run(again.dispose());
 }
 
-async function fallback({ ssh, link, sshd, start, gate, openGate }: World): Promise<void> {
+async function fallback({ ssh, link, state, sshd, start, gate, openGate }: World): Promise<void> {
+  state.storageLocked = true;
+  const locked = await run(Effect.exit(ssh.connect(RUNNER_ID, "vps")));
+  check(
+    "a locked secret storage is a problem that home can try again",
+    Exit.isFailure(locked) && !Cause.hasDies(locked.cause) && Cause.pretty(locked.cause).includes("locked"),
+    locked,
+  );
+  state.storageLocked = false;
   await run(ssh.connect(RUNNER_ID, "vps"));
   await until(() => ssh.isUp(RUNNER_ID));
   const agent = await start();

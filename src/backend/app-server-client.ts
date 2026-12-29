@@ -277,6 +277,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   readonly cliVersion?: string;
   readonly onRunner: boolean;
   readonly commandPlatform: NodeJS.Platform;
+  readonly runnerId: string | undefined;
   readonly #turnContext: TurnContext;
   readonly #executable: string;
   readonly #requestTimeoutMs: number;
@@ -353,6 +354,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     this.#launchProcess = launchProcess;
     this.onRunner = launchProcess?.remote === true;
     this.commandPlatform = launchProcess?.platform ?? process.platform;
+    this.runnerId = launchProcess?.runnerId;
     this.#windowsProxyExceptions = windowsProxyExceptions;
     if (cliVersion) this.cliVersion = cliVersion;
     this.#turnContext = turnContext;

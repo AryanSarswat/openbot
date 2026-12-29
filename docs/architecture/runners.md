@@ -148,7 +148,11 @@ Turns on a runner do not hold an update or a restart of the CLI at home. Usage l
 belong to that runner. A limit at home does not hold or move an
 agent whose chat is on a runner, and backup models do not apply there. Its instructions name the
 shell commands of the runner, and leave out the command that lets a local script wake the agent, because it
-reaches only the home computer.
+reaches only the home computer. A turn that Claude starts by itself after background work
+also counts for the runner. The check that waits while this computer is offline leaves out chats on a runner.
+
+When a chat changes computer, home saves the commands of the old Codex session for the new one, and archives the old
+session on the computer that has it. When no Codex runs there, the archive waits until one starts.
 
 ## Limits
 

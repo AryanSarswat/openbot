@@ -91,12 +91,12 @@ interface CopyState {
   readonly modes: boolean;
 }
 
-const copyFileBetween = Effect.fn("FolderSync.copyFile")(function* (
+export const copyFileBetween = Effect.fn("FolderSync.copyFile")(function* (
   from: SyncSide,
   to: SyncSide,
   file: RunnerFileEntry,
-  target: string,
   over: string | null,
+  target: string = file.path,
 ) {
   const uploadId = randomUUID();
   for (let offset = 0; ; ) {
@@ -126,16 +126,6 @@ export class FolderSync {
     const lock = this.#locks.get(key) ?? Semaphore.makeUnsafe(1);
     this.#locks.set(key, lock);
     return lock.withPermit(this.#sync(request));
-  }
-
-  send(
-    from: SyncSide,
-    to: SyncSide,
-    file: RunnerFileEntry,
-    over: string | null,
-    target = file.path,
-  ): Effect.Effect<boolean, RunnerFailure> {
-    return copyFileBetween(from, to, file, target, over);
   }
 
   readonly #sync = Effect.fn("FolderSync.sync")(function* (this: FolderSync, request: FolderSyncRequest) {
@@ -237,7 +227,7 @@ export class FolderSync {
     switch (step.kind) {
       case "copy": {
         const [from, to] = step.to === "runner" ? [this.#home, runner.side] : [runner.side, this.#home];
-        const applied = yield* copyFileBetween(from, to, step.file, step.file.path, step.over);
+        const applied = yield* copyFileBetween(from, to, step.file, step.over);
         note(applied, step.file.path, fileVersion(step.file, modes), step.to === "runner" ? "sent" : "received");
         return;
       }
@@ -255,14 +245,14 @@ export class FolderSync {
         );
         if (!hasCopy(path)) {
           taken.add(path);
-          const kept = yield* copyFileBetween(runner.side, this.#home, step.runner, path, null);
+          const kept = yield* copyFileBetween(runner.side, this.#home, step.runner, null, path);
           if (!kept) {
             counts.unfinished += 1;
             return;
           }
           counts.conflicts += 1;
         }
-        const sent = yield* copyFileBetween(this.#home, runner.side, step.home, step.home.path, step.runner.hash);
+        const sent = yield* copyFileBetween(this.#home, runner.side, step.home, step.runner.hash);
         note(sent, step.home.path, fileVersion(step.home, modes), "sent");
         return;
       }
@@ -272,7 +262,7 @@ export class FolderSync {
         if (!home || !cleared) note(cleared, other?.path ?? "", null, "removed");
         else
           note(
-            yield* copyFileBetween(this.#home, runner.side, home, home.path, null),
+            yield* copyFileBetween(this.#home, runner.side, home, null),
             home.path,
             fileVersion(home, modes),
             "sent",

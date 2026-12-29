@@ -58,6 +58,7 @@ export interface ProcessLaunch {
   (options: ProcessLaunchOptions): LaunchedProcess;
   readonly remote?: true;
   readonly platform?: NodeJS.Platform;
+  readonly runnerId?: string;
   outputDelayed?(): boolean;
   continuesPrompt?(messageId: string): boolean;
 }

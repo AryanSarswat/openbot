@@ -45,6 +45,7 @@ interface SyncPlanInput {
 }
 
 const PACK_INDEX = /\/objects\/(?:info\/|pack\/.*\.(?!pack$)[a-z]+$)/u;
+const GIT_OBJECT = /\/\.git\/(?:modules\/(?!.*\/(?:logs|refs)\/).+\/)?(?:lfs\/)?objects\//u;
 
 type Files = ReadonlyMap<string, RunnerFileEntry>;
 
@@ -196,7 +197,7 @@ function onlyRemoves(step: SyncStep): boolean {
 }
 
 function isGitObject(path: string): boolean {
-  return path.includes("/.git/") && path.includes("/objects/");
+  return GIT_OBJECT.test(path);
 }
 
 export function copiesGitObject(step: SyncStep): boolean {

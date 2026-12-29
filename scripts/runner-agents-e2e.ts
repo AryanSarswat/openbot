@@ -45,6 +45,7 @@ const fs = require("node:fs");
 threads = process.pid * 1000;
 turns = process.pid * 1000;
 const onRunner = process.cwd().includes("/Runner/");
+const lastTurns = new Map();
 log({ pid: process.pid, cwd: process.cwd(), argv: process.argv.slice(2), noProxy: process.env.NO_PROXY });
 const whenReleased = (step, run) => {
   if (fs.existsSync(${JSON.stringify(root)} + "/release-" + step)) return run();
@@ -54,6 +55,15 @@ const whenReleased = (step, run) => {
     cases: `
     case "account/read": return reply(message, !onRunner && fs.existsSync(${JSON.stringify(root)} + "/signed-out") ? { account: null, requiresOpenaiAuth: true } : { account: { type: "chatgpt", email: "codex@example.com" } });
     case "thread/compact/start": return reply(message, {});
+    case "thread/archive": {
+      const rollout = ${JSON.stringify(root)} + "/rollout-" + (onRunner ? "runner-" : "home-") + params.threadId;
+      if (!fs.existsSync(rollout)) return write({ id: message.id, error: { code: -32600, message: "no rollout found for thread id " + params.threadId } });
+      fs.rmSync(rollout);
+      log({ archived: params.threadId, place: onRunner ? "runner" : "home" });
+      return reply(message, {});
+    }
+    case "thread/turns/list": return reply(message, { data: fs.existsSync(${JSON.stringify(root)} + "/keeps-history") && lastTurns.has(params.threadId) ? [{ id: lastTurns.get(params.threadId), status: "completed", startedAt: 1 }] : [], nextCursor: null });
+    case "thread/items/list": return reply(message, { data: [{ turnId: params.turnId, item: { type: "commandExecution", id: "command-kept", command: "make report-on-" + (onRunner ? "runner" : "home"), status: "completed", exitCode: 0, aggregatedOutput: "ok" } }], nextCursor: null });
     case "thread/read": return reply(message, { thread: { id: params.threadId, turns: [], path: process.env.CODEX_HOME + "/sessions/rollout-" + params.threadId + ".jsonl" } });
     case "thread/backgroundTerminals/list": return reply(message, { data: fs.existsSync(${JSON.stringify(root)} + "/command-ended") ? [] : [{ itemId: "command-1", processId: "41", command: "make" }] });
     case "thread/backgroundTerminals/terminate": return reply(message, { terminated: true });
@@ -66,7 +76,9 @@ const whenReleased = (step, run) => {
         return whenReleased(step, () => finish(params.threadId, startTurn(message), "Result of " + step));
       }
       const turnId = startTurn(message);
-      log({ step, pid: process.pid, model: params.model });
+      lastTurns.set(params.threadId, turnId);
+      fs.writeFileSync(${JSON.stringify(root)} + "/rollout-" + (onRunner ? "runner-" : "home-") + params.threadId, "");
+      log({ step, pid: process.pid, model: params.model, steps: [...text.matchAll(/make report-on-([a-z]+)/g)].map((found) => found[1]) });
       const place = onRunner ? "runner" : "home";
       const error = fs.existsSync(${JSON.stringify(root)} + "/limit-" + place) ? ${JSON.stringify(LIMIT)} : fs.existsSync(${JSON.stringify(root)} + "/refused-" + place) ? ${JSON.stringify(SIGN_IN)} : fs.existsSync(${JSON.stringify(root)} + "/broken-" + place) ? ${JSON.stringify(BROKEN)} : null;
       if (error) {
@@ -138,6 +150,24 @@ const turn = (message) => {
     write(frame({ type: "system", subtype: "task_started", task_id: "task-1", task_type: "local_bash", description: "make", uuid: randomUUID() }));
     write(frame({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "task-1", task_type: "local_bash", description: "make" }], uuid: randomUUID() }));
   }
+  if (step === "limited-wake") {
+    log({ step });
+    say(message, [{ type: "text", text: "Started." }]);
+    end([message], "Started.");
+    write(frame({ type: "system", subtype: "task_started", task_id: "task-2", task_type: "local_bash", description: "make", uuid: randomUUID() }));
+    write(frame({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "task-2", task_type: "local_bash", description: "make" }], uuid: randomUUID() }));
+    return whenReleased(() => {
+      write(frame({ type: "system", subtype: "task_notification", task_id: "task-2", status: "completed", summary: "Done.", output_file: "", uuid: randomUUID() }));
+      write(frame({ type: "system", subtype: "background_tasks_changed", tasks: [], uuid: randomUUID() }));
+      write(frame({ type: "assistant", uuid: randomUUID(), message: { id: "msg_" + randomUUID(), type: "message", role: "assistant", model: "claude-opus-5-6", content: [{ type: "text", text: "Reading the result." }], stop_reason: null, usage } }));
+      const limit = "You've hit your 5-hour limit";
+      const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+      write(frame({ type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt }, uuid: randomUUID() }));
+      write(frame({ type: "assistant", uuid: randomUUID(), message: { id: "msg_" + randomUUID(), type: "message", role: "assistant", model: "<synthetic>", content: [{ type: "text", text: limit }], stop_reason: "stop_sequence", usage }, error: "rate_limit" }));
+      write(frame({ type: "result", subtype: "success", is_error: true, result: limit, uuid: randomUUID(), duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage, permission_denials: [] }));
+      log({ step: "wake-limited" });
+    });
+  }
   if (step === "tasked") {
     log({ step });
     say(message, [{ type: "text", text: "The build runs." }, { type: "tool_use", id: "toolu_build", name: "Read", input: { file_path: "build.log" } }]);
@@ -159,6 +189,9 @@ interface FakeEntry {
   readonly step?: string;
   readonly model?: string;
   readonly instructions?: string;
+  readonly steps?: readonly string[];
+  readonly archived?: string;
+  readonly place?: "home" | "runner";
   readonly processId?: string;
   readonly threadId?: string;
   readonly argv?: readonly string[];
@@ -545,6 +578,8 @@ const withBackup = (agents: AgentService, agentId: string) =>
       backupModels: { automatic: true, order: [{ provider: "codex", model: BACKUP }] },
     }),
   );
+const heldAgents = (agents: AgentService) =>
+  agents.getRuntimeSnapshot().usageLimits?.map(({ agentId }) => agentId) ?? [];
 const failedDelivery = (agents: AgentService, agentId: string) =>
   waitFor("the message to fail", () =>
     agents.listQueue(agentId).deliveries.find((delivery) => delivery.status === "failed"),
@@ -604,11 +639,10 @@ async function limits(): Promise<void> {
   );
   await waitForIdle(agents, remote.id);
 
-  const limited = () => agents.getRuntimeSnapshot().usageLimits?.map(({ agentId }) => agentId) ?? [];
   check(
     "a limit at home does not show on the agent of a runner",
-    limited().includes(local.id) && !limited().includes(remote.id),
-    limited(),
+    heldAgents(agents).includes(local.id) && !heldAgents(agents).includes(remote.id),
+    heldAgents(agents),
   );
   const foreign = await refusalOf(
     runCauseEffect(agents.chooseRunner({ agentId: local.id, taskId: own.id, target: "chat", runnerId: null })),
@@ -631,7 +665,7 @@ async function limits(): Promise<void> {
     world.starts("held-later").length === 1,
     world.starts("held-later"),
   );
-  check("a limit of a runner shows on its agent", limited().includes(remote.id), limited());
+  check("a limit of a runner shows on its agent", heldAgents(agents).includes(remote.id), heldAgents(agents));
   check(
     "a limit of a runner is not in the state that the clients read",
     isAgentRuntimeSnapshot(agents.getRuntimeSnapshot()) &&
@@ -887,6 +921,98 @@ async function backgroundWorkAtRestart(): Promise<void> {
   await waitForIdle(third.agents, agent.id);
   check("an agent with no running turn hears one time about its stopped work", world.starts("wake").length === 1);
   await third.close();
+  await world.close();
+}
+
+async function movedChat(): Promise<void> {
+  const world = await newWorld("agents-moved");
+  world.set("keeps-history");
+  world.set("command-ended");
+  const first = await world.openHome();
+  const agent = await createAgent(first.agents, "Ada");
+  const ask = async (agents: AgentService, step: string) => {
+    await send(agents, agent.id, `STEP:${step}`);
+    await waitFor(`the step ${step}`, () => world.starts(step).length === 1);
+    await waitForIdle(agents, agent.id);
+  };
+  const archived = () => world.log().flatMap(({ archived: id, place }) => (id && place ? [place] : []));
+  await ask(first.agents, "one");
+  await choose(first.agents, agent.id, null, RUNNER_ID);
+  await ask(first.agents, "two");
+  check(
+    "a chat that moves to a runner takes the commands of its last session",
+    world.starts("two")[0]?.steps?.includes("home") === true,
+    world.starts("two"),
+  );
+  check("its old session is archived at home", archived().join() === "home", archived());
+  await choose(first.agents, agent.id, null, null);
+  await ask(first.agents, "three");
+  check(
+    "a chat that moves back takes the commands from the runner",
+    world.starts("three")[0]?.steps?.includes("runner") === true,
+    world.starts("three"),
+  );
+  check("its old session is archived on the runner", archived().join() === "home,runner", archived());
+  await first.close();
+  const second = await world.openHome();
+  await choose(second.agents, agent.id, null, RUNNER_ID);
+  await ask(second.agents, "four");
+  check("an old session at home waits while no Codex runs there", archived().length === 2, archived());
+  const other = await createAgent(second.agents, "Bob");
+  await waitForIdle(second.agents, other.id);
+  check(
+    "it is archived when Codex starts a chat at home",
+    await until(() => archived().join() === "home,runner,home"),
+    archived(),
+  );
+  await second.close();
+  await world.close();
+}
+
+async function runnerLimitWork(): Promise<void> {
+  const world = await newWorld("agents-limit-work");
+  const { agents, close } = await world.openHome();
+  const agent = await createAgent(agents, "Ada");
+  await choose(agents, agent.id, null, RUNNER_ID);
+  world.set("limit-runner");
+  await send(agents, agent.id, "STEP:limited");
+  await waitFor("the limit", () => world.starts("limited").length === 1);
+  await waitFor("the message to wait", () =>
+    agents.listQueue(agent.id).deliveries.some((delivery) => delivery.status === "queued"),
+  );
+  await waitFor("the turn to end", () => !agents.workBeforeRestart().includes("agent-turn"));
+  check(
+    "a message that waits for the limit of a runner does not hold a restart",
+    agents.workBeforeRestart().length === 0,
+    agents.workBeforeRestart(),
+  );
+  const deleted = await runCauseEffect(agents.deleteAgent(agent.id)).then(
+    () => "",
+    (error: unknown) => String(error),
+  );
+  check("an agent that waits for the limit of a runner can be deleted", deleted === "", deleted);
+  await close();
+  await world.close();
+}
+
+async function wakeAtRunnerLimit(): Promise<void> {
+  const world = await newWorld("agents-wake-limit", undefined, {}, "claude");
+  const { agents, close } = await world.openHome();
+  const local = await createAgent(agents, "Local");
+  const remote = await createAgent(agents, "Remote");
+  await choose(agents, remote.id, null, RUNNER_ID);
+  await send(agents, remote.id, "STEP:limited-wake");
+  await waitForIdle(agents, remote.id);
+  world.release("note");
+  await waitFor("the limit of the turn that Claude starts", () => world.starts("wake-limited").length === 1);
+  await waitForIdle(agents, remote.id);
+  await until(() => heldAgents(agents).length > 0);
+  check(
+    "a limit in a turn that Claude starts on a runner holds the runner and not home",
+    heldAgents(agents).join() === remote.id,
+    [heldAgents(agents), local.id, remote.id],
+  );
+  await close();
   await world.close();
 }
 
@@ -1532,6 +1658,9 @@ const scenarios = {
   steeredTeammate,
   noteBeforeJoinedMessage,
   backgroundWorkAtRestart,
+  movedChat,
+  runnerLimitWork,
+  wakeAtRunnerLimit,
   spentOnRunner,
   runnerInstructionsFit,
   homeThread,

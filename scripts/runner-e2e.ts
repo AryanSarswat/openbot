@@ -24,6 +24,7 @@ import { RunnerFailure, RunnerRefused } from "../src/backend/runners/runner-fail
 import { RemoteFolder } from "../src/backend/runners/runner-link";
 import { RunnerPaths, slashRoot } from "../src/backend/runners/runner-paths";
 import { SyncFolder } from "../src/backend/runners/sync-folder";
+import { copiesGitObject } from "../src/backend/runners/sync-plan";
 import { noRepositories } from "../src/backend/runners/turn-files";
 import {
   check,
@@ -36,6 +37,7 @@ import {
   run,
   runnerWorld,
   setLink,
+  until,
   wait,
 } from "./runner-e2e-world";
 import { waitFor } from "./wait-for";
@@ -515,14 +517,7 @@ async function files(): Promise<void> {
     throw new Error("The link is lost.");
   };
   first.child.stdin.write(turn({ read: join(homeRoot, "Shared/Transfers/transfer-2/late.txt") }));
-  const late = await waitFor(
-    "the attachment",
-    () => read(remoteRoot, "Shared/Transfers/transfer-2/late.txt") === "late",
-    8_000,
-  ).then(
-    () => true,
-    () => false,
-  );
+  const late = await until(() => read(remoteRoot, "Shared/Transfers/transfer-2/late.txt") === "late", 8_000);
   check("an attachment waits for a link that was lost", late && lostWrites === 1, lostWrites);
   link.before = null;
   await first.lines.until('"read"');
@@ -677,10 +672,8 @@ async function files(): Promise<void> {
   const stopped = new Promise<void>((done) => fifth.child.once("close", () => done()));
   fifth.child.kill("SIGKILL");
   await stopped;
-  await waitFor("the progress to end", () => service.syncOf(ada.id, RUNNER_ID).progress === null, 5_000).then(
-    () => check("a copy that is stopped shows no progress", copying !== null, copying),
-    () => check("a copy that is stopped shows no progress", false, service.syncOf(ada.id, RUNNER_ID).progress),
-  );
+  const progressEnds = await until(() => service.syncOf(ada.id, RUNNER_ID).progress === null, 5_000);
+  check("a copy that is stopped shows no progress", progressEnds && copying !== null, copying);
   link.before = null;
   const arrivedFile = many.find((path) => read(remoteWorkspace, path) === "first") ?? "";
   write(remoteWorkspace, arrivedFile, "newer");
@@ -966,6 +959,18 @@ async function files(): Promise<void> {
     twice === "[/Users/ada/OpenBot/x.md](/Users/ada/OpenBot/x.md)",
     twice,
   );
+  const objectAt = (path: string) =>
+    copiesGitObject({
+      kind: "copy",
+      to: "home",
+      file: { path: `Agents/a/repo/.git/${path}`, size: 1, hash: "a", executable: false },
+      over: null,
+    });
+  check(
+    "a branch with the name of the object folder is not a Git object",
+    ["objects/ab/cd", "modules/lib/objects/ab/cd", "lfs/objects/ab/cd"].every(objectAt) &&
+      !["refs/heads/objects/x", "logs/refs/heads/objects/x", "modules/lib/refs/heads/objects/x"].some(objectAt),
+  );
   const spaced = "C:\\Users\\ada\\OpenBot\\Runner\\h1\\Shared\\Q3 Reports\\May sales.xlsx";
   check(
     "a Windows path with spaces changes to its end",
@@ -973,8 +978,9 @@ async function files(): Promise<void> {
     windows.toHome(spaced),
   );
   check(
-    "a Windows path in a text changes only to its end",
-    windows.toHome(`Open "${spaced}" or D:\\other\\file`).endsWith("D:\\other\\file"),
+    "a quoted Windows path in a text changes to its closing quote",
+    windows.toHome(`Open "${spaced}" or D:\\other\\file`) ===
+      'Open "/Users/ada/OpenBot/Shared/Q3 Reports/May sales.xlsx" or D:\\other\\file',
     windows.toHome(`Open "${spaced}" or D:\\other\\file`),
   );
   const back = windows.lineToHome(JSON.stringify({ path: "C:\\Users\\ada\\OpenBot\\Runner\\h1\\Agents\\a\\b.txt" }));

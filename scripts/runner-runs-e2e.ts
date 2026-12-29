@@ -483,8 +483,8 @@ async function secondRestart({ open, prompts, recorded }: World): Promise<void> 
   const two = await second.start("codex", "agent-twice", "thread-twice");
   send(two, turn);
   await two.lines.until("send_message");
-  check("a call from the time without home comes one time", true);
   await wait(300);
+  check("a call from the time without home comes one time", two.lines.count("send_message") === 0);
   second.crash();
 
   const third = await open();
