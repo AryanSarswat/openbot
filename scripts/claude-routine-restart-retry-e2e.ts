@@ -154,7 +154,7 @@ const report: {
     personPrompts: number;
     chat: string[];
     routineThread: string[];
-    cardTime?: string;
+    cardTime: string | undefined;
   };
   readers?: Record<string, ReaderResult>;
   checks: { name: string; passed: boolean; detail?: string }[];
