@@ -2148,16 +2148,30 @@ async function pageLocate(input: {
     for (const place of places) place.parent.scrollTo({ left: place.left, top: place.top, behavior: "instant" });
     return right > 0 && bottom > 0 && left < innerWidth && top < innerHeight;
   };
+  const clippersOf = (node: Element) => {
+    const clippers: Element[] = [];
+    let escapes = false;
+    for (const current of withParents(node)) {
+      if (current === document.body || current === document.documentElement) break;
+      const { position } = getComputedStyle(current);
+      if (escapes && position === "static") continue;
+      if (current !== node) clippers.push(current);
+      if (position === "fixed" || current.matches(":modal, :popover-open")) break;
+      escapes = position === "absolute";
+    }
+    return clippers;
+  };
+  const cutsAway = (parent: Element) => {
+    const { display, overflowX, overflowY } = getComputedStyle(parent);
+    if (display === "inline" || display === "contents") return false;
+    const { width, height } = parent.getBoundingClientRect();
+    return (overflowX !== "visible" && width < 4) || (overflowY !== "visible" && height < 4);
+  };
   const isParked = (node: Element) => {
     const box = node.getBoundingClientRect();
     if (box.width < 4 || box.height < 4 || getComputedStyle(node).opacity === "0") return true;
     const aroundTarget = new Set(withParents(field));
-    const isCutOff = withParents(node).some((parent) => {
-      if (aroundTarget.has(parent) || getComputedStyle(parent).overflow === "visible") return false;
-      const { width, height } = parent.getBoundingClientRect();
-      return width < 4 || height < 4;
-    });
-    if (isCutOff) return true;
+    if (clippersOf(node).some((parent) => !aroundTarget.has(parent) && cutsAway(parent))) return true;
     if (scrollsIntoView(node)) return false;
     let right = box.width;
     let bottom = box.height;
@@ -2178,6 +2192,8 @@ async function pageLocate(input: {
     const shown = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return shown !== null && !node.contains(shown);
   };
+  const shownAt = (left: number, top: number) =>
+    document.elementsFromPoint(left, top).find((found) => found.localName !== "openbot-agent-overlay");
   const scrolledBy = (node: Element) => {
     const parents = withParents(node).slice(1);
     return {
@@ -2213,8 +2229,12 @@ async function pageLocate(input: {
     if (!active || !(isWritable(active) || isOpaque(active))) return null;
     if (ownsFocus(active)) return active;
     const press = globalThis.openbotPress;
-    if (press && !press.keyed && isWritable(active) && holdsPressed() && press.before?.deref() !== active)
+    const chosenByClick = press && (press.chosen ? press.chosen.deref() === active : press.before?.deref() !== active);
+    const liesOver = shownAt(x, y) === active;
+    if (press && (chosenByClick || liesOver) && isWritable(active) && holdsPressed()) {
+      press.chosen = new WeakRef(active);
       return active;
+    }
     if (isTextInput(field) || isWritable(field) || isOpaque(field)) return null;
     const drawnHere = field instanceof HTMLCanvasElement || holdsPressed() || isAtPress();
     return drawnHere && (isParked(active) || isBehindItsEditor(active)) ? active : null;
@@ -2233,7 +2253,7 @@ async function pageLocate(input: {
       scrolledTop: scrolled.top,
       before,
       awaited: true,
-      keyed: false,
+      chosen: null,
     };
     if (!globalThis.openbotPressListening) {
       globalThis.openbotPressListening = true;
@@ -2251,8 +2271,9 @@ async function pageLocate(input: {
       addEventListener(
         "keydown",
         (event) => {
-          const movesOn = event.key === "Tab" || event.ctrlKey || event.metaKey || event.altKey;
-          if (event.isTrusted && movesOn && globalThis.openbotPress) globalThis.openbotPress.keyed = true;
+          const press = globalThis.openbotPress;
+          const active = deepestActive();
+          if (event.isTrusted && press && active) press.chosen ??= new WeakRef(active);
         },
         true,
       );

@@ -19,7 +19,7 @@ declare var openbotPress:
       scrolledTop: number;
       before: WeakRef<Element> | null;
       awaited: boolean;
-      keyed: boolean;
+      chosen: WeakRef<Element> | null;
     }
   | undefined;
 declare var openbotTyped: WeakRef<Element> | undefined;

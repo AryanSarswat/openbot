@@ -72,7 +72,8 @@ const editorsPage = `<title>Editors</title><input id="before"><input id="other">
 <div id="context" role="textbox" tabindex="0" style="width:200px;height:30px"></div><canvas id="contextCanvas" tabindex="0" width="200" height="30"></canvas>
 <div id="drawn" contenteditable="true" style="min-height:20px"></div><outer-field id="nested"></outer-field>
 <div id="layer" style="width:200px;height:30px"></div><textarea id="layerInput" style="position:absolute;left:-9999px"></textarea>
-<button id="picker">Choose member</button><input id="from">
+<button id="picker">Choose member</button><button id="assign">Assign</button><div id="cell2" style="width:150px;height:24px">b</div><input id="message"><canvas id="chart" width="60" height="30"></canvas>
+<div style="width:0;height:0;overflow:hidden"><div style="position:fixed;right:0;bottom:80px"><input id="dialogField"></div><div style="position:absolute;right:0;top:0"><input id="menuField"></div></div><input id="from">
 <div id="code" style="position:relative;width:200px;height:60px"><div style="position:absolute;overflow:hidden;width:3px;height:0"><textarea id="codeInput" style="width:1000px;height:20px"></textarea></div><div id="one" style="height:30px">one</div><div id="three" style="height:30px">three</div></div>
 <iframe id="layerFrame" srcdoc="<div id=pad role=button aria-label=Pad style='width:80px;height:30px'></div><textarea id=padInput style='position:absolute;left:-9999px'></textarea><script>pad.onmousedown = (event) => { event.preventDefault(); padInput.focus(); };</script>" style="width:200px;height:60px"></iframe><canvas id="sheet" width="200" height="30"></canvas>
 <script>
@@ -84,6 +85,9 @@ define("inner-field", '<input type="password">'); define("outer-field", "<inner-
 layer.onmousedown = (event) => { event.preventDefault(); layerInput.focus(); };
 const popup = (id) => { if (!document.getElementById(id)) document.body.append(Object.assign(document.createElement("input"), { id })); return document.getElementById(id); };
 code.onmousedown = (event) => { event.preventDefault(); codeInput.focus(); };
+cell2.onmousedown = (event) => { event.preventDefault(); popup("cellKeys").style.cssText = "position:absolute;left:-9999px"; cellKeys.focus(); };
+addEventListener("keydown", (event) => { if (event.key !== "Enter" || event.target.id !== "cellKeys") return; event.preventDefault(); const box = cell2.getBoundingClientRect(); popup("cellEditor").style.cssText = "position:absolute;margin:0;padding:0;border:0;left:" + (box.left + scrollX) + "px;top:" + (box.top + scrollY) + "px;width:" + box.width + "px;height:" + box.height + "px"; cellEditor.focus(); });
+assign.onclick = () => { const person = popup("person"); person.focus(); person.onkeydown = (event) => { if (event.key === "Enter") message.focus(); }; };
 from.onfocus = () => popup("place").focus();
 picker.onclick = () => { const search = popup("search"); search.focus(); search.onblur = () => setTimeout(() => { if (document.activeElement?.tagName !== "IFRAME") search.focus(); }); };
 sheet.onmousedown = (event) => { event.preventDefault(); popup("cell").focus(); };
@@ -541,6 +545,27 @@ try {
   );
   assert.match(report.removed, /nothing was typed/, "The allowed field is gone.");
   assert.equal(await editors.locator("#other").inputValue(), "Other", "The secret does not go into another field.");
+  await clickOn("#assign");
+  await command({ kind: "type", tabId: editorsTab, target: { css: "#assign" }, text: "Ann", submit: true });
+  assert.equal(await editors.locator("#person").inputValue(), "Ann");
+  await assert.rejects(typeIn("#assign", "Lost"), /does not take text/, "Enter moved the focus to another field.");
+  await clickOn("#assign");
+  await command({ kind: "press", tabId: editorsTab, key: "Enter" });
+  await assert.rejects(typeIn("#assign", "Lost"), /does not take text/, "A key press moved the focus.");
+  assert.equal(await editors.locator("#message").inputValue(), "");
+  for (const id of ["dialogField", "menuField"]) {
+    await editors.locator(`#${id}`).focus();
+    await assert.rejects(
+      typeIn("#chart", "Lost"),
+      /did not take the focus/,
+      "A collapsed box does not cut off this field.",
+    );
+    assert.equal(await editors.locator(`#${id}`).inputValue(), "");
+  }
+  await clickOn("#cell2");
+  await command({ kind: "press", tabId: editorsTab, key: "Enter" });
+  await typeIn("#cell2", "Cell");
+  assert.equal(await editors.locator("#cellEditor").inputValue(), "Cell", "The cell editor lies over the cell.");
   await clickOn("#title");
   await assert.rejects(
     typeIn("#summary", "Lost"),
