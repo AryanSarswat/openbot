@@ -221,7 +221,6 @@ export const APPS_D1_TABLES: readonly D1SplitTable[] = [
       "remixes",
       "featured",
       "spotlight_rank",
-      "show_creator_avatar",
       "unpublished_at",
       "created_at",
       "updated_at",

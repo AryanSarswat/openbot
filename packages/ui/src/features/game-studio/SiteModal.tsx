@@ -229,12 +229,10 @@ export function SiteTierField(props: { cap: number; used: number; onSave: (cap: 
     while (wanted !== null) {
       sending = wanted;
       wanted = null;
-      const saved = await props.onSave(sending);
-      if (closed) return;
-      if (!saved) wanted = null;
+      if (!(await props.onSave(sending))) wanted = null;
     }
     sending = null;
-    setDraft(null);
+    if (!closed) setDraft(null);
   }
 
   return (

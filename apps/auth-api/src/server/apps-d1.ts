@@ -133,7 +133,7 @@ interface HostChangeRow {
 }
 
 const TRANSFER_EXPLORE_APPS_SQL = `UPDATE studio_explore_apps
-  SET owner_user_id = ?, unpublished_at = COALESCE(unpublished_at, ?), show_creator_avatar = 0
+  SET owner_user_id = ?, unpublished_at = COALESCE(unpublished_at, ?)
   WHERE site_id IN (SELECT id FROM hosted_sites WHERE server_id = ? AND user_id = ?)`;
 
 const TRANSFER_SITES_SQL = `UPDATE hosted_sites SET user_id = ?, live_credit_cap = 0, route_synced_at = NULL

@@ -53,7 +53,6 @@ const decodeExplorePublish = Schema.decodeUnknownSync(
       coverMimeType: Schema.optional(Schema.Literals(STUDIO_EXPLORE_COVER_MIME_TYPES)),
       coverAspectRatio: Schema.optional(Schema.Number),
       keepCover: Schema.optional(Schema.Boolean),
-      showCreatorAvatar: Schema.optional(Schema.Boolean),
     }),
   ),
 );

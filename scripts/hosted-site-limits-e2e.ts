@@ -707,6 +707,13 @@ const scenarios: Record<Scenario, (account: Account) => Promise<void>> = {
       !deleted.ok && deleted.code === "site_deleted",
       deleted.ok ? "a session started" : deleted.code,
     );
+    const missing = await account.start(null, "site-without-a-row");
+    record(
+      "replace-retry",
+      "a replace of a site with no row says that the site was deleted",
+      !missing.ok && missing.code === "site_deleted",
+      missing.ok ? "a session started" : missing.code,
+    );
   },
 
   async "idle-new-upload"(account) {

@@ -16,6 +16,7 @@ export interface StudioExploreCatalog {
 }
 
 const CATALOG_PATH = "/v1/studio/explore/apps";
+const BROWSER_CATALOG_PATH = `/api/browser${CATALOG_PATH}`;
 
 function exploreQueryParams(input: StudioExploreListInput): URLSearchParams {
   const params = new URLSearchParams();
@@ -43,9 +44,11 @@ export function createStudioExploreCatalog(request: typeof fetch): StudioExplore
     },
     async recordRemix(input) {
       const parsed = parseStudioExploreRecordRemixInput(input);
-      const response = await request(`${CATALOG_PATH}/${encodeURIComponent(parsed.appId)}/remix`, {
+      const response = await request(`${BROWSER_CATALOG_PATH}/${encodeURIComponent(parsed.appId)}/remix`, {
         method: "POST",
-        headers: { accept: "application/json", "content-type": "application/json" },
+        headers: { accept: "application/json", "content-type": "application/json", "X-OpenBot-Browser": "1" },
+        credentials: "same-origin",
+        cache: "no-store",
         body: JSON.stringify({ receiptId: parsed.receiptId }),
       });
       if (!response.ok) return { ok: false };

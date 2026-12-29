@@ -126,6 +126,7 @@ export function parseHostedSiteSummary(value: unknown): HostedSiteSummary | null
     ...(isNumber(value.liveCreditsUsed) && Number.isSafeInteger(value.liveCreditsUsed) && value.liveCreditsUsed >= 0
       ? { liveCreditsUsed: value.liveCreditsUsed }
       : {}),
+    ...(isBoolean(value.inExplore) ? { inExplore: value.inExplore } : {}),
   };
 }
 

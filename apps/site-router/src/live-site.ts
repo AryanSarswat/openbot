@@ -229,8 +229,8 @@ export class LiveSite extends DurableObject<LiveEnv> {
       );
     const cost =
       LIVE_COST.report + LIVE_COST.roomSecond * play.roomSeconds + LIVE_COST.playerSecond * play.playerSeconds;
-    const paid = await this.#settle(cost);
     const open = await this.#isOpen(now);
+    const paid = await this.#settle(cost);
     const playedOut = this.#isPlayedOut(now);
     if (open && paid && !playedOut) return { reason: "ok" };
     this.#sql.exec("DELETE FROM rooms WHERE code = ?", place.code);
@@ -246,9 +246,10 @@ export class LiveSite extends DurableObject<LiveEnv> {
     if (!this.#name) return;
     const now = Date.now();
     this.#checked.at = 0;
+    const open = await this.#isOpen(now);
     const paid = await this.#settle(LIVE_COST.check);
     if (!paid) for (const socket of this.ctx.getWebSockets()) closeSocket(socket, LIVE_CLOSE.limit, this.#purse.pause);
-    if (!(await this.#isOpen(now))) {
+    if (!open) {
       for (const socket of this.ctx.getWebSockets()) closeSocket(socket, LIVE_CLOSE.ended);
       if (await this.#isOver(now)) return this.#forget();
     }
@@ -274,6 +275,14 @@ export class LiveSite extends DurableObject<LiveEnv> {
     return this.#sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = ?", key).toArray()[0]?.value;
   }
 
+  #setMeta(key: string, value: string): void {
+    this.#sql.exec(
+      "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2",
+      key,
+      value,
+    );
+  }
+
   async #adopt({ owner, site, siteId, account, creditCap }: LiveVisit): Promise<void> {
     const normalizedCap = Math.max(0, Math.trunc(creditCap));
     if (
@@ -295,12 +304,7 @@ export class LiveSite extends DurableObject<LiveEnv> {
       account,
       creditCap: String(normalizedCap),
     }))
-      if (value)
-        this.#sql.exec(
-          "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = ?2",
-          key,
-          value,
-        );
+      if (value) this.#setMeta(key, value);
     this.#owner = owner;
     this.#name = site;
     this.#siteId = siteId ?? this.#siteId;
@@ -331,7 +335,11 @@ export class LiveSite extends DurableObject<LiveEnv> {
     try {
       const [route, block] = await Promise.all([this.#route(), this.env.SITES.get(hostedSiteBlockKey(name))]);
       const open = !block && route?.status === "active" && (route.expiresAt === null || route.expiresAt > now);
-      if (route?.liveCreditCap !== undefined) this.#creditCap = Math.max(0, Math.trunc(route.liveCreditCap));
+      const creditCap = Math.max(0, Math.trunc(route?.liveCreditCap ?? this.#creditCap));
+      if (creditCap !== this.#creditCap) {
+        this.#creditCap = creditCap;
+        this.#setMeta("creditCap", String(creditCap));
+      }
       this.#checked = { at: now, open };
     } catch {
       return this.#checked.open;

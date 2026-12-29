@@ -1707,11 +1707,11 @@
 }
 
 .studio-explore-panel {
+  container: studio-explore / inline-size;
   pointer-events: auto;
 }
 
 .studio-explore-shell {
-  container: studio-explore / inline-size;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);

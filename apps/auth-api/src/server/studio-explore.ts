@@ -54,7 +54,6 @@ export interface StudioExplorePublishInput {
   allowsRemix: boolean;
   coverAspectRatio?: number | undefined;
   keepCover?: boolean | undefined;
-  showCreatorAvatar?: boolean | undefined;
   serverId?: string | null | undefined;
 }
 
@@ -86,12 +85,10 @@ interface ExploreAppRow {
   remixes: number;
   featured: number;
   spotlight_rank: number | null;
-  show_creator_avatar: number;
   created_at: number;
   updated_at: number;
   hostname: string;
   creator_name: string | null;
-  creator_avatar_url: string | null;
 }
 
 interface SiteOwnershipRow {
@@ -108,7 +105,6 @@ interface ExistingAppRow {
   owner_user_id: string;
   cover_key: string | null;
   cover_aspect_ratio: number;
-  show_creator_avatar: number;
 }
 
 type TrendingCursor = {
@@ -148,8 +144,8 @@ const exploreDecode = <A>(operation: () => A) => Effect.try({ try: operation, ca
 
 const SELECT_APP_COLUMNS = `a.id, a.owner_user_id, a.site_id, a.title, a.description, a.category,
   a.cover_key, a.cover_aspect_ratio, a.allows_remix, a.remixes,
-  a.featured, a.spotlight_rank, a.show_creator_avatar, a.created_at, a.updated_at,
-  hs.hostname, u.name AS creator_name, u.avatar_url AS creator_avatar_url`;
+  a.featured, a.spotlight_rank, a.created_at, a.updated_at,
+  hs.hostname, u.name AS creator_name`;
 
 const ORDER_BY_SQL: Readonly<Record<StudioExploreSort, string>> = {
   trending:
@@ -389,7 +385,7 @@ export class StudioExploreService {
 
       const existing = yield* exploreCall(() =>
         bindings.DB.prepare(
-          "SELECT id, owner_user_id, cover_key, cover_aspect_ratio, show_creator_avatar FROM studio_explore_apps WHERE site_id = ?",
+          "SELECT id, owner_user_id, cover_key, cover_aspect_ratio FROM studio_explore_apps WHERE site_id = ?",
         )
           .bind(site.id)
           .first<ExistingAppRow>(),
@@ -416,12 +412,6 @@ export class StudioExploreService {
       }
 
       const nextCoverKey = uploadedCoverKey ?? (validated.keepCover ? (existing?.cover_key ?? null) : null);
-      const showCreatorAvatar =
-        validated.showCreatorAvatar !== undefined
-          ? validated.showCreatorAvatar
-            ? 1
-            : 0
-          : (existing?.show_creator_avatar ?? 0);
       const keptAspectRatio =
         existing && nextCoverKey !== null && nextCoverKey === existing.cover_key
           ? existing.cover_aspect_ratio
@@ -431,9 +421,9 @@ export class StudioExploreService {
         bindings.DB.prepare(
           `INSERT INTO studio_explore_apps(
              id, owner_user_id, site_id, title, description, category, cover_key, cover_aspect_ratio,
-             allows_remix, remixes, featured, spotlight_rank, show_creator_avatar, unpublished_at,
+             allows_remix, remixes, featured, spotlight_rank, unpublished_at,
              created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, ?, NULL, ?, ?)
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, NULL, NULL, ?, ?)
            ON CONFLICT(site_id) DO UPDATE SET
              title = excluded.title,
              description = excluded.description,
@@ -441,7 +431,6 @@ export class StudioExploreService {
              cover_key = excluded.cover_key,
              cover_aspect_ratio = excluded.cover_aspect_ratio,
              allows_remix = excluded.allows_remix,
-             show_creator_avatar = excluded.show_creator_avatar,
              unpublished_at = NULL,
              updated_at = excluded.updated_at
            RETURNING id`,
@@ -456,7 +445,6 @@ export class StudioExploreService {
             nextCoverKey,
             clampExploreAspectRatio(validated.coverAspectRatio ?? keptAspectRatio),
             validated.allowsRemix ? 1 : 0,
-            showCreatorAvatar,
             now,
             now,
           )
@@ -560,14 +548,21 @@ export class StudioExploreService {
       const bindings = yield* MarketplaceStorage;
       const row = yield* exploreCall(() =>
         bindings.DB.prepare(
-          `UPDATE studio_explore_apps SET cover_key = NULL
-           WHERE site_id = ? AND unpublished_at IS NOT NULL AND cover_key IS NOT NULL
-           RETURNING id`,
+          `SELECT id FROM studio_explore_apps
+           WHERE site_id = ? AND unpublished_at IS NOT NULL AND cover_key IS NOT NULL`,
         )
           .bind(siteId)
           .first<{ id: string }>(),
       );
-      if (row) yield* this.deleteCoversEffect(row.id);
+      if (!row) return;
+      yield* this.deleteCoversEffect(row.id);
+      yield* exploreCall(() =>
+        bindings.DB.prepare(
+          "UPDATE studio_explore_apps SET cover_key = NULL WHERE id = ? AND unpublished_at IS NOT NULL",
+        )
+          .bind(row.id)
+          .run(),
+      );
     })().pipe(Effect.provide(MarketplaceStorage.layer(this.bindings)));
   }
 
@@ -723,9 +718,6 @@ function validatePublishInput(input: StudioExplorePublishInput, cover: StudioExp
   if (input.keepCover !== undefined && !isBoolean(input.keepCover)) {
     throw new StudioExploreError(400, "invalid_keep_cover", "Invalid keepCover value.");
   }
-  if (input.showCreatorAvatar !== undefined && !isBoolean(input.showCreatorAvatar)) {
-    throw new StudioExploreError(400, "invalid_consent", "Choose whether to show your creator photo.");
-  }
   if (cover) {
     if (
       cover.bytes.byteLength === 0 ||
@@ -744,7 +736,6 @@ function validatePublishInput(input: StudioExplorePublishInput, cover: StudioExp
     allowsRemix: input.allowsRemix,
     coverAspectRatio: input.coverAspectRatio,
     keepCover: input.keepCover !== false,
-    showCreatorAvatar: input.showCreatorAvatar,
     serverId: isString(input.serverId) && input.serverId.trim() ? input.serverId.trim() : null,
   };
 }
@@ -886,7 +877,6 @@ function mapAppRow(row: ExploreAppRow, localSiteOrigin: string | undefined, view
     featured: row.featured === 1,
     spotlightRank: row.spotlight_rank,
     creatorName: marketplaceCreatorName(row.creator_name),
-    creatorAvatarUrl: row.show_creator_avatar === 1 ? row.creator_avatar_url : null,
     publishedAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
     owned: viewerUserId !== undefined && row.owner_user_id === viewerUserId,

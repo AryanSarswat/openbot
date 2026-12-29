@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/solid-router";
 import { Effect } from "effect";
+import { matchesEtag } from "../../../../../../lib/etag";
 import { runApiResponse } from "../../../../../../server/effect-runtime";
 import { apiError, requestStudioExplore, studioExploreErrorResponse } from "../../../../../../server/request-auth";
 import { UPLOADED_CONTENT_SECURITY_POLICY } from "../../../../../../server/uploaded-content-headers";
@@ -22,7 +23,7 @@ export const Route = createFileRoute("/v1/studio/explore/apps/$appId/cover")({
             headers.set("ETag", cover.etag);
             headers.set("X-Content-Type-Options", "nosniff");
             headers.set("Content-Security-Policy", UPLOADED_CONTENT_SECURITY_POLICY);
-            if (etagMatches(request.headers.get("If-None-Match"), cover.etag)) {
+            if (matchesEtag(request.headers.get("If-None-Match"), cover.etag)) {
               yield* Effect.tryPromise(() => cover.body.cancel()).pipe(Effect.ignore);
               return new Response(null, { status: 304, headers });
             }
@@ -33,16 +34,3 @@ export const Route = createFileRoute("/v1/studio/explore/apps/$appId/cover")({
     },
   },
 });
-
-function etagMatches(header: string | null, etag: string): boolean {
-  if (!header) return false;
-  const trimmed = header.trim();
-  if (trimmed === "*") return true;
-  const normalizedTarget = stripWeakPrefix(etag);
-  return trimmed.split(",").some((candidate) => stripWeakPrefix(candidate) === normalizedTarget);
-}
-
-function stripWeakPrefix(value: string): string {
-  const trimmed = value.trim();
-  return trimmed.startsWith("W/") ? trimmed.slice(2).trim() : trimmed;
-}

@@ -11,7 +11,6 @@ CREATE TABLE studio_explore_apps (
   remixes INTEGER NOT NULL DEFAULT 0,
   featured INTEGER NOT NULL DEFAULT 0 CHECK(featured IN (0, 1)),
   spotlight_rank INTEGER,
-  show_creator_avatar INTEGER NOT NULL DEFAULT 0 CHECK(show_creator_avatar IN (0, 1)),
   unpublished_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL

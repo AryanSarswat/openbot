@@ -14,7 +14,7 @@ import {
   WEB_GAME_FILE,
 } from "@openbot/contracts/game-studio";
 import { HOSTED_SITE_UPLOAD_LIMITS } from "@openbot/contracts/hosted-sites";
-import type { AgentSummary, HostedSiteSummary } from "@openbot/contracts/ipc";
+import type { AgentSummary, HostedSiteSlotPurchaseResult, HostedSiteSummary } from "@openbot/contracts/ipc";
 import { LIVE_APP_FILE } from "@openbot/contracts/live-apps";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { StudioAnswer } from "@openbot/contracts/studio-apps";
@@ -39,6 +39,7 @@ import { isMissingFileError } from "../backend/file-errors";
 import type { DashboardPageSites } from "./dashboard-page-publisher";
 import { gamePageSource, gamePageWithoutPack, htmlText } from "./game-page";
 import { type GameSource, gameSources, sourceHash } from "./game-sources";
+import type { HostedSiteFailure } from "./hosted-site-service";
 import type { SharedGame, SharedGameExplore, SharedGamesStore } from "./shared-games-store";
 import {
   collectLiveAnswers,
@@ -76,12 +77,12 @@ const EMBEDDED_FILE = /;base64,([A-Za-z0-9+/=]+)/gu;
 const BASE64_TEXT = /^[A-Za-z0-9+/]+={0,2}$/u;
 const GONE = new Set(["site_deleted", "site_expired"]);
 const TOO_LARGE = new Set(["site_too_large", "file_too_large"]);
-const NOT_FOUND_CODES = new Set(["not_found", "app_not_found"]);
-const COVER_ERROR_CODES = new Set(["cover_invalid", "cover_too_large", "invalid_cover"]);
-const DESCRIPTION_ERROR_CODES = new Set(["description_required", "description_invalid", "invalid_description"]);
-const SECRET_ERROR_CODES = new Set(["secret", "contains_secret"]);
-const CREDIT_ERROR_CODES = new Set(["insufficient_credits", "not_enough_credits", "credits_spend_not_enough"]);
-const LIMIT_ERROR_CODES = new Set(["site_limit", "site_limit_max"]);
+const EXPLORE_PROBLEMS: ReadonlyMap<string | undefined, StudioExploreHostProblem> = new Map([
+  ["credits_spend_not_enough", "credits"],
+  ["site_limit_max", "limit"],
+  ["invalid_cover", "cover"],
+  ["invalid_description", "description"],
+]);
 const logger = createOpenBotLogger("studio-game-sharing");
 
 export interface StudioExplorePublishInput {
@@ -94,7 +95,6 @@ export interface StudioExplorePublishInput {
   coverMimeType?: StudioExploreCoverMimeType | undefined;
   coverAspectRatio?: number | undefined;
   keepCover?: boolean | undefined;
-  showCreatorAvatar?: boolean | undefined;
 }
 
 export interface StudioExploreApi {
@@ -102,10 +102,16 @@ export interface StudioExploreApi {
   unpublish(appId: string): Effect.Effect<void, unknown>;
 }
 
+export interface StudioGameSites extends DashboardPageSites {
+  list(): Effect.Effect<{ sites: HostedSiteSummary[] }, HostedSiteFailure>;
+  setLiveCreditCap(siteId: string, liveCreditCap: number): Effect.Effect<HostedSiteSummary, HostedSiteFailure>;
+  buySiteSlots(slots: number): Effect.Effect<HostedSiteSlotPurchaseResult, HostedSiteFailure>;
+}
+
 interface StudioGameSharingOptions {
   store: SharedGamesStore;
   agent: (agentId: string) => AgentSummary | undefined;
-  sites: DashboardPageSites;
+  sites: StudioGameSites;
   folder: string;
   localSites: boolean;
   signedIn: () => boolean;
@@ -162,20 +168,7 @@ function exploreFailure(error: unknown): StudioShareFailure {
 }
 
 function exploreProblem(cause: unknown): StudioExploreHostProblem {
-  const code = failureCode(cause);
-  const status = cause instanceof Error && "status" in cause && typeof cause.status === "number" ? cause.status : 0;
-  if (status === 402 || (code && CREDIT_ERROR_CODES.has(code))) return "credits";
-  if (code && LIMIT_ERROR_CODES.has(code)) return "limit";
-  if (code && COVER_ERROR_CODES.has(code)) return "cover";
-  if (code && DESCRIPTION_ERROR_CODES.has(code)) return "description";
-  if (code && SECRET_ERROR_CODES.has(code)) return "secret";
-  return shareProblem(cause);
-}
-
-function isNotFound(cause: unknown): boolean {
-  const status = cause instanceof Error && "status" in cause && typeof cause.status === "number" ? cause.status : null;
-  const code = failureCode(cause);
-  return status === 404 || (code !== undefined && NOT_FOUND_CODES.has(code));
+  return EXPLORE_PROBLEMS.get(failureCode(cause)) ?? shareProblem(cause);
 }
 
 function detectCoverMimeType(bytes: Uint8Array): StudioExploreCoverMimeType | null {
@@ -457,7 +450,6 @@ export class StudioGameSharing implements StudioShareHost {
         ...(cover ? { coverBase64: cover.base64, coverMimeType: cover.mimeType } : {}),
         ...(input.coverAspectRatio !== undefined ? { coverAspectRatio: input.coverAspectRatio } : {}),
         ...(input.keepCover !== undefined ? { keepCover: input.keepCover } : {}),
-        ...(input.showCreatorAvatar !== undefined ? { showCreatorAvatar: input.showCreatorAvatar } : {}),
       }),
     );
   }
@@ -591,12 +583,14 @@ export class StudioGameSharing implements StudioShareHost {
       };
     }
     const live = Boolean(game.live);
-    const usage = yield* this.#liveUsage(game);
-    if (!game.explore) return { kind: "unlisted", live, ...usage };
+    const listed = game.live || game.explore ? yield* this.#listedSites() : [];
+    const usage = liveUsageOf(game, listed);
+    const explore = yield* this.#listedExplore(agent.id, game, listed);
+    if (!explore) return { kind: "unlisted", live, ...usage };
     const current = yield* this.#isCurrent(agent, game);
     return {
       kind: "published",
-      ...game.explore,
+      ...explore,
       url: game.url,
       expiresAt: game.expiresAt,
       current,
@@ -605,18 +599,27 @@ export class StudioGameSharing implements StudioShareHost {
     };
   });
 
-  readonly #liveUsage = Effect.fn("StudioGameSharing.liveUsage")(function* (
-    this: StudioGameSharing,
-    game: SharedGame,
-  ): Effect.fn.Return<{ liveCreditCap: number; liveCreditsUsed?: number }> {
-    return liveUsageOf(game, game.live ? yield* this.#listedSites() : []);
-  });
+  #listedExplore(
+    agentId: string,
+    { siteId, explore }: SharedGame,
+    listed: readonly HostedSiteSummary[],
+  ): Effect.Effect<SharedGameExplore | undefined> {
+    if (!explore || listed.find(({ id }) => id === siteId)?.inExplore !== false) return Effect.succeed(explore);
+    return this.#queue.withPermit(
+      Effect.suspend(() => {
+        const game = this.#options.store.get(agentId);
+        if (game?.explore !== explore) return Effect.succeed(game?.explore);
+        const { explore: _, ...unlisted } = game;
+        return this.#options.store.set(agentId, unlisted).pipe(Effect.ignore, Effect.as(undefined));
+      }),
+    );
+  }
 
   readonly #listedSites = Effect.fn("StudioGameSharing.listedSites")(function* (
     this: StudioGameSharing,
   ): Effect.fn.Return<HostedSiteSummary[]> {
     const { sites, signedIn } = this.#options;
-    if (!sites.list || !signedIn()) return [];
+    if (!signedIn()) return [];
     const listed = yield* sites.list().pipe(Effect.orElseSucceed(() => ({ sites: [] })));
     return listed.sites;
   });
@@ -626,7 +629,7 @@ export class StudioGameSharing implements StudioShareHost {
   ): Effect.fn.Return<StudioExploreHostResult> {
     const items: StudioSharedSiteStatus[] = [];
     const shared = this.#options.store.allGames().filter(([, game]) => !game.stopped && !isExpired(game.expiresAt));
-    const listed = shared.some(([, game]) => game.live) ? yield* this.#listedSites() : [];
+    const listed = shared.some(([, game]) => game.live || game.explore) ? yield* this.#listedSites() : [];
     for (const [agentId, game] of shared) {
       const agent = this.#options.agent(agentId);
       if (!agent) continue;
@@ -635,7 +638,7 @@ export class StudioGameSharing implements StudioShareHost {
         agentId,
         url: game.url,
         current,
-        public: Boolean(game.explore),
+        public: Boolean(yield* this.#listedExplore(agentId, game, listed)),
         live: Boolean(game.live),
         ...liveUsageOf(game, listed),
       });
@@ -650,7 +653,7 @@ export class StudioGameSharing implements StudioShareHost {
   ): Effect.fn.Return<StudioExploreHostResult, StudioShareFailure> {
     const { store, sites } = this.#options;
     const game = this.#active(agentId);
-    if (!game || !sites.setLiveCreditCap) return { kind: "unavailable" };
+    if (!game) return { kind: "unavailable" };
     const updated = yield* sites.setLiveCreditCap(game.siteId, liveCreditCap).pipe(
       Effect.catch((failure) => {
         if (isGone(failure.cause, game.expiresAt)) {
@@ -673,9 +676,7 @@ export class StudioGameSharing implements StudioShareHost {
     this: StudioGameSharing,
     slots: number,
   ): Effect.fn.Return<StudioExploreHostResult, StudioShareFailure> {
-    const { sites } = this.#options;
-    if (!sites.buySiteSlots) return { kind: "unavailable" };
-    const result = yield* sites.buySiteSlots(slots).pipe(rewrap);
+    const result = yield* this.#options.sites.buySiteSlots(slots).pipe(rewrap);
     return { kind: "slotAdded", ...result };
   });
 
@@ -729,7 +730,9 @@ export class StudioGameSharing implements StudioShareHost {
     if (game?.explore?.appId && exploreApi) {
       yield* exploreApi.unpublish(game.explore.appId).pipe(
         Effect.mapError(exploreFailure),
-        Effect.catch((failure) => (isNotFound(failure.cause) ? Effect.void : Effect.fail(failure))),
+        Effect.catch((failure) =>
+          failureCode(failure.cause) === "app_not_found" ? Effect.void : Effect.fail(failure),
+        ),
       );
     }
     if (game?.explore) {

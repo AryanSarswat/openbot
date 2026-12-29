@@ -66,13 +66,7 @@ export function StudioProjectTabs(props: StudioTabsProps) {
   onSettled(() => {
     if (!list) return;
     const unbind = tabRow.bind(list);
-    const direction = new MutationObserver(() => {
-      reveal();
-      tabRow.measure();
-    });
-    direction.observe(document.documentElement, { attributes: true, attributeFilter: ["dir"] });
     return () => {
-      direction.disconnect();
       cancelDrag();
       unbind();
     };
@@ -124,7 +118,7 @@ export function StudioProjectTabs(props: StudioTabsProps) {
     event.preventDefault();
     event.stopPropagation();
   }
-  const step = (event: KeyboardEvent) => ((event.key === "ArrowRight") === !list?.matches(":dir(rtl)") ? 1 : -1);
+  const step = (event: KeyboardEvent) => (event.key === "ArrowRight" ? 1 : -1);
   function move(id: TabId, target: TabId) {
     if (!props.tabs.includes(id)) return;
     props.onMoveTab(id, target);
@@ -198,6 +192,7 @@ export function StudioProjectTabs(props: StudioTabsProps) {
     <Tabs.List
       ref={list}
       class="studio-tab-list panel-tab-row no-drag"
+      dir="ltr"
       aria-label={t("app.gameStudio.projects")}
       data-fade-start={fadeStart()}
       data-fade-end={fadeEnd()}

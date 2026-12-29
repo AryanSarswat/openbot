@@ -8,6 +8,11 @@ import { GAME_STUDIO_PROFILE, type StudioShareResult } from "@openbot/contracts/
 import { HOSTED_SITE_UNLINKED_LIMIT, HOSTED_SITE_UPLOAD_LIMITS } from "@openbot/contracts/hosted-sites";
 import { DEFAULT_AGENT_DEFAULTS } from "@openbot/contracts/ipc";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import {
+  isStudioExploreApp,
+  type StudioExploreApp,
+  type StudioExploreHostInput,
+} from "@openbot/contracts/studio-explore";
 import { replaceSecretValueGroup } from "@openbot/logging";
 import { Effect } from "effect";
 import { chromium, type Locator } from "playwright-core";
@@ -20,7 +25,7 @@ import { OpenBotDatabase } from "../src/backend/openbot-database";
 import { CentralAuthOperationError } from "../src/main/central-auth-effects";
 import { type HostedSiteAuthClient, HostedSiteDesktopService } from "../src/main/hosted-site-service";
 import { SHARED_GAMES_FILE, SharedGamesStore } from "../src/main/shared-games-store";
-import { StudioGameSharing } from "../src/main/studio-game-sharing";
+import { type StudioExploreApi, StudioGameSharing } from "../src/main/studio-game-sharing";
 import { createLiveKeys } from "../src/main/studio-live-link";
 import { parseRemix, STUDIO_REMIX_FILE } from "../src/main/studio-remix";
 import { threeGameHost } from "../src/main/three-game-builder";
@@ -83,6 +88,17 @@ await runCauseEffect(agents.initialize());
 const folder = join(root, "shared-games");
 let signedIn = true;
 
+const exploreApi: StudioExploreApi = {
+  publish: (input) =>
+    auth.requestAuthorized(
+      "/v1/studio/explore/apps",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
+      (value) => z.object({ app: z.custom<StudioExploreApp>(isStudioExploreApp) }).parse(value).app,
+    ),
+  unpublish: (appId) =>
+    auth.requestAuthorized(`/v1/studio/explore/apps/${appId}`, { method: "DELETE" }, () => undefined),
+};
+
 async function openSharing() {
   const store = new SharedGamesStore(join(root, SHARED_GAMES_FILE));
   await runCauseEffect(store.initialize());
@@ -99,6 +115,7 @@ async function openSharing() {
     localSites: true,
     signedIn: () => signedIn,
     saveAnswers: () => Effect.void,
+    exploreApi,
   });
   sharing.start();
   return { store, sharing };
@@ -466,6 +483,41 @@ try {
   assert.deepEqual(await ask("stop", web), { kind: "private" });
   pass("a stopped game does not open any more, and a second stop is safe");
 
+  startNewPublishHour();
+  const listed = await createGame("Listed game");
+  await page(listed, "<!doctype html><title>Listed</title><p>Listed game</p>");
+  const inExplore = (input: StudioExploreHostInput) => runCauseEffect(sharing.explore(input, listed));
+  const entry = await inExplore({
+    kind: "publish",
+    agentId: listed.id,
+    title: "Listed game",
+    description: "A game for the share check.",
+    category: "games",
+    allowsRemix: true,
+  });
+  assert.equal(entry.kind, "published");
+  assert.equal((await inExplore({ kind: "status", agentId: listed.id })).kind, "published");
+  const listing = store.get(listed.id);
+  assert.ok(listing?.explore?.appId);
+  await Effect.runPromise(exploreApi.unpublish(listing.explore.appId));
+  assert.equal((await inExplore({ kind: "status", agentId: listed.id })).kind, "unlisted");
+  assert.equal(store.get(listed.id)?.explore, undefined);
+  assert.equal((await openLink(listing.url)).status, 200);
+  pass("an app that left Explore on another device shows as not listed and keeps its link");
+
+  d1(
+    [
+      `DELETE FROM site_hostname_reservations WHERE hostname IN (SELECT hostname FROM hosted_sites WHERE id = ${quote(listing.siteId)})`,
+      `DELETE FROM site_deployments WHERE site_id = ${quote(listing.siteId)}`,
+      `DELETE FROM hosted_sites WHERE id = ${quote(listing.siteId)}`,
+    ].join("; "),
+    z.unknown(),
+  );
+  startNewPublishHour();
+  assert.notEqual(sharedLink(await ask("share", listed)).url, listing.url);
+  assert.deepEqual(await ask("stop", listed), { kind: "private" });
+  pass("an app with no site row on the service gets a new link");
+
   const removed = sharedLink(await ask("share", other));
   signedIn = false;
   await runCauseEffect(sharing.removeAgent(other.id));
@@ -600,6 +652,7 @@ try {
   d1(
     [
       `DELETE FROM site_hostname_reservations WHERE hostname IN (SELECT hostname FROM hosted_sites WHERE user_id IN ${ids})`,
+      `DELETE FROM studio_explore_apps WHERE owner_user_id IN ${ids}`,
       `DELETE FROM site_deployments WHERE user_id IN ${ids}`,
       `DELETE FROM hosted_sites WHERE user_id IN ${ids}`,
       `DELETE FROM site_creation_events WHERE user_id IN ${ids}`,

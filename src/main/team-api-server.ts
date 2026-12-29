@@ -343,7 +343,6 @@ import {
   DASHBOARD_CAPABILITY,
   DASHBOARD_NUMBER_FORMS_CAPABILITY,
   DASHBOARD_REFRESH_CAPABILITY,
-  DASHBOARD_SPARKLINE_CAPABILITY,
 } from "@openbot/contracts/team-protocol/dashboard-v1";
 import { EMAIL_DRAFTS_CAPABILITY } from "@openbot/contracts/team-protocol/email-drafts-v1";
 import {
@@ -4698,8 +4697,7 @@ export class TeamApiServer {
         if (
           capability === DASHBOARD_CAPABILITY ||
           capability === DASHBOARD_NUMBER_FORMS_CAPABILITY ||
-          capability === DASHBOARD_REFRESH_CAPABILITY ||
-          capability === DASHBOARD_SPARKLINE_CAPABILITY
+          capability === DASHBOARD_REFRESH_CAPABILITY
         )
           return this.#options.dashboard !== undefined;
         if (capability === DASHBOARD_PAGES_CAPABILITY) return this.#options.dashboardPages !== undefined;

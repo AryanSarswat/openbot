@@ -1,7 +1,7 @@
 import { STUDIO_SHARE_PROBLEMS, STUDIO_SHARE_URL_LIMIT, sharedAppLink } from "./game-studio";
 import { integerInRange, isBoundedString, isIdentifier } from "./ipc-bounded-values";
 import { isLiveCreditCap } from "./live-apps";
-import { isBoolean, isDynamicRecord, isNumber, isOneOf, isString } from "./runtime-values";
+import { isBoolean, isDynamicRecord, isNumber, isOneOf } from "./runtime-values";
 
 export const STUDIO_EXPLORE_CATEGORIES = ["games", "tools", "quizzes", "creative"] as const;
 export type StudioExploreCategory = (typeof STUDIO_EXPLORE_CATEGORIES)[number];
@@ -52,11 +52,9 @@ export interface StudioExploreApp {
   featured: boolean;
   spotlightRank: number | null;
   creatorName: string;
-  creatorAvatarUrl: string | null;
   publishedAt: string;
   updatedAt: string;
   owned?: boolean | undefined;
-  previewHtml?: string | undefined;
 }
 
 export interface StudioExploreListInput {
@@ -99,7 +97,6 @@ export type StudioExploreHostInput =
       coverMimeType?: StudioExploreCoverMimeType;
       coverAspectRatio?: number;
       keepCover?: boolean;
-      showCreatorAvatar?: boolean;
     }
   | { kind: "unpublish"; agentId: string };
 
@@ -197,11 +194,9 @@ export function isStudioExploreApp(value: unknown): value is StudioExploreApp {
     isBoolean(value.featured) &&
     (value.spotlightRank === null || integerInRange(value.spotlightRank, 0, 100)) &&
     isBoundedString(value.creatorName, 120) &&
-    (value.creatorAvatarUrl === null || isExploreMediaUrl(value.creatorAvatarUrl)) &&
     isBoundedString(value.publishedAt, 64) &&
     isBoundedString(value.updatedAt, 64) &&
-    (value.owned === undefined || isBoolean(value.owned)) &&
-    (value.previewHtml === undefined || isString(value.previewHtml))
+    (value.owned === undefined || isBoolean(value.owned))
   );
 }
 
@@ -273,17 +268,8 @@ export function parseStudioExploreHostInput(value: unknown): StudioExploreHostIn
     }
   }
   if (kind === "publish") {
-    const {
-      title,
-      description,
-      category,
-      allowsRemix,
-      coverBase64,
-      coverMimeType,
-      coverAspectRatio,
-      keepCover,
-      showCreatorAvatar,
-    } = value;
+    const { title, description, category, allowsRemix, coverBase64, coverMimeType, coverAspectRatio, keepCover } =
+      value;
     if (
       (title === undefined || isBoundedString(title, STUDIO_EXPLORE_TITLE_LIMIT)) &&
       isBoundedString(description, STUDIO_EXPLORE_DESCRIPTION_LIMIT) &&
@@ -292,8 +278,7 @@ export function parseStudioExploreHostInput(value: unknown): StudioExploreHostIn
       (coverBase64 === undefined || isBoundedString(coverBase64, STUDIO_EXPLORE_COVER_BASE64_LIMIT)) &&
       (coverMimeType === undefined || isOneOf(STUDIO_EXPLORE_COVER_MIME_TYPES, coverMimeType)) &&
       (coverAspectRatio === undefined || isAspectRatio(coverAspectRatio)) &&
-      (keepCover === undefined || isBoolean(keepCover)) &&
-      (showCreatorAvatar === undefined || isBoolean(showCreatorAvatar))
+      (keepCover === undefined || isBoolean(keepCover))
     ) {
       return {
         kind,
@@ -306,7 +291,6 @@ export function parseStudioExploreHostInput(value: unknown): StudioExploreHostIn
         ...(coverMimeType !== undefined ? { coverMimeType } : {}),
         ...(coverAspectRatio !== undefined ? { coverAspectRatio } : {}),
         ...(keepCover !== undefined ? { keepCover } : {}),
-        ...(showCreatorAvatar !== undefined ? { showCreatorAvatar } : {}),
       };
     }
   }

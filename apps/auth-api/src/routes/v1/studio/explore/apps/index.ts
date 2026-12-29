@@ -1,5 +1,5 @@
 import { integerInRange } from "@openbot/contracts/ipc-bounded-values";
-import { isBoolean, isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
+import { type DynamicRecord, isBoolean, isNumber, isString } from "@openbot/contracts/runtime-values";
 import {
   isStudioExploreCategory,
   isStudioExploreSort,
@@ -11,7 +11,7 @@ import {
 import { createFileRoute } from "@tanstack/solid-router";
 import { Effect } from "effect";
 import { runApiResponse } from "../../../../../server/effect-runtime";
-import { readJsonObject, readMultipartFormData } from "../../../../../server/json-body";
+import { readJsonObject } from "../../../../../server/json-body";
 import {
   apiError,
   enforceMarketplaceMutationRateLimit,
@@ -85,45 +85,10 @@ export const Route = createFileRoute("/v1/studio/explore/apps/")({
             const serverId = yield* requestOptionalHostId(request);
             yield* enforceMarketplaceMutationRateLimit("upload", user.id);
 
-            const contentType = (request.headers.get("Content-Type") ?? "").toLowerCase();
-            let rawMetadata: unknown;
-            let cover: StudioExploreCoverUpload | null = null;
-
-            if (contentType.startsWith("multipart/form-data;")) {
-              const form = yield* readMultipartFormData(request, PUBLISH_BODY_LIMIT);
-              const metadataText = form.get("metadata");
-              if (!isString(metadataText)) {
-                return apiError(400, "invalid_metadata", "Publish metadata is required.");
-              }
-              let parsed: unknown;
-              try {
-                parsed = JSON.parse(metadataText);
-              } catch {
-                return apiError(400, "invalid_metadata", "Publish metadata must be valid JSON.");
-              }
-              if (!isDynamicRecord(parsed)) {
-                return apiError(400, "invalid_metadata", "Publish metadata must be a JSON object.");
-              }
-              rawMetadata = parsed;
-              const coverField = form.get("cover");
-              if (coverField !== null) {
-                if (!(coverField instanceof File)) {
-                  return apiError(400, "invalid_cover", "The cover image is invalid.");
-                }
-                cover = {
-                  bytes: new Uint8Array(yield* Effect.promise(() => coverField.arrayBuffer())),
-                  mimeType: coverField.type,
-                };
-              }
-            } else {
-              const body = yield* readJsonObject(request, PUBLISH_BODY_LIMIT);
-              rawMetadata = body;
-              if (body.coverBase64 !== undefined) {
-                cover = decodeCoverBase64(body.coverBase64, body.coverMimeType);
-              }
-            }
-
-            const input = parsePublishMetadata(rawMetadata, serverId);
+            const body = yield* readJsonObject(request, PUBLISH_BODY_LIMIT);
+            const cover =
+              body.coverBase64 === undefined ? null : decodeCoverBase64(body.coverBase64, body.coverMimeType);
+            const input = parsePublishMetadata(body, serverId);
             const published = yield* requestStudioExplore().publish(user.id, input, cover);
             return json(published, 201);
           }),
@@ -133,10 +98,7 @@ export const Route = createFileRoute("/v1/studio/explore/apps/")({
   },
 });
 
-function parsePublishMetadata(raw: unknown, serverId: string | undefined): StudioExplorePublishInput {
-  if (!isDynamicRecord(raw)) {
-    throw new StudioExploreError(400, "invalid_metadata", "Publish metadata must be a JSON object.");
-  }
+function parsePublishMetadata(raw: DynamicRecord, serverId: string | undefined): StudioExplorePublishInput {
   if (!isString(raw.siteId)) {
     throw new StudioExploreError(400, "invalid_site_id", "A hosted site ID is required.");
   }
@@ -158,9 +120,6 @@ function parsePublishMetadata(raw: unknown, serverId: string | undefined): Studi
   if (raw.keepCover !== undefined && !isBoolean(raw.keepCover)) {
     throw new StudioExploreError(400, "invalid_keep_cover", "Invalid keepCover value.");
   }
-  if (raw.showCreatorAvatar !== undefined && !isBoolean(raw.showCreatorAvatar)) {
-    throw new StudioExploreError(400, "invalid_consent", "Choose whether to show your creator photo.");
-  }
   return {
     siteId: raw.siteId,
     title: raw.title,
@@ -169,7 +128,6 @@ function parsePublishMetadata(raw: unknown, serverId: string | undefined): Studi
     allowsRemix: raw.allowsRemix,
     ...(raw.coverAspectRatio !== undefined ? { coverAspectRatio: raw.coverAspectRatio } : {}),
     ...(raw.keepCover !== undefined ? { keepCover: raw.keepCover } : {}),
-    ...(raw.showCreatorAvatar !== undefined ? { showCreatorAvatar: raw.showCreatorAvatar } : {}),
     ...(serverId !== undefined ? { serverId } : {}),
   };
 }

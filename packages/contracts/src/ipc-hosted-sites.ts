@@ -16,6 +16,7 @@ export interface HostedSiteSummary {
   serverId: string | null;
   liveCreditCap?: number;
   liveCreditsUsed?: number;
+  inExplore?: boolean;
 }
 
 export interface HostedSiteList {

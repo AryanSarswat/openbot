@@ -212,20 +212,21 @@ async function coversAndOwnership(): Promise<void> {
       isDeepStrictEqual(copiedProfiles, ["alice"]),
     first,
   );
-  check("the profile picture of the owner stays private until the owner shows it", first.creatorAvatarUrl === null);
+  check(
+    "an app in Explore gives no profile picture of its owner",
+    !JSON.stringify(first).includes("/v1/avatars/"),
+    first,
+  );
 
   clock.now += 500;
-  const shown = await publishApp(env, "alice", "fox", { keepCover: true, showCreatorAvatar: true });
   const kept = await publishApp(env, "alice", "fox", { title: "Fox Runner 2", keepCover: true });
   check(
-    "an update without a new cover keeps the cover, its shape and the picture choice",
+    "an update without a new cover keeps the cover and its shape",
     kept.id === first.id &&
       kept.title === "Fox Runner 2" &&
       kept.coverAspectRatio === 1.5 &&
-      shown.creatorAvatarUrl === "/v1/avatars/alice?v=1" &&
-      kept.creatorAvatarUrl === shown.creatorAvatarUrl &&
       isDeepStrictEqual([...covers.files.keys()], firstKeys),
-    { shown, kept },
+    kept,
   );
 
   clock.now += 500;
@@ -247,13 +248,10 @@ async function coversAndOwnership(): Promise<void> {
   );
 
   clock.now += 500;
-  const cleared = await publishApp(env, "alice", "fox", { keepCover: false, showCreatorAvatar: false });
+  const cleared = await publishApp(env, "alice", "fox", { keepCover: false });
   check(
-    "a removed cover and a hidden picture leave no file and no address",
-    cleared.coverUrl === null &&
-      cleared.creatorAvatarUrl === null &&
-      covers.files.size === 0 &&
-      (await runApiEffect(explore.getCover(first.id))) === null,
+    "a removed cover leaves no file and no address",
+    cleared.coverUrl === null && covers.files.size === 0 && (await runApiEffect(explore.getCover(first.id))) === null,
     cleared,
   );
 
@@ -389,6 +387,28 @@ async function closedSitesLeaveExplore(): Promise<void> {
   await runApiEffect(sites.setBlocked("pixel", true));
   check("a deleted site and a blocked site leave Explore", !(await visible(quiz.id)) && !(await visible(pixel.id)));
 
+  addSite(database, { id: "maze", userId: "bob" });
+  await publishApp(env, "bob", "maze", {}, { bytes: PNG, mimeType: "image/png" });
+  const removeCover = () => runApiEffect(explore.removeCoverOfDeletedSite("maze"));
+  await removeCover();
+  const keptWhileListed = covers.files.size;
+  await runApiEffect(sites.delete({ kind: "account", userId: "bob" }, "maze", "delete-site-maze-1"));
+  const removeFile = covers.bucket.delete;
+  covers.bucket.delete = () => Promise.reject(new Error("The storage does not answer."));
+  const failed = await removeCover().then(
+    () => false,
+    () => true,
+  );
+  covers.bucket.delete = removeFile;
+  const leftOver = covers.files.size;
+  await removeCover();
+  await removeCover();
+  check(
+    "the cover of a deleted site goes away, also when the first removal fails",
+    keptWhileListed === 1 && failed && leftOver === 1 && covers.files.size === 0,
+    { keptWhileListed, failed, leftOver, left: covers.files.size },
+  );
+
   const again = await publishApp(env, "alice", "fox");
   const before = await visible(again.id);
   clock.now += DAY + 1;
@@ -405,7 +425,7 @@ async function newOwnerOfServer(): Promise<void> {
   const { database, d1, explore } = env;
   addSite(database, { id: "fox", userId: "alice", serverId: "server-1", liveCreditCap: 25 });
   addSite(database, { id: "own", userId: "alice", liveCreditCap: 10 });
-  const moved = await publishApp(env, "alice", "fox", { showCreatorAvatar: true });
+  const moved = await publishApp(env, "alice", "fox");
   const stays = await publishApp(env, "alice", "own");
   await d1.batch(
     siteTransferStatements(d1, { hostId: "server-1", fromUserId: "alice", toUserId: "bob", now: START + 1 }),
@@ -427,13 +447,8 @@ async function newOwnerOfServer(): Promise<void> {
   const oldOwner = await refusal(publishApp(env, "alice", "fox"));
   const republished = await publishApp(env, "bob", "fox");
   check(
-    "the apps of the server leave Explore until the new owner adds them, with the name of the new owner and no picture",
-    hidden &&
-      kept &&
-      oldOwner === "forbidden" &&
-      republished.id === moved.id &&
-      republished.creatorName === "Bob" &&
-      republished.creatorAvatarUrl === null,
+    "the apps of the server leave Explore until the new owner adds them, with the name of the new owner",
+    hidden && kept && oldOwner === "forbidden" && republished.id === moved.id && republished.creatorName === "Bob",
     { hidden, kept, oldOwner, republished },
   );
 }

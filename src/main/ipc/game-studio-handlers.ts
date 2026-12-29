@@ -216,7 +216,6 @@ export function gameStudioIpcHandlers({
           items: raw.items.map((item) => ({
             ...item,
             coverUrl: resolveMediaUrl(item.coverUrl),
-            creatorAvatarUrl: resolveMediaUrl(item.creatorAvatarUrl),
           })),
         };
       }),

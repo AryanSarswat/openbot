@@ -127,17 +127,21 @@ export class HostedSiteService {
       const rows = yield* siteCall(() =>
         database
           .prepare(
-            `SELECT s.*, COALESCE(d.file_count, 0) AS file_count, COALESCE(d.total_bytes, 0) AS total_bytes
+            `SELECT s.*, COALESCE(d.file_count, 0) AS file_count, COALESCE(d.total_bytes, 0) AS total_bytes,
+           EXISTS (SELECT 1 FROM studio_explore_apps e WHERE e.site_id = s.id AND e.unpublished_at IS NULL) AS in_explore
          FROM hosted_sites s LEFT JOIN site_deployments d ON d.id = s.current_deployment_id
          WHERE s.user_id = ? AND s.status IN ('active', 'blocked') AND (s.expires_at IS NULL OR s.expires_at > ?) ${onServer ? `AND ${onServer.sql}` : ""}
          ORDER BY s.updated_at DESC`,
           )
           .bind(scope.userId, now, ...(onServer?.binds ?? []))
-          .all<SiteRow & { file_count: number; total_bytes: number }>(),
+          .all<SiteRow & { file_count: number; total_bytes: number; in_explore: number }>(),
       );
       const bucket = yield* resolveHostedSiteBucket(database, scope.userId, serverId, now, this.main, this.hosts);
       const { limit, used, reason } = yield* hostedSiteSlots(database, scope.userId, bucket, now);
-      const sites = rows.results.map((row) => mapSite(row, this.localSiteOrigin));
+      const sites = rows.results.map((row) => ({
+        ...mapSite(row, this.localSiteOrigin),
+        inExplore: row.in_explore === 1,
+      }));
       return reason === null ? { sites, limit, used } : { sites, limit, used, limitReason: reason };
     },
     (operation) => operation.pipe(Effect.provide(HostedSiteStorage.layer(this.database, this.bucket))),
@@ -1674,10 +1678,13 @@ export class HostedSiteService {
           .bind(siteId, userId)
           .first<SiteRow>(),
       );
-      if (!site) {
-        return yield* new HostedSiteInputError(409, "site_not_found", "The site was not found.");
-      }
-      return site;
+      if (site) return site;
+      const other = yield* siteCall(() =>
+        database.prepare("SELECT 1 AS found FROM hosted_sites WHERE id = ?").bind(siteId).first(),
+      );
+      return yield* other
+        ? new HostedSiteInputError(409, "site_not_found", "The site was not found.")
+        : new HostedSiteInputError(409, "site_deleted", "This site was deleted.");
     },
   );
 

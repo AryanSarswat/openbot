@@ -121,37 +121,24 @@ export function StudioExploreDrawer(props: StudioExploreDrawerProps) {
 
       <div class="studio-explore-drawer-stage">
         <Show
-          when={props.app.previewHtml}
+          when={validatedUrl()}
           fallback={
-            <Show
-              when={validatedUrl()}
-              fallback={
-                <div class="studio-explore-drawer-unavailable">
-                  <Text as="p" variant="body-sm" tone="muted">
-                    {t("app.gameStudio.explorePreviewUnavailable")}
-                  </Text>
-                </div>
-              }
-            >
-              {(url) => (
-                <Show when={stageKey()} keyed>
-                  {(_key) => (
-                    <iframe
-                      title={props.app.title}
-                      sandbox="allow-scripts allow-forms allow-same-origin"
-                      referrerpolicy="no-referrer"
-                      src={url()}
-                    />
-                  )}
-                </Show>
-              )}
-            </Show>
+            <div class="studio-explore-drawer-unavailable">
+              <Text as="p" variant="body-sm" tone="muted">
+                {t("app.gameStudio.explorePreviewUnavailable")}
+              </Text>
+            </div>
           }
         >
-          {(html) => (
+          {(url) => (
             <Show when={stageKey()} keyed>
               {(_key) => (
-                <iframe title={props.app.title} sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc={html()} />
+                <iframe
+                  title={props.app.title}
+                  sandbox="allow-scripts allow-forms allow-same-origin"
+                  referrerpolicy="no-referrer"
+                  src={url()}
+                />
               )}
             </Show>
           )}

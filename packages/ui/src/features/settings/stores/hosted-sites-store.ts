@@ -28,7 +28,6 @@ interface HostedSitesStoreProps {
 interface HostedSitesPanel {
   busy: boolean;
   buyingSlot: boolean;
-  savingSiteId: string | null;
   error: string | null;
   sites: HostedSiteSummary[];
   appStatuses: StudioSharedSiteStatus[];
@@ -42,7 +41,6 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
   const [hosting, setHosting] = createStore<HostedSitesPanel>({
     busy: false,
     buyingSlot: false,
-    savingSiteId: null,
     error: null,
     sites: [],
     appStatuses: [],
@@ -112,7 +110,6 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
           state.used = 0;
           state.pendingDelete = null;
           state.deleteError = null;
-          state.savingSiteId = null;
           state.buyingSlot = false;
         });
       }
@@ -160,6 +157,8 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
       track?.("succeeded");
       setHosting((state) => {
         state.pendingDelete = null;
+        state.sites = state.sites.filter(({ id }) => id !== siteId);
+        state.appStatuses = state.appStatuses.filter((status) => new URL(status.url).host !== site.hostname);
       });
       await load();
     } finally {
@@ -171,29 +170,26 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
 
   async function setLiveCreditCap(siteId: string, cap: number): Promise<boolean> {
     const update = props.hostedSitesApi?.setLiveCreditCap;
-    if (!update || hosting.savingSiteId !== null) return false;
+    if (!update || !hosting.sites.some((site) => site.id === siteId)) return false;
+    const { serverId } = props;
     const clamped = Math.max(0, Math.min(LIVE_CREDIT_CAP_MAX, Math.trunc(cap)));
     setHosting((state) => {
-      state.savingSiteId = siteId;
       state.error = null;
     });
     try {
-      const updated = await update({ siteId, liveCreditCap: clamped }, props.serverId);
+      const updated = await update({ siteId, liveCreditCap: clamped }, serverId);
       setHosting((state) => {
         const index = state.sites.findIndex((site) => site.id === siteId);
         if (index >= 0) state.sites[index] = updated;
       });
       return true;
     } catch (error) {
-      setHosting((state) => {
-        const text = currentText();
-        state.error = text.errorMessage(error, text.t("settings.hostedSites.limitSaveFailed"));
-      });
+      if (serverId === props.serverId)
+        setHosting((state) => {
+          const text = currentText();
+          state.error = text.errorMessage(error, text.t("settings.hostedSites.limitSaveFailed"));
+        });
       return false;
-    } finally {
-      setHosting((state) => {
-        state.savingSiteId = null;
-      });
     }
   }
 

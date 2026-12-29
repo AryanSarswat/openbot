@@ -38,11 +38,6 @@ export interface DashboardPageSites {
     allowedRoots?: readonly string[],
   ): Effect.Effect<HostedSiteSummary, HostedSiteFailure>;
   delete(siteId: string): Effect.Effect<void, HostedSiteFailure>;
-  list?(): Effect.Effect<{ sites: HostedSiteSummary[] }, HostedSiteFailure>;
-  setLiveCreditCap?(siteId: string, liveCreditCap: number): Effect.Effect<HostedSiteSummary, HostedSiteFailure>;
-  buySiteSlots?(
-    slots: number,
-  ): Effect.Effect<{ addedSlots: number; extraSlots: number; creditsCharged: number }, HostedSiteFailure>;
 }
 
 export interface DashboardPagePublisherOptions {

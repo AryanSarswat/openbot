@@ -9,11 +9,8 @@ import {
   type StudioExploreRecordRemixInput,
   type StudioExploreRecordRemixResult,
 } from "@openbot/contracts/studio-explore";
-import onboardingChecklistHtml from "./studio-templates/onboarding-checklist.html?raw";
 import onboardingChecklistCover from "./studio-templates/onboarding-checklist.webp";
-import pureCircleHtml from "./studio-templates/pure-circle.html?raw";
 import pureCircleCover from "./studio-templates/pure-circle.webp";
-import signalLineHtml from "./studio-templates/signal-line.html?raw";
 import signalLineCover from "./studio-templates/signal-line.webp";
 
 const SAMPLES = [
@@ -24,7 +21,6 @@ const SAMPLES = [
     category: "games",
     coverUrl: signalLineCover,
     coverAspectRatio: 1.45,
-    previewHtml: signalLineHtml,
   },
   {
     slug: "pure-circle",
@@ -33,7 +29,6 @@ const SAMPLES = [
     category: "creative",
     coverUrl: pureCircleCover,
     coverAspectRatio: 1,
-    previewHtml: pureCircleHtml,
   },
   {
     slug: "onboarding-checklist",
@@ -42,7 +37,6 @@ const SAMPLES = [
     category: "tools",
     coverUrl: onboardingChecklistCover,
     coverAspectRatio: 0.78,
-    previewHtml: onboardingChecklistHtml,
   },
 ] as const;
 const PREVIEW_APP_COUNT = 15;
@@ -64,7 +58,6 @@ function initialExploreApps(): StudioExploreApp[] {
       featured: index < 2,
       spotlightRank: index < 2 ? index + 1 : null,
       creatorName: "OpenBot",
-      creatorAvatarUrl: null,
       publishedAt,
       updatedAt: publishedAt,
     };
@@ -271,11 +264,9 @@ export function createMockStudioExplore(options: {
         featured: false,
         spotlightRank: null,
         creatorName: "You",
-        creatorAvatarUrl: null,
         publishedAt: now,
         updatedAt: now,
         owned: true,
-        previewHtml: onboardingChecklistHtml,
       };
       catalog.unshift(created);
       byAgent.set(input.agentId, created.id);

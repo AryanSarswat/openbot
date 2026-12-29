@@ -52,7 +52,6 @@ export const STUDIO_EXPLORE_CODEC = adminRoute(
         coverMimeType: oneOf(...STUDIO_EXPLORE_COVER_MIME_TYPES),
         coverAspectRatio: aspectRatio,
         keepCover: boolean,
-        showCreatorAvatar: boolean,
       },
     ),
   }),
