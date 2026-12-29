@@ -161,7 +161,7 @@ export interface ScreenAssistantOptions {
     | "perform"
     | "finish"
   > &
-    Partial<Pick<ScreenAssistantDesktop, "browserContext" | "readBrowserPage" | "takeAppOnOtherDisplay">>;
+    Partial<Pick<ScreenAssistantDesktop, "browserContext" | "readBrowserPage" | "takeAppOnOtherDisplay" | "openApps">>;
   translate: AppTranslate;
   sharing: () => boolean;
   observe?: () => boolean;
@@ -1881,6 +1881,11 @@ export class ScreenAssistant {
     const switched = this.#options.switchDisplayToPoint(rectangleCenter(movedApp.bounds));
     if (switched) this.#resetForDisplaySwitch();
     this.#observation.start();
+    logger.info("Glide followed a focused app to another display.", {
+      app: movedApp.appName,
+      switched: Boolean(switched),
+      display: switched?.index ?? null,
+    });
     return { appName: movedApp.appName, display: switched };
   });
 
@@ -2499,6 +2504,7 @@ export class ScreenAssistant {
           ? yield* desktop.browserContext(target)
           : null;
       const displayCount = screen && !this.#lockedApp ? (options.displayCount?.() ?? 1) : 1;
+      const openApps = control && screen && !this.#lockedApp ? (desktop.openApps?.() ?? []) : [];
       const spanWidth = activeCrop
         ? (options.surface.display.width * (activeCrop.x2 - activeCrop.x)) / 1000
         : options.surface.display.width;
@@ -2514,6 +2520,7 @@ export class ScreenAssistant {
             ? `${this.#result} Report the visible result only. Do not retry or continue.`
             : this.#result,
         front: target?.appName ?? null,
+        ...(openApps.length ? { apps: openApps } : {}),
         ...(browser && { linkBrowser: browser.name }),
         ...(browserInfo ? { browser: browserInfo } : {}),
         control,

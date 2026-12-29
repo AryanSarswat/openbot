@@ -319,6 +319,7 @@ export class ScreenAssistantDesktop {
   #systemPrompts: Rectangle[] = [];
   #pageOnOtherDisplay = false;
   #appOnOtherDisplay: { appName: string; bounds: Rectangle } | null = null;
+  #openApps: string[] = [];
 
   constructor(options: AssistantDesktopOptions) {
     this.#options = options;
@@ -357,6 +358,10 @@ export class ScreenAssistantDesktop {
     return match;
   }
 
+  openApps(): readonly string[] {
+    return this.#openApps;
+  }
+
   available(): boolean {
     return this.#options.permitted() && this.#options.driver.available() && !this.stopped();
   }
@@ -375,6 +380,7 @@ export class ScreenAssistantDesktop {
     this.#keptWidth = null;
     this.#passedPopover = null;
     this.#appOnOtherDisplay = null;
+    this.#openApps = [];
     const agent = this.#agent;
     return this.#options.driver.stop(this.cursorAgentId).pipe(
       Effect.ensuring(
@@ -435,6 +441,15 @@ export class ScreenAssistantDesktop {
               .slice(0, index)
               .some((above) => above.pid === window.pid && !attachedPopover(above, window));
           }
+          const apps: string[] = [];
+          for (const window of visible) {
+            if (window.pid === process.pid || isSensitiveApp(window.appName) || /openbot/iu.test(window.appName))
+              continue;
+            const appName = redactSecrets(window.appName).slice(0, 64);
+            if (appName && !apps.includes(appName)) apps.push(appName);
+            if (apps.length >= 12) break;
+          }
+          this.#openApps = apps;
           const front = visible.findIndex((window) => this.#onDisplay(window));
           const fromOtherDisplay = visible
             .slice(0, Math.max(front, 0))

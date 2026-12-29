@@ -565,6 +565,12 @@ async function runChecks() {
   );
   assert.deepEqual(launchText?.actions, [{ kind: "launch", app: "Discord" }]);
 
+  const keyAliasPlan = assistantPlan(
+    '{"mode":"done","memory":null,"check":null,"summary":"Submit","actions":[{"kind":"key","name":"Enter","modifiers":["command"]}]}',
+  );
+  assert.deepEqual(keyAliasPlan?.actions, [{ kind: "key", name: "return", modifiers: ["cmd"] }]);
+  assert.ok(desktop.openApps().includes("Google Chrome"));
+
   assert.equal(privateModeCommand("only this app"), "lock");
   assert.equal(privateModeCommand("unlock"), "unlock");
   assert.equal(privateModeCommand("full screen"), null);

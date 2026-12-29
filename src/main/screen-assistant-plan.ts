@@ -387,6 +387,37 @@ function mapRegionPoint(value: unknown, size: AssistantImageSize, region: Inspec
   };
 }
 
+const KEY_ALIASES = new Map([
+  ["enter", "return"],
+  ["backspace", "delete"],
+  ["esc", "escape"],
+  ["del", "delete"],
+  ["pgup", "pageup"],
+  ["pgdn", "pagedown"],
+  ["arrowup", "up"],
+  ["arrowdown", "down"],
+  ["arrowleft", "left"],
+  ["arrowright", "right"],
+]);
+
+const MODIFIER_ALIASES = new Map([
+  ["command", "cmd"],
+  ["meta", "cmd"],
+  ["super", "cmd"],
+  ["control", "ctrl"],
+  ["opt", "option"],
+]);
+
+function normalizeKeyName(name: string): string {
+  const lower = name.trim().toLowerCase();
+  return KEY_ALIASES.get(lower) ?? lower;
+}
+
+function normalizeModifier(item: string): string {
+  const lower = item.trim().toLowerCase();
+  return MODIFIER_ALIASES.get(lower) ?? lower;
+}
+
 function normalizedPlan(data: unknown, size: AssistantImageSize, display: AssistantImageSize, region?: InspectRegion) {
   const { width, height } = size;
   if (!isDynamicRecord(data)) return null;
@@ -403,24 +434,45 @@ function normalizedPlan(data: unknown, size: AssistantImageSize, display: Assist
     if (
       isDynamicRecord(expanded) &&
       (expanded.kind === "launch" || expanded.kind === "focus") &&
-      !("app" in expanded) &&
-      typeof expanded.text === "string"
+      !("app" in expanded)
     ) {
-      const { text: app, ...appAction } = expanded;
-      expanded = { ...appAction, app };
+      const alias =
+        typeof expanded.text === "string" ? expanded.text : typeof expanded.name === "string" ? expanded.name : null;
+      if (alias !== null) {
+        const { text: _t, name: _n, ...appAction } = expanded;
+        expanded = { ...appAction, app: alias };
+      }
     }
     if (
       isDynamicRecord(expanded) &&
-      expanded.kind === "key" &&
-      isValueArray(expanded.modifiers) &&
-      !expanded.modifiers.length
+      expanded.kind === "open" &&
+      !("url" in expanded) &&
+      typeof expanded.text === "string"
     ) {
-      const { modifiers, ...key } = expanded;
-      return key;
+      const { text: url, ...openAction } = expanded;
+      expanded = { ...openAction, url };
+    }
+    if (isDynamicRecord(expanded) && expanded.kind === "key") {
+      const { modifiers, ...restKey } = expanded;
+      const mappedModifiers = isValueArray(modifiers)
+        ? modifiers.length
+          ? modifiers.map((mod) => (typeof mod === "string" ? normalizeModifier(mod) : mod))
+          : undefined
+        : modifiers === null
+          ? undefined
+          : modifiers;
+      return {
+        ...restKey,
+        ...(typeof expanded.name === "string" ? { name: normalizeKeyName(expanded.name) } : {}),
+        ...(mappedModifiers !== undefined ? { modifiers: mappedModifiers } : {}),
+      };
     }
     return normalize(expanded);
   };
-  const { actions, marks, edits, check, replyPosition, update, ...rest } = summaryBesideEdits(data);
+  const stripped = Object.fromEntries(
+    Object.entries(summaryBesideEdits(data)).filter(([field, value]) => field === "reply" || value !== null),
+  );
+  const { actions, marks, edits, check, replyPosition, ...rest } = stripped;
   if (marks !== undefined && !isValueArray(marks)) return null;
   if (actions !== undefined && !isValueArray(actions)) return null;
   if ((actions?.length || edits) && marks?.some(isValueArray)) return null;
@@ -438,7 +490,6 @@ function normalizedPlan(data: unknown, size: AssistantImageSize, display: Assist
   }
   return withoutBadPresentation({
     ...rest,
-    ...(update !== undefined && update !== null ? { update } : {}),
     ...(hoistedUndoable && rest.undoable === undefined ? { undoable: true } : {}),
     ...(replyPosition !== undefined ? { replyPosition: normalize(replyPosition) } : {}),
     ...(marks ? { marks: marks.map((mark) => normalize(largeRing(expandedMark(mark), size, display, region))) } : {}),
@@ -954,6 +1005,7 @@ export interface AssistantContext {
   memory: string;
   result: string;
   front: string | null;
+  apps?: readonly string[];
   window?: { x: number; y: number; x2: number; y2: number };
   pendingRequest?: string;
   linkBrowser?: string;
