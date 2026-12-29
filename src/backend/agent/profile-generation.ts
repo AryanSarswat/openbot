@@ -95,7 +95,7 @@ export const generateProfile = Effect.fn("Agent.generateProfile")(function* (
 });
 
 export type GenerationObserver = (notification: AppServerNotification, prefix?: string) => void;
-type GenerationHooks = GenerationObserver | { beforeStart(): boolean; observe: GenerationObserver };
+export type GenerationHooks = GenerationObserver | { beforeStart(): boolean; observe: GenerationObserver };
 
 export const generateTextWithoutTools = Effect.fn("Agent.generateTextWithoutTools")(function* (
   client: AgentClient,
@@ -107,6 +107,7 @@ export const generateTextWithoutTools = Effect.fn("Agent.generateTextWithoutTool
   images: readonly string[] = [],
   outputSchema: DynamicRecord | null = null,
   claudeSettingsFolder: string | null = null,
+  promptCache?: boolean,
 ) {
   let cleanupFailure: ProfileGenerationFailed | null = null;
   const result = yield* Effect.acquireUseRelease(
@@ -130,6 +131,8 @@ export const generateTextWithoutTools = Effect.fn("Agent.generateTextWithoutTool
         undefined,
         cancelled,
         claudeSettingsFolder,
+        false,
+        promptCache,
       ).pipe(Effect.result),
     (cwd) =>
       Effect.gen(function* () {
@@ -337,8 +340,10 @@ const threadSettings = Effect.fnUntraced(function* (
   mode: ToollessMode,
   outputSchema: DynamicRecord | null,
   claudeSettingsFolder: string | null = null,
+  promptCache?: boolean,
+  cachedConfig?: DynamicRecord | null,
 ) {
-  const config = yield* toollessConfig(client, mode);
+  const config = cachedConfig ?? (yield* toollessConfig(client, mode));
   const instructions = turnInstructions(client.provider, mode, outputSchema !== null);
   return {
     cwd,
@@ -347,7 +352,7 @@ const threadSettings = Effect.fnUntraced(function* (
     ephemeral: true,
     persistSession: false,
     profileGeneration: true,
-    promptCache: mode !== "text" || outputSchema !== null,
+    promptCache: promptCache ?? (mode !== "text" || outputSchema !== null),
     sandbox: "read-only",
     approvalPolicy: "never",
     dynamicTools: [],
@@ -390,6 +395,8 @@ export const toollessTurn = Effect.fnUntraced(function* (
   cancelled?: () => boolean,
   claudeSettingsFolder: string | null = null,
   keepThread = false,
+  promptCache?: boolean,
+  cachedConfig?: DynamicRecord | null,
 ) {
   const provider: ProviderErrorText = {
     last: null,
@@ -405,7 +412,7 @@ export const toollessTurn = Effect.fnUntraced(function* (
     yield* prepare;
     const settings = existingThread
       ? null
-      : yield* threadSettings(client, cwd, model, mode, structured, claudeSettingsFolder);
+      : yield* threadSettings(client, cwd, model, mode, structured, claudeSettingsFolder, promptCache, cachedConfig);
     const prepareNext =
       settings !== null &&
       !keepThread &&
