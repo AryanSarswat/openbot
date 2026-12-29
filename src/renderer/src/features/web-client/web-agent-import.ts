@@ -44,7 +44,7 @@ export function createWebAgentImportCalls(options: {
 }): AgentImportCalls {
   return {
     async choose(serverId) {
-      const request = options.request(serverId);
+      const request: TeamApiRequest = async (...input) => options.request(serverId)(...input);
       const [file] = await chooseFiles({ multiple: false, accept: ".zip,application/zip" });
       if (!file) return null;
       if (file.size === 0) throw new Error(currentText().t("error.import.chooseZip"));

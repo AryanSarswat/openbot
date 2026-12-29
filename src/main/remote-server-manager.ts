@@ -196,6 +196,7 @@ import {
   WAKE_RECONNECT_STATES,
 } from "@openbot/team-client/hosted-server-wake";
 import { retryOperationIds } from "@openbot/team-client/retry-operation-id";
+import { sendAgentImportPart } from "@openbot/team-client/team-api-requests";
 import { Deferred, Effect, Exit, Layer, Option, Result, Scope, Semaphore } from "effect";
 import { withoutLocationSuffix } from "../backend/workspace-paths";
 import type { CentralAuthOperationError } from "./central-auth-effects";
@@ -241,7 +242,7 @@ import { type RemotePicture, RemotePictureCache } from "./remote-picture-cache";
 import { type RemoteRequestInit, RemoteServerClient } from "./remote-server-client";
 import { DAMAGED_LOCAL_DATABASE_REFERENCE } from "./remote-server-connection-status";
 import { RemoteServerConnections } from "./remote-server-connections";
-import { hostRequestStatus, RemoteRequestError } from "./remote-server-errors";
+import { hostRequestStatus, RemoteProtocolError, RemoteRequestError } from "./remote-server-errors";
 import { RemoteEventRefresh } from "./remote-server-event-refresh";
 import { RemoteEventStream } from "./remote-server-event-stream";
 import {
@@ -2771,11 +2772,17 @@ export class RemoteServerManager extends EventEmitter<RemoteServerEvents> {
               const { bytesRead } = yield* remoteCall(() => file.read(part, 0, part.length, offset));
               if (bytesRead === 0)
                 return yield* new RemoteWorkflowError({ cause: new Error(sourceText("error.import.exportChanged")) });
-              yield* this.#postTransfer(
-                server,
-                agentImportV2ChunkPath(uploadId, offset),
-                "application/zip",
-                part.subarray(0, bytesRead),
+              yield* sendAgentImportPart(
+                this.#postTransfer(
+                  server,
+                  agentImportV2ChunkPath(uploadId, offset),
+                  "application/zip",
+                  part.subarray(0, bytesRead),
+                ),
+                {
+                  connectionLost: (error) => !this.#stopping && this.#store.has(server.id) && isConnectionLoss(error),
+                  status: hostRequestStatus,
+                },
               );
               offset += bytesRead;
             }
@@ -3724,6 +3731,11 @@ const trustedInviteFingerprint = Effect.fn("RemoteManager.trustedInviteFingerpri
 function sameAppearance(left: ServerAppearance | null | undefined, right: ServerAppearance | null): boolean {
   if (!left || !right) return (left ?? null) === right;
   return left.shape === right.shape && left.color === right.color;
+}
+
+function isConnectionLoss({ cause }: RemoteWorkflowError): boolean {
+  if (cause instanceof RemoteRequestError) return cause.code === "remote_disconnected";
+  return !(cause instanceof RemoteProtocolError) && !isUploadStall(cause);
 }
 
 function stoppedUploadError(error: RemoteWorkflowError): RemoteWorkflowError {
