@@ -4516,11 +4516,11 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
           return;
         }
       }
+      notePromptEnd(turn, response);
       let staleWake = false;
       for (;;) {
         for (let steer = turn.steerReplies.shift(); steer; steer = turn.steerReplies.shift()) {
           promptedAgain = true;
-          notePromptEnd(turn, response);
           const run = this.#flavor.promptRun?.(response);
           if (run === undefined) this.#reportPromptUsage(thread, turn, response);
           const reply = yield* Deferred.await(steer);
@@ -4528,6 +4528,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
             this.#reportPromptUsage(thread, turn, response);
           if (thread.activeTurn !== turn || turn.completing) return;
           response = providerResult(reply);
+          notePromptEnd(turn, response);
         }
         const running: string = response.stopReason === "end_turn" && !staleWake ? this.#backgroundCommands(turn) : "";
         if (!running || thread.wakesAfterCommands) break;
@@ -4550,6 +4551,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
           yield* this.#sendPrompt(thread, turn, [{ type: "text", text: BACKGROUND_WAKE_NOTE }], params),
         );
         if (thread.activeTurn !== turn || turn.completing) return;
+        notePromptEnd(turn, response);
         turn.lastActivityAt = Date.now();
         staleWake = this.#backgroundCommands(turn) === running;
         promptedAgain = true;
@@ -8465,6 +8467,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         const [status, error] = turn.stopped ? ["interrupted", null] : ["failed", reply.failure.cause];
         return yield* this.#completeTurn(thread, turn, status, error);
       }
+      notePromptEnd(turn, reply.success);
       this.#reportPromptUsage(thread, turn, reply.success);
     }
     takeOwnReplyLimit(turn, this.#flavor.sdkHarness);
