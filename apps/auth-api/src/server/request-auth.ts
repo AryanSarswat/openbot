@@ -56,6 +56,7 @@ import { type GoogleAppsCreditsRoute, GoogleAppsCreditsService } from "./google-
 import { hostD1, hostD1Rows, hostD1WriteTruth, settledHostD1At } from "./host-d1";
 import { copiedHostList, hostListCopyNamespace } from "./host-list-copy";
 import type { HostListClientBookmarks } from "./host-list-reads";
+import { hostTruthOwnerReader, hostTruthReachableReader } from "./host-truth";
 import { HOST_TRUTH_UNAVAILABLE_RETRY_S } from "./host-truth-source";
 import { createHostedBilling } from "./hosted-billing";
 import { type HostedServerService, HostedServerServiceError } from "./hosted-server-service";
@@ -166,6 +167,7 @@ function authRepository(bindings: WorkerBindings): D1AuthRepository {
     ownerSharing: truthAddBackCuts(bindings).has("owner") ? "colo" : "isolate",
     hosts: hostD1(bindings),
     hostTruth: hostD1WriteTruth(bindings),
+    hostReachable: hostTruthReachableReader(bindings, schedule),
   });
 }
 
@@ -364,6 +366,7 @@ export function requestCreditMedia(): CreditMediaService {
     now: () => Date.now(),
     analytics: accountAnalytics(bindings),
     replicaOwnerReads: tokenOwnerReadsOn(bindings),
+    hostOwner: hostTruthOwnerReader(bindings, schedule),
   });
 }
 
