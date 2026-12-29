@@ -165,8 +165,7 @@ export function ScreenAssistantPanel(props: {
   const unheard = () => voice.muted() && voice.phase() !== "thinking" && voice.unheard();
   const keys = () => {
     if (state.typing || slim() || unheard() || (working() && !(push() && confirmation()))) return undefined;
-    const everywhere = shortcut();
-    return push() && (!everywhere || everywhere.platform === "linux") ? talkKey() : everywhere;
+    return push() ? talkKey() : shortcut();
   };
   const keyShortcut = () => (push() && !state.typing ? talkKeyAria(talkKey().key) : undefined);
   const talkPressed = () => (push() ? pressed(!voice.muted()) : undefined);

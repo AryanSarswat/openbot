@@ -374,7 +374,7 @@ describe("screen selection access", () => {
       call("setCompact", sender, "typing");
       expect(picker.setBounds).toHaveBeenLastCalledWith({ ...bounds, height: 92 }, false);
       call("setCompact", sender, "typing-expanded");
-      expect(picker.setBounds).toHaveBeenLastCalledWith({ ...bounds, height: 224 }, false);
+      expect(picker.setBounds).toHaveBeenLastCalledWith({ ...bounds, height: 276 }, false);
       call("setCompact", sender, true);
       expect(picker.setBounds).toHaveBeenLastCalledWith({ ...bounds, height: 48 }, false);
       expect(assistant.prepareOverlay).toHaveBeenCalledOnce();

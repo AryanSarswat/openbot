@@ -64,6 +64,7 @@ const RESTART_QUIET_MS = 600;
 const RECORDING_SLICE_MS = 1_200;
 const DIGITAL_SILENCE_DB = -90;
 const SILENT_MICROPHONE_MS = 8_000;
+const SILENT_HOLD_MICROPHONE_MS = 1_500;
 const NOISE_RISE_DB = 0.1;
 const NOISE_MARGIN_DB = 6;
 const PEAK_FALL_DB = 0.05;
@@ -1103,7 +1104,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
         failure_code: "no_speech",
       });
       if (disposed) return;
-      const silent = await isDigitallySilent(recording);
+      const silent = durationMs >= SILENT_HOLD_MICROPHONE_MS && (await isDigitallySilent(recording));
       if (own !== generation || disposed) return;
       if (silent) showSilentMicrophone(current.recorder.stream);
       else if (quick && talk.push() && !talk.holding()) setUnheard(true);
