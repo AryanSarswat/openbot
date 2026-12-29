@@ -44,7 +44,7 @@ class StudioExploreStorageError extends Schema.TaggedError<StudioExploreStorageE
 
 const REMOVE_APPS_PER_RUN = 25;
 const COUNTED_APPS_LIMIT = 1_000;
-const REMOVE_RECEIPTS_PER_RUN = 5_000;
+const REMOVE_RECEIPTS_PER_RUN = 1_000;
 
 export interface StudioExplorePublishInput {
   siteId: string;

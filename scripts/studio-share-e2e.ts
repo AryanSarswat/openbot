@@ -505,16 +505,19 @@ try {
   startNewPublishHour();
   const listed = await createGame("Listed game");
   await page(listed, "<!doctype html><title>Listed</title><p>Listed game</p>");
-  const inExplore = (input: StudioExploreHostInput) => runCauseEffect(sharing.explore(input, listed));
-  const listInExplore = () =>
-    inExplore({
-      kind: "publish",
-      agentId: listed.id,
-      title: "Listed game",
-      description: "A game for the share check.",
-      category: "games",
-      allowsRemix: true,
-    });
+  const inExplore = (input: StudioExploreHostInput, game = listed) => runCauseEffect(sharing.explore(input, game));
+  const listInExplore = (game = listed) =>
+    inExplore(
+      {
+        kind: "publish",
+        agentId: game.id,
+        title: "Listed game",
+        description: "A game for the share check.",
+        category: "games",
+        allowsRemix: true,
+      },
+      game,
+    );
   const exploreState = async () => (await inExplore({ kind: "status", agentId: listed.id })).kind;
   const forgetExplore = async () => {
     const game = store.get(listed.id);
@@ -542,6 +545,39 @@ try {
   assert.ok(store.get(listed.id)?.explore?.appId);
   assert.equal(await exploreState(), "published");
   pass("an app that is in Explore shows as listed when the answer to its publish was lost");
+
+  accountToken = otherToken;
+  startNewPublishHour();
+  const remixed = await createGame("Remixed game");
+  await page(remixed, "<!doctype html><title>Remixed</title><p>Remixed game</p>");
+  assert.equal((await listInExplore(remixed)).kind, "published");
+  const remixSite = store.get(remixed.id);
+  assert.ok(remixSite);
+  const catalogAllowsRemix = async () => (await Effect.runPromise(exploreApi.find(remixSite.siteId))).allowsRemix;
+  const savedAllowsRemix = () => store.get(remixed.id)?.explore?.allowsRemix;
+  const shareWithRemix = async (allow: boolean) => {
+    await runCauseEffect(sharing.allowRemix(remixed.id, allow));
+    return ask("share", remixed);
+  };
+  const isCurrent = (result: StudioShareResult) => result.kind === "shared" && result.current;
+  assert.equal(await catalogAllowsRemix(), true);
+  assert.ok(isCurrent(await shareWithRemix(false)));
+  assert.equal(await catalogAllowsRemix(), false);
+  assert.equal(savedAllowsRemix(), false);
+  lostPublishAnswers = 1;
+  assert.ok(!isCurrent(await shareWithRemix(true)));
+  assert.equal(lostPublishAnswers, 0);
+  assert.equal(savedAllowsRemix(), false);
+  assert.ok(isCurrent(await ask("share", remixed)));
+  assert.equal(await catalogAllowsRemix(), true);
+  assert.equal(savedAllowsRemix(), true);
+  assert.ok(isCurrent(await ask("status", remixed)));
+  await Effect.runPromise(exploreApi.unpublish(remixSite.siteId));
+  assert.ok(isCurrent(await shareWithRemix(false)));
+  assert.equal((await inExplore({ kind: "status", agentId: remixed.id }, remixed)).kind, "unlisted");
+  assert.deepEqual(await ask("stop", remixed), { kind: "private" });
+  accountToken = token;
+  pass("a new link version tells Explore if a remix is permitted, and never lists a removed app again");
 
   await forgetExplore();
   await inExplore({ kind: "unpublish", agentId: listed.id });

@@ -17,9 +17,6 @@ describe("buildContentSecurityPolicy", () => {
     expect(frameSrc).toBe(
       `frame-src 'self' openbot-attachment: openbot-remote-attachment: openbot-visual: openbot-remote-visual: https://*.openbot.run https://*.openbot.site http://127.0.0.1:* http://localhost:*${packaged ? "" : " http://*.openbot.localhost:*"}`,
     );
-    expect(frameSrc?.split(" ")).toContain("https://*.openbot.site");
-    if (packaged) expect(frameSrc).not.toContain("http://*.openbot.localhost:*");
-    else expect(frameSrc?.split(" ")).toContain("http://*.openbot.localhost:*");
     expect(directives.find((directive) => directive.startsWith("script-src "))).toBe("script-src 'self'");
   });
 

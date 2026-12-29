@@ -404,7 +404,7 @@ export class StudioGameSharing implements StudioShareHost {
   request(input: StudioShareInput, agent: AgentSummary): Effect.Effect<StudioShareResult, StudioShareFailure> {
     if (input.kind === "status") return this.#status(agent);
     if (!this.#options.signedIn()) return Effect.succeed({ kind: "refused", problem: "signIn" });
-    return this.#change(input.kind, input.kind === "share" ? this.#shareUnlocked(agent) : this.#stopSharing(agent.id));
+    return this.#change(input.kind, input.kind === "share" ? this.#shareListed(agent) : this.#stopSharing(agent.id));
   }
 
   explore(
@@ -548,6 +548,7 @@ export class StudioGameSharing implements StudioShareHost {
       html !== null &&
       contentHash(hostedPage(html, agent.name)) === game.contentHash &&
       (game.remix ?? false) === this.allowsRemix(agent.id) &&
+      (!game.explore || game.explore.allowsRemix === this.allowsRemix(agent.id)) &&
       (!!game.live || !!gamePageSource(html) || !usesLiveFeatures(html))
     );
   });
@@ -580,7 +581,7 @@ export class StudioGameSharing implements StudioShareHost {
     const usage = liveUsageOf(game, listed);
     const explore = yield* this.#listedExplore(agent.id, game, listed);
     if (!explore) return { kind: "unlisted", live, ...usage };
-    const current = yield* this.#isCurrent(agent, game);
+    const current = yield* this.#isCurrent(agent, { ...game, explore });
     return {
       kind: "published",
       ...explore,
@@ -636,8 +637,8 @@ export class StudioGameSharing implements StudioShareHost {
     for (const [agentId, game] of shared) {
       const agent = this.#options.agent(agentId);
       if (!agent) continue;
-      const current = yield* this.#isCurrent(agent, game);
       const explore = yield* this.#listedExplore(agentId, game, listed);
+      const current = yield* this.#isCurrent(agent, { ...game, explore });
       items.push({
         agentId,
         url: game.url,
@@ -738,6 +739,58 @@ export class StudioGameSharing implements StudioShareHost {
     return { kind: "unlisted" };
   });
 
+  readonly #shareListed = Effect.fn("StudioGameSharing.shareListed")(function* (
+    this: StudioGameSharing,
+    agent: AgentSummary,
+  ): Effect.fn.Return<StudioShareResult, StudioShareFailure> {
+    const shared = yield* this.#shareUnlocked(agent);
+    const game = this.#active(agent.id);
+    if (shared.kind !== "shared" || !game?.explore || game.explore.allowsRemix === this.allowsRemix(agent.id))
+      return shared;
+    return yield* this.#publishRemixPermission(agent.id, game).pipe(
+      Effect.as(shared),
+      Effect.catch(({ cause }) =>
+        Effect.sync((): StudioShareResult => {
+          logger.warn("Could not change the remix permission in Explore.", { cause: toLogValue(cause) });
+          return { ...shared, current: false };
+        }),
+      ),
+    );
+  });
+
+  readonly #publishRemixPermission = Effect.fn("StudioGameSharing.publishRemixPermission")(function* (
+    this: StudioGameSharing,
+    agentId: string,
+    game: SharedGame,
+  ): Effect.fn.Return<void, StudioShareFailure> {
+    const { store, exploreApi } = this.#options;
+    if (!exploreApi) return;
+    const listed = yield* exploreApi.find(game.siteId).pipe(
+      Effect.catch((failure) =>
+        failureCode(failure.cause) === "app_not_found" ? Effect.succeed(undefined) : Effect.fail(failure),
+      ),
+      rewrap,
+    );
+    if (!listed) {
+      const { explore: _, ...unlisted } = game;
+      yield* store.set(agentId, unlisted).pipe(rewrap);
+      return;
+    }
+    const { title, description, category, coverAspectRatio } = listed;
+    const app = yield* exploreApi
+      .publish({
+        siteId: game.siteId,
+        title,
+        description,
+        category,
+        coverAspectRatio,
+        allowsRemix: this.allowsRemix(agentId),
+        keepCover: true,
+      })
+      .pipe(rewrap);
+    yield* store.set(agentId, { ...game, explore: exploreRecord(app) }).pipe(rewrap);
+  });
+
   readonly #shareUnlocked = Effect.fn("StudioGameSharing.share")(function* (
     this: StudioGameSharing,
     agent: AgentSummary,
@@ -768,10 +821,7 @@ export class StudioGameSharing implements StudioShareHost {
     const site = yield* this.#publish(agent.id, { html, files }, title, live, previous);
     const parsedExpiresAt = site.expiresAt === null ? 0 : Date.parse(site.expiresAt);
     const expiresAt = Number.isFinite(parsedExpiresAt) ? parsedExpiresAt : 0;
-    const explore =
-      previous?.explore && site.id === previous.siteId
-        ? { ...previous.explore, allowsRemix: this.allowsRemix(agent.id) }
-        : undefined;
+    const explore = site.id === previous?.siteId ? previous.explore : undefined;
     const game: SharedGame = {
       siteId: site.id,
       url: site.url,

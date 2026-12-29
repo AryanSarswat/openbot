@@ -72,8 +72,9 @@ const COPY_PROBLEM_TEXT = {
 } as const satisfies Record<StudioCopyProblem, string>;
 
 function gameTitle(base: string, names: readonly string[]) {
-  let name = base;
-  for (let index = 2; names.includes(name); index++) name = `${base} ${index}`;
+  const titled = (suffix: string) => `${base.slice(0, INPUT_LIMITS.agentName - suffix.length).trimEnd()}${suffix}`;
+  let name = titled("");
+  for (let index = 2; names.includes(name); index++) name = titled(` ${index}`);
   return name;
 }
 
