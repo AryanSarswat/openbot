@@ -63,6 +63,7 @@ interface Report {
   limits?: { name: string; notice: string; texts: string[] }[];
   fullChat?: { answers: string[]; sessionsWhileCommandRan: number; sessionsAfterReport: number };
   stepAfterReply?: Record<"promptStaysOpen" | "promptEnds", { answers: string[]; notes: string[] }>;
+  replyDuringCommand?: { answers: string[]; notes: string[] };
   typedCompact?: { steerRefusal: string; sessionsWhileBusy: number; sessionsAfter: number; nextPrompt: string };
   vibeOwnWork?: Record<string, { disabledTools: string; held: boolean[]; seen: Seen[] }>;
   macMemory?: { heldAtWarning: boolean; heldAtCritical: boolean };
@@ -774,6 +775,53 @@ async function stepAfterReply(promptStaysOpen: boolean): Promise<{ answers: stri
   }
 }
 
+async function replyDuringCommand(): Promise<{ answers: string[]; notes: string[] }> {
+  const { service, store, database, log, close } = await openService("reply-during-command", {});
+  try {
+    await runCauseEffect(service.initialize());
+    const agent = await runCauseEffect(
+      service.createAgent({
+        name: "Steps after a reply",
+        description: "Answers a message while its command runs.",
+        avatarSeed: "reply-during-command",
+        avatarHue: null,
+        provider: "antigravity",
+        model: "gemini-fake",
+        initialMessage: "linger",
+      }),
+    );
+    const prompts = async () => (await readJsonl<LogEntry>(log)).filter((entry) => entry.event === "prompt");
+    const texts = (itemType: string) =>
+      database
+        .readConversationPage(agent.id, store.get(agent.id)?.threadId ?? "", { type: "latest" }, 50)
+        .messages.filter((message) => message.author === "assistant" && message.itemType === itemType)
+        .map((message) => message.text.trim());
+    await waitFor(async () => (await prompts()).length === 1, "the first prompt reaches the agent");
+    await runCauseEffect(service.sendMessage({ agentId: agent.id, text: "Are the orders paid? Answer in steps" }));
+    await waitFor(() => texts("commentary").length === 2, "the reply to the message is followed by a step");
+    const sessionId = (await prompts())[0]?.sessionId ?? "";
+    await writeFile(join(finishDir, `${sessionId}.end`), "");
+    await waitFor(() => texts("final_answer").includes("The command finished by itself."), "the command report shows");
+    const shown = { answers: texts("final_answer"), notes: texts("commentary") };
+    assert.deepEqual(
+      shown,
+      {
+        answers: [
+          "The report is ready.",
+          "I check the orders.",
+          "All 12 orders are paid.",
+          "The command finished by itself.",
+        ],
+        notes: ["The orders are read."],
+      },
+      "The last text before the command ends must stay in the chat, and the notes before it stay in the steps.",
+    );
+    return shown;
+  } finally {
+    await close();
+  }
+}
+
 async function typedCompactInBusyChat(): Promise<NonNullable<Report["typedCompact"]>> {
   const { service, mailbox, store, database, log, close } = await openService("typed-compact", {});
   try {
@@ -839,6 +887,7 @@ async function serviceCases() {
     promptStaysOpen: await stepAfterReply(true),
     promptEnds: await stepAfterReply(false),
   };
+  report.replyDuringCommand = await replyDuringCommand();
   report.fullChat = await commandInFullChat();
   report.typedCompact = await typedCompactInBusyChat();
   const limited = "RESOURCE_EXHAUSTED (code 429): 5-hour third-party usage limit reached.";

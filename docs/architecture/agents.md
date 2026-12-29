@@ -3021,6 +3021,12 @@ When a person sends a message, OpenBot tells Gemini how many commands still run.
 Gemini can answer before the commands end. If a command still runs, a `usage_update` can end
 the reply to that message. Other progress notes stay in the work steps. This shows a short reply
 as a separate message without exposing partial text.
+That short reply can be only a preamble (#44186). So the client also remembers the last text after the message,
+and `#keepReplyDuringCommands` keeps it in the chat when a command that ran at that time ends, also when a step
+follows the text. When more of these commands still run, the text is kept only if the agent already waits. A
+text that only announces the next step does not replace an earlier one. The notes between stay in the steps.
+The rule needs a message that joined the running turn, and `#showsTextBeforeWake` leaves out teammates,
+routines and channels.
 The turn stays open for the remaining results. A daemon does not keep the turn open.
 
 A command end or a timer can also wake Antigravity while its prompt is still open (#11498). The CLI

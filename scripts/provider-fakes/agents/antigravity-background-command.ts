@@ -102,16 +102,24 @@ function takeSignal(sessionId: string, name: string): boolean {
   return true;
 }
 
-function runLateStep(peer: AcpPeer, sessionId: string): void {
+function runLateStep(peer: AcpPeer, sessionId: string, toolCallId = "tool-late"): void {
   peer.update(sessionId, {
     sessionUpdate: "tool_call",
-    toolCallId: "tool-late",
+    toolCallId,
     title: "cat notes.txt",
     kind: "execute",
     status: "in_progress",
     rawInput: { CommandLine: "cat notes.txt" },
   });
-  peer.update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "tool-late", status: "completed" });
+  peer.update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+}
+
+function replyInSteps(peer: AcpPeer, sessionId: string): void {
+  for (const [index, text] of ["I check the orders.", "The orders are read.", "All 12 orders are paid."].entries()) {
+    sayResponse(peer, sessionId, text);
+    runLateStep(peer, sessionId, `tool-reply-${index}`);
+  }
+  endResponse(peer, sessionId);
 }
 
 function followHeldCommand(peer: AcpPeer, sessionId: string): void {
@@ -244,6 +252,7 @@ function promptWhileHeld(request: AcpRequest, peer: AcpPeer, sessionId: string, 
   const quiet = word === "quiet" || word === "quiet-silent";
   if (followedSessions.has(sessionId)) {
     if (word === "slowly") return;
+    if (word === "steps") return void replyInSteps(peer, sessionId);
     if (quiet) return void endQuietly(peer, sessionId, word === "quiet");
     if (word === "stream") {
       setTimeout(() => peer.say(sessionId, "The long "), LATER_THAN_POLL_MS);
