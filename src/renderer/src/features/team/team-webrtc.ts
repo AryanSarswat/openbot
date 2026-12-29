@@ -1336,6 +1336,7 @@ function bindDataChannel(
       const data = decoder.push(event.data);
       if (data === undefined) return;
       if (kind === "rpc") stopAwaitingRpcAnswer(state);
+      if (kind === "files") fileSendPaces.get(channel)?.received(data);
       post({ type: "data", peerId: state.id, channel: kind, data });
     } catch {
       failPeer(state);
@@ -1424,6 +1425,7 @@ async function sendChannelPayload(
     if (channel.readyState !== "open") throw new Error(sourceText("error.remote.channelNotOpen"));
     sendQueued(channel, frame);
   }
+  if (pace && !isString(data)) pace.sent(data, channel.bufferedAmount);
 }
 
 function sendQueued(channel: RTCDataChannel, data: string | ArrayBuffer): void {

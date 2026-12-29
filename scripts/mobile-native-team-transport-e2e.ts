@@ -81,8 +81,10 @@ const NATIVE_BYTES_PER_MS = 8 * 1024;
 const NATIVE_BURST_BYTES = 256 * 1024;
 const LARGE_FILE_BYTES = 32 * 1024 * 1024;
 const FULL_QUEUE_BYTES = 192 * 1024;
-const FAR_ROUND_TRIP_MS = 20;
-const FAR_FILE_BYTES_PER_ROUND_TRIP = 192 * 1024;
+const FAR_ROUND_TRIP_MS = 100;
+const FAR_FIRST_BYTES_PER_ROUND_TRIP = 192 * 1024;
+const FAR_MEASURED_FROM_BYTES = 12 * 1024 * 1024;
+const FAR_MEASURED_BYTES = 4 * 1024 * 1024;
 const DRAIN_LIMIT_MS = 60_000;
 const DOWNLOAD_BYTES = [2, 61_441, 3 * 1024 * 1024 + 1, LARGE_FILE_BYTES];
 const HOST_MESSAGE_BYTES = 256 * 1024;
@@ -1293,21 +1295,25 @@ try {
     return { fileBytes: attachment.size, peakQueuedBytes: nativeQueue.peakFileBytes };
   });
 
-  await step("Send file data to a far host at the limit for each round trip", async () => {
+  await step("Limit file data to a far host, and raise the limit while the data arrives in time", async () => {
     assert.ok(phoneConnection);
     const connection = phoneConnection;
     connection.stats = "far";
     nativeQueue.sentFileBytes = 0;
     try {
+      const startedAt = performance.now();
       const upload = uploadLargeFile();
-      await until(() => nativeQueue.sentFileBytes >= LARGE_FILE_BYTES / 2);
-      const halfAt = performance.now();
+      await until(() => nativeQueue.sentFileBytes >= FAR_MEASURED_FROM_BYTES);
+      const measuredAt = performance.now();
+      await until(() => nativeQueue.sentFileBytes >= FAR_MEASURED_FROM_BYTES + FAR_MEASURED_BYTES);
+      const measuredMs = performance.now() - measuredAt;
       const attachment = await upload;
-      const secondHalfMs = performance.now() - halfAt;
-      const shortestMs = (LARGE_FILE_BYTES / 2 / FAR_FILE_BYTES_PER_ROUND_TRIP) * FAR_ROUND_TRIP_MS;
+      const totalMs = performance.now() - startedAt;
+      const firstLimitMs = (bytes: number) => (bytes / FAR_FIRST_BYTES_PER_ROUND_TRIP) * FAR_ROUND_TRIP_MS;
       assert.equal(attachment.size, LARGE_FILE_BYTES);
-      assert.ok(secondHalfMs > shortestMs * 0.9, `The second half took ${secondHalfMs} ms, not ${shortestMs} ms.`);
-      return { secondHalfMs: Math.round(secondHalfMs), shortestMs: Math.round(shortestMs) };
+      assert.ok(measuredMs > firstLimitMs(FAR_MEASURED_BYTES) / 3, `The limit did not work: ${measuredMs} ms.`);
+      assert.ok(totalMs < firstLimitMs(LARGE_FILE_BYTES) * 0.9, `The limit did not grow: ${totalMs} ms.`);
+      return { measuredMs: Math.round(measuredMs), totalMs: Math.round(totalMs) };
     } finally {
       connection.stats = "live";
     }

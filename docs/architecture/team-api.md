@@ -52,13 +52,18 @@ The `events` channel also carries keyed collection sync, the optional `sync-v1` 
 The four channels share one SCTP connection. When a sender puts a large file on the network in bursts,
 a router or the receive buffer of Chromium drops packets. SCTP then makes its window small and adds only
 about one packet for each round trip, so on a far path all later data stays slow until a new connection.
-`createFileSendPace` (`packages/team-client/src/file-send-pace.ts`) prevents this: each peer sends at
-most 192 KiB of file data for each round trip, at equal intervals, and keeps at most about 256 KiB in the
-queue of the `files` channel. It reads the round trip time of the selected candidate pair once a second,
+`createFileSendPace` (`packages/team-client/src/file-send-pace.ts`) prevents this: each peer sends file
+data at equal intervals, up to a limit for each round trip, and keeps at most about 256 KiB in the queue
+of the `files` channel. The limit starts at 192 KiB and never goes below it. `FileSendWindow`
+(`packages/team-client/src/file-send-window.ts`) raises it in small steps while the `file-ack` frames of
+the receiver show that the data arrives as fast as it is sent. When the frames arrive more than 15 ms
+later than the best time, a queue grows on the path: the limit goes back below the rate that arrived and
+stays under that rate for 30 s. After 10 s with no file data, the limit starts again at 192 KiB. It reads the round trip time of the selected candidate pair once a second,
 so a near path has almost no limit. When the time is unknown, there is no limit. A browser fires the timers
 of a background tab only once a second, so a late timer lets the sender catch up for at most one second.
 Android stops the timers of an app in the background, so the phone sends with no limit but the queue there.
-The limit does not grow on a path with no loss: at 100 ms it is about 2 MB/s, also on a much faster link.
+Each receiver confirms only each 1 MiB, so the limit grows slowly, and a short file on a fast, far path
+moves at about 192 KiB for each round trip.
 The other channels and the encrypted WebSocket fallback have no such limit. The file chunks and the wire
 protocol do not change, so an updated sender also helps an older receiver.
 

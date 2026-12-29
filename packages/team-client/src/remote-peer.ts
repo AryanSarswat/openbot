@@ -2403,6 +2403,7 @@ export function createRemoteTeamPeer(
       if (kind === "files") {
         if (!state.authenticated)
           return yield* new RemotePeerError({ message: sourceText("error.remote.dataBeforeAuth") });
+        if (isString(data)) state.filePace?.received(data);
         if (
           !(yield* downloads.receive(data, state.hostCapabilities.includes(FILE_REQUEST_ID_CAPABILITY))) &&
           isString(data)
@@ -3243,6 +3244,7 @@ export function createRemoteTeamPeer(
             }),
         });
       }
+      if (pace && !isString(data)) pace.sent(data, channel.bufferedAmount);
     })();
   }
 
