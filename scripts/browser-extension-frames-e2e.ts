@@ -87,7 +87,10 @@ const top = Bun.serve({
 <scroll-pane><input id="slotNote"><div style="height:2000px"></div><canvas id="slotDrawing" width="60" height="30"></canvas></scroll-pane>
 <div style="height:100px;overflow:auto;display:flex;flex-direction:column-reverse"><canvas id="reverseDrawing" width="60" height="30" style="flex:none"></canvas><div style="height:2000px;flex:none"></div><input id="reverseNote" style="flex:none"></div>
 <script>document.querySelector("scroll-pane").attachShadow({ mode: "open" }).innerHTML = '<div style="height:100px;overflow:auto"><slot></slot></div>';</script>
-<div style="height:3000px"></div><canvas id="farDrawing" width="60" height="30"></canvas>`,
+<div style="position:relative;overflow:hidden;width:300px;height:40px"><div style="position:absolute;left:-1200px;width:2000px"><input id="slideNote" style="margin-left:1210px"></div></div>
+<div style="position:relative;overflow:hidden;width:300px;height:40px"><div style="position:absolute;top:-1200px"><input id="reelNote" style="margin-top:1210px"></div></div>
+<div style="height:3000px"></div><canvas id="farDrawing" width="60" height="30"></canvas><div id="topSink" contenteditable style="position:absolute;top:-9999px;width:20px;height:20px"></div>
+<script>farDrawing.onmousedown = (event) => { event.preventDefault(); topSink.focus({ preventScroll: true }); };</script>`,
           )
         : htmlPage(`<title>Outer ${run}</title><h1>Outer page</h1>
 <iframe src="${framedOrigin}/report" style="width:600px;height:240px;border:4px solid #888"></iframe>
@@ -336,6 +339,8 @@ try {
     ["note", "#drawing"],
     ["secret", "#drawing"],
     ["note", "#farDrawing"],
+    ["slideNote", "#farDrawing"],
+    ["reelNote", "#farDrawing"],
     ["paneNote", "#paneDrawing"],
     ["slotNote", "#slotDrawing"],
     ["reverseNote", "#reverseDrawing"],
@@ -347,11 +352,18 @@ try {
       "A canvas does not write into another field.",
     );
   }
-  for (const id of ["secret", "paneNote", "slotNote", "reverseNote"])
+  for (const id of ["secret", "paneNote", "slotNote", "reverseNote", "slideNote", "reelNote"])
     assert.equal(await groupPage.locator(`#${id}`).inputValue(), "");
   await command({ kind: "click", tabId: groupTab, target: { css: "#drawing" } });
   await typeAt("#drawing", "Drawn");
   assert.equal(await groupPage.locator("#sink").innerText(), "Drawn", "A drawn editor takes the text after a click.");
+  await command({ kind: "click", tabId: groupTab, target: { css: "#farDrawing" } });
+  await typeAt("#farDrawing", "Far");
+  assert.equal(
+    await groupPage.locator("#topSink").innerText(),
+    "Far",
+    "A drawn editor far down the page takes the text.",
+  );
   assert.match(await typeInGroup("Group name", "Marketing"), /Typed 9 characters/);
   assert.match(await typeInGroup("Members picker", "Bob"), /Typed 3 characters/);
   assert.equal(

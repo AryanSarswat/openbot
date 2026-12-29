@@ -2137,7 +2137,6 @@ function pageLocate(input: {
     if (!active) return false;
     const box = active.getBoundingClientRect();
     if (box.width < 4 || box.height < 4 || getComputedStyle(active).opacity === "0") return true;
-    if (box.right > 0 && box.bottom > 0) return false;
     const withParents = (start: Element) => {
       const nodes: Element[] = [];
       for (let node: Element | null = start; node; ) {
@@ -2149,9 +2148,13 @@ function pageLocate(input: {
     };
     const aroundCanvas = new Set(withParents(field));
     return withParents(active).some((node) => {
-      if (aroundCanvas.has(node)) return false;
       const { position, left, top } = getComputedStyle(node);
-      return position !== "static" && (Number.parseFloat(left) <= -1000 || Number.parseFloat(top) <= -1000);
+      if (aroundCanvas.has(node) || position === "static") return false;
+      const around = (node instanceof HTMLElement ? node.offsetParent : null)?.getBoundingClientRect();
+      return (
+        (Number.parseFloat(left) <= -1000 && box.right <= (around?.left ?? 0)) ||
+        (Number.parseFloat(top) <= -1000 && box.bottom <= (around?.top ?? 0))
+      );
     });
   };
   const focused = input.focus && (field instanceof HTMLCanvasElement ? hiddenInputHasFocus() : holdsFocus(field));
