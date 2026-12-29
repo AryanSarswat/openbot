@@ -1419,7 +1419,7 @@ async function sendChannelPayload(
   const pace = isString(data) ? undefined : fileSendPaces.get(channel);
   const queueBytes = fileSendPaces.has(channel) ? FILE_CHANNEL_QUEUE_BYTES : DATA_CHANNEL_QUEUE_BYTES;
   for (const frame of encodeTeamWebRtcPayload(data, maximumMessageSize, undefined, { deflate })) {
-    if (pace && !isString(frame)) await pace(frame.byteLength);
+    if (pace && !isString(frame)) await pace.waitForTurn(frame.byteLength);
     await waitForWritableChannel(channel, queueBytes);
     if (channel.readyState !== "open") throw new Error(sourceText("error.remote.channelNotOpen"));
     sendQueued(channel, frame);

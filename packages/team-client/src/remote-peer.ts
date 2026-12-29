@@ -867,6 +867,7 @@ export function createRemoteTeamPeer(
       active = value;
       files.setActive(value);
       if (!active) closeOpeningSocket();
+      if (!active) peer?.filePace?.endWaits();
       const state = peer;
       if (!state) return;
       if (!active) {
@@ -2244,7 +2245,11 @@ export function createRemoteTeamPeer(
   function bindChannel(state: PeerState, kind: ChannelKind, channel: RTCDataChannel): void {
     channel.binaryType = "arraybuffer";
     channel.bufferedAmountLowThreshold = kind === "files" ? FILE_CHANNEL_LOW_BYTES : 1024 * 1024;
-    if (kind === "files") state.filePace = createFileSendPace(() => readRoundTripMs(state));
+    if (kind === "files")
+      state.filePace = createFileSendPace(
+        () => readRoundTripMs(state),
+        () => active,
+      );
     state.channels[kind] = channel;
     state.decoders[kind] = new TeamWebRtcPayloadDecoder();
     let handled = Promise.resolve();
@@ -3223,7 +3228,7 @@ export function createRemoteTeamPeer(
       const pace = kind === "files" && !isString(data) ? state.filePace : null;
       const queueBytes = kind === "files" ? FILE_CHANNEL_QUEUE_BYTES : 4 * 1024 * 1024;
       for (const frame of frames) {
-        if (pace && !isString(frame)) yield* peerCall(() => pace(frame.byteLength));
+        if (pace && !isString(frame)) yield* peerCall(() => pace.waitForTurn(frame.byteLength));
         yield* waitForWritable(state, channel, queueBytes);
         if (channel.readyState !== "open")
           return yield* new RemotePeerError({ message: sourceText("error.remote.channelNotOpen") });

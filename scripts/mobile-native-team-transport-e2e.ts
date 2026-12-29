@@ -93,7 +93,7 @@ const FILES_DONE = new Error("The file steps are complete.");
 const nativeEvents = new EventEmitter();
 nativeEvents.setMaxListeners(0);
 const nativeChannels = new Map<string, NativeChannel>();
-const nativeQueue = { peakFileBytes: 0, holdFiles: false };
+const nativeQueue = { peakFileBytes: 0, sentFileBytes: 0, holdFiles: false };
 
 class NativeChannel {
   readonly tag = randomUUID();
@@ -134,6 +134,10 @@ class NativeChannel {
     this.messages.push({ data, bytes });
     this.waiting += bytes;
     this.reported += bytes;
+    if (this.isFiles) {
+      nativeQueue.sentFileBytes += bytes;
+      changed();
+    }
     if (this.isFiles && this.waiting > nativeQueue.peakFileBytes) {
       nativeQueue.peakFileBytes = this.waiting;
       changed();
@@ -1293,16 +1297,48 @@ try {
     assert.ok(phoneConnection);
     const connection = phoneConnection;
     connection.stats = "far";
-    await new Promise((done) => setTimeout(done, 1_100));
+    nativeQueue.sentFileBytes = 0;
     try {
-      const startedAt = performance.now();
-      const attachment = await uploadLargeFile();
-      const elapsedMs = performance.now() - startedAt;
-      const shortestMs = (LARGE_FILE_BYTES / FAR_FILE_BYTES_PER_ROUND_TRIP) * FAR_ROUND_TRIP_MS;
+      const upload = uploadLargeFile();
+      await until(() => nativeQueue.sentFileBytes >= LARGE_FILE_BYTES / 2);
+      const halfAt = performance.now();
+      const attachment = await upload;
+      const secondHalfMs = performance.now() - halfAt;
+      const shortestMs = (LARGE_FILE_BYTES / 2 / FAR_FILE_BYTES_PER_ROUND_TRIP) * FAR_ROUND_TRIP_MS;
       assert.equal(attachment.size, LARGE_FILE_BYTES);
-      assert.ok(elapsedMs > shortestMs * 0.9, `The upload took ${elapsedMs} ms, under the limit of ${shortestMs} ms.`);
-      return { elapsedMs: Math.round(elapsedMs), shortestMs: Math.round(shortestMs) };
+      assert.ok(secondHalfMs > shortestMs * 0.9, `The second half took ${secondHalfMs} ms, not ${shortestMs} ms.`);
+      return { secondHalfMs: Math.round(secondHalfMs), shortestMs: Math.round(shortestMs) };
     } finally {
+      connection.stats = "live";
+    }
+  });
+
+  await step("Continue an upload to a far host in the background when the phone stops its timers", async () => {
+    assert.ok(phoneConnection);
+    const connection = phoneConnection;
+    const { setTimeout: realSetTimeout } = globalThis;
+    connection.stats = "far";
+    nativeQueue.sentFileBytes = 0;
+    let stoppedTimers = 0;
+    try {
+      const upload = uploadLargeFile();
+      await until(() => nativeQueue.sentFileBytes >= LARGE_FILE_BYTES / 2);
+      Reflect.set(globalThis, "setTimeout", (handler: () => void, delay?: number, ...rest: unknown[]) => {
+        const sharedClient = new Error().stack?.includes("file-send-pace") === true;
+        if (sharedClient) {
+          stoppedTimers += 1;
+          changed();
+        }
+        return realSetTimeout(sharedClient ? () => undefined : handler, delay, ...rest);
+      });
+      await until(() => stoppedTimers > 0);
+      transport.setActive(false);
+      const attachment = await upload;
+      assert.equal(attachment.size, LARGE_FILE_BYTES);
+      return { stoppedTimers };
+    } finally {
+      Reflect.set(globalThis, "setTimeout", realSetTimeout);
+      transport.setActive(true);
       connection.stats = "live";
     }
   });

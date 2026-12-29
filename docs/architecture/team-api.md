@@ -57,6 +57,8 @@ most 192 KiB of file data for each round trip, at equal intervals, and keeps at 
 queue of the `files` channel. It reads the round trip time of the selected candidate pair once a second,
 so a near path has almost no limit. When the time is unknown, there is no limit. A browser fires the timers
 of a background tab only once a second, so a late timer lets the sender catch up for at most one second.
+Android stops the timers of an app in the background, so the phone sends with no limit but the queue there.
+The limit does not grow on a path with no loss: at 100 ms it is about 2 MB/s, also on a much faster link.
 The other channels and the encrypted WebSocket fallback have no such limit. The file chunks and the wire
 protocol do not change, so an updated sender also helps an older receiver.
 

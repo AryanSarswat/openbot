@@ -1,3 +1,3 @@
 ### Fixed
 
-- Large attachments moved very slowly to and from a server that is far away, and could time out. They now arrive several times faster on most connections. For faster downloads, the server must also be on the new version.
+- Large attachments to and from a server that is far away could slow down to almost nothing or time out. They now move at a steady speed. On a very fast connection to a far server, a file can take longer than before. For steady downloads, the server must also be on the new version.

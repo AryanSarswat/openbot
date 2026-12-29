@@ -5,35 +5,69 @@ export const FILE_CHANNEL_LOW_BYTES = 192 * 1024;
 const FILE_BYTES_PER_ROUND_TRIP = 192 * 1024;
 const ROUND_TRIP_READ_INTERVAL_MS = 1_000;
 const SHORTEST_WAIT_MS = 1;
-const LATE_TIMER_MS = 100;
+const IDLE_GAP_MS = 100;
 const LONGEST_CATCH_UP_MS = 1_000;
 
-export type FileSendPace = (bytes: number) => Promise<void>;
+export interface FileSendPace {
+  waitForTurn(bytes: number): Promise<void>;
+  endWaits(): void;
+}
 
-export function createFileSendPace(readRoundTripMs: () => Promise<number | null>): FileSendPace {
+export function createFileSendPace(
+  readRoundTripMs: () => Promise<number | null>,
+  timersRun: () => boolean = () => true,
+): FileSendPace {
   let roundTripMs: number | null = null;
+  let reading: Promise<void> | null = null;
   let readAt = Number.NEGATIVE_INFINITY;
   let nextSendAt = 0;
+  let lastTurnAt = 0;
   let catchUpMs = 0;
+  const waits = new Set<() => void>();
 
   const refreshRoundTrip = async () => {
-    const now = performance.now();
-    if (now - readAt < ROUND_TRIP_READ_INTERVAL_MS) return;
-    readAt = now;
-    roundTripMs = await readRoundTripMs().catch(() => null);
+    if (!reading) {
+      const now = performance.now();
+      if (now - readAt < ROUND_TRIP_READ_INTERVAL_MS) return;
+      readAt = now;
+      reading = readRoundTripMs()
+        .catch(() => null)
+        .then((value) => {
+          roundTripMs = value;
+          reading = null;
+        });
+    }
+    await reading;
   };
 
-  return async (bytes) => {
-    await refreshRoundTrip();
-    if (roundTripMs === null) return;
-    const now = performance.now();
-    if (nextSendAt >= now) catchUpMs = 0;
-    const sendAt = Math.max(nextSendAt, now - catchUpMs);
-    nextSendAt = sendAt + (bytes * roundTripMs) / FILE_BYTES_PER_ROUND_TRIP;
-    if (sendAt - now < SHORTEST_WAIT_MS) return;
-    await new Promise<void>((resolve) => clientRuntime.setTimeout(resolve, sendAt - now));
-    const lateMs = performance.now() - sendAt;
-    if (lateMs > LATE_TIMER_MS) catchUpMs = Math.min(lateMs, LONGEST_CATCH_UP_MS);
+  const waitUntil = (sendAt: number) =>
+    new Promise<void>((resolve) => {
+      const end = () => {
+        clientRuntime.clearTimeout(timer);
+        waits.delete(end);
+        resolve();
+      };
+      const timer = clientRuntime.setTimeout(end, sendAt - performance.now());
+      waits.add(end);
+    });
+
+  return {
+    async waitForTurn(bytes) {
+      await refreshRoundTrip();
+      if (roundTripMs === null || !timersRun()) return;
+      const now = performance.now();
+      if (nextSendAt >= now || now - lastTurnAt > IDLE_GAP_MS) catchUpMs = 0;
+      const sendAt = Math.max(nextSendAt, now - catchUpMs);
+      nextSendAt = sendAt + (bytes * roundTripMs) / FILE_BYTES_PER_ROUND_TRIP;
+      if (sendAt - now >= SHORTEST_WAIT_MS) {
+        await waitUntil(sendAt);
+        catchUpMs = Math.min(Math.max(0, performance.now() - sendAt), LONGEST_CATCH_UP_MS);
+      }
+      lastTurnAt = performance.now();
+    },
+    endWaits() {
+      for (const end of [...waits]) end();
+    },
   };
 }
 
