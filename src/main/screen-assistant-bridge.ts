@@ -232,7 +232,7 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
     sharing,
     serverKind: serverId === LOCAL_SERVER_ID ? "local" : "remote",
     fastMode: glide.fastMode,
-    onRequest: options.onRequest,
+    ...(options.onRequest ? { onRequest: options.onRequest } : {}),
     ...(options.displayCount ? { displayCount: options.displayCount } : {}),
     ...(options.switchDisplay
       ? {

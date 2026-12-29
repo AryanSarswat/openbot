@@ -15,19 +15,18 @@ export const GLIDE_CLOSE_REASONS = [
 export type GlideCloseReason = (typeof GLIDE_CLOSE_REASONS)[number];
 
 export const GLIDE_SESSION_ACTIONS = ["opened", "closed", "screen_consent", "failed"] as const;
-export type GlideSessionAction = (typeof GLIDE_SESSION_ACTIONS)[number];
 
 export const GLIDE_SCREEN_CONSENT_DECISIONS = ["approved", "declined", "revoked"] as const;
-export type GlideScreenConsentDecision = (typeof GLIDE_SCREEN_CONSENT_DECISIONS)[number];
+type GlideScreenConsentDecision = (typeof GLIDE_SCREEN_CONSENT_DECISIONS)[number];
 
 export const GLIDE_FAILURE_REASONS = ["permission", "denied", "capture", "monitor", "send", "window"] as const;
-export type GlideFailureReason = (typeof GLIDE_FAILURE_REASONS)[number];
+type GlideFailureReason = (typeof GLIDE_FAILURE_REASONS)[number];
 
 export const GLIDE_SERVER_KINDS = ["local", "remote"] as const;
 export type GlideServerKind = (typeof GLIDE_SERVER_KINDS)[number];
 
 export const GLIDE_MODEL_SOURCES = ["auto", "selected"] as const;
-export type GlideModelSource = (typeof GLIDE_MODEL_SOURCES)[number];
+type GlideModelSource = (typeof GLIDE_MODEL_SOURCES)[number];
 
 export const GLIDE_REQUEST_SOURCES = ["voice", "typed"] as const;
 export type GlideRequestSource = (typeof GLIDE_REQUEST_SOURCES)[number];
