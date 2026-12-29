@@ -718,7 +718,6 @@
     "skills:review": "bun scripts/review-marketplace.ts skill",
     "marketplace:seed:local": "bun scripts/publish-production-catalog.ts --local --apply",
     "studio-explore:seed:local": "bun scripts/publish-studio-explore-catalog.ts --local --apply",
-    "studio-explore:capture-covers": "bun scripts/capture-studio-explore-covers.ts",
     "studio-explore:publish:production": "bun scripts/publish-studio-explore-catalog.ts",
     "marketplace:build": "bun scripts/build-production-catalog.ts",
     "marketplace:build:plugins": "bun scripts/build-plugin-catalog.ts",

@@ -1,24 +1,19 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SHARED_GAME_DESCRIPTION } from "@openbot/contracts/artifact-links";
 import { WEB_GAME_FILE } from "@openbot/contracts/game-studio";
 import { hostedSiteDeploymentPrefix, hostedSiteRouteKey } from "@openbot/contracts/hosted-sites";
-import {
-  STUDIO_EXPLORE_SEED_APPS,
-  STUDIO_EXPLORE_SEED_OWNER,
-  type StudioExploreSeedEntry,
-} from "../catalog/studio-explore/manifest";
 import { STUDIO_REMIX_FILE } from "../src/main/studio-remix";
 import { APPS_D1_DATABASE, APPS_D1_TRUTH_SQL, readAppsD1Truth } from "./apps-d1-truth";
 import { sqlStatements, withLocalWorkerStorage } from "./local-worker-storage";
+import { loadStudioTemplates, STUDIO_TEMPLATES_COMMIT, type StudioTemplate } from "./studio-templates";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const authApiRoot = join(projectRoot, "apps", "auth-api");
-const catalogRoot = join(projectRoot, "catalog", "studio-explore");
 const executableSuffix = process.platform === "win32" ? ".exe" : "";
 const wrangler = join(projectRoot, "node_modules", ".bin", `wrangler${executableSuffix}`);
 
@@ -28,8 +23,23 @@ const productionSitesBucket = "openbot-sites";
 const localSkillsBucket = "openbot-skills-test";
 const localSitesBucket = "openbot-sites-test";
 
+const STUDIO_EXPLORE_SEED_OWNER = {
+  id: "openbot-production-catalog",
+  identityKey: "openbot-production-catalog",
+  email: "catalog@openbot.run",
+  name: "OpenBot",
+  avatarUrl: null,
+};
+
+interface SeedEntry extends Omit<StudioTemplate, "html" | "cover" | "slug"> {
+  id: string;
+  siteId: string;
+  deploymentId: string;
+  hostname: string;
+}
+
 interface BuiltSeedAsset {
-  entry: StudioExploreSeedEntry;
+  entry: SeedEntry;
   htmlBytes: Buffer;
   remixBytes: Buffer;
   coverBytes: Buffer;
@@ -56,22 +66,27 @@ function sql(value: string | number | null): string {
 
 const SEED_SITE_TTL_MS = 10 * 365 * 86_400_000;
 
-async function buildSeedAssets(expiresAt: number): Promise<BuiltSeedAsset[]> {
+function buildSeedAssets(templates: readonly StudioTemplate[], expiresAt: number): BuiltSeedAsset[] {
   const accountKey = sha256Hex(STUDIO_EXPLORE_SEED_OWNER.id).slice(0, 16);
   const assets: BuiltSeedAsset[] = [];
 
-  for (const entry of STUDIO_EXPLORE_SEED_APPS) {
-    const htmlBytes = await readFile(join(catalogRoot, "apps", `${entry.slug}.html`));
-    const coverBytes = await readFile(join(catalogRoot, "covers", `${entry.slug}.webp`));
+  for (const { slug, html: htmlBytes, cover: coverBytes, ...template } of templates) {
     const remixJson = JSON.stringify({
       version: 1,
-      name: entry.title,
+      name: template.title,
       files: [{ path: WEB_GAME_FILE, data: htmlBytes.toString("base64") }],
     });
     const remixBytes = Buffer.from(remixJson, "utf8");
+    const entry: SeedEntry = {
+      ...template,
+      id: `openbot-explore-${slug}`,
+      siteId: `openbot-explore-site-${slug}`,
+      deploymentId: `openbot-explore-dep-${slug}-${sha256Hex(remixBytes).slice(0, 12)}`,
+      hostname: `${slug}.openbot.site`,
+    };
     const htmlKey = hostedSiteAssetKey(entry.siteId, entry.deploymentId, WEB_GAME_FILE);
     const remixKey = hostedSiteAssetKey(entry.siteId, entry.deploymentId, STUDIO_REMIX_FILE);
-    const coverKey = `studio-explore/${entry.id}/seed-v5.cover`;
+    const coverKey = `studio-explore/${entry.id}/seed-${sha256Hex(coverBytes).slice(0, 12)}.cover`;
 
     const siteManifest = [
       { path: WEB_GAME_FILE, size: htmlBytes.byteLength, mimeType: "text/html; charset=utf-8" },
@@ -203,10 +218,12 @@ async function publishProduction(assets: readonly BuiltSeedAsset[], now: number,
   try {
     for (const asset of assets) {
       const { entry } = asset;
-      const htmlPath = join(catalogRoot, "apps", `${entry.slug}.html`);
-      const coverPath = join(catalogRoot, "covers", `${entry.slug}.webp`);
-      const remixPath = join(temporaryRoot, `${entry.slug}-remix.json`);
-      const routePath = join(temporaryRoot, `${entry.slug}-route.json`);
+      const htmlPath = join(temporaryRoot, `${entry.id}.html`);
+      const coverPath = join(temporaryRoot, `${entry.id}.webp`);
+      const remixPath = join(temporaryRoot, `${entry.id}-remix.json`);
+      const routePath = join(temporaryRoot, `${entry.id}-route.json`);
+      await writeFile(htmlPath, asset.htmlBytes);
+      await writeFile(coverPath, asset.coverBytes);
       await writeFile(remixPath, asset.remixBytes);
       await writeFile(routePath, asset.routeManifestJson);
 
@@ -297,12 +314,17 @@ async function main(): Promise<void> {
     throw new Error("Production publication requires --apply --confirm-production.");
   }
 
+  const templatesFlag = "--templates=";
+  const directory = process.argv.find((argument) => argument.startsWith(templatesFlag))?.slice(templatesFlag.length);
+  if (directory !== undefined && !local) throw new Error("Use --templates only with --local.");
+
   const now = Date.now();
   const expiresAt = now + SEED_SITE_TTL_MS;
-  const assets = await buildSeedAssets(expiresAt);
+  const assets = buildSeedAssets(await loadStudioTemplates(directory), expiresAt);
+  const source = directory ?? `studio-templates ${STUDIO_TEMPLATES_COMMIT.slice(0, 12)}`;
   if (!apply) {
     process.stdout.write(
-      `Dry run: ${assets.length} App Studio Explore apps are ready for ${local ? "local" : "production"} under owner ${STUDIO_EXPLORE_SEED_OWNER.name}.\n`,
+      `Dry run: ${assets.length} App Studio Explore apps of ${source} are ready for ${local ? "local" : "production"} under owner ${STUDIO_EXPLORE_SEED_OWNER.name}.\n`,
     );
     return;
   }
@@ -311,7 +333,7 @@ async function main(): Promise<void> {
   else await publishProduction(assets, now, expiresAt);
 
   process.stdout.write(
-    `Published ${assets.length} App Studio Explore apps to ${local ? "local" : "production"} under owner ${STUDIO_EXPLORE_SEED_OWNER.name}.\n`,
+    `Published ${assets.length} App Studio Explore apps of ${source} to ${local ? "local" : "production"} under owner ${STUDIO_EXPLORE_SEED_OWNER.name}.\n`,
   );
 }
 

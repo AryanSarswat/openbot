@@ -9,97 +9,64 @@ import {
   type StudioExploreRecordRemixInput,
   type StudioExploreRecordRemixResult,
 } from "@openbot/contracts/studio-explore";
-import ambientFocusDeskHtml from "../../../../catalog/studio-explore/apps/ambient-focus-desk.html?raw";
-import brandPaletteStudioHtml from "../../../../catalog/studio-explore/apps/brand-palette-studio.html?raw";
-import customerNpsCheckinHtml from "../../../../catalog/studio-explore/apps/customer-nps-checkin.html?raw";
-import decisionMatrixHtml from "../../../../catalog/studio-explore/apps/decision-matrix.html?raw";
-import lilyLeapHtml from "../../../../catalog/studio-explore/apps/lily-leap.html?raw";
-import onboardingChecklistHtml from "../../../../catalog/studio-explore/apps/onboarding-checklist.html?raw";
-import planetPipHtml from "../../../../catalog/studio-explore/apps/planet-pip.html?raw";
-import powderPenguinHtml from "../../../../catalog/studio-explore/apps/powder-penguin.html?raw";
-import pricingTierBuilderHtml from "../../../../catalog/studio-explore/apps/pricing-tier-builder.html?raw";
-import puffinPassHtml from "../../../../catalog/studio-explore/apps/puffin-pass.html?raw";
-import pulseSurveyHtml from "../../../../catalog/studio-explore/apps/pulse-survey.html?raw";
-import roiCalculatorHtml from "../../../../catalog/studio-explore/apps/roi-calculator.html?raw";
-import securityReadinessQuizHtml from "../../../../catalog/studio-explore/apps/security-readiness-quiz.html?raw";
-import sprintRetroHtml from "../../../../catalog/studio-explore/apps/sprint-retro.html?raw";
-import sugarStackHtml from "../../../../catalog/studio-explore/apps/sugar-stack.html?raw";
-import ambientFocusDeskCover from "../../../../catalog/studio-explore/covers/ambient-focus-desk.webp";
-import brandPaletteStudioCover from "../../../../catalog/studio-explore/covers/brand-palette-studio.webp";
-import customerNpsCheckinCover from "../../../../catalog/studio-explore/covers/customer-nps-checkin.webp";
-import decisionMatrixCover from "../../../../catalog/studio-explore/covers/decision-matrix.webp";
-import lilyLeapCover from "../../../../catalog/studio-explore/covers/lily-leap.webp";
-import onboardingChecklistCover from "../../../../catalog/studio-explore/covers/onboarding-checklist.webp";
-import planetPipCover from "../../../../catalog/studio-explore/covers/planet-pip.webp";
-import powderPenguinCover from "../../../../catalog/studio-explore/covers/powder-penguin.webp";
-import pricingTierBuilderCover from "../../../../catalog/studio-explore/covers/pricing-tier-builder.webp";
-import puffinPassCover from "../../../../catalog/studio-explore/covers/puffin-pass.webp";
-import pulseSurveyCover from "../../../../catalog/studio-explore/covers/pulse-survey.webp";
-import roiCalculatorCover from "../../../../catalog/studio-explore/covers/roi-calculator.webp";
-import securityReadinessQuizCover from "../../../../catalog/studio-explore/covers/security-readiness-quiz.webp";
-import sprintRetroCover from "../../../../catalog/studio-explore/covers/sprint-retro.webp";
-import sugarStackCover from "../../../../catalog/studio-explore/covers/sugar-stack.webp";
-import { STUDIO_EXPLORE_SEED_APPS, STUDIO_EXPLORE_SEED_OWNER } from "../../../../catalog/studio-explore/manifest";
+import onboardingChecklistHtml from "./studio-templates/onboarding-checklist.html?raw";
+import onboardingChecklistCover from "./studio-templates/onboarding-checklist.webp";
+import pureCircleHtml from "./studio-templates/pure-circle.html?raw";
+import pureCircleCover from "./studio-templates/pure-circle.webp";
+import signalLineHtml from "./studio-templates/signal-line.html?raw";
+import signalLineCover from "./studio-templates/signal-line.webp";
 
-const SEED_HTML_BY_SLUG: Readonly<Record<string, string>> = {
-  "pulse-survey": pulseSurveyHtml,
-  "roi-calculator": roiCalculatorHtml,
-  "puffin-pass": puffinPassHtml,
-  "sugar-stack": sugarStackHtml,
-  "lily-leap": lilyLeapHtml,
-  "planet-pip": planetPipHtml,
-  "powder-penguin": powderPenguinHtml,
-  "sprint-retro": sprintRetroHtml,
-  "pricing-tier-builder": pricingTierBuilderHtml,
-  "decision-matrix": decisionMatrixHtml,
-  "onboarding-checklist": onboardingChecklistHtml,
-  "security-readiness-quiz": securityReadinessQuizHtml,
-  "customer-nps-checkin": customerNpsCheckinHtml,
-  "brand-palette-studio": brandPaletteStudioHtml,
-  "ambient-focus-desk": ambientFocusDeskHtml,
-};
-
-const SEED_COVER_BY_SLUG: Readonly<Record<string, string>> = {
-  "pulse-survey": pulseSurveyCover,
-  "roi-calculator": roiCalculatorCover,
-  "puffin-pass": puffinPassCover,
-  "sugar-stack": sugarStackCover,
-  "lily-leap": lilyLeapCover,
-  "planet-pip": planetPipCover,
-  "powder-penguin": powderPenguinCover,
-  "sprint-retro": sprintRetroCover,
-  "pricing-tier-builder": pricingTierBuilderCover,
-  "decision-matrix": decisionMatrixCover,
-  "onboarding-checklist": onboardingChecklistCover,
-  "security-readiness-quiz": securityReadinessQuizCover,
-  "customer-nps-checkin": customerNpsCheckinCover,
-  "brand-palette-studio": brandPaletteStudioCover,
-  "ambient-focus-desk": ambientFocusDeskCover,
-};
+const SAMPLES = [
+  {
+    slug: "signal-line",
+    title: "Signal Line",
+    description: "Build a small metro network and keep the trains on time.",
+    category: "games",
+    coverUrl: signalLineCover,
+    coverAspectRatio: 1.45,
+    previewHtml: signalLineHtml,
+  },
+  {
+    slug: "pure-circle",
+    title: "Pure Circle",
+    description: "Draw one circle by hand and see how close to perfect it is.",
+    category: "creative",
+    coverUrl: pureCircleCover,
+    coverAspectRatio: 1,
+    previewHtml: pureCircleHtml,
+  },
+  {
+    slug: "onboarding-checklist",
+    title: "First-Week Onboarding",
+    description: "A checklist for new hires with Day 1, Week 1 and Month 1.",
+    category: "tools",
+    coverUrl: onboardingChecklistCover,
+    coverAspectRatio: 0.78,
+    previewHtml: onboardingChecklistHtml,
+  },
+] as const;
+const PREVIEW_APP_COUNT = 15;
 
 function initialExploreApps(): StudioExploreApp[] {
   const now = Date.now();
-  return STUDIO_EXPLORE_SEED_APPS.map((entry) => {
-    const publishedAt = new Date(now - entry.daysAgo * 86_400_000).toISOString();
-    const updatedAt = new Date(now - entry.daysAgo * 86_400_000 + 3_600_000).toISOString();
+  return Array.from({ length: PREVIEW_APP_COUNT }, (_, index) => {
+    const { slug, title, ...sample } = SAMPLES[index % SAMPLES.length] ?? SAMPLES[0];
+    const edition = Math.floor(index / SAMPLES.length) + 1;
+    const publishedAt = new Date(now - (index + 1) * 86_400_000).toISOString();
     return {
-      id: entry.id,
-      siteId: entry.siteId,
-      url: `https://${entry.hostname}/`,
-      title: entry.title,
-      description: entry.description,
-      category: entry.category,
-      coverUrl: SEED_COVER_BY_SLUG[entry.slug] ?? null,
-      coverAspectRatio: entry.coverAspectRatio,
+      ...sample,
+      id: `openbot-explore-${slug}-${edition}`,
+      siteId: `openbot-explore-site-${slug}-${edition}`,
+      url: `https://${slug}-${edition}.openbot.site/`,
+      title: edition === 1 ? title : `${title} ${edition}`,
       allowsRemix: true,
       remixes: 0,
-      featured: entry.featured,
-      spotlightRank: entry.spotlightRank,
-      creatorName: STUDIO_EXPLORE_SEED_OWNER.name,
+      featured: index < 2,
+      spotlightRank: index < 2 ? index + 1 : null,
+      creatorName: "OpenBot",
       creatorAvatarUrl: null,
       publishedAt,
-      updatedAt,
-      previewHtml: SEED_HTML_BY_SLUG[entry.slug],
+      updatedAt: publishedAt,
     };
   });
 }
@@ -308,7 +275,7 @@ export function createMockStudioExplore(options: {
         publishedAt: now,
         updatedAt: now,
         owned: true,
-        previewHtml: pulseSurveyHtml,
+        previewHtml: onboardingChecklistHtml,
       };
       catalog.unshift(created);
       byAgent.set(input.agentId, created.id);
