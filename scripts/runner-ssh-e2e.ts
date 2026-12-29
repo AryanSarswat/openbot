@@ -137,6 +137,8 @@ async function startSshd(root: string) {
   };
 }
 
+const noFault: (path: string) => Error | null = () => null;
+
 async function newWorld(name: string) {
   const world = await runnerWorld(name, { enabled: () => true, role: () => "owner" });
   const sshd = await startSshd(world.root);
@@ -151,7 +153,7 @@ async function newWorld(name: string) {
     doorsOpened: 0,
     claims: 0,
     tokens,
-    fault: (_path: string): Error | null => null,
+    fault: noFault,
   };
   const summary: ServerSummary = {
     id: RUNNER_ID,
@@ -498,7 +500,7 @@ async function badAnswers({ ssh, link, state, door, runnerStore, start, gate, op
     openGate(fault.name);
     const message = await failure;
     check(`${name} ends the run with its problem`, message !== "The run still waits.", message);
-    state.fault = () => null;
+    state.fault = noFault;
   }
   const agent = await start();
   agent.turn("m1", [{ say: "alive" }, { gate: gate("gap") }, { say: "after the gap" }]);
@@ -506,7 +508,7 @@ async function badAnswers({ ssh, link, state, door, runnerStore, start, gate, op
   failsAt(RUNNER_ROUTES.read, new RemoteRequestError(502, "Event gap.", "protocol_error"));
   openGate("gap");
   await wait(2_000);
-  state.fault = () => null;
+  state.fault = noFault;
   await agent.lines.until("after the gap");
   check("a fault of the connection does not end the run", agent.child.signalCode === null);
 
