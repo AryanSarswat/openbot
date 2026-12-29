@@ -63,13 +63,13 @@ export interface StudioExploreCoverUpload {
   mimeType: string;
 }
 
-export interface StudioExploreCoverObject {
+interface StudioExploreCoverObject {
   body: ReadableStream;
   contentType: string;
   etag: string;
 }
 
-export interface StudioExplorePublishResult extends StudioExploreApp {
+interface StudioExplorePublishResult extends StudioExploreApp {
   expiresAt: number;
 }
 

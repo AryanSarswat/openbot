@@ -18,7 +18,7 @@ export interface StudioModelChoice extends CreationModelChoice {
   ultrafast?: boolean | undefined;
 }
 
-export type StudioCreateOrigin = "idea" | "copy";
+type StudioCreateOrigin = "idea" | "copy";
 
 export function sameFiles(first: readonly string[] = [], second: readonly string[] = []) {
   return first.length === second.length && first.every((id, index) => id === second[index]);

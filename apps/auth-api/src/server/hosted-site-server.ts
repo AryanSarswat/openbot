@@ -61,7 +61,7 @@ function holdsSiteSlotSql(alias: string): string {
 }
 
 export const SERVER_SITE_LIMIT_SQL = "SELECT site_limit, owner_user_id FROM server_site_limits WHERE server_id = ?";
-export const ACCOUNT_SITE_LIMIT_SQL = "SELECT extra_slots, custom_limit FROM account_site_limits WHERE user_id = ?";
+const ACCOUNT_SITE_LIMIT_SQL = "SELECT extra_slots, custom_limit FROM account_site_limits WHERE user_id = ?";
 
 export const SERVER_PRESENT_SQL = `SELECT EXISTS (SELECT 1 FROM remote_hosts WHERE host_id = ?1 AND owner_user_id = ?2)
     OR EXISTS (SELECT 1 FROM hosted_servers WHERE server_id = ?1 AND owner_user_id = ?2) AS present`;
