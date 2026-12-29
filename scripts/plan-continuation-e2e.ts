@@ -9367,7 +9367,7 @@ try {
       if (restarted) {
         await runCauseEffect(current.service.stop());
         current.database.close();
-        current = openService();
+        current = openService(current.dataPath);
         await runCauseEffect(current.service.initialize());
       }
       for (const [name, request] of Object.entries(requests)) {
