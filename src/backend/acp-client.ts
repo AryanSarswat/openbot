@@ -6422,6 +6422,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         turn.providerError = null;
       }
       const messageId = contentMessageId(update);
+      if (update.content.text && startsStep(turn, messageId, messageId)) this.#endStepBeforeSteerReply(turn);
       const continuesThought = this.#flavor.leadingTaggedThoughts && turn.leadingThought.thinking;
       if (update.content.text && !continuesThought) this.#completeThought(thread, turn);
       if (startsHarnessText(this.#flavor.sdkHarness, received)) this.#settleAnswerMarker(thread, turn);
@@ -6440,10 +6441,8 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         if (!text && update.content.text) return;
       }
       const chunk = text;
-      const stepStarts = text !== "" && startsStepAfterSteer(turn, messageId);
-      if (text) turn.stepMessageId = messageId ?? turn.stepMessageId;
       if (
-        (this.#flavor.messagePerId || stepStarts) &&
+        this.#flavor.messagePerId &&
         text &&
         messageId &&
         turn.textMessageId &&
@@ -6516,7 +6515,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     }
     if (update.sessionUpdate === "agent_thought_chunk" && update.content.type === "text") {
       if (update.content.text.trim()) turn.reasoned = true;
-      if (startsStepAfterSteer(turn, contentMessageId(update))) turn.stepMessageId = null;
+      if (startsStep(turn, contentMessageId(update), null)) this.#endStepBeforeSteerReply(turn);
       const part = update.content.text ? this.#thoughtPart(update) : null;
       const opensPart = part !== null && turn.thoughtPart !== null && part !== turn.thoughtPart;
       turn.thoughtPart = part ?? turn.thoughtPart;
@@ -6694,6 +6693,13 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     turn.messages.push(item);
     turn.heldReplies.push(item);
     this.#endMessage(turn);
+  }
+
+  #endStepBeforeSteerReply(turn: AcpTurn): void {
+    if (!turn.nextStepAnswersSteer && !turn.openNoteAnswersSteer) return;
+    startStepAfterSteer(turn);
+    if (!turn.text.trim() || turn.sdkFailureAt !== null || this.#settleHeldAnswer(turn)) return;
+    if (turn.textToolCallAt === null) this.#holdReply(turn);
   }
 
   #closeReplyBeforeSteer(thread: AcpThread, turn: AcpTurn): void {
@@ -9197,15 +9203,13 @@ function expectSteerReply(turn: AcpTurn, sentAt: number): void {
   const mayReadNow = turn.stepOpenedAt !== null && sentAt - turn.stepOpenedAt < ACP_STEP_REQUEST_MS;
   if (turn.stepTools.size > 0 || mayReadNow) turn.nextNoteAnswersSteer = true;
   if (turn.stepTools.size === 0) turn.nextStepAnswersSteer = true;
-  if (turn.leadingThought.hidden) turn.stepMessageId = turn.leadingThought.messageId;
 }
 
-function startsStepAfterSteer(turn: AcpTurn, messageId: string | null): boolean {
-  if (!turn.nextStepAnswersSteer || messageId === null) return false;
-  if (turn.stepMessageId === null || turn.stepMessageId === messageId) return false;
-  startStepAfterSteer(turn);
-  if (turn.text) turn.steeredReplyId = turn.textMessageId;
-  return true;
+function startsStep(turn: AcpTurn, messageId: string | null, textId: string | null): boolean {
+  if (messageId === null) return false;
+  const newStep = turn.stepMessageId !== null && turn.stepMessageId !== messageId;
+  if (newStep || textId !== null) turn.stepMessageId = textId;
+  return newStep;
 }
 
 function startStepAfterSteer(turn: AcpTurn): void {
