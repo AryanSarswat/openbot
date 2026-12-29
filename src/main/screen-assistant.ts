@@ -37,7 +37,7 @@ import {
   visibleRegion,
 } from "./screen-assistant-annotation";
 import { approvalAnswer, approvalDecision, approvalPrompt } from "./screen-assistant-approval";
-import { bindButtons, namedButton, type ScreenButton } from "./screen-assistant-buttons";
+import { bindButtons, namedButton, overlappingButtons, type ScreenButton } from "./screen-assistant-buttons";
 import { editPlaces, editSamples, missingEdits, undrawnEdits } from "./screen-assistant-canvas";
 import { consequentialButton } from "./screen-assistant-consequence";
 import {
@@ -433,10 +433,11 @@ function buttonsUnder(found: readonly ScreenButton[], plan: AssistantPlan, displ
           : [],
       )
     : [];
-  const bound = bindButtons(found, actions, display);
+  const bound = bindButtons(found, actions, display, !plan.edits);
   const editEndButtons = bindButtons(found, ends, display);
+  const overlapped = plan.edits ? [] : overlappingButtons(found, actions, display);
   const free = !!bound && !!editEndButtons && ![...bound, ...editEndButtons].some(Boolean);
-  return { bound, editEndButtons, ends, free };
+  return { bound, editEndButtons, overlapped, ends, free };
 }
 
 function drawnPart(summary: string): string {
@@ -2121,7 +2122,7 @@ export class ScreenAssistant {
           }
         }
       }
-      const { bound, editEndButtons } = under;
+      const { bound, editEndButtons, overlapped } = under;
       if (plan.edits && target && !under.free && !needsAssistantConfirmation(plan, this.#request, target)) {
         covered++;
         const names = [...(bound ?? []), ...(editEndButtons ?? [])].flatMap((button) => (button ? [button.name] : []));
@@ -2147,7 +2148,7 @@ export class ScreenAssistant {
       )
         return yield* Effect.fail(windowChanged());
       const first = plan.actions?.[0];
-      const named = bound.find((button) => button && consequentialButton(button.name))?.name;
+      const named = [...bound, ...overlapped].find((button) => button && consequentialButton(button.name))?.name;
       const sure = named || needsAssistantConfirmation(plan, this.#request, target ?? undefined);
       const certainty = sure ? "final" : finalStep(plan, this.#request, bound.map(Boolean));
       if (certainty === "unclear" && !unmarked) {
@@ -2424,8 +2425,11 @@ export class ScreenAssistant {
         prepared = yield* desktop.prepareClick(target);
       }
       const next = actions[index + 1];
+      const mixedClickChannel =
+        action.kind === "click" && next?.kind === "click" && Boolean(button) !== Boolean(buttons[index + 1]);
       const waitForChange =
-        confirmed || (!drawing && !!next && next.kind !== "wait" && !inputFollowsInOrder(action, next));
+        confirmed ||
+        (!drawing && !!next && next.kind !== "wait" && (mixedClickChannel || !inputFollowsInOrder(action, next)));
       const follow = keyboardFollow(actions[index - 1], action);
       const textField = drawing && actions[index - 1]?.kind === "click";
       const performed = desktop.perform(action, follow ? keyTarget : target, {
@@ -2450,6 +2454,14 @@ export class ScreenAssistant {
         continue;
       }
       keyTarget = outcome.success ?? target;
+      if (
+        !drawing &&
+        !waitForChange &&
+        action.kind === "click" &&
+        next?.kind === "click" &&
+        (action.x !== next.x || action.y !== next.y)
+      )
+        yield* Effect.sleep(40);
       if (next?.kind !== "click") this.#previewAt(null);
     }
     this.#sentInputs = to;

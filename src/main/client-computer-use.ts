@@ -304,6 +304,17 @@ export class RemoteComputerUse {
     );
   }
 
+  pidWindows(agent: RemoteComputerUseAgent, pid: number) {
+    return this.#invoke(agent, "list_windows", { pid, on_screen_only: true }).pipe(
+      Effect.flatMap((answer) => {
+        if (!answer.ok) return Effect.fail(failed(answer.error));
+        if (!isDynamicRecord(answer.result)) return Effect.succeed(null);
+        if (answer.result.isError === true) return Effect.fail(failed(answerText(answer.result)));
+        return Effect.succeed(answer.result.structuredContent ?? null);
+      }),
+    );
+  }
+
   browserState(_agent: RemoteComputerUseAgent, pid: number, windowId: number) {
     const address = this.#driver.listAddress();
     if (address === null) return Effect.succeed(null);

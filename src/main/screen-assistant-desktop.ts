@@ -30,7 +30,7 @@ export interface AssistantDesktopOptions {
     | "releaseSession"
     | "finishActions"
   > &
-    Partial<Pick<RemoteComputerUse, "browserState" | "browserCdp">>;
+    Partial<Pick<RemoteComputerUse, "browserState" | "browserCdp" | "pidWindows">>;
   nativeButtons?: () => boolean;
   frontmostApp?: (pid: number) => boolean;
   wheelReversed?: (pid: number) => Effect.Effect<boolean>;
@@ -222,6 +222,15 @@ function missingScreenshot({ message }: { message: string }) {
 }
 function staleElement({ message }: { message: string }) {
   return /\bstale\b/iu.test(message);
+}
+
+const OCCLUDED_POPUP = /^target_occluded:\s*popup window (\d+) of the same app lies over the point\b/iu;
+
+function occludedPopupId({ message }: { message: string }): number | null {
+  const match = OCCLUDED_POPUP.exec(message);
+  if (!match) return null;
+  const id = Number(match[1]);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
 export class DriverRefusal extends Error {}
@@ -525,6 +534,47 @@ export class ScreenAssistantDesktop {
     const point = this.#pointIn(target.bounds, width, { x, y });
     if (!point) return yield* Effect.fail(this.#unreachable({ x, y }));
     return point;
+  });
+
+  readonly #clickPopup = Effect.fn("ScreenAssistant.clickPopup")(function* (
+    this: ScreenAssistantDesktop,
+    current: AssistantTarget,
+    popupId: number,
+    action: Extract<AssistantAction, { kind: "click" }>,
+    modifier: DynamicRecord,
+    waitForChange: boolean | undefined,
+  ) {
+    const display = this.#display;
+    if (display.x !== 0 || display.y !== 0) return yield* Effect.fail(changed());
+    const windows = yield* this.#reachable();
+    if (windows[0]?.appName === "SecurityAgent") return yield* Effect.fail(permissionRequest());
+    const index = windows.findIndex((window) => sameAssistantWindow(window, current));
+    if (index < 0 || windows.slice(0, index).some((window) => window.pid !== current.pid))
+      return yield* Effect.fail(changed());
+    if (offLimits(current)) return yield* Effect.fail(refused());
+    const payload = this.#options.driver.pidWindows
+      ? yield* this.#options.driver.pidWindows(this.#agent, current.pid).pipe(Effect.mapError(driverFailure))
+      : yield* this.#options.windows().pipe(Effect.mapError(unavailable));
+    const popup = readWindows(payload).find(
+      (window) => window.windowId === popupId && window.pid === current.pid && window.onScreen,
+    );
+    if (!popup) return yield* Effect.fail(changed());
+    const spot = gridToDesktop(display, action);
+    const popupBounds = this.#options.toDesktop(popup.bounds);
+    if (!holdsPoint(popupBounds, spot) || this.#coveredAreas.some((area) => holdsPoint(area, spot)))
+      return yield* Effect.fail(this.#unreachable(action));
+    yield* this.#call("get_desktop_state", { max_image_dimension: 320, screenshot_format: "jpeg" });
+    return yield* this.#call("click", {
+      scope: "desktop",
+      x: Math.round(spot.x),
+      y: Math.round(spot.y),
+      coordinate_space: { width: display.width, height: display.height },
+      ...modifier,
+      delivery_mode: "foreground",
+      count: action.count ?? 1,
+      button: action.button ?? "left",
+      ...actionWait(waitForChange),
+    });
   });
 
   #call(tool: string, args: DynamicRecord) {
@@ -1093,7 +1143,7 @@ export class ScreenAssistantDesktop {
       return yield* this.#call("invoke_menu", { ...target, path: [...action.path] });
     }
     const display = this.#display;
-    const { driver, fromDesktop } = this.#options;
+    const { fromDesktop } = this.#options;
     if (action.kind === "frame") {
       const origin = gridToDesktop(display, action);
       const width = Math.floor((display.width * (action.x2 - action.x)) / 1000);
@@ -1155,23 +1205,39 @@ export class ScreenAssistantDesktop {
     }
     const modifier = action.modifier ? { modifier: [action.modifier] } : {};
     if (action.kind === "click") {
-      const click = (at: { x: number; y: number }) => ({
+      const click = (at: { x: number; y: number }, mode = input.delivery_mode) => ({
         ...input,
         ...at,
         ...modifier,
+        delivery_mode: mode,
         count: action.count ?? 1,
         button: action.button ?? "left",
       });
-      if (kept === null) return yield* this.#call("click", click(point));
-      if (!this.available()) return yield* Effect.fail(unavailable());
-      return yield* driver.call(this.#agent, "click", click(point)).pipe(
-        Effect.asVoid,
+      const sendClick = (at: { x: number; y: number }) =>
+        this.#rawCall("click", click(at)).pipe(
+          Effect.catch((error) => {
+            if (error instanceof ClientComputerFailed) {
+              if (input.delivery_mode === "background" && error.message.startsWith("background_unavailable:")) {
+                return this.#verify(current).pipe(Effect.flatMap(() => this.#call("click", click(at, "foreground"))));
+              }
+              const popupId = occludedPopupId(error);
+              if (popupId !== null) {
+                return this.#clickPopup(current, popupId, action, modifier, waitForChange);
+              }
+            }
+            return Effect.fail(error);
+          }),
+        );
+      const mapFailure = (error: Error | ClientComputerFailed) =>
+        error instanceof ClientComputerFailed ? driverFailure(error) : error;
+      if (kept === null) return yield* sendClick(point).pipe(Effect.mapError(mapFailure));
+      return yield* sendClick(point).pipe(
         Effect.catch((error) =>
-          missingScreenshot(error)
+          error instanceof ClientComputerFailed && missingScreenshot(error)
             ? this.#pointAgain(current, action.x, action.y).pipe(
-                Effect.flatMap((again) => this.#call("click", click(again))),
+                Effect.flatMap((again) => sendClick(again).pipe(Effect.mapError(mapFailure))),
               )
-            : Effect.fail(driverFailure(error)),
+            : Effect.fail(mapFailure(error)),
         ),
       );
     }

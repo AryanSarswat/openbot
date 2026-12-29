@@ -114,6 +114,8 @@ export function screenButtons(
       entry.actions.some((action) => typeof action === "string" && PRESS_ACTIONS.has(action)) &&
       (!entry.label || (typeof entry.label === "string" && buttonName(entry.label) === name)) &&
       holdsPoint(target.bounds, middle);
+    if (buttons.some((seen) => seen.name === name && seen.enabled === enabled && sameFrame(seen.bounds, frameBounds)))
+      continue;
     buttons.push({
       name,
       center: desktopToGrid(display, middle),
@@ -140,15 +142,41 @@ function buttonAtPosition(buttons: readonly ScreenButton[], point: Point) {
   return found.length > 1 ? null : found[0];
 }
 
-export function bindButtons(buttons: readonly ScreenButton[], actions: readonly AssistantAction[], display: Rectangle) {
+export function bindButtons(
+  buttons: readonly ScreenButton[],
+  actions: readonly AssistantAction[],
+  display: Rectangle,
+  allowOverlap = false,
+) {
   const bound: (ScreenButton | undefined)[] = [];
   for (const [index, action] of actions.entries()) {
     if (action.kind !== "click") continue;
-    const button = buttonAtPosition(buttons, gridToDesktop(display, action));
-    if (button === null || button?.enabled === false) return null;
-    if (button) bound[index] = button;
+    const point = gridToDesktop(display, action);
+    const found = buttons.filter(({ bounds }) => holdsPoint(bounds, point));
+    if (found.length === 1) {
+      if (!found[0]?.enabled) return null;
+      bound[index] = found[0];
+      continue;
+    }
+    if (found.length > 1) {
+      if (!allowOverlap || found.every((button) => !button.enabled)) return null;
+    }
   }
   return bound;
+}
+
+export function overlappingButtons(
+  buttons: readonly ScreenButton[],
+  actions: readonly AssistantAction[],
+  display: Rectangle,
+): ScreenButton[] {
+  const overlapped: ScreenButton[] = [];
+  for (const action of actions) {
+    if (action.kind !== "click") continue;
+    const found = buttons.filter(({ bounds }) => holdsPoint(bounds, gridToDesktop(display, action)));
+    if (found.length > 1) overlapped.push(...found);
+  }
+  return overlapped;
 }
 
 export function matchingButton(buttons: readonly ScreenButton[], previous: ScreenButton) {

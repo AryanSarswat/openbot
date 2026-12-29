@@ -17,9 +17,10 @@ import { CuaDriverActionTap } from "../src/main/cua-driver-action-tap";
 import { CuaDriverDaemonClient } from "../src/main/cua-driver-daemon-client";
 import { parseAnswerLine } from "../src/main/cua-driver-structured-text";
 import { ScreenAssistant } from "../src/main/screen-assistant";
+import { bindButtons, overlappingButtons, screenButtons } from "../src/main/screen-assistant-buttons";
 import { ScreenAssistantDesktop } from "../src/main/screen-assistant-desktop";
 import { observeInk } from "../src/main/screen-assistant-ink-stream";
-import { assistantPlan, type InspectRegion } from "../src/main/screen-assistant-plan";
+import { assistantPlan, assistantPrompt, type InspectRegion } from "../src/main/screen-assistant-plan";
 import { writeReport } from "./channel-e2e-support";
 import { buttonTree, untilEvent } from "./screen-assistant-e2e-support";
 
@@ -1852,6 +1853,81 @@ async function checkEarlyDrawing() {
   fixedFrame = undefined;
 }
 
+function checkLiveHardening() {
+  const windowTarget = {
+    pid: 3901,
+    windowId: 42,
+    appName: "Google Chrome",
+    title: "Workspace",
+    bounds: { x: 0, y: 0, width: 1000, height: 800 },
+  };
+  const screenRect = { x: 0, y: 0, width: 1000, height: 800 };
+  const mirrors = screenButtons(
+    buttonTree({
+      ...windowTarget,
+      revision: 1,
+      buttons: [
+        { title: "Inspect", enabled: true, frame: { x: 400, y: 300, w: 80, h: 32 } },
+        { title: "Inspect", enabled: true, frame: { x: 400, y: 300, w: 80, h: 32 } },
+      ],
+    }),
+    windowTarget,
+    screenRect,
+  );
+  assert.equal(mirrors.length, 1);
+  const mirrorBound = bindButtons(mirrors, [{ kind: "click", x: 440, y: 395 }], screenRect, true);
+  assert.equal(mirrorBound?.length, 1);
+  assert.equal(mirrorBound?.[0]?.name, "inspect");
+
+  const layered = screenButtons(
+    buttonTree({
+      ...windowTarget,
+      revision: 2,
+      buttons: [
+        { title: "Save Export", enabled: true, frame: { x: 400, y: 300, w: 100, h: 36 } },
+        { title: "Delete All", enabled: true, frame: { x: 395, y: 295, w: 110, h: 42 } },
+      ],
+    }),
+    windowTarget,
+    screenRect,
+  );
+  assert.equal(layered.length, 2);
+  const clickOverlap = [{ kind: "click" as const, x: 450, y: 397 }];
+  assert.equal(bindButtons(layered, clickOverlap, screenRect, false), null);
+  assert.deepEqual(bindButtons(layered, clickOverlap, screenRect, true), []);
+  assert.deepEqual(
+    overlappingButtons(layered, clickOverlap, screenRect).map((button) => button.name),
+    ["save export", "delete all"],
+  );
+
+  const hoisted = assistantPlan(
+    JSON.stringify({
+      mode: "continue",
+      summary: "Click tab",
+      actions: [{ kind: "click", x: 400, y: 300, check: { x: 350, y: 250, x2: 450, y2: 350 } }],
+    }),
+  );
+  assert.deepEqual(hoisted?.check, { x: 350, y: 250, x2: 450, y2: 350 });
+
+  const baseContext = {
+    source: "typed" as const,
+    update: null,
+    recent: [],
+    memory: "",
+    result: "",
+    front: "Google Chrome",
+    control: true,
+    screen: true,
+    view: latest(),
+  };
+  const standardPrompt = assistantPrompt({ ...baseContext, request: "Click the Refresh button." });
+  const drawingPrompt = assistantPrompt({ ...baseContext, request: "Draw a circle in Excalidraw." });
+  assert.ok(!standardPrompt.includes("Excalidraw: l=line"));
+  assert.ok(drawingPrompt.includes("Excalidraw: l=line"));
+  assert.ok(standardPrompt.length < 10_000);
+  checked("Duplicate table buttons, modal overlaps, hoisted check fields, and conditional drawing prompt work.");
+}
+
 try {
   daemon.listen(address("daemon"));
   await once(daemon, "listening");
@@ -1866,6 +1942,7 @@ try {
   await checkReplies();
   await checkCanvas();
   await checkEverydayCommands();
+  checkLiveHardening();
   const after = requests.length;
   const revokedAt = received.length;
   lateFrame = true;
