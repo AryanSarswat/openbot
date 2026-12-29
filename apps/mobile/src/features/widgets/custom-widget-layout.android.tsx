@@ -168,8 +168,8 @@ function customWidgetLayout(
     const zoomed = (node: DesignNode): DesignNode => {
       const box = { w: px(node.w), h: px(node.h) };
       switch (node.type) {
-        case "stack":
-          return {
+        case "stack": {
+          const stack = {
             ...node,
             ...box,
             spacing: px(node.spacing),
@@ -177,9 +177,20 @@ function customWidgetLayout(
             radius: px(node.radius),
             children: node.children.map(zoomed),
           };
+          const widths = stack.children.map((child) => child.w);
+          const inner =
+            stack.axis === "h" ? widths.reduce((sum, value) => sum + value, gapsOf(stack)) : Math.max(0, ...widths);
+          return { ...stack, w: inner + stack.padding * 2 };
+        }
         case "text":
         case "date":
-          return { ...node, ...box, size: node.size * zoom, line: px(node.line) };
+          return {
+            ...node,
+            ...box,
+            w: Math.ceil(node.w * zoom * fontScale),
+            size: node.size * zoom,
+            line: px(node.line),
+          };
         case "picture":
         case "shape":
           return {
@@ -210,7 +221,7 @@ function customWidgetLayout(
     const naturalHeight = (node: DesignNode, w: number, drawn = false): number => {
       if (node.type === "spacer") return node.axis === "v" ? node.size : 0;
       if (node.type === "text") {
-        const needed = linesOf(node.text, drawn ? node.w * fontScale : node.w, w);
+        const needed = linesOf(node.text, node.w, w);
         return (drawn ? drawnLine(node) : node.line) * (node.lines > 0 ? Math.min(needed, node.lines) : needed);
       }
       if (node.type === "date" && drawn) return drawnLine(node);
@@ -238,7 +249,7 @@ function customWidgetLayout(
     const slotsOf = (node: DesignStack, slot: Slot, split: boolean): Slot[] => {
       const innerH = Math.max(0, slot.h - node.padding * 2);
       const widths = widthsOf(node, slot.w);
-      const heights = node.children.map((child, index) => naturalHeight(child, widths[index] ?? 0, child.flexV));
+      const heights = node.children.map((child, index) => naturalHeight(child, widths[index] ?? 0, true));
       const least = heights.filter((_, index) => node.children[index]?.flexV);
       const fixedH = heights.reduce(
         (sum, value, index) => sum + (node.children[index]?.flexV ? 0 : value),
@@ -596,7 +607,7 @@ function customWidgetLayout(
       }
     };
     const room = Math.max(1, heightDp - edge * 2);
-    let content: DesignNode = tree.root;
+    let content: DesignNode = fontScale === 1 ? tree.root : zoomed(tree.root);
     while (zoom > smallestZoom && naturalHeight(content, innerWidth, true) > room) {
       zoom = Math.max(smallestZoom, zoom - 0.02);
       content = zoomed(tree.root);
