@@ -54,6 +54,10 @@ const groupForm = `<title>New group</title>
 <div role="textbox" aria-label="Owner box">No owner</div>
 <input aria-label="Locked by script" onbeforeinput="event.preventDefault()">
 <textarea aria-label="Command line" oninput="document.body.dataset.sent = this.value; this.value = ''"></textarea>`;
+const lockedPage = `<title>Locked</title><body style="position:fixed;top:-1500px;left:0;width:100%;margin:0">
+<input id="above"><div style="height:1600px"></div><input id="shown">
+<div style="position:relative;overflow:hidden;width:300px;height:40px"><div style="position:absolute;left:-1200px;width:2000px"><input id="slide" style="margin-left:1210px"></div></div>
+<canvas id="lockedDrawing" width="60" height="30"></canvas></body>`;
 const framed = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -72,9 +76,11 @@ const top = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
   fetch: (request) =>
-    new URL(request.url).pathname === "/groups"
-      ? htmlPage(
-          `<title>Groups ${run}</title><input id="note"><input id="secret" type="password"><plain-box>Plain</plain-box>
+    new URL(request.url).pathname === "/locked"
+      ? htmlPage(lockedPage)
+      : new URL(request.url).pathname === "/groups"
+        ? htmlPage(
+            `<title>Groups ${run}</title><input id="note"><input id="secret" type="password"><plain-box>Plain</plain-box>
 <canvas id="drawing" width="60" height="30"></canvas><div id="sink" contenteditable style="position:absolute;left:-5000px;width:20px;height:20px"></div>
 <script>drawing.onmousedown = (event) => { event.preventDefault(); sink.focus(); };</script><iframe src="${framedOrigin}/group" style="width:600px;height:400px"></iframe>
 <div style="height:100px;overflow:auto"><input id="paneNote"><div style="height:2000px"></div><canvas id="paneDrawing" width="60" height="30"></canvas></div>
@@ -82,8 +88,8 @@ const top = Bun.serve({
 <div style="height:100px;overflow:auto;display:flex;flex-direction:column-reverse"><canvas id="reverseDrawing" width="60" height="30" style="flex:none"></canvas><div style="height:2000px;flex:none"></div><input id="reverseNote" style="flex:none"></div>
 <script>document.querySelector("scroll-pane").attachShadow({ mode: "open" }).innerHTML = '<div style="height:100px;overflow:auto"><slot></slot></div>';</script>
 <div style="height:3000px"></div><canvas id="farDrawing" width="60" height="30"></canvas>`,
-        )
-      : htmlPage(`<title>Outer ${run}</title><h1>Outer page</h1>
+          )
+        : htmlPage(`<title>Outer ${run}</title><h1>Outer page</h1>
 <iframe src="${framedOrigin}/report" style="width:600px;height:240px;border:4px solid #888"></iframe>
 <iframe title="Text editor area" srcdoc="${editor}" style="width:600px;height:120px"></iframe>`),
 });
@@ -375,6 +381,20 @@ try {
   });
   await assert.rejects(typeAt("iframe", "Lost"), /did not take the focus/, "A checkbox in the frame takes no text.");
   await groupPage.close();
+
+  const locked = await context.newPage();
+  await locked.goto(`${topUrl}locked`);
+  const lockedTab = await extensionTabId(worker, `${topUrl}locked`);
+  for (const id of ["above", "shown", "slide"]) {
+    await locked.locator(`#${id}`).focus();
+    await assert.rejects(
+      command({ kind: "type", tabId: lockedTab, target: { css: "#lockedDrawing" }, text: "Lost", submit: false }),
+      /did not take the focus/,
+      `A canvas does not write into the field ${id} of a page with a locked scroll.`,
+    );
+    assert.equal(await locked.locator(`#${id}`).inputValue(), "");
+  }
+  await locked.close();
 
   const made: Record<string, string> = {};
   report.made = made;
