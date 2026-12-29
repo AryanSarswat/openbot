@@ -105,12 +105,25 @@ function openBotWidget(
       {children}
     </Column>
   );
-  const picture = (item: { avatar: string; photo: boolean; corner: string }, dp: number) => (
-    <Box key="picture" contentAlignment="bottomEnd" modifiers={[fillMaxSize()]}>
+  const smallPhoto = heightDp < 134 ? 28 : widthDp < 160 ? 40 : 48;
+  const insetPhoto = (item: { avatar: string; photo: boolean; corner: string }) =>
+    item.photo && item.avatar !== "" && !item.corner;
+  const besidePicture = (item: { avatar: string; photo: boolean; corner: string }, textEnd: number) => {
+    if (!item.avatar && !item.corner) return 0;
+    const inset = insetPhoto(item);
+    if (heightDp - (inset ? smallPhoto + edge : 83) >= textEnd) return 0;
+    return inset ? smallPhoto + 8 : 40;
+  };
+  const picture = (item: { avatar: string; photo: boolean; corner: string }, dp: number, photoDp: number) => (
+    <Box
+      key="picture"
+      contentAlignment="bottomEnd"
+      modifiers={insetPhoto(item) ? [fillMaxSize(), padding(0, 0, edge, edge)] : [fillMaxSize()]}
+    >
       {item.corner ? (
         <Image source={{ uri: props.dir + item.corner }} contentScale="crop" modifiers={[size(dp, dp)]} />
       ) : item.avatar ? (
-        avatar(item, Math.round(dp * 0.8), cardSoft)
+        avatar(item, insetPhoto(item) ? photoDp : Math.round(dp * 0.8), cardSoft)
       ) : null}
     </Box>
   );
@@ -128,7 +141,7 @@ function openBotWidget(
       contentAlignment="topStart"
       modifiers={[...shape, background(cardColor(color)), cornerRadius(16), open(url)]}
     >
-      {picture(item, pictureDp)}
+      {picture(item, pictureDp, widthDp < 232 ? 28 : 48)}
       <Column key="content" modifiers={[fillMaxSize(), paddingAll(12)]}>
         {content}
       </Column>
@@ -144,7 +157,7 @@ function openBotWidget(
       contentAlignment="topStart"
       modifiers={[fillMaxSize(), background(cardColor(color)), cornerRadius(24), open(url)]}
     >
-      {picture(item, 96)}
+      {picture(item, 96, smallPhoto)}
       <Column key="content" modifiers={[fillMaxSize(), paddingAll(edge)]}>
         {content}
       </Column>
@@ -220,25 +233,30 @@ function openBotWidget(
         </Column>,
       ]);
     }
-    const content = (lines: number, trailing: number) => [
+    const content = (lines: number, trailing: number, nameTrailing = 0) => [
       <Row key="title" verticalAlignment="center">
         {dot(cardAlert, 8)}
         {gap(6)}
         {text(agents.length > 1 ? `${props.title} · ${agents.length}` : props.title, 12, cardAlert, 1, "500")}
       </Row>,
       gap(6),
-      text(first.name, 18, cardInk, 1, "bold"),
-      <Row key="state" verticalAlignment="center">
-        {text(first.label, 12, cardAlert, 1, "500")}
-        {first.server ? text(` · ${first.server}`, 12, cardSoft) : null}
-      </Row>,
+      <Column key="name" modifiers={[padding(0, 0, nameTrailing, 0)]}>
+        {text(first.name, 18, cardInk, 1, "bold")}
+        <Row verticalAlignment="center">
+          {text(first.label, 12, cardAlert, 1, "500")}
+          {first.server ? text(` · ${first.server}`, 12, cardSoft) : null}
+        </Row>
+      </Column>,
       lines > 0 ? (
         <Column key="text" modifiers={[padding(0, 2, trailing, 0)]}>
           {text(first.text, 13, cardSoft, lines)}
         </Column>
       ) : null,
     ];
-    if (narrow) return solo(first.url, first.color, first, content(2, 0));
+    if (narrow) {
+      const nameTrailing = heightDp < 138 ? besidePicture(first, 76) : 0;
+      return solo(first.url, first.color, first, content(2, besidePicture(first, 115), nameTrailing));
+    }
     return stacked(
       first.url,
       (shape) => card("first", first.url, first.color, first, heroPicture, content(tall || short ? 2 : 1, 68), shape),
@@ -334,17 +352,20 @@ function openBotWidget(
       bottom([failed]),
     ]);
   }
-  const content = (trailing: number) => [
+  const content = (trailing: number, ownerTrailing = 0) => [
     text(next.day ? `${props.next} · ${next.day}` : props.next, 12, cardSoft),
     gap(2),
     text(next.time, 30, cardInk, 1, "bold"),
     gap(2),
     <Column key="name" modifiers={[padding(0, 0, trailing, 0)]}>
-      {text(next.name, 14, cardInk, 2, "500")}
-      {text(next.owner, 12, cardSoft)}
+      {text(next.name.replace(/ (?=[·•|–—-] )/g, "\u00a0"), 14, cardInk, 2, "500")}
+      <Column modifiers={[padding(0, 0, ownerTrailing, 0)]}>{text(next.owner, 12, cardSoft)}</Column>
     </Column>,
   ];
-  if (narrow) return solo(next.url, next.color, next, content(0));
+  if (narrow) {
+    const trailing = besidePicture(next, 108);
+    return solo(next.url, next.color, next, content(trailing, besidePicture(next, 126) - trailing));
+  }
   const later = (routine: WidgetRoutine) => (
     <Column key={routine.key} modifiers={[fillMaxWidth(), padding(0, 0, 0, 10)]}>
       <Row verticalAlignment="center" modifiers={[fillMaxWidth(), open(routine.url)]}>
