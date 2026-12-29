@@ -30,6 +30,7 @@ import { getString } from "../protocol";
 import { type JournalLine, type RunAttach, runAttach } from "./run-attach";
 import { runnerVariables } from "./runner-environment";
 import {
+  isFinal,
   type RunnerFailure,
   RunnerProcessGone,
   RunnerRefused,
@@ -233,8 +234,7 @@ function keepTrying<Answer>(
         if (Result.isSuccess(tried)) return tried.success;
         lostAt ??= Date.now();
         const lostFor = Date.now() - lostAt;
-        if (tried.failure.cause instanceof RunnerRefused || lostFor > limitMs || link.detached())
-          return yield* tried.failure;
+        if (isFinal(tried.failure.cause) || lostFor > limitMs || link.detached()) return yield* tried.failure;
         if (!noted && lostFor >= LINK_LOST_NOTICE_MS) {
           noted = true;
           link.changed(true);

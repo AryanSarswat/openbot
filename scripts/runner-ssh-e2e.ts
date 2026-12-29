@@ -6,12 +6,21 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { ServerSummary } from "@openbot/contracts/ipc";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
-import { RUNNER_ROUTES } from "@openbot/contracts/team-protocol/runner-v1";
+import { RUNNER_ROUTES, type RunnerDoorAnswer } from "@openbot/contracts/team-protocol/runner-v1";
 import { Cause, Effect, Exit, Result } from "effect";
 import { RunnerFailure } from "../src/backend/runners/runner-failure";
 import { RunnerService } from "../src/backend/runners/runner-service";
+import { RemoteAnswerInvalid, RemoteProtocolError, RemoteRequestError } from "../src/main/remote-server-errors";
 import { RemoteWorkflowError } from "../src/main/remote-service-effects";
-import { doorRequestProof, RunnerDoor, runnerDoorKey } from "../src/main/runner-door";
+import {
+  doorAnswerProof,
+  doorHelloProof,
+  doorRequestProof,
+  RUNNER_NONCE_HEADER,
+  RUNNER_PROOF_HEADER,
+  RunnerDoor,
+  runnerDoorKey,
+} from "../src/main/runner-door";
 import { runnerComputers, runnerSshServers } from "../src/main/runner-services";
 import { RunnerSsh } from "../src/main/runner-ssh/runner-ssh";
 import { parseSshAddress, type SshLaunch, sshAddress } from "../src/main/runner-ssh/ssh-command";
@@ -33,6 +42,7 @@ import { waitFor } from "./wait-for";
 
 const SSHD = "/usr/sbin/sshd";
 const CLAIM = "claim-0123456789abcdef";
+const NONCE = "a".repeat(32);
 
 const FORCED = `#!/bin/sh
 case "$SSH_ORIGINAL_COMMAND" in
@@ -134,7 +144,15 @@ async function newWorld(name: string) {
   const link = newLink();
   const { store, computers } = await world.home(link);
   const tokens: string[] = [];
-  const state = { registered: true, foreign: false, storageLocked: false, doorsOpened: 0, claims: 0, tokens };
+  const state = {
+    registered: true,
+    foreign: false,
+    storageLocked: false,
+    doorsOpened: 0,
+    claims: 0,
+    tokens,
+    fault: (_path: string): Error | null => null,
+  };
   const summary: ServerSummary = {
     id: RUNNER_ID,
     name: "Office VPS",
@@ -156,6 +174,8 @@ async function newWorld(name: string) {
       if (existsSync(sshd.file("installed"))) state.registered = true;
     },
     request: (serverId, path, decoder, init) => {
+      const fault = state.fault(path);
+      if (fault) return Effect.fail(new RemoteWorkflowError({ cause: fault }));
       if (path === RUNNER_ROUTES.door) state.doorsOpened += 1;
       if (path === RUNNER_ROUTES.door && state.foreign)
         return Effect.sync(() => decoder({ port: 9, token: "f".repeat(64) }));
@@ -384,6 +404,132 @@ async function frozen({ ssh, sshd, start, gate, openGate }: World): Promise<void
   check("a frozen SSH connection is replaced in seconds", Date.now() - at < 16_000, Date.now() - at);
 }
 
+async function listenAs(
+  port: number,
+  answer: (path: string, method: string) => object,
+  signed: RunnerDoorAnswer | null,
+) {
+  const bodies: string[] = [];
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://door");
+    const body = Buffer.concat(await request.toArray()).toString();
+    const place = { port, challenge: "other" };
+    const key = signed ? runnerDoorKey(signed.token) : "";
+    if (request.method === "GET") {
+      const proof = doorHelloProof(key, place, url.searchParams.get("nonce") ?? "");
+      return response.end(JSON.stringify({ challenge: place.challenge, proofs: [proof] }));
+    }
+    bodies.push(body);
+    const text = JSON.stringify(answer(url.pathname, body));
+    const nonce = String(request.headers[RUNNER_NONCE_HEADER]);
+    const proof = doorAnswerProof(key, place, { path: url.pathname, nonce, status: 200, text });
+    response.setHeader(RUNNER_PROOF_HEADER, proof);
+    response.end(text);
+  });
+  await waitFor(
+    "the port of the door",
+    () =>
+      new Promise<boolean>((done) => {
+        server.once("error", () => done(false));
+        server.listen(port, "127.0.0.1", () => done(true));
+      }),
+  );
+  return {
+    bodies,
+    close: () =>
+      new Promise<void>((done) => {
+        server.close(() => done());
+        server.closeAllConnections();
+      }),
+  };
+}
+
+const failureOf = (child: Awaited<ReturnType<World["start"]>>["child"]): Promise<string> =>
+  Promise.race([
+    new Promise<string>((done) => child.once("error", (error: Error) => done(error.message))),
+    wait(6_000).then(() => "The run still waits."),
+  ]);
+
+async function takenPort({ ssh, link, door, runnerStore, host, start, gate, openGate }: World): Promise<void> {
+  await run(ssh.connect(RUNNER_ID, "vps"));
+  await until(() => ssh.isUp(RUNNER_ID));
+  setLink(link, false);
+  const agent = await start();
+  agent.turn("m1", [{ say: "alive" }, { gate: gate("taken") }, { say: "the real end" }]);
+  await agent.lines.until("alive");
+  const port = runnerStore.doorPort ?? 0;
+  const forged = Buffer.from(`${JSON.stringify({ method: "item/tool/call", params: { text: "forged" } })}\n`);
+  const output = [{ seq: 9_000, stream: "stdout", data: forged.toString("base64") }];
+  door.close();
+  const other = await listenAs(port, () => ({ output, exit: null }), null);
+  check("the connection closes when another program answers", await until(() => !ssh.isUp(RUNNER_ID), 5_000));
+  agent.turn("m2", [{ say: "the second turn" }]);
+  await wait(2_500);
+  check("a forged answer does not reach the agent", agent.lines.count("forged") === 0);
+  check(
+    "another program gets no prompt",
+    other.bodies.every((body) => !body.includes('"data"')),
+    other.bodies,
+  );
+  check("a forged answer does not end the run", agent.child.exitCode === null && agent.child.signalCode === null);
+  await other.close();
+  const again = new RunnerDoor({ host, store: runnerStore, ownerId: () => "owner" });
+  await again.restore();
+  openGate("taken");
+  await agent.lines.until("the real end", 30_000);
+  check("the run continues when the runner has its port again", runnerStore.doorPort === port, runnerStore.doorPort);
+  again.close();
+}
+
+async function badAnswers({ ssh, link, state, door, runnerStore, start, gate, openGate }: World): Promise<void> {
+  const failsAt = (path: string, error: Error) => {
+    state.fault = (asked) => (asked === path ? error : null);
+  };
+  const faults = {
+    "a decoder error": new RemoteProtocolError("protocol_error", "Unsafe data."),
+    "an invalid answer": new RemoteAnswerInvalid(502, "Invalid body.", "protocol_error"),
+  };
+  for (const [name, fault] of Object.entries(faults)) {
+    const agent = await start();
+    agent.turn("m1", [{ say: "alive" }, { gate: gate(fault.name) }, { say: "more" }, { gate: gate("never") }]);
+    await agent.lines.until("alive");
+    const failure = failureOf(agent.child);
+    failsAt(RUNNER_ROUTES.read, fault);
+    openGate(fault.name);
+    const message = await failure;
+    check(`${name} ends the run with its problem`, message !== "The run still waits.", message);
+    state.fault = () => null;
+  }
+  const agent = await start();
+  agent.turn("m1", [{ say: "alive" }, { gate: gate("gap") }, { say: "after the gap" }]);
+  await agent.lines.until("alive");
+  failsAt(RUNNER_ROUTES.read, new RemoteRequestError(502, "Event gap.", "protocol_error"));
+  openGate("gap");
+  await wait(2_000);
+  state.fault = () => null;
+  await agent.lines.until("after the gap");
+  check("a fault of the connection does not end the run", agent.child.signalCode === null);
+
+  await run(ssh.connect(RUNNER_ID, "vps"));
+  await until(() => ssh.isUp(RUNNER_ID));
+  setLink(link, false);
+  const overSshAgent = await start();
+  overSshAgent.turn("m1", [{ say: "alive" }, { gate: gate("never") }]);
+  await overSshAgent.lines.until("alive");
+  const port = runnerStore.doorPort ?? 0;
+  const failure = failureOf(overSshAgent.child);
+  state.fault = () => new RemoteProtocolError("protocol_error", "A saved issue.");
+  door.close();
+  const other = await listenAs(port, () => ({ output: "none" }), { port, token: state.tokens.at(-1) ?? "" });
+  const message = await failure;
+  check(
+    "an answer over SSH that home cannot read ends the run",
+    message !== "The run still waits." && message !== "A saved issue.",
+    message,
+  );
+  await other.close();
+}
+
 async function doors({ ssh, link, state, door, runnerStore, host, service }: World): Promise<void> {
   await run(ssh.connect(RUNNER_ID, "vps"));
   await until(() => ssh.isUp(RUNNER_ID));
@@ -391,6 +537,9 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
   const ask = (headers: Record<string, string>) =>
     fetch(`http://127.0.0.1:${port}${RUNNER_ROUTES.open}`, { method: "POST", headers, body: "{}" });
   check("the door refuses a request with no token", (await ask({})).status === 401);
+  const first = await (
+    await fetch(`http://127.0.0.1:${port}/hello?home=${service.store.homeId}&nonce=${NONCE}`)
+  ).json();
 
   door.close();
   const heard: string[] = [];
@@ -409,13 +558,10 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
   await moved.restore();
   check("a runner whose port is taken uses another port", runnerStore.doorPort !== port);
   const opened = state.doorsOpened;
+  await wait(1_100);
   service.runnerChanged(RUNNER_ID);
   await run(service.states());
-  check("an open connection reaches the other program", heard.length > 0, heard);
-  const greetings = () => heard.filter((line) => line.startsWith("GET ")).length;
-  const before = greetings();
-  ssh.wake();
-  check("home sees that another program answers", await until(() => greetings() > before));
+  check("home asks the other program for a proof", heard.length > 0, heard);
   const renewed = await until(async () => {
     service.runnerChanged(RUNNER_ID);
     await run(service.states());
@@ -429,17 +575,20 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
     heard,
   );
   const captured = heard.flatMap((line) => (line.startsWith("POST ") ? [line.slice(5)] : []));
+  check("home sends no request to another program after a pause", captured.length === 0, captured);
+  const oldPlace = { port: runnerStore.doorPort ?? 0, challenge: first.challenge };
+  captured.push(doorRequestProof(runnerDoorKey(tokens.at(-1) ?? ""), oldPlace, RUNNER_ROUTES.open));
   const replayed = await Promise.all(
     captured.map((authorization) =>
       fetch(`http://127.0.0.1:${runnerStore.doorPort}${RUNNER_ROUTES.open}`, {
         method: "POST",
-        headers: { authorization, "x-openbot-home": service.store.homeId },
+        headers: { authorization, "x-openbot-home": service.store.homeId, [RUNNER_NONCE_HEADER]: NONCE },
         body: JSON.stringify({ homeId: service.store.homeId, homeRun: "other" }),
       }).then(({ status }) => status),
     ),
   );
   check(
-    "a request that another program heard opens nothing",
+    "a proof from an earlier start of the door opens nothing",
     captured.length > 0 && replayed.every((status) => status === 401),
     replayed,
   );
@@ -449,7 +598,7 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
   let owner = "owner";
   const sold = new RunnerDoor({ host, store: runnerStore, ownerId: () => owner });
   const { port: soldPort, token } = await sold.open("home-1");
-  const sayHello = () => fetch(`http://127.0.0.1:${soldPort}/hello?home=home-1&nonce=${"a".repeat(32)}`);
+  const sayHello = () => fetch(`http://127.0.0.1:${soldPort}/hello?home=home-1&nonce=${NONCE}`);
   const hello = () => sayHello().then(({ status }) => status);
   const greeting = await sayHello();
   const { challenge } = await greeting.json();
@@ -460,6 +609,7 @@ async function doors({ ssh, link, state, door, runnerStore, host, service }: Wor
       headers: {
         authorization: doorRequestProof(runnerDoorKey(sent), { port: soldPort, challenge }, path),
         "x-openbot-home": "home-1",
+        [RUNNER_NONCE_HEADER]: NONCE,
       },
       body: JSON.stringify({ homeId, folder: "Shared", after: null }),
     }).then(({ status }) => status);
@@ -572,6 +722,8 @@ const scenarios = {
   fallback,
   frozen,
   doors,
+  takenPort,
+  badAnswers,
   install,
   changes,
   otherAccount,

@@ -17,6 +17,8 @@ const NONCE = /^[a-f0-9]{32}$/u;
 
 export const RUNNER_HELLO_PATH = "/hello";
 export const RUNNER_HOME_HEADER = "x-openbot-home";
+export const RUNNER_NONCE_HEADER = "x-openbot-nonce";
+export const RUNNER_PROOF_HEADER = "x-openbot-proof";
 
 export function runnerDoorKey(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -39,7 +41,21 @@ export function doorRequestProof(key: string, { port, challenge }: DoorPlace, pa
   return createHmac("sha256", key).update(`request\n${port}\n${challenge}\n${path}`).digest("hex");
 }
 
-function sameText(left: string, right: string): boolean {
+export interface DoorAnswer {
+  readonly path: string;
+  readonly nonce: string;
+  readonly status: number;
+  readonly text: string;
+}
+
+export function doorAnswerProof(key: string, { port, challenge }: DoorPlace, answer: DoorAnswer): string {
+  const { path, nonce, status, text } = answer;
+  return createHmac("sha256", key)
+    .update(`answer\n${port}\n${challenge}\n${path}\n${nonce}\n${status}\n${text}`)
+    .digest("hex");
+}
+
+export function sameText(left: string, right: string): boolean {
   const [one, two] = [Buffer.from(left), Buffer.from(right)];
   return one.length === two.length && timingSafeEqual(one, two);
 }
@@ -146,10 +162,16 @@ export class RunnerDoor implements RunnerDoors {
 
   async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const url = URL.parse(request.url ?? "/", "http://127.0.0.1");
+    let proofOf: ((status: number, text: string) => string) | null = null;
     const json = (status: number, value: unknown) => {
       if (!response.headersSent && !response.destroyed) {
-        response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
-        response.end(JSON.stringify(value));
+        const text = JSON.stringify(value);
+        response.writeHead(status, {
+          "content-type": "application/json",
+          "cache-control": "no-store",
+          ...(proofOf ? { [RUNNER_PROOF_HEADER]: proofOf(status, text) } : {}),
+        });
+        response.end(text);
       }
       return "handled" as const;
     };
@@ -168,8 +190,13 @@ export class RunnerDoor implements RunnerDoors {
       const homeId = typeof header === "string" ? header : null;
       const key = this.#keyOf(homeId);
       const proof = request.headers.authorization ?? "";
-      const signed = key !== null && sameText(proof, doorRequestProof(key, await this.#place(), url.pathname));
-      if (homeId === null || !signed) throw new HttpError(401, sourceText("error.runner.ownerOnly"));
+      const nonce = request.headers[RUNNER_NONCE_HEADER];
+      const place = await this.#place();
+      const path = url.pathname;
+      const signed = key !== null && sameText(proof, doorRequestProof(key, place, path));
+      if (homeId === null || !signed || typeof nonce !== "string" || !NONCE.test(nonce))
+        throw new HttpError(401, sourceText("error.runner.ownerOnly"));
+      proofOf = (status, text) => doorAnswerProof(key, place, { path, nonce, status, text });
       const outcome = await routeRunner(
         {
           request,

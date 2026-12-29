@@ -25,4 +25,10 @@ export class RunnerClosed extends RunnerRefused {}
 
 export class RunnerProcessGone extends RunnerRefused {}
 
+export class RunnerAnswerInvalid extends Error {}
+
+export function isFinal(cause: unknown): boolean {
+  return cause instanceof RunnerRefused || cause instanceof RunnerAnswerInvalid;
+}
+
 export class RunnerOff extends Error {}

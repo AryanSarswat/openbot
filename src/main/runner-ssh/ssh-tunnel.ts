@@ -1,11 +1,21 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { connect, createServer } from "node:net";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Deferred, Effect, Fiber, Schema } from "effect";
 import { type RunnerFailure, runnerIO } from "../../backend/runners/runner-failure";
-import { doorHelloProof, doorRequestProof, RUNNER_HELLO_PATH, RUNNER_HOME_HEADER, runnerDoorKey } from "../runner-door";
+import {
+  doorAnswerProof,
+  doorHelloProof,
+  doorRequestProof,
+  RUNNER_HELLO_PATH,
+  RUNNER_HOME_HEADER,
+  RUNNER_NONCE_HEADER,
+  RUNNER_PROOF_HEADER,
+  runnerDoorKey,
+  sameText,
+} from "../runner-door";
 import { endSsh, type SshLaunch, type SshTarget, sshAddress, sshArguments, sshFailed, sshProblem } from "./ssh-command";
 
 const logger = createOpenBotLogger("runner-ssh");
@@ -16,6 +26,7 @@ const READY_POLL_MS = 150;
 const HELLO_TIMEOUT_MS = 5_000;
 const HEARTBEAT_MS = 10_000;
 const LOST_HEARTBEATS = 2;
+const PROOF_KEPT_MS = 1_000;
 const RETRY_FIRST_MS = 1_000;
 const RETRY_MAX_MS = 60_000;
 const STABLE_MS = 30_000;
@@ -44,6 +55,14 @@ export class SshRequestFailed extends Schema.TaggedError<SshRequestFailed>()("Ss
 
 function requestFailed(message: string, status: number | null): SshRequestFailed {
   return new SshRequestFailed({ message, status });
+}
+
+interface OpenDoor {
+  readonly port: number;
+  readonly door: SshDoor;
+  readonly challenge: string;
+  readonly provenAt: number;
+  readonly lost: AbortController;
 }
 
 type Hello = { readonly state: "ready"; readonly challenge: string } | { readonly state: "refused" | "silent" };
@@ -80,8 +99,12 @@ function accepts(port: number): Promise<boolean> {
   });
 }
 
+function newNonce(): string {
+  return randomBytes(16).toString("hex");
+}
+
 async function sayHello(port: number, homeId: string, door: SshDoor): Promise<Hello> {
-  const nonce = randomBytes(16).toString("hex");
+  const nonce = newNonce();
   try {
     const response = await fetch(`http://127.0.0.1:${port}${RUNNER_HELLO_PATH}?home=${homeId}&nonce=${nonce}`, {
       signal: AbortSignal.timeout(HELLO_TIMEOUT_MS),
@@ -90,11 +113,8 @@ async function sayHello(port: number, homeId: string, door: SshDoor): Promise<He
     const answer = await response.json().catch(() => null);
     const proofs = isDynamicRecord(answer) && Array.isArray(answer.proofs) ? answer.proofs.filter(isString) : [];
     const challenge = isDynamicRecord(answer) && isString(answer.challenge) ? answer.challenge : "";
-    const expected = Buffer.from(doorHelloProof(runnerDoorKey(door.token), { port: door.port, challenge }, nonce));
-    const known = proofs.map((proof) => Buffer.from(proof));
-    return known.some((proof) => proof.length === expected.length && timingSafeEqual(proof, expected))
-      ? { state: "ready", challenge }
-      : { state: "refused" };
+    const expected = doorHelloProof(runnerDoorKey(door.token), { port: door.port, challenge }, nonce);
+    return proofs.some((proof) => sameText(proof, expected)) ? { state: "ready", challenge } : { state: "refused" };
   } catch {
     return { state: "silent" };
   }
@@ -104,12 +124,7 @@ export class SshTunnel {
   readonly target: SshTarget;
   readonly #options: SshTunnelOptions;
   #running: Fiber.Fiber<void> | null = null;
-  #open: {
-    readonly port: number;
-    readonly door: SshDoor;
-    readonly challenge: string;
-    readonly lost: AbortController;
-  } | null = null;
+  #open: OpenDoor | null = null;
   #problem: string | null = null;
   #renewed = false;
   #wake = Deferred.makeUnsafe<void>();
@@ -143,31 +158,24 @@ export class SshTunnel {
     Deferred.doneUnsafe(waiting, Effect.void);
   }
 
-  request(path: string, body: string, timeoutMs: number): Effect.Effect<unknown, SshRequestFailed> {
+  request(path: string, body: string, timeoutMs: number): Effect.Effect<string, SshRequestFailed> {
     return Effect.tryPromise({
       try: async (signal) => {
-        const open = this.#open;
+        const open = await this.#proven();
         if (!open) throw this.#noAnswer();
-        const response = await fetch(`http://127.0.0.1:${open.port}${path}`, {
-          method: "POST",
-          body,
-          redirect: "error",
-          headers: {
-            "content-type": "application/json",
-            authorization: doorRequestProof(
-              runnerDoorKey(open.door.token),
-              { port: open.door.port, challenge: open.challenge },
-              path,
-            ),
-            [RUNNER_HOME_HEADER]: this.#options.homeId,
+        const { status, text } = await this.#exchange(open, path, body, [signal, AbortSignal.timeout(timeoutMs)]).catch(
+          (error: unknown) => {
+            if (!signal.aborted) this.#doubt(open);
+            throw error;
           },
-          signal: AbortSignal.any([signal, open.lost.signal, AbortSignal.timeout(timeoutMs)]),
-        });
-        const answer = await response.json();
-        if (response.ok) return answer;
-        const message = isDynamicRecord(answer) && isString(answer.error) ? answer.error : `HTTP ${response.status}`;
-        if (response.status === 401) this.wake();
-        throw requestFailed(message, response.status);
+        );
+        this.#prove(open, open.challenge);
+        if (status >= 200 && status < 300) return text;
+        const answer = JSON.parse(text);
+        throw requestFailed(
+          isDynamicRecord(answer) && isString(answer.error) ? answer.error : `HTTP ${status}`,
+          status,
+        );
       },
       catch: (cause) => {
         if (cause instanceof SshRequestFailed) return cause;
@@ -175,6 +183,51 @@ export class SshTunnel {
         return this.#noAnswer();
       },
     });
+  }
+
+  async #exchange(open: OpenDoor, path: string, body: string, signals: readonly AbortSignal[]) {
+    const key = runnerDoorKey(open.door.token);
+    const place = { port: open.door.port, challenge: open.challenge };
+    const nonce = newNonce();
+    const response = await fetch(`http://127.0.0.1:${open.port}${path}`, {
+      method: "POST",
+      body,
+      redirect: "error",
+      headers: {
+        "content-type": "application/json",
+        authorization: doorRequestProof(key, place, path),
+        [RUNNER_HOME_HEADER]: this.#options.homeId,
+        [RUNNER_NONCE_HEADER]: nonce,
+      },
+      signal: AbortSignal.any([...signals, open.lost.signal]),
+    });
+    const { status } = response;
+    const text = await response.text();
+    const proof = response.headers.get(RUNNER_PROOF_HEADER) ?? "";
+    if (!sameText(proof, doorAnswerProof(key, place, { path, nonce, status, text })))
+      throw new Error("The answer has no valid proof.");
+    return { status, text };
+  }
+
+  async #proven(): Promise<OpenDoor | null> {
+    const open = this.#open;
+    if (!open || Date.now() - open.provenAt < PROOF_KEPT_MS) return open;
+    const hello = await sayHello(open.port, this.#options.homeId, open.door);
+    if (hello.state === "ready") return this.#prove(open, hello.challenge);
+    this.#doubt(open);
+    return null;
+  }
+
+  #prove(open: OpenDoor, challenge: string): OpenDoor {
+    const proven = { ...open, challenge, provenAt: Date.now() };
+    if (this.#open?.lost === open.lost) this.#open = proven;
+    return proven;
+  }
+
+  #doubt(open: OpenDoor): void {
+    if (this.#open?.lost !== open.lost) return;
+    this.#open = null;
+    this.wake();
   }
 
   #noAnswer(): SshRequestFailed {
@@ -255,7 +308,7 @@ export class SshTunnel {
       const lost = new AbortController();
       yield* Effect.acquireRelease(
         Effect.sync(() => {
-          this.#open = { port, door, challenge, lost };
+          this.#open = { port, door, challenge, provenAt: Date.now(), lost };
           this.#problem = null;
           logger.info("Opened an SSH connection to a runner.");
           this.#options.changed();
@@ -274,7 +327,9 @@ export class SshTunnel {
           this.#renewed = yield* this.#options.doorRefused();
           break;
         }
-        if (beat.state === "ready") this.#open = { port, door, challenge: beat.challenge, lost };
+        if (beat.state === "ready") {
+          this.#open = { port, door, challenge: beat.challenge, provenAt: Date.now(), lost };
+        }
         missed = beat.state === "ready" ? 0 : missed + 1;
       }
       logger.info("An SSH connection to a runner stopped answering. OpenBot opens it again.");

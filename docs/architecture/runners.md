@@ -83,6 +83,10 @@ account service, so it is the better way to a VPS. `RunnerComputers.request` sel
 attempt: the tunnel when it is up, else WebRTC. Processes and sequence numbers do not depend on the
 way, so a run moves between them in the middle of a turn.
 
+The home repeats a request while the link is lost. It does not repeat a request that the runner refused, or whose
+answer it cannot read (`RunnerAnswerInvalid`): the run ends and the chat shows the problem. A fault of the WebRTC
+channel itself, such as a gap in the events, is a lost link.
+
 - **Door** (`src/main/runner-door.ts`): a listener on `127.0.0.1` of the runner that serves only the
   runner routes. The owner gets its port and a token over the Team API (`/v1/runner/door`). The runner
   keeps only the hash of the token. A door ends when the runner is off or has another owner, and a runner that
@@ -92,7 +96,10 @@ way, so a run moves between them in the middle of a turn.
   `LocalForward` and keepalive. Forwards from the SSH settings of the user can fail without an effect on it. It checks the door each 10 seconds and when the
   computer wakes, and opens again after 1 to 60 seconds. Another program can take the port, so the home never sends
   the token: the door proves that it knows the token, and the home signs each request with it. A proof names the port
-  and the start of the door, so another program cannot use it at the real door. The remote command is `cat` (`findstr` on Windows with
+  and the start of the door, so another program cannot use it at the real door. The door also signs each answer with
+  the nonce of its request, and the home refuses an answer with no valid proof. After a failed request the tunnel
+  stays closed until the door proves itself again, and after a pause of 1 second the home asks for that proof
+  before it sends a request. The remote command is `cat` (`findstr` on Windows with
   its default shell), so `ssh`
   ends when the home app dies.
 - **Sign-in**: the SSH keys, agent and settings of the user, with `BatchMode`. OpenBot asks for no

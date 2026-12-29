@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import type { AgentService } from "../backend/agent-service";
 import { runCauseEffect } from "../backend/effect-boundary";
 import {
+  RunnerAnswerInvalid,
   RunnerClosed,
   RunnerFailure,
   RunnerProcessGone,
@@ -15,7 +16,7 @@ import {
 import type { RunnerHost } from "../backend/runners/runner-process-host";
 import type { RunnerComputer, RunnerComputers, RunnerService } from "../backend/runners/runner-service";
 import type { RunnerStore } from "../backend/runners/runner-store";
-import { RemoteRequestError } from "./remote-server-errors";
+import { RemoteAnswerInvalid, RemoteProtocolError, RemoteRequestError } from "./remote-server-errors";
 import type { RemoteServerManager } from "./remote-server-manager";
 import type { RunnerSsh, RunnerSshOptions } from "./runner-ssh/runner-ssh";
 import type { TeamApiRunnerChoices, TeamApiRunnerSharing } from "./team-api/route-runner-choices";
@@ -28,8 +29,16 @@ const INSTALL_SCRIPT_MS = 30_000;
 const SSH_REQUEST_MS = 30_000;
 const REFUSED_STATUS: ReadonlySet<number> = new Set([400, 403, 404, 409]);
 
-function refusal(cause: unknown): RunnerRefused | null {
-  return cause instanceof RemoteRequestError ? refusedWith(cause.status, cause.message) : null;
+function serverFailure(cause: unknown, mayRecover: boolean): RunnerFailure {
+  if (cause instanceof RemoteAnswerInvalid) return invalidAnswer(cause);
+  if (!mayRecover && cause instanceof RemoteProtocolError && cause.code !== "server_safe_mode")
+    return new RunnerFailure({ cause: new RunnerAnswerInvalid(cause.message, { cause }) });
+  const refused = cause instanceof RemoteRequestError ? refusedWith(cause.status, cause.message) : null;
+  return new RunnerFailure({ cause: refused ?? cause });
+}
+
+function invalidAnswer(cause: unknown): RunnerFailure {
+  return new RunnerFailure({ cause: new RunnerAnswerInvalid(sourceText("error.remote.unsafeData"), { cause }) });
 }
 
 export function refusedWith(status: number | null, message: string): RunnerRefused | null {
@@ -42,11 +51,20 @@ type RunnerServers = Pick<RemoteServerManager, "list" | "request" | "supportsCap
 
 interface RunnerRoutes {
   readonly servers: () => RunnerServers | null;
-  readonly ssh: () => Pick<RunnerSsh, "isUp" | "tunnel"> | null;
+  readonly ssh: () => Pick<RunnerSsh, "isUp" | "list" | "tunnel"> | null;
   readonly onChanged: (listener: () => void) => () => void;
 }
 
 export function runnerComputers({ servers, ssh, onChanged }: RunnerRoutes): RunnerComputers {
+  const isOnline = (runnerId: string) =>
+    servers()
+      ?.list()
+      .some(({ id, state }) => id === runnerId && state === "online") === true;
+  const waitsForSsh = (runnerId: string) =>
+    !isOnline(runnerId) &&
+    ssh()
+      ?.list()
+      .some(({ serverId }) => serverId === runnerId) === true;
   const overServer = <Answer>(
     runnerId: string,
     path: string,
@@ -56,9 +74,10 @@ export function runnerComputers({ servers, ssh, onChanged }: RunnerRoutes): Runn
   ): Effect.Effect<Answer, RunnerFailure> => {
     const manager = servers();
     if (!manager) return Effect.fail(new RunnerFailure({ cause: new Error("The servers are not ready.") }));
+    const mayRecover = waitsForSsh(runnerId);
     return manager
       .request(runnerId, path, decode, { method: "POST", body, ...(timeoutMs === undefined ? {} : { timeoutMs }) })
-      .pipe(Effect.mapError(({ cause }) => new RunnerFailure({ cause: refusal(cause) ?? cause })));
+      .pipe(Effect.mapError(({ cause }) => serverFailure(cause, mayRecover)));
   };
   return {
     ready: () => servers() !== null,
@@ -79,16 +98,11 @@ export function runnerComputers({ servers, ssh, onChanged }: RunnerRoutes): Runn
         const tunnel = ssh()?.tunnel(runnerId) ?? null;
         if (!tunnel) return overServer(runnerId, path, body, decode, timeoutMs);
         return tunnel.request(path, JSON.stringify(body), timeoutMs).pipe(
-          Effect.flatMap((answer) =>
-            Effect.try({ try: () => decode(answer), catch: (cause) => new RunnerFailure({ cause }) }),
-          ),
+          Effect.flatMap((answer) => Effect.try({ try: () => decode(JSON.parse(answer)), catch: invalidAnswer })),
           Effect.catchTag("SshRequestFailed", (failed) => {
             const refused = refusedWith(failed.status, failed.message);
             if (refused) return Effect.fail(new RunnerFailure({ cause: refused }));
-            const online = servers()
-              ?.list()
-              .some(({ id, state }) => id === runnerId && state === "online");
-            return online
+            return isOnline(runnerId)
               ? overServer(runnerId, path, body, decode, timeoutMs)
               : Effect.fail(new RunnerFailure({ cause: failed }));
           }),

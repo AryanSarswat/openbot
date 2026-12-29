@@ -21,7 +21,7 @@ import { isPathInside } from "../path-containment";
 import type { ProcessLaunch, ProcessLaunchOptions } from "../process-launch";
 import { clearOldRecovery, copyFileBetween, FolderSync, type SyncProgress, type SyncResult } from "./folder-sync";
 import { runKeyOf, turnStart } from "./run-protocol";
-import { type RunnerFailure, RunnerRefused, runnerFailed, runnerIO, toRunnerFailure } from "./runner-failure";
+import { isFinal, type RunnerFailure, RunnerRefused, runnerFailed, runnerIO, toRunnerFailure } from "./runner-failure";
 import {
   RemoteFolder,
   type RunnerLink,
@@ -331,8 +331,7 @@ export class RunnerService {
     const computer = this.#computers.list().find((candidate) => candidate.id === runnerId);
     if (!computer) return this.#computers.ready?.() === false ? ("waits" as const) : ("ended" as const);
     const opened = yield* Effect.result(this.#openRunner(runnerId, true));
-    if (Result.isFailure(opened))
-      return opened.failure.cause instanceof RunnerRefused ? ("ended" as const) : ("waits" as const);
+    if (Result.isFailure(opened)) return isFinal(opened.failure.cause) ? ("ended" as const) : ("waits" as const);
     const run = [...this.#waitingRuns.values(), ...this.#claimedRuns.values()].find(
       (candidate) =>
         candidate.runnerId === runnerId && candidate.messages.some((message) => messages.includes(message)),
