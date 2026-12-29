@@ -357,6 +357,8 @@ export function AppStudioProject(
               onFirstApp={firstApp}
               playRequested={props.active && draft.state.play === id}
               onPlayRequested={draft.finishPlayRequest}
+              hideRequested={draft.state.hide === id}
+              onHideRequested={draft.finishHideRequest}
               canSend={canSend()}
               onAsk={(request) => void ask(request)}
               onBuild={buildAction()}

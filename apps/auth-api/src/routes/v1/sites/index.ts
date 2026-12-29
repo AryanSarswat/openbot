@@ -25,7 +25,7 @@ export const Route = createFileRoute("/v1/sites/")({
             const scope = yield* requestHostedSiteScope(request, user.id);
             const listed = yield* requestHostedSiteService().list(scope);
             const usage = yield* requestLiveAppCredits()
-              .paidCreditsForSites(listed.sites.map((site) => site.id))
+              .paidCreditsForSites(listed.sites.filter((site) => site.liveCreditCap).map((site) => site.id))
               .pipe(Effect.orElseSucceed(() => new Map<string, number>()));
             return json({
               ...listed,

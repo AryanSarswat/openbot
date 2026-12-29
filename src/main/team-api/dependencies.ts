@@ -422,7 +422,7 @@ export interface TeamApiBackgroundProcesses {
 }
 export type TeamApiHostedSites = Pick<
   HostedSiteDesktopService,
-  "listServerSites" | "deleteServerSite" | "setLiveCreditCap" | "buySiteSlots"
+  "listServerSites" | "deleteServerSite" | "setServerLiveCreditCap" | "buySiteSlots"
 >;
 
 export type TeamApiHiddenAgents = Pick<AgentService, "listHiddenAgents" | "setAgentHidden">;

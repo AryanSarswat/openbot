@@ -39,6 +39,7 @@ import {
   randomBase32,
   readUploadBody,
   type SiteRow,
+  sharedAppSlug,
   siteRouteIdentity,
   slugWords,
   sourceIpHash,
@@ -260,9 +261,15 @@ export class HostedSiteService {
       const room = bucketHasRoomSql(bucket, userId, null, now);
       const siteId = crypto.randomUUID();
       const hostname = yield* this.uniqueHostnameEffect(
-        request.description === DASHBOARD_ARTIFACT_DESCRIPTION || request.description === SHARED_GAME_DESCRIPTION
-          ? request.title
-          : `${request.title} ${request.description}`,
+        request.description === SHARED_GAME_DESCRIPTION
+          ? sharedAppSlug(request.title)
+          : descriptiveSlug(
+              slugWords(
+                request.description === DASHBOARD_ARTIFACT_DESCRIPTION
+                  ? request.title
+                  : `${request.title} ${request.description}`,
+              ),
+            ),
       );
       const statements = [
         database
@@ -1639,13 +1646,11 @@ export class HostedSiteService {
 
   private readonly uniqueHostnameEffect = Effect.fn("HostedSites.uniqueHostname")(
     { self: this },
-    function* (source: string): Effect.fn.Return<string, HostedSiteFailure, HostedSiteStorage> {
+    function* (slug: string): Effect.fn.Return<string, HostedSiteFailure, HostedSiteStorage> {
       const { database } = yield* HostedSiteStorage;
 
       for (let attempt = 0; attempt < 5; attempt += 1) {
-        const words = slugWords(source);
-        const descriptive = descriptiveSlug(words);
-        const hostname = `${descriptive}-${randomBase32(10)}.openbot.site`;
+        const hostname = `${slug}-${randomBase32(10)}.openbot.site`;
         const existing = yield* siteCall(() =>
           database
             .prepare("SELECT hostname FROM site_hostname_reservations WHERE hostname = ?")

@@ -60,6 +60,8 @@ export function GamePlayPanel(props: {
   onPlaying?: (revision: string) => void;
   playRequested?: boolean | undefined;
   onPlayRequested?: () => void;
+  hideRequested?: boolean | undefined;
+  onHideRequested?: () => void;
   canSend: boolean;
   onAsk: (request: string) => void;
   onBuild: (() => void) | undefined;
@@ -386,6 +388,14 @@ export function GamePlayPanel(props: {
       if (!reached) return;
       props.onPlayRequested?.();
       if (reached === "ready" || reached === "window" || reached === "windowUpdated") void playNow();
+    },
+  );
+  createEffect(
+    () => props.hideRequested,
+    (requested) => {
+      if (!requested) return;
+      props.onHideRequested?.();
+      hide();
     },
   );
   const canAsk = () => !props.working && props.canSend;

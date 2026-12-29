@@ -1,8 +1,8 @@
 import {
-  isStudioExploreListResult,
   isStudioExploreRecordRemixResult,
   parseStudioExploreListInput,
   parseStudioExploreRecordRemixInput,
+  readStudioExploreList,
   type StudioExploreListInput,
   type StudioExploreListResult,
   type StudioExploreRecordRemixInput,
@@ -37,9 +37,9 @@ export function createStudioExploreCatalog(request: typeof fetch): StudioExplore
       const path = query ? `${CATALOG_PATH}?${query}` : CATALOG_PATH;
       const response = await request(path, { method: "GET", headers: { accept: "application/json" } });
       if (!response.ok) throw new Error(failure);
-      const value = await response.json();
-      if (!isStudioExploreListResult(value)) throw new Error(failure);
-      return value;
+      const list = readStudioExploreList(await response.json());
+      if (!list) throw new Error(failure);
+      return list;
     },
     async recordRemix(input) {
       const parsed = parseStudioExploreRecordRemixInput(input);

@@ -412,7 +412,6 @@ import { STUDIO_HISTORY_CAPABILITY } from "@openbot/contracts/team-protocol/stud
 import { STUDIO_SHARE_CAPABILITY, STUDIO_SHARE_CODEC, STUDIO_SHARE_ROUTE } from "@openbot/contracts/team-protocol/studio-share-v1";
 import { STUDIO_APPS_CAPABILITY, STUDIO_APPS_CODEC, STUDIO_APPS_ROUTE } from "@openbot/contracts/team-protocol/studio-apps-v1";
 import {
-  STUDIO_EXPLORE_CAPABILITY,
   STUDIO_EXPLORE_CODEC,
   STUDIO_EXPLORE_ROUTE,
 } from "@openbot/contracts/team-protocol/studio-explore-v1";
@@ -17765,6 +17764,11 @@ try {
     const wrongKind = await post({ kind: "publish", agentId: "agent-ada" });
     const unknownGame = await post({ kind: "share", agentId: "agent-that-is-gone" });
     const older = await post({ kind: "share", agentId: "agent-ada" }, { capabilities: [] });
+    fakeAgents.studioShare = (input) => {
+      asked.push(input);
+      return Effect.succeed({ ...link, kind: "shared", expiresAt: 0 });
+    };
+    const openEnd = await post({ kind: "status", agentId: "agent-ada" });
     accessLevels = { revision: 9, everyone: { "agent-ada": "view" }, roles: [] };
     const viewer = await post({ kind: "share", agentId: "agent-ada" });
     const viewerStatus = await post({ kind: "status", agentId: "agent-ada" });
@@ -17783,13 +17787,24 @@ try {
         isDeepStrictEqual(asked, [
           { kind: "share", agentId: "agent-ada" },
           { kind: "stop", agentId: "agent-ada" },
+          { kind: "status", agentId: "agent-ada" },
         ]),
       [shared, stopped, wrongKind, unknownGame, older, viewer, viewerStatus].map(summary),
+    );
+    const farEnd = isDynamicRecord(openEnd.body) ? openEnd.body.expiresAt : null;
+    check(
+      "a site with no end reaches a client as a date far from now, because an earlier release reads 0 as an ended link",
+      typeof farEnd === "number" && farEnd > Date.now() + 300 * 86_400_000,
+      openEnd.body,
     );
   }
 
   {
-    const setup = { token: bobToken, protocol: TEAM_PROTOCOL_V10, capabilities: [STUDIO_EXPLORE_CAPABILITY] };
+    const setup = {
+      token: bobToken,
+      protocol: TEAM_PROTOCOL_V10,
+      headers: teamCapabilityHeaders(TEAM_PROTOCOL_V10, CLIENT_CAPABILITIES),
+    };
     const asked: StudioExploreHostInput[] = [];
     const agentId = "agent-ada";
     const url = "https://duck-hop.openbot.site/";
@@ -17846,7 +17861,6 @@ try {
     const wrongCap = await post({ kind: "liveBudget", agentId, liveCreditCap: -1 }, { token: adaToken });
     const unknownApp = await post({ ...publish, agentId: "agent-that-is-gone" });
     const hiddenApp = await post({ ...publish, agentId: "agent-oc" });
-    const older = await post(publish, { capabilities: [] });
     accessLevels = { revision: 15, everyone: { [agentId]: "view" }, roles: [] };
     const viewer = await post(publish);
     const refusedReached = asked.splice(0);
@@ -17868,18 +17882,17 @@ try {
       [...allowed, statuses].map(summary),
     );
     check(
-      "a member cannot set the credit limit of a site or buy a site slot (403), an admin can do both, and a wrong kind, a wrong limit, a view-only member, an unknown or hidden app and a client without studio-explore-v1 are refused before the host is asked",
+      "a member cannot set the credit limit of a site or buy a site slot (403), an admin can do both, and a wrong kind, a wrong limit, a view-only member, and an unknown or hidden app are refused before the host is asked",
       memberPaid.every((response) => response.status === 403) &&
         wrongKind.status === 400 &&
         wrongCap.status === 400 &&
         unknownApp.status === 404 &&
         hiddenApp.status === 404 &&
-        older.status === 400 &&
         viewer.status === 403 &&
         refusedReached.length === 0 &&
         paid.every((input, index) => isDeepStrictEqual(adminPaid[index]?.body, results[input.kind])) &&
         isDeepStrictEqual(adminReached, paid),
-      [...memberPaid, wrongKind, wrongCap, unknownApp, hiddenApp, older, viewer, ...adminPaid].map(summary),
+      [...memberPaid, wrongKind, wrongCap, unknownApp, hiddenApp, viewer, ...adminPaid].map(summary),
     );
   }
 

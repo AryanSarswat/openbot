@@ -1,10 +1,12 @@
 import {
   HOSTED_SITE_HOST_ID_HEADER,
   HOSTED_SITE_HOST_TOKEN_HEADER,
+  HOSTED_SITE_OPEN_END_HEADER,
   HOSTED_SITE_RELEASE_ON_FAILURE_HEADER,
   HOSTED_SITE_UPLOAD_LIMITS,
 } from "@openbot/contracts/hosted-sites";
-import { isIdentifier } from "@openbot/contracts/ipc-bounded-values";
+import { integerInRange, isIdentifier } from "@openbot/contracts/ipc-bounded-values";
+import { isLiveCreditCap } from "@openbot/contracts/live-apps";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import {
   STUDIO_EXPLORE_CATEGORIES,
@@ -19,6 +21,8 @@ import { type LocalServerMarketplaceRequest, pickHeaders } from "../local-server
 
 const SITES_PATH = "/v1/sites/";
 const SITE_PATH = /^\/v1\/sites\/[A-Za-z0-9_-]+$/u;
+const LIVE_BUDGET_PATH = /^\/v1\/sites\/[A-Za-z0-9_-]+\/live-budget$/u;
+const SITE_SLOTS_PATH = "/v1/sites/slots";
 const UPLOAD_PATH = /^\/v1\/sites\/uploads\/([A-Za-z0-9_-]+)\/(file|activate)$/u;
 const EXPLORE_APPS_PATH = "/v1/studio/explore/apps";
 const EXPLORE_APP_PATH = /^\/v1\/studio\/explore\/apps\/[A-Za-z0-9_-]+$/u;
@@ -52,6 +56,14 @@ const decodeExplorePublish = Schema.decodeUnknownSync(
       showCreatorAvatar: Schema.optional(Schema.Boolean),
     }),
   ),
+);
+
+const decodeLiveBudget = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ liveCreditCap: Schema.Number })),
+);
+
+const decodeSlotPurchase = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ slots: Schema.Number, requestId: Schema.String })),
 );
 
 export interface LocalServerSiteRequest {
@@ -94,7 +106,11 @@ function siteRequest(
             path: url.pathname,
             init: {
               method,
-              headers: pickHeaders(request.headers, ["Idempotency-Key", HOSTED_SITE_RELEASE_ON_FAILURE_HEADER]),
+              headers: pickHeaders(request.headers, [
+                "Idempotency-Key",
+                HOSTED_SITE_OPEN_END_HEADER,
+                HOSTED_SITE_RELEASE_ON_FAILURE_HEADER,
+              ]),
             },
             timeoutMs: HOSTED_SITE_ACTIVATE_TIMEOUT_MS,
             startsUpload: false,
@@ -154,6 +170,28 @@ function siteRequest(
         body: JSON.stringify(parsed),
       },
       timeoutMs: HOSTED_SITE_ACTIVATE_TIMEOUT_MS,
+      startsUpload: false,
+    };
+  }
+  if (LIVE_BUDGET_PATH.test(url.pathname) && method === "PATCH") {
+    const parsed = decodeLiveBudget(body);
+    if (!isLiveCreditCap(parsed.liveCreditCap)) return null;
+    return {
+      path: url.pathname,
+      init: {
+        method,
+        headers: { "Content-Type": "application/json", ...serverHeaders },
+        body: JSON.stringify(parsed),
+      },
+      startsUpload: false,
+    };
+  }
+  if (url.pathname === SITE_SLOTS_PATH && method === "POST") {
+    const parsed = decodeSlotPurchase(body);
+    if (!integerInRange(parsed.slots, 1, 50) || !isIdentifier(parsed.requestId)) return null;
+    return {
+      path: SITE_SLOTS_PATH,
+      init: { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(parsed) },
       startsUpload: false,
     };
   }

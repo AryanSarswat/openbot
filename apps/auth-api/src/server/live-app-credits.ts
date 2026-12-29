@@ -4,6 +4,7 @@ import {
   HOSTED_SITE_ACCOUNT_LIMIT,
   HOSTED_SITE_EXTRA_SLOT_CREDITS,
   HOSTED_SITE_EXTRA_SLOT_MODEL_ID,
+  HOSTED_SITE_UNLINKED_LIMIT,
 } from "@openbot/contracts/hosted-sites";
 import { LIVE_CREDIT_BLOCK_BULK, LIVE_CREDIT_MODEL_ID } from "@openbot/contracts/live-apps";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
@@ -248,7 +249,7 @@ export class LiveAppCreditsService {
       },
       {
         prefix,
-        credits: HOSTED_SITE_ACCOUNT_LIMIT * HOSTED_SITE_EXTRA_SLOT_CREDITS,
+        credits: (HOSTED_SITE_ACCOUNT_LIMIT - HOSTED_SITE_UNLINKED_LIMIT) * HOSTED_SITE_EXTRA_SLOT_CREDITS,
         error: new HostedSiteInputError(409, "site_limit_max", "The account reached the maximum site limit."),
       },
     );

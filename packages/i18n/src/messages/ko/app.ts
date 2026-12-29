@@ -252,7 +252,6 @@ export const messages = {
   "app.gameStudio.explorePlayApp": "{name} 플레이",
   "app.gameStudio.exploreRemix": "리믹스",
   "app.gameStudio.exploreRemixApp": "{name} 리믹스",
-  "app.gameStudio.exploreRemixInStudio": "App Studio에서 리믹스",
   "app.gameStudio.exploreRemixing": "리믹스하는 중…",
   "app.gameStudio.exploreRemixCount": { other: "리믹스 {count}회" },
   "app.gameStudio.exploreRemixOff": "제작자가 리믹스를 꺼 두었어요",

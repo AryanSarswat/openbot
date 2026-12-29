@@ -216,6 +216,12 @@ export function isStudioExploreListResult(value: unknown): value is StudioExplor
   );
 }
 
+export function readStudioExploreList(value: unknown): StudioExploreListResult | null {
+  if (!isDynamicRecord(value) || !Array.isArray(value.items)) return null;
+  const list = { ...value, items: value.items.filter(isStudioExploreApp) };
+  return isStudioExploreListResult(list) ? list : null;
+}
+
 export function parseStudioExploreListInput(value: unknown): StudioExploreListInput {
   if (value === undefined) return {};
   if (!isDynamicRecord(value)) throw new Error("Invalid App Studio explore query.");

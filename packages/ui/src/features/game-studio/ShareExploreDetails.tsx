@@ -9,7 +9,6 @@ import {
 } from "@openbot/contracts/studio-explore";
 import {
   IconButton,
-  Image,
   Input,
   RefreshCw,
   Select,
@@ -20,9 +19,10 @@ import {
   Textarea,
   Upload,
 } from "@openbot/ui";
-import { createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 import { blobDataUrl } from "../../blob-data-url";
 import { useText } from "../../text";
+import { StudioExploreCover } from "./StudioExploreCover";
 
 export interface CoverDraft {
   base64: string;
@@ -79,6 +79,8 @@ async function readCover(file: File): Promise<CoverDraft | null> {
 }
 
 export function ShareExploreDetails(props: {
+  appId: string;
+  title: string;
   coverUrl: string | null;
   description: string;
   category: StudioExploreCategory;
@@ -94,13 +96,22 @@ export function ShareExploreDetails(props: {
   const [body, setBody] = createSignal<HTMLDivElement>();
   const category = createMemo(() => CATEGORIES.find((option) => option.id === props.category) ?? CATEGORIES[0]);
   let fileInput: HTMLInputElement | undefined;
+  let descriptionField: HTMLTextAreaElement | undefined;
+
+  createEffect(
+    () => props.invalid,
+    (invalid) => {
+      if (invalid) descriptionField?.focus();
+    },
+  );
 
   return (
     <div ref={setBody} class="site-explore">
       <div class="site-explore-cover">
-        <Show when={props.coverUrl} fallback={<Image aria-hidden="true" />}>
-          {(src) => <img src={src()} alt="" draggable={false} />}
-        </Show>
+        <StudioExploreCover
+          app={{ id: props.appId, title: props.title, category: props.category, coverUrl: props.coverUrl }}
+          compact
+        />
         <div class="site-explore-cover-actions">
           <Show when={props.onCapture}>
             {(capture) => (
@@ -141,6 +152,7 @@ export function ShareExploreDetails(props: {
         />
       </div>
       <Textarea
+        ref={descriptionField}
         rows={2}
         maxlength={STUDIO_EXPLORE_DESCRIPTION_LIMIT}
         aria-label={t("app.gameStudio.shareDescription")}

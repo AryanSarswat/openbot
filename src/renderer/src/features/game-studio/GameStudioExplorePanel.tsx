@@ -94,9 +94,13 @@ export function GameStudioExplorePanel(props: {
 
   let requestSequence = 0;
   let lastLoadedKey: string | null = null;
+  let openKey: string | null = null;
+  let moreFailed = false;
 
   async function loadPage(cursor: string | undefined, append: boolean, requestKey: string) {
     const sequence = ++requestSequence;
+    openKey = requestKey;
+    moreFailed = false;
     setState((draft) => {
       if (append) draft.loadingMore = true;
       else draft.loading = true;
@@ -128,6 +132,7 @@ export function GameStudioExplorePanel(props: {
     } catch (error) {
       if (!mounted() || sequence !== requestSequence) return;
       const message = errorMessage(error, t("app.gameStudio.exploreLoadFailed"));
+      moreFailed = append;
       setState((draft) => {
         draft.loading = false;
         draft.loadingMore = false;
@@ -149,10 +154,30 @@ export function GameStudioExplorePanel(props: {
       key: `${state.debouncedQuery}\0${state.category}\0${state.sort}\0${props.refreshVersion}\0${retryCount()}`,
     }),
     ({ active, key }) => {
-      if (!active || key === lastLoadedKey) return;
+      if (!active) return;
+      if (key === lastLoadedKey) {
+        if (openKey !== key) keepLoadedPage(key);
+        return;
+      }
       void untrack(() => loadPage(undefined, false, key));
     },
   );
+
+  function keepLoadedPage(key: string) {
+    requestSequence += 1;
+    openKey = key;
+    moreFailed = false;
+    setState((draft) => {
+      draft.loading = false;
+      draft.loadingMore = false;
+      draft.error = null;
+    });
+  }
+
+  function retry() {
+    if (moreFailed) loadMore();
+    else setRetryCount((count) => count + 1);
+  }
 
   function loadMore() {
     if (state.loading || state.loadingMore || !state.nextCursor) return;
@@ -204,6 +229,7 @@ export function GameStudioExplorePanel(props: {
 
   return (
     <StudioExplore
+      active={props.active}
       items={state.items}
       category={state.category}
       query={state.query}
@@ -221,7 +247,7 @@ export function GameStudioExplorePanel(props: {
       onPlay={props.onPlay}
       onRemix={(app) => void remix(app)}
       onLoadMore={loadMore}
-      onRetry={() => setRetryCount((count) => count + 1)}
+      onRetry={retry}
       onOpenExternal={props.onOpenExternal}
       onNewApp={props.onNewApp}
     />

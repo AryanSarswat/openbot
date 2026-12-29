@@ -273,7 +273,6 @@ export const messages = {
   "app.gameStudio.explorePlayApp": "Zagraj: {name}",
   "app.gameStudio.exploreRemix": "Remiksuj",
   "app.gameStudio.exploreRemixApp": "Remiksuj: {name}",
-  "app.gameStudio.exploreRemixInStudio": "Remiksuj w App Studio",
   "app.gameStudio.exploreRemixing": "Remiksowanie…",
   "app.gameStudio.exploreRemixCount": {
     one: "{count} remiks",

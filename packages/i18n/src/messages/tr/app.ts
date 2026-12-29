@@ -259,7 +259,6 @@ export const messages = {
   "app.gameStudio.explorePlayApp": "{name} oyna",
   "app.gameStudio.exploreRemix": "Remiksle",
   "app.gameStudio.exploreRemixApp": "{name} remiksle",
-  "app.gameStudio.exploreRemixInStudio": "App Studio’da remiksle",
   "app.gameStudio.exploreRemixing": "Remiksleniyor…",
   "app.gameStudio.exploreRemixCount": { one: "{count} remiks", other: "{count} remiks" },
   "app.gameStudio.exploreRemixOff": "Oluşturucu remikslemeyi kapattı",

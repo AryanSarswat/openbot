@@ -22,7 +22,14 @@ CREATE INDEX studio_explore_apps_owner ON studio_explore_apps(owner_user_id, upd
 CREATE INDEX studio_explore_apps_site ON studio_explore_apps(site_id);
 
 CREATE INDEX studio_explore_apps_catalog_trending
-ON studio_explore_apps(featured DESC, spotlight_rank ASC, remixes DESC, updated_at DESC, id DESC)
+ON studio_explore_apps(
+  featured DESC,
+  (CASE WHEN spotlight_rank IS NOT NULL THEN 0 ELSE 1 END) ASC,
+  COALESCE(spotlight_rank, 999) ASC,
+  remixes DESC,
+  updated_at DESC,
+  id DESC
+)
 WHERE unpublished_at IS NULL;
 
 CREATE INDEX studio_explore_apps_catalog_remixes
@@ -48,7 +55,7 @@ CREATE TABLE studio_explore_remix_receipts (
   created_at INTEGER NOT NULL
 );
 
-CREATE INDEX studio_explore_remix_receipts_app ON studio_explore_remix_receipts(app_id);
+CREATE INDEX studio_explore_remix_receipts_app ON studio_explore_remix_receipts(app_id, user_id);
 
 CREATE INDEX studio_explore_remix_receipts_user ON studio_explore_remix_receipts(user_id);
 

@@ -170,6 +170,7 @@ interface CreditRequest {
 const creditsSecret = randomBytes(16).toString("hex");
 const creditRequests: CreditRequest[] = [];
 let answersToLose = 0;
+const SITE_WITH_NO_CREDITS = "site-empty";
 const creditServer = createServer((request, response) => {
   const parts: Buffer[] = [];
   request.on("data", (part: Buffer) => parts.push(part));
@@ -185,6 +186,11 @@ const creditServer = createServer((request, response) => {
     }
     setTimeout(() => {
       response.setHeader("Content-Type", "application/json");
+      if (asked.siteId === SITE_WITH_NO_CREDITS) {
+        response.statusCode = 409;
+        response.end(JSON.stringify({ error: { code: "credits_spend_not_enough", message: "No credits." } }));
+        return;
+      }
       response.end(JSON.stringify({ grantedCredits: asked.credits }));
     }, 150);
   });
@@ -357,8 +363,8 @@ async function untilOpen(at: string, address: string) {
 }
 
 async function checkPaidCredits() {
-  const [capped, off, lost] = ["capped", "off", "lost"].map(paidOrigin);
-  assert.ok(capped && off && lost);
+  const [capped, off, lost, empty] = ["capped", "off", "lost", "empty"].map(paidOrigin);
+  assert.ok(capped && off && lost && empty);
   const cap = 2;
   await publish("active", off, "ada", { siteId: "site-off", liveCreditCap: 0 });
   assert.equal(await readShared(off, "203.0.113.40"), 429);
@@ -390,6 +396,19 @@ async function checkPaidCredits() {
   assert.equal(asked.length, 2);
   assert.deepEqual(asked[1], asked[0]);
   pass("a credit charge with a lost answer is asked again with the same request ID");
+
+  const asksOfEmpty = () => creditRequests.filter((request) => request.siteId === SITE_WITH_NO_CREDITS).length;
+  await publish("active", empty, "ada", { siteId: SITE_WITH_NO_CREDITS, liveCreditCap: cap });
+  const startedAt = Date.now();
+  assert.equal(await readShared(empty, "203.0.113.43"), 429);
+  const asks = asksOfEmpty();
+  assert.ok(asks >= 1 && asks <= 2, `The router asked ${asks} times.`);
+  while (Date.now() < startedAt + 6_000) {
+    assert.equal(await readShared(empty, "203.0.113.43"), 429);
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  assert.equal(asksOfEmpty(), asks);
+  pass("an account with no credits pauses the site, and visitors do not make the router ask for credits again");
 }
 
 async function checkCostLimits() {

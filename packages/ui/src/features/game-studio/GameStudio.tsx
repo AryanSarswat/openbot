@@ -87,6 +87,7 @@ export function StudioFrame(
       onExploreHost?: ExploreShareHost | undefined;
       canSpendCredits: boolean;
       onCaptureCover?: CaptureStudioCover | undefined;
+      onOpenSite?: ((url: string) => void) | undefined;
       exploreOpen?: boolean | undefined;
       onExploreOpenChange?: ((open: boolean) => void) | undefined;
       renderExplore?: (() => JSX.Element) | undefined;
@@ -407,6 +408,7 @@ export function StudioFrame(
             onExploreHost={props.onExploreHost}
             canSpendCredits={props.canSpendCredits}
             onCaptureCover={props.onCaptureCover}
+            onOpenSite={props.onOpenSite}
             onClose={() => setSharing(undefined)}
           />
         )}

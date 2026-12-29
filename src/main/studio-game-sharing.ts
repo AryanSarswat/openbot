@@ -626,7 +626,7 @@ export class StudioGameSharing implements StudioShareHost {
   ): Effect.fn.Return<StudioExploreHostResult> {
     const items: StudioSharedSiteStatus[] = [];
     const shared = this.#options.store.allGames().filter(([, game]) => !game.stopped && !isExpired(game.expiresAt));
-    const listed = shared.some(([, game]) => game.live && game.liveCreditCap) ? yield* this.#listedSites() : [];
+    const listed = shared.some(([, game]) => game.live) ? yield* this.#listedSites() : [];
     for (const [agentId, game] of shared) {
       const agent = this.#options.agent(agentId);
       if (!agent) continue;
@@ -685,10 +685,14 @@ export class StudioGameSharing implements StudioShareHost {
     exploreApi: StudioExploreApi,
     input: Omit<StudioExplorePublishInput, "siteId">,
   ): Effect.fn.Return<StudioExploreHostResult, StudioShareFailure> {
+    const allowedBefore = this.allowsRemix(agent.id);
+    const restoreRemix = this.allowRemix(agent.id, allowedBefore).pipe(Effect.ignore);
     yield* this.allowRemix(agent.id, input.allowsRemix);
-    const shared = yield* this.#shareUnlocked(agent);
-    if (shared.kind === "refused") return { kind: "refused", problem: shared.problem };
-    if (shared.kind !== "shared") return { kind: "refused", problem: "failed" };
+    const shared = yield* this.#shareUnlocked(agent).pipe(Effect.tapError(() => restoreRemix));
+    if (shared.kind !== "shared") {
+      yield* restoreRemix;
+      return { kind: "refused", problem: shared.kind === "refused" ? shared.problem : "failed" };
+    }
     const game = this.#active(agent.id);
     if (!game) return { kind: "refused", problem: "failed" };
     const app = yield* exploreApi.publish({ siteId: game.siteId, ...input }).pipe(Effect.mapError(exploreFailure));

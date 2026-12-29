@@ -261,7 +261,6 @@ export const messages = {
   "app.gameStudio.explorePlayApp": "{name}をプレイ",
   "app.gameStudio.exploreRemix": "リミックス",
   "app.gameStudio.exploreRemixApp": "{name}をリミックス",
-  "app.gameStudio.exploreRemixInStudio": "App Studio でリミックス",
   "app.gameStudio.exploreRemixing": "リミックス中…",
   "app.gameStudio.exploreRemixCount": { other: "{count} 件のリミックス" },
   "app.gameStudio.exploreRemixOff": "作成者によりリミックスがオフになっています",

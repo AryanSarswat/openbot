@@ -9,6 +9,7 @@ import {
   HOSTED_SITE_HOST_ID_HEADER,
   HOSTED_SITE_HOST_TOKEN_HEADER,
   HOSTED_SITE_MIME_TYPES,
+  HOSTED_SITE_OPEN_END_HEADER,
   HOSTED_SITE_RELEASE_ON_FAILURE_HEADER,
   HOSTED_SITE_UNLINKED_LIMIT,
   HOSTED_SITE_UPLOAD_LIMITS,
@@ -107,6 +108,7 @@ class HostedSiteLimitReached extends Error {
 
 export class HostedSiteDesktopService {
   readonly #pendingUploads = new Map<string, PendingUpload>();
+  readonly #slotPurchases = new Map<number, string>();
 
   constructor(
     private readonly auth: HostedSiteAuthClient,
@@ -219,17 +221,40 @@ export class HostedSiteDesktopService {
   buySiteSlots(
     slots: number,
   ): Effect.Effect<{ addedSlots: number; extraSlots: number; creditsCharged: number }, HostedSiteFailure> {
-    return this.auth
-      .requestAuthorized(
-        "/v1/sites/slots",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ slots, requestId: randomUUID() }),
-        },
-        decodeBuySiteSlots,
-      )
-      .pipe(toHostedSiteFailure);
+    return Effect.suspend(() => {
+      const requestId = this.#slotPurchases.get(slots) ?? randomUUID();
+      this.#slotPurchases.set(slots, requestId);
+      const settle = Effect.sync(() => {
+        if (this.#slotPurchases.get(slots) === requestId) this.#slotPurchases.delete(slots);
+      });
+      return this.auth
+        .requestAuthorized(
+          "/v1/sites/slots",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ slots, requestId }),
+          },
+          decodeBuySiteSlots,
+        )
+        .pipe(
+          toHostedSiteFailure,
+          Effect.tap(() => settle),
+          Effect.tapError((failure) => (isUncertainUploadFailure(failure.cause) ? Effect.void : settle)),
+        );
+    });
+  }
+
+  setServerLiveCreditCap(siteId: string, liveCreditCap: number): Effect.Effect<HostedSiteSummary, HostedSiteFailure> {
+    return this.requireServerSite(siteId).pipe(Effect.andThen(this.setLiveCreditCap(siteId, liveCreditCap)));
+  }
+
+  private requireServerSite(siteId: string): Effect.Effect<void, HostedSiteFailure> {
+    return Effect.gen({ self: this }, function* () {
+      const { sites } = yield* this.listServerSites();
+      if (!sites.some((site) => site.id === siteId))
+        return yield* new HostedSiteFailure({ cause: new Error(sourceText("error.team.hostedSiteNotFound")) });
+    });
   }
 
   listServerSites(): Effect.Effect<HostedSiteList, HostedSiteFailure> {
@@ -246,9 +271,7 @@ export class HostedSiteDesktopService {
 
   deleteServerSite(siteId: string): Effect.Effect<void, HostedSiteFailure> {
     return Effect.gen({ self: this }, function* () {
-      const { sites } = yield* this.listServerSites();
-      if (!sites.some((site) => site.id === siteId))
-        return yield* new HostedSiteFailure({ cause: new Error(sourceText("error.team.hostedSiteNotFound")) });
+      yield* this.requireServerSite(siteId);
       const credential = yield* siteSync(() => this.requireServerCredential());
       return yield* this.deleteSite(siteId, operationKey("delete"), serverHeaders(credential));
     });
@@ -434,7 +457,14 @@ export class HostedSiteDesktopService {
       return yield* retryTransport(() =>
         this.auth.requestAuthorized(
           `/v1/sites/uploads/${encodeURIComponent(session.uploadId)}/activate`,
-          { method: "POST", headers: { "Idempotency-Key": pending.activationKey, ...releaseHeaders } },
+          {
+            method: "POST",
+            headers: {
+              "Idempotency-Key": pending.activationKey,
+              [HOSTED_SITE_OPEN_END_HEADER]: "1",
+              ...releaseHeaders,
+            },
+          },
           decodeSite,
           HOSTED_SITE_ACTIVATE_TIMEOUT_MS,
         ),

@@ -257,7 +257,6 @@ export const messages = defineMessages("app", {
   "app.gameStudio.explorePlayApp": "Play {name}",
   "app.gameStudio.exploreRemix": "Remix",
   "app.gameStudio.exploreRemixApp": "Remix {name}",
-  "app.gameStudio.exploreRemixInStudio": "Remix in App Studio",
   "app.gameStudio.exploreRemixing": "Remixing…",
   "app.gameStudio.exploreRemixCount": { one: "{count} remix", other: "{count} remixes" },
   "app.gameStudio.exploreRemixOff": "Remix turned off by creator",

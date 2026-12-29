@@ -1,6 +1,5 @@
 import { isLiveCreditCap } from "@openbot/contracts/live-apps";
 import { HOSTED_SITES_CAPABILITY, HOSTED_SITES_ROUTES } from "@openbot/contracts/team-protocol/hosted-sites-v1";
-import { STUDIO_EXPLORE_CAPABILITY } from "@openbot/contracts/team-protocol/studio-explore-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { runCauseEffect } from "../../backend/effect-boundary";
 import type { TeamApiHostedSites } from "./dependencies";
@@ -20,8 +19,6 @@ export async function routeHostedSites(
   if (!list && !remove && !liveBudget && !buySlots) return "unmatched";
   if (!hostedSites || !capabilities.has(HOSTED_SITES_CAPABILITY))
     throw new HttpError(400, sourceText("error.team.hostedSitesUnsupported"));
-  if ((liveBudget || buySlots) && !capabilities.has(STUDIO_EXPLORE_CAPABILITY))
-    throw new HttpError(400, sourceText("error.team.hostedSitesUnsupported"));
   if (remove || liveBudget || buySlots) requireAdmin(member);
   const body = await readJson(request);
   try {
@@ -33,7 +30,7 @@ export async function routeHostedSites(
     if (liveBudget) {
       const cap = body.liveCreditCap;
       if (!isLiveCreditCap(cap)) throw new HttpError(400, "Invalid monthly credit cap.");
-      return json(200, await runCauseEffect(hostedSites.setLiveCreditCap(stringField(body, "siteId"), cap)));
+      return json(200, await runCauseEffect(hostedSites.setServerLiveCreditCap(stringField(body, "siteId"), cap)));
     }
     const slots = body.slots;
     if (typeof slots !== "number" || !Number.isSafeInteger(slots) || slots < 1 || slots > 50)

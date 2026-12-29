@@ -145,7 +145,10 @@ export const resolveHostedSiteBucket = Effect.fn("HostedSites.resolveBucket")(fu
   }
   const billing = main ?? database;
   const custom = yield* serverSiteLimit(database, hosts, serverId);
-  if (custom) return { kind: "server", serverId, limit: custom.site_limit, custom: true };
+  if (custom) {
+    const limit = Math.min(HOSTED_SITE_LIMITS.accountSites, custom.site_limit + accountOverride.extraSlots);
+    return { kind: "server", serverId, limit: Math.max(custom.site_limit, limit), custom: true };
+  }
   const entitlement = yield* getServerEntitlement({ database: billing, hosts }, serverId, now).pipe(
     Effect.mapError(siteFailure),
   );

@@ -249,7 +249,6 @@ export const messages = {
   "app.gameStudio.explorePlayApp": "體驗 {name}",
   "app.gameStudio.exploreRemix": "改編",
   "app.gameStudio.exploreRemixApp": "改編 {name}",
-  "app.gameStudio.exploreRemixInStudio": "在 App Studio 中改編",
   "app.gameStudio.exploreRemixing": "正在改編…",
   "app.gameStudio.exploreRemixCount": { other: "{count} 次改編" },
   "app.gameStudio.exploreRemixOff": "創作者已關閉改編",

@@ -13,6 +13,7 @@ import { siteLimitForPlan } from "@openbot/contracts/billing";
 import {
   HOSTED_SITE_HOST_ID_HEADER,
   HOSTED_SITE_HOST_TOKEN_HEADER,
+  HOSTED_SITE_OPEN_END_HEADER,
   HOSTED_SITE_RELEASE_ON_FAILURE_HEADER,
   HOSTED_SITE_SHARED_FREE_LIMIT,
   HOSTED_SITE_UNLINKED_LIMIT,
@@ -373,6 +374,21 @@ class Account {
     return this.activate(upload);
   }
 
+  async activatedExpiry(upload: z.infer<typeof uploadSchema>, body: string, openEnd: boolean) {
+    const put = await this.put(upload, body);
+    if (!put.ok) throw new Error(`The file upload failed: ${put.status} ${await put.text()}`);
+    const response = await fetch(`${this.api}/v1/sites/uploads/${upload.uploadId}/activate`, {
+      method: "POST",
+      headers: this.headers(null, {
+        "Idempotency-Key": `e2e-${crypto.randomUUID()}`,
+        ...(openEnd ? { [HOSTED_SITE_OPEN_END_HEADER]: "1" } : {}),
+      }),
+    });
+    if (!response.ok) throw new Error(`The activation failed: ${response.status} ${await response.text()}`);
+    const { expiresAt } = z.object({ expiresAt: z.string().nullable() }).parse(await response.json());
+    return expiresAt === null ? null : Date.parse(expiresAt);
+  }
+
   async activate(upload: z.infer<typeof uploadSchema>, releaseKey?: string): Promise<Publish> {
     const activate = await fetch(`${this.api}/v1/sites/uploads/${upload.uploadId}/activate`, {
       method: "POST",
@@ -621,6 +637,20 @@ const scenarios: Record<Scenario, (account: Account) => Promise<void>> = {
     await expectNoEnd("an app link of a free server has no end date", free, SHARED_GAME_DESCRIPTION);
     await expectNoEnd("an app link of a paid server has no end date", paid, SHARED_GAME_DESCRIPTION);
     await expectNoEnd("another site has no end date", paid, undefined);
+    const expiryFor = async (openEnd: boolean) => {
+      const started = await account.start(paid);
+      if (!started.ok) throw new Error(`The site was refused: ${started.code} ${started.message}`);
+      return account.activatedExpiry(started.upload, started.body, openEnd);
+    };
+    const current = await expiryFor(true);
+    record("shared-app-lifetime", "a current app gets no end date", current === null, String(current));
+    const earlier = await expiryFor(false);
+    record(
+      "shared-app-lifetime",
+      "an earlier app version gets a far end date",
+      earlier !== null && earlier > Date.now() + 300 * DAY,
+      String(earlier),
+    );
   },
 
   async "replace-retry"(account) {

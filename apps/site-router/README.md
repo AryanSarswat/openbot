@@ -33,6 +33,8 @@ R2 bindings do not have a per-binding read-only mode. The router code only calls
 
 `/_openbot/live/v1/*` serves survey answers, shared values, leaderboards and game rooms. See [Live App Studio apps](../../docs/architecture/computer-use.md#live-app-studio-apps). `src/worker.ts` exports three Durable Object classes: `LiveSite` (one for each host name), `LiveRoom` (one for each room) and `LiveBudget` (one for the service, with the spending). The migration `live-v1` in `wrangler.jsonc` creates them at the first deployment. Do not remove or rename a class: that deletes its data.
 
+Do not roll the router back to a version from before live credits (`live-budget.ts` with `paid_credits`). An earlier version reads `expiresAt: null` as an ended site, so sites with no end stop. Fix forward, or set `LIVE_ENABLED` to another value to stop only the live part.
+
 `LIVE_ENABLED` is `true` in `wrangler.jsonc`. With another value, each live call gets `503`, and the pages still load. Deploy the router before a desktop version that has live apps.
 
 The deployment token must have permission to deploy a Worker with Durable Objects. The token "OpenBot site router production deploy" has **Workers Scripts: Edit** (checked on 2026-12-28).

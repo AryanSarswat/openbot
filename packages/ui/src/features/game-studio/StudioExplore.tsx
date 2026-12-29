@@ -25,7 +25,7 @@ import {
   Text,
   X,
 } from "@openbot/ui";
-import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 import { useText } from "../../text";
 import { STUDIO_EXPLORE_CATEGORY_LABEL, StudioExploreCover } from "./StudioExploreCover";
 import { StudioExploreDrawer } from "./StudioExploreDrawer";
@@ -45,6 +45,7 @@ export interface StudioExploreProps {
   canRemix?: boolean | undefined;
   allowLocalSites?: boolean | undefined;
   initialInspectedId?: string | null | undefined;
+  active?: boolean | undefined;
   onCategoryChange: (category: StudioExploreFilterCategory) => void;
   onQueryChange: (query: string) => void;
   onSortChange: (sort: StudioExploreSort) => void;
@@ -87,6 +88,8 @@ const SORT_OPTIONS: ExploreSortOption[] = [
   { id: "remixes", labelKey: "app.gameStudio.exploreSortRemixes" },
   { id: "newest", labelKey: "app.gameStudio.exploreSortNewest" },
 ];
+
+const LOAD_AHEAD_MARGIN = "600px 0px";
 
 const SKELETON_ASPECTS: readonly number[] = [
   0.8, 0.75, 1.33, 1.0, 0.75, 1.6, 1.0, 0.8, 1.33, 0.75, 1.0, 0.8, 1.33, 1.0, 0.75,
@@ -179,7 +182,7 @@ function SpotlightCard(props: {
   const remixCountLabel = () => t("app.gameStudio.exploreRemixCount", { count: props.app.remixes });
 
   return (
-    <article class="studio-spotlight-card">
+    <article class="studio-spotlight-card" data-app={props.app.id}>
       <Button
         type="button"
         variant="ghost"
@@ -247,7 +250,7 @@ function MasonryPin(props: {
   const aspectStyle = () => ({ "aspect-ratio": String(clampExploreAspectRatio(props.app.coverAspectRatio)) });
 
   return (
-    <article class="studio-pin" data-selected={props.selected ? "" : undefined}>
+    <article class="studio-pin" data-app={props.app.id} data-selected={props.selected ? "" : undefined}>
       <div class="studio-pin-frame" style={aspectStyle()}>
         <Button
           type="button"
@@ -335,6 +338,8 @@ export function StudioExplore(props: StudioExploreProps) {
   const { t } = useText();
   const [inspectedId, setInspectedId] = createSignal<string | null>(untrack(() => props.initialInspectedId ?? null));
   const [wallElement, setWallElement] = createSignal<HTMLElement | null>(null);
+  const [scrollElement, setScrollElement] = createSignal<HTMLElement | null>(null);
+  const [footerElement, setFooterElement] = createSignal<HTMLElement | null>(null);
   const [columnCount, setColumnCount] = createSignal(5);
 
   createEffect(wallElement, (element) => {
@@ -351,10 +356,12 @@ export function StudioExplore(props: StudioExploreProps) {
     };
   });
 
-  const inspectedApp = createMemo(() => {
+  const inspectedApp = createMemo<StudioExploreApp | null>((previous) => {
     const id = inspectedId();
-    return id ? (props.items.find((item) => item.id === id) ?? null) : null;
+    if (!id) return null;
+    return props.items.find((item) => item.id === id) ?? (previous?.id === id ? previous : null);
   });
+  const openedId = createMemo(() => inspectedApp()?.id);
   const drawerOpen = () => inspectedApp() !== null;
   const currentSort = createMemo(() => SORT_OPTIONS.find((option) => option.id === props.sort) ?? SORT_OPTIONS[0]);
   const columnIndices = createMemo(() => Array.from({ length: columnCount() }, (_, index) => index));
@@ -396,6 +403,52 @@ export function StudioExplore(props: StudioExploreProps) {
     setInspectedId(app.id);
     props.onPlay?.(app);
   }
+
+  createEffect(
+    () => props.active === false,
+    (left) => {
+      if (left) setInspectedId(null);
+    },
+  );
+
+  let focusFrame = 0;
+  onCleanup(() => cancelAnimationFrame(focusFrame));
+
+  function focusApp(id: string) {
+    cancelAnimationFrame(focusFrame);
+    focusFrame = requestAnimationFrame(() => {
+      focusFrame = requestAnimationFrame(() => {
+        wallElement()
+          ?.querySelector<HTMLElement>(`[data-app="${CSS.escape(id)}"] .studio-pin-hit`)
+          ?.focus();
+      });
+    });
+  }
+
+  function closeDrawer(ownedFocus: boolean) {
+    const id = inspectedId();
+    setInspectedId(null);
+    if (id && ownedFocus) focusApp(id);
+  }
+
+  createEffect(
+    () => ({
+      footer: footerElement(),
+      root: scrollElement(),
+      ready: showLoadMore() && !props.loading && !loadingMore() && !props.error,
+    }),
+    ({ footer, root, ready }) => {
+      if (!footer || !root || !ready || typeof IntersectionObserver === "undefined") return;
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) props.onLoadMore?.();
+        },
+        { root, rootMargin: LOAD_AHEAD_MARGIN },
+      );
+      observer.observe(footer);
+      return () => observer.disconnect();
+    },
+  );
 
   function clearFilters() {
     if (props.query.length > 0) props.onQueryChange("");
@@ -467,7 +520,7 @@ export function StudioExplore(props: StudioExploreProps) {
           </div>
         </div>
 
-        <div class="studio-explore-scroll">
+        <div ref={setScrollElement} class="studio-explore-scroll">
           <Show when={hasInlineError()}>
             <div class="studio-explore-error-strip" role="alert">
               <Text as="p" variant="body-sm" tone="secondary">
@@ -570,7 +623,7 @@ export function StudioExplore(props: StudioExploreProps) {
             </Show>
 
             <Show when={showLoadMore()}>
-              <div class="studio-explore-footer">
+              <div ref={setFooterElement} class="studio-explore-footer">
                 <Button
                   type="button"
                   variant="outline"
@@ -587,17 +640,21 @@ export function StudioExplore(props: StudioExploreProps) {
         </div>
       </div>
 
-      <Show when={inspectedApp()} keyed>
-        {(app) => (
-          <StudioExploreDrawer
-            app={app}
-            remixing={drawerRemixing()}
-            canRemix={canRemix()}
-            allowLocalSites={props.allowLocalSites}
-            onClose={() => setInspectedId(null)}
-            onRemix={props.onRemix}
-            onOpenExternal={props.onOpenExternal}
-          />
+      <Show when={openedId()} keyed>
+        {(_id) => (
+          <Show when={inspectedApp()}>
+            {(app) => (
+              <StudioExploreDrawer
+                app={app()}
+                remixing={drawerRemixing()}
+                canRemix={canRemix()}
+                allowLocalSites={props.allowLocalSites}
+                onClose={closeDrawer}
+                onRemix={props.onRemix}
+                onOpenExternal={props.onOpenExternal}
+              />
+            )}
+          </Show>
         )}
       </Show>
     </section>

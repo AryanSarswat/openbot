@@ -249,7 +249,6 @@ export const messages = {
   "app.gameStudio.explorePlayApp": "เล่น {name}",
   "app.gameStudio.exploreRemix": "รีมิกซ์",
   "app.gameStudio.exploreRemixApp": "รีมิกซ์ {name}",
-  "app.gameStudio.exploreRemixInStudio": "รีมิกซ์ใน App Studio",
   "app.gameStudio.exploreRemixing": "กำลังรีมิกซ์…",
   "app.gameStudio.exploreRemixCount": { other: "{count} รีมิกซ์" },
   "app.gameStudio.exploreRemixOff": "ผู้สร้างปิดการรีมิกซ์ไว้",

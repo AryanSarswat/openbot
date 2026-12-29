@@ -268,7 +268,6 @@ export const messages = {
   "app.gameStudio.explorePlayApp": "{name} spielen",
   "app.gameStudio.exploreRemix": "Remix",
   "app.gameStudio.exploreRemixApp": "{name} remixen",
-  "app.gameStudio.exploreRemixInStudio": "In App Studio remixen",
   "app.gameStudio.exploreRemixing": "Wird geremixt…",
   "app.gameStudio.exploreRemixCount": { one: "{count} Remix", other: "{count} Remixe" },
   "app.gameStudio.exploreRemixOff": "Remix vom Ersteller deaktiviert",

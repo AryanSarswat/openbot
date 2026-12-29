@@ -44,6 +44,12 @@ const SITE_HINTS = {
   paused: "app.gameStudio.shareStatusPaused",
 } as const;
 
+const SITE_STATUS = {
+  live: "app.gameStudio.shareLive",
+  edits: "app.gameStudio.shareStatusEdits",
+  paused: "app.gameStudio.shareStatusPaused",
+} as const;
+
 export const sharedSiteHint = (shared: StudioSharedProjectState) => SITE_HINTS[sharedSiteState(shared)];
 
 export interface StudioListProps {
@@ -103,7 +109,7 @@ function StudioProjectRow(props: {
     const shared = props.shared;
     if (!shared) return undefined;
     const published = shared.public && sharedSiteState(shared) === "live";
-    return t(published ? "app.gameStudio.sharePublished" : sharedSiteHint(shared));
+    return t(published ? "app.gameStudio.sharePublished" : SITE_STATUS[sharedSiteState(shared)]);
   };
   return (
     <ContextMenu.Root modal={false}>

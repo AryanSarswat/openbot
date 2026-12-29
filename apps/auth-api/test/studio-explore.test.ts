@@ -441,6 +441,8 @@ describe("StudioExploreService", () => {
     expect(remix1).toEqual({ ok: true, remixes: 1 });
     const remix1Duplicate = await runApiEffect(service.recordRemix("owner-2", app1.id, "receipt-1"));
     expect(remix1Duplicate).toEqual({ ok: true, remixes: 1 });
+    const remix1Again = await runApiEffect(service.recordRemix("owner-2", app1.id, "receipt-1-again"));
+    expect(remix1Again).toEqual({ ok: true, remixes: 1 });
     const remix2 = await runApiEffect(service.recordRemix("member-1", app1.id, "receipt-2"));
     expect(remix2).toEqual({ ok: true, remixes: 2 });
     await runApiEffect(service.recordRemix("owner-1", app2.id, "receipt-3"));

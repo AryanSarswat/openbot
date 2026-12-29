@@ -623,7 +623,7 @@ async function checkShare(page: Page) {
           }
         : { kind: "unavailable" };
   });
-  const liveLabel = savedApps.getByText(t("app.gameStudio.shareLive"), { exact: true });
+  const liveLabel = savedApps.locator(".studio-row-site .sr-only", { hasText: t("app.gameStudio.shareLive") });
   const shareButton = studio.getByRole("button", { name: t("settings.profile.share.action"), exact: true });
   const menuShare = page.getByRole("menuitem", { name: t("app.gameStudio.share"), exact: true });
   const openMenu = () => studio.getByRole("button", { name: t("chat.actions.more"), exact: true }).click();

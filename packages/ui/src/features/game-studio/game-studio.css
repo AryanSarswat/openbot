@@ -2450,6 +2450,10 @@
   background: var(--openbot-bg-canvas);
 }
 
+.studio-explore-drawer:focus {
+  outline: none;
+}
+
 .studio-explore-drawer-head {
   display: flex;
   align-items: center;

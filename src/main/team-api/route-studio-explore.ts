@@ -1,5 +1,5 @@
 import { parseStudioExploreHostInput, STUDIO_EXPLORE_COVER_BASE64_LIMIT } from "@openbot/contracts/studio-explore";
-import { STUDIO_EXPLORE_CAPABILITY, STUDIO_EXPLORE_ROUTE } from "@openbot/contracts/team-protocol/studio-explore-v1";
+import { STUDIO_EXPLORE_ROUTE } from "@openbot/contracts/team-protocol/studio-explore-v1";
 import { sourceText } from "@openbot/i18n/source";
 import { runCauseEffect } from "../../backend/effect-boundary";
 import type { TeamApiAgents } from "./dependencies";
@@ -14,10 +14,9 @@ export async function routeStudioExplore(
   agents: Pick<TeamApiAgents, "studioExplore" | "listAgents">,
   hiddenAgentIds: ReadonlySet<string>,
 ): Promise<RouteOutcome> {
-  const { method, url, capabilities, request, json } = context;
+  const { method, url, request, json } = context;
   if (method !== "POST" || url.pathname !== STUDIO_EXPLORE_ROUTE) return "unmatched";
-  if (!capabilities.has(STUDIO_EXPLORE_CAPABILITY) || !agents.studioExplore)
-    throw new HttpError(400, sourceText("error.team.requestFailed"));
+  if (!agents.studioExplore) throw new HttpError(400, sourceText("error.team.requestFailed"));
   const body = await readJson(request, STUDIO_EXPLORE_JSON_LIMIT);
   const input = validInput(parseStudioExploreHostInput, body, sourceText("error.team.requestFailed"));
   const { agentId } = input;

@@ -43,6 +43,7 @@ class StudioExploreStorageError extends Schema.TaggedError<StudioExploreStorageE
 }) {}
 
 const REMOVE_APPS_PER_RUN = 25;
+const COUNTED_APPS_LIMIT = 1_000;
 const REMOVE_RECEIPTS_PER_RUN = 5_000;
 
 export interface StudioExplorePublishInput {
@@ -245,7 +246,7 @@ export class StudioExploreService {
         bindings.DB.prepare(
           `SELECT ${SELECT_APP_COLUMNS}
            FROM studio_explore_apps a
-           INNER JOIN hosted_sites hs ON hs.id = a.site_id
+           CROSS JOIN hosted_sites hs ON hs.id = a.site_id
            LEFT JOIN apps_user_profiles u ON u.user_id = a.owner_user_id
            WHERE ${pageClauses.join(" AND ")}
            ORDER BY ${ORDER_BY_SQL[sort]}
@@ -264,11 +265,14 @@ export class StudioExploreService {
       if (hasMore || cursor !== null) {
         const totalRow = yield* exploreCall(() =>
           bindings.DB.prepare(
-            `SELECT COUNT(*) AS total
-             FROM studio_explore_apps a
-             INNER JOIN hosted_sites hs ON hs.id = a.site_id
-             LEFT JOIN apps_user_profiles u ON u.user_id = a.owner_user_id
-             WHERE ${filterClauses.join(" AND ")}`,
+            `SELECT COUNT(*) AS total FROM (
+               SELECT 1
+               FROM studio_explore_apps a
+               CROSS JOIN hosted_sites hs ON hs.id = a.site_id
+               LEFT JOIN apps_user_profiles u ON u.user_id = a.owner_user_id
+               WHERE ${filterClauses.join(" AND ")}
+               LIMIT ${COUNTED_APPS_LIMIT}
+             )`,
           )
             .bind(...filterValues)
             .first<{ total: number }>(),
@@ -659,8 +663,9 @@ export class StudioExploreService {
           bindings.DB.prepare(
             `UPDATE studio_explore_apps SET remixes = remixes + 1
              WHERE id = ? AND unpublished_at IS NULL
-               AND NOT EXISTS (SELECT 1 FROM studio_explore_remix_receipts WHERE receipt_id = ?)`,
-          ).bind(appId, receiptId),
+               AND NOT EXISTS (SELECT 1 FROM studio_explore_remix_receipts WHERE receipt_id = ?)
+               AND NOT EXISTS (SELECT 1 FROM studio_explore_remix_receipts WHERE app_id = ? AND user_id = ?)`,
+          ).bind(appId, receiptId, appId, userId),
           bindings.DB.prepare(
             "INSERT OR IGNORE INTO studio_explore_remix_receipts(receipt_id, app_id, user_id, created_at) VALUES (?, ?, ?, ?)",
           ).bind(receiptId, appId, userId, now),
@@ -670,10 +675,7 @@ export class StudioExploreService {
       const countRow = results[2]?.results?.[0];
       const remixes = isDynamicRecord(countRow) && isNumber(countRow.remixes) ? countRow.remixes : 0;
       return { ok: true, remixes };
-    })().pipe(
-      Effect.provide(MarketplaceStorage.layer(this.bindings)),
-      Effect.ensuring(purgeCatalog(this.cache, "studioApps")),
-    );
+    })().pipe(Effect.provide(MarketplaceStorage.layer(this.bindings)));
   }
 
   setFeatured(appId: string, input: StudioExploreFeaturedInput) {

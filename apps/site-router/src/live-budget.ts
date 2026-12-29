@@ -19,6 +19,7 @@ const LARGEST_DRAW = 1_000;
 const LOW_PURSE = 200;
 const ASK_AGAIN_MS = 5 * 60_000;
 const RETRY_MS = 5_000;
+const CREDITS_TIMEOUT_MS = 10_000;
 const LARGEST_DEBT = 20_000;
 const WARN_AT = 0.8;
 const EVERYONE = "all";
@@ -272,6 +273,7 @@ export class LiveBudget extends DurableObject<LiveEnv> {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret}` },
       body: JSON.stringify({ siteId, ...purchase }),
+      signal: AbortSignal.timeout(CREDITS_TIMEOUT_MS),
     };
     try {
       let response: Response;
@@ -285,8 +287,10 @@ export class LiveBudget extends DurableObject<LiveEnv> {
       if ([400, 402, 403, 404].includes(response.status)) return { kind: "exhausted" };
       if (response.status === 409) {
         const payload = await response.json().catch(() => null);
-        const code = isDynamicRecord(payload) && typeof payload.code === "string" ? payload.code : "";
-        return code === "credits_spend_not_enough" ? { kind: "exhausted" } : { kind: "refused" };
+        const failure = isDynamicRecord(payload) ? payload.error : undefined;
+        return isDynamicRecord(failure) && failure.code === "credits_spend_not_enough"
+          ? { kind: "exhausted" }
+          : { kind: "refused" };
       }
       if (!response.ok) return { kind: "unanswered" };
       const payload = await response.json();
@@ -409,16 +413,20 @@ export class LivePurse {
       if (granted > 0) {
         this.#save(this.#saved() + granted);
       } else if (opensAt > 0) {
-        this.#pausedCap = cap;
-        this.#pause = { askAgainAt: Math.min(opensAt, Date.now() + ASK_AGAIN_MS), opensAt };
+        this.#pauseAt(cap, Math.min(opensAt, Date.now() + ASK_AGAIN_MS), opensAt);
       } else {
-        this.#pause = { askAgainAt: Date.now() + RETRY_MS, opensAt: 0 };
+        this.#pauseAt(cap, Date.now() + RETRY_MS, 0);
       }
       return granted > 0;
     } catch (error) {
       console.error(JSON.stringify({ event: "live_budget_error", message: String(error).slice(0, 300) }));
-      this.#pause = { askAgainAt: Date.now() + RETRY_MS, opensAt: 0 };
+      this.#pauseAt(cap, Date.now() + RETRY_MS, 0);
       return false;
     }
+  }
+
+  #pauseAt(cap: number, askAgainAt: number, opensAt: number): void {
+    this.#pausedCap = cap;
+    this.#pause = { askAgainAt, opensAt };
   }
 }

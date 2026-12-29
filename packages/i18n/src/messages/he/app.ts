@@ -259,7 +259,6 @@ export const messages = {
   "app.gameStudio.explorePlayApp": "הפעלת {name}",
   "app.gameStudio.exploreRemix": "רימיקס",
   "app.gameStudio.exploreRemixApp": "רימיקס ל-{name}",
-  "app.gameStudio.exploreRemixInStudio": "רימיקס ב-App Studio",
   "app.gameStudio.exploreRemixing": "יוצרים רימיקס…",
   "app.gameStudio.exploreRemixCount": { one: "רימיקס אחד", two: "{count} רימיקסים", other: "{count} רימיקסים" },
   "app.gameStudio.exploreRemixOff": "אפשרות הרימיקס כובתה על ידי היוצר",

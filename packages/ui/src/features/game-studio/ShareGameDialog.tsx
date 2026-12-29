@@ -174,6 +174,24 @@ export function ShareGameDialog(props: {
     setState((draft) => applyUsage(draft, result));
   }
 
+  async function readHostState() {
+    const [shared, explore, remix] = await Promise.all([
+      ask("status", props.project.id),
+      askExplore({ kind: "status", agentId: props.project.id }),
+      saveRemix(null),
+    ]);
+    if (closed) return;
+    setState((draft) => {
+      if (shared.kind === "shared") draft.link = shared;
+      if (shared.kind === "private") draft.link = null;
+      if (explore.kind === "published") draft.published = explore;
+      if (explore.kind === "unlisted") draft.published = null;
+      if (explore.kind === "published" || explore.kind === "unlisted") applyUsage(draft, explore);
+      draft.remix = remix ?? draft.published?.allowsRemix ?? draft.remix;
+    });
+    props.onSharedChange?.();
+  }
+
   async function shareLink(): Promise<boolean> {
     const result = await ask("share", props.project.id);
     if (closed) return false;
@@ -210,7 +228,8 @@ export function ShareGameDialog(props: {
     });
     if (closed) return false;
     if (result.kind !== "published") {
-      refuseResult(result);
+      await readHostState();
+      if (!closed) refuseResult(result);
       return false;
     }
     setState((draft) => {
@@ -249,19 +268,17 @@ export function ShareGameDialog(props: {
     });
     if (!shared && !props.onRemix) return;
     begin("settings");
-    if (listing) {
-      if (!shared?.current && allow) return finish();
+    if (listing && (shared?.current || !allow)) {
       const { description, category } = listing;
       const pending = untrack(() => ({
         description: state.description,
         category: state.category,
         cover: state.cover,
       }));
-      const saved = await publishListing({ description, category, allowsRemix: allow, cover: null });
+      await publishListing({ description, category, allowsRemix: allow, cover: null });
       if (closed) return;
       setState((draft) => {
         Object.assign(draft, pending);
-        if (!saved) draft.remix = before;
       });
       return;
     }
@@ -291,7 +308,7 @@ export function ShareGameDialog(props: {
     if (on) {
       if (!state.cover && !state.published?.coverUrl && !autoCaptured && props.onCaptureCover) {
         autoCaptured = true;
-        void captureCover();
+        void captureCover(false);
       }
       return;
     }
@@ -313,7 +330,7 @@ export function ShareGameDialog(props: {
     props.onSharedChange?.();
   }
 
-  async function captureCover() {
+  async function captureCover(asked: boolean) {
     const capture = props.onCaptureCover;
     if (!capture || state.capturing) return;
     setState((draft) => {
@@ -324,6 +341,8 @@ export function ShareGameDialog(props: {
     setState((draft) => {
       draft.capturing = false;
       if (cover) draft.cover = cover;
+      if (cover && draft.problem === "cover") draft.problem = null;
+      if (!cover && asked) draft.problem = "cover";
     });
   }
 
@@ -339,7 +358,9 @@ export function ShareGameDialog(props: {
     const result = await askExplore({ kind: "liveBudget", agentId: props.project.id, liveCreditCap: cap });
     if (closed) return false;
     if (result.kind !== "liveBudget") {
-      refuseResult(result);
+      setState((draft) => {
+        draft.problem = result.kind === "refused" ? result.problem : "failed";
+      });
       return false;
     }
     setState((draft) => {
@@ -352,7 +373,8 @@ export function ShareGameDialog(props: {
 
   async function raiseCap(cap: number) {
     begin("settings");
-    if ((await saveCap(cap)) && !closed) finish();
+    await saveCap(cap);
+    if (!closed) finish();
   }
 
   async function buySlot() {
@@ -400,7 +422,7 @@ export function ShareGameDialog(props: {
         draft.work = null;
         draft.remix = remix;
         if (shared.kind === "shared") draft.link = shared;
-        draft.exploreAvailable = explore.kind !== "unavailable";
+        draft.exploreAvailable = explore.kind === "published" || explore.kind === "unlisted";
         if (explore.kind === "unlisted") applyUsage(draft, explore);
         if (explore.kind === "published") {
           applyPublished(draft, explore);
@@ -408,6 +430,7 @@ export function ShareGameDialog(props: {
         }
       });
       if (shared.kind !== "shared" && shared.kind !== "private" && explore.kind !== "published") refuseResult(shared);
+      else if (explore.kind === "refused") refuse(explore.problem);
     });
   });
 
@@ -531,13 +554,15 @@ export function ShareGameDialog(props: {
                 />
                 <SiteFold open={listed()}>
                   <ShareExploreDetails
+                    appId={props.project.id}
+                    title={props.project.name}
                     coverUrl={state.cover?.previewUrl ?? state.published?.coverUrl ?? null}
                     description={state.description}
                     category={state.category}
                     disabled={busy()}
                     invalid={state.problem === "description"}
                     capturing={state.capturing}
-                    onCapture={props.onCaptureCover ? () => void captureCover() : undefined}
+                    onCapture={props.onCaptureCover ? () => void captureCover(true) : undefined}
                     onCover={chooseCover}
                     onDescription={(value) =>
                       setState((draft) => {
@@ -594,7 +619,7 @@ export function ShareGameDialog(props: {
                     type="button"
                     fullWidth
                     loading={loading() || publishing()}
-                    disabled={busy()}
+                    disabled={busy() || (listed() && state.capturing)}
                     onClick={() => void publish()}
                   >
                     {publishLabel()}

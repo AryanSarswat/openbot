@@ -264,8 +264,8 @@ const RESERVED_PREFIXES = new Set([
 
 const SLUG_PADDING = ["interactive", "static", "website"];
 
-export function slugWords(value: string): string[] {
-  const words = value
+function nameWords(value: string): string[] {
+  return value
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/gu, "")
     .toLowerCase()
@@ -273,6 +273,14 @@ export function slugWords(value: string): string[] {
     .trim()
     .split(/\s+/u)
     .filter((word, index, all) => word.length >= 2 && !RESERVED_PREFIXES.has(word) && all.indexOf(word) === index);
+}
+
+export function sharedAppSlug(title: string): string {
+  return nameWords(title).slice(0, 4).join("-").slice(0, 32).replace(/-$/u, "") || "app";
+}
+
+export function slugWords(value: string): string[] {
+  const words = nameWords(value);
   while (words.length < 3) {
     const choices = [...SLUG_PADDING.slice(words.length), ...SLUG_PADDING];
     words.push(choices.find((word) => !words.includes(word)) ?? "project");

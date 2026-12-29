@@ -248,7 +248,6 @@ export const messages = {
   "app.gameStudio.explorePlayApp": "体验 {name}",
   "app.gameStudio.exploreRemix": "改编",
   "app.gameStudio.exploreRemixApp": "改编 {name}",
-  "app.gameStudio.exploreRemixInStudio": "在 App Studio 中改编",
   "app.gameStudio.exploreRemixing": "正在改编…",
   "app.gameStudio.exploreRemixCount": { other: "{count} 次改编" },
   "app.gameStudio.exploreRemixOff": "创作者已关闭改编",

@@ -274,7 +274,6 @@ export const messages = {
   "app.gameStudio.explorePlayApp": "تشغيل {name}",
   "app.gameStudio.exploreRemix": "ريمكس",
   "app.gameStudio.exploreRemixApp": "ريمكس {name}",
-  "app.gameStudio.exploreRemixInStudio": "ريمكس في App Studio",
   "app.gameStudio.exploreRemixing": "جارٍ الريمكس…",
   "app.gameStudio.exploreRemixCount": {
     zero: "لا ريمكسات",

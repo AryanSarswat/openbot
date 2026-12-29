@@ -18,11 +18,11 @@ import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { isStudioAppResult, parseStudioAppInput, type StudioAppResult } from "@openbot/contracts/studio-apps";
 import {
   isStudioExploreHostResult,
-  isStudioExploreListResult,
   isStudioExploreRecordRemixResult,
   parseStudioExploreHostInput,
   parseStudioExploreListInput,
   parseStudioExploreRecordRemixInput,
+  readStudioExploreList,
   type StudioExploreHostResult,
   type StudioExploreListResult,
   type StudioExploreRecordRemixResult,
@@ -48,8 +48,9 @@ const SHARE_TIMEOUT_MS = 180_000;
 const EXPLORE_LIST_TIMEOUT_MS = 15_000;
 
 function decodeExploreList(value: unknown): StudioExploreListResult {
-  if (!isStudioExploreListResult(value)) throw new Error(sourceText("error.team.requestFailed"));
-  return value;
+  const list = readStudioExploreList(value);
+  if (!list) throw new Error(sourceText("error.team.requestFailed"));
+  return list;
 }
 
 function decodeExploreRemix(value: unknown): StudioExploreRecordRemixResult {

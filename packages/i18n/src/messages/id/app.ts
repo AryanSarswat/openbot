@@ -264,7 +264,6 @@ export const messages = {
   "app.gameStudio.explorePlayApp": "Mainkan {name}",
   "app.gameStudio.exploreRemix": "Remix",
   "app.gameStudio.exploreRemixApp": "Remix {name}",
-  "app.gameStudio.exploreRemixInStudio": "Remix di App Studio",
   "app.gameStudio.exploreRemixing": "Meremix…",
   "app.gameStudio.exploreRemixCount": { other: "{count} remix" },
   "app.gameStudio.exploreRemixOff": "Remix dinonaktifkan oleh pembuat",

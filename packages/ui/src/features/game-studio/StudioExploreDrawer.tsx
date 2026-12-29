@@ -20,7 +20,7 @@ export interface StudioExploreDrawerProps {
   remixing?: boolean | undefined;
   canRemix?: boolean | undefined;
   allowLocalSites?: boolean | undefined;
-  onClose: () => void;
+  onClose: (ownedFocus: boolean) => void;
   onRemix: (app: StudioExploreApp) => void;
   onOpenExternal?: ((url: string) => void) | undefined;
 }
@@ -29,11 +29,19 @@ export function StudioExploreDrawer(props: StudioExploreDrawerProps) {
   const { t } = useText();
   const [reloadCount, setReloadCount] = createSignal(0);
 
+  let drawer: HTMLElement | undefined;
+
+  function close() {
+    const focused = document.activeElement;
+    props.onClose(!focused || focused === document.body || drawer?.contains(focused) === true);
+  }
+
   onSettled(() => {
+    drawer?.focus({ preventScroll: true });
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || drawer?.closest("[hidden]")) return;
       event.preventDefault();
-      props.onClose();
+      close();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => {
@@ -55,7 +63,12 @@ export function StudioExploreDrawer(props: StudioExploreDrawerProps) {
   const showExternal = () => Boolean(validatedUrl() && props.onOpenExternal);
 
   return (
-    <aside class="studio-explore-drawer" aria-label={t("app.gameStudio.explorePlayApp", { name: props.app.title })}>
+    <aside
+      ref={drawer}
+      class="studio-explore-drawer"
+      tabindex={-1}
+      aria-label={t("app.gameStudio.explorePlayApp", { name: props.app.title })}
+    >
       <header class="studio-explore-drawer-head">
         <Heading as="h2" size="sm" dir="auto" class="studio-explore-drawer-title">
           {props.app.title}
@@ -67,7 +80,6 @@ export function StudioExploreDrawer(props: StudioExploreDrawerProps) {
                 type="button"
                 size="sm"
                 class="studio-explore-drawer-remix"
-                aria-label={t("app.gameStudio.exploreRemixInStudio")}
                 loading={remixLoading()}
                 loadingLabel={t("app.gameStudio.exploreRemixing")}
                 disabled={remixDisabled()}
@@ -101,13 +113,7 @@ export function StudioExploreDrawer(props: StudioExploreDrawerProps) {
               <ExternalLink aria-hidden="true" />
             </IconButton>
           </Show>
-          <IconButton
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            label={t("common.close")}
-            onClick={() => props.onClose()}
-          >
+          <IconButton type="button" variant="ghost" size="icon-sm" label={t("common.close")} onClick={close}>
             <X aria-hidden="true" />
           </IconButton>
         </div>

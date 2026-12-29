@@ -291,7 +291,13 @@ export function GameStudioScreen(props: StudioScreenProps) {
     }
     return result;
   }
-  const captureCover = createMemo(() => createStudioCoverCapture(props.port.capture, selected));
+  const captureCover = createMemo(() =>
+    createStudioCoverCapture(props.port.capture, selected, {
+      play: draft.playProject,
+      hide: draft.hideProject,
+      inWindow: (id) => props.port.gameWindow?.isOpen(id) === true,
+    }),
+  );
   async function remix(agentId: string, allow: boolean | null) {
     const result = await props.port.app({ kind: "remix", agentId, allow });
     return result.kind === "remix" ? result.allowed : null;
@@ -334,16 +340,19 @@ export function GameStudioScreen(props: StudioScreenProps) {
     }
     const usedNames = [...props.agentNames, ...props.projects.map((project) => project.name)];
     const { avatarSeed, avatarHue } = createFirstAgentDraft();
-    const input = draft.begin({
-      ...model,
-      initialMessage: app.url,
-      quietStart: true,
-      name: gameTitle(app.title || t("app.gameStudio.myGame"), usedNames),
-      avatarSeed,
-      avatarHue,
-      description: GAME_STUDIO_PROMPT,
-      firstRequest: true,
-    });
+    const input = draft.begin(
+      {
+        ...model,
+        initialMessage: app.url,
+        quietStart: true,
+        name: gameTitle(app.title || t("app.gameStudio.myGame"), usedNames),
+        avatarSeed,
+        avatarHue,
+        description: GAME_STUDIO_PROMPT,
+        firstRequest: true,
+      },
+      "copy",
+    );
     let agent: ClientAgentSummary | undefined;
     let creationError: unknown;
     const result = await trackedStudioAction(
@@ -376,7 +385,7 @@ export function GameStudioScreen(props: StudioScreenProps) {
     }
     return false;
   }
-  const openExploreExternal = (url: string) => {
+  const openSite = (url: string) => {
     void conversationRuntime(props)
       .openUrl(url)
       .catch(() => actionToast.error(t("app.error.actionFailed")));
@@ -395,7 +404,7 @@ export function GameStudioScreen(props: StudioScreenProps) {
         onOpen={() => trackExploreView("explore_open", props.server?.kind)}
         onPlay={(app) => trackExploreView("explore_play", props.server?.kind, app.category)}
         onRemixApp={remixExploreApp}
-        onOpenExternal={openExploreExternal}
+        onOpenExternal={openSite}
         onNewApp={() => draft.selectProject(null)}
       />
     );
@@ -473,6 +482,7 @@ export function GameStudioScreen(props: StudioScreenProps) {
       onExploreHost={exploreHostAction()}
       canSpendCredits={administers()}
       onCaptureCover={captureCover()}
+      onOpenSite={openSite}
       exploreOpen={draft.state.exploreOpen}
       onExploreOpenChange={exploreToggleAction()}
       renderExplore={exploreRenderer()}
@@ -643,14 +653,17 @@ function NewStudioProject(props: StudioScreenProps) {
 
   function begin(title: string, request: ProjectRequest) {
     const { avatarSeed, avatarHue } = createFirstAgentDraft();
-    return draft.begin({
-      ...request,
-      name: gameTitle(title, usedNames()),
-      avatarSeed,
-      avatarHue,
-      description: GAME_STUDIO_PROMPT,
-      firstRequest: true,
-    });
+    return draft.begin(
+      {
+        ...request,
+        name: gameTitle(title, usedNames()),
+        avatarSeed,
+        avatarHue,
+        description: GAME_STUDIO_PROMPT,
+        firstRequest: true,
+      },
+      "idea",
+    );
   }
 
   async function create(title: string, request: ProjectRequest) {
