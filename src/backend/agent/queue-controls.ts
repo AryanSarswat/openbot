@@ -26,6 +26,7 @@ import { steerNote } from "./developer-instructions";
 import { type DrainScheduler, REMOVED_ENDPOINT_MESSAGE, type TurnInputHooks } from "./drain-scheduler";
 import type { MailboxSync } from "./mailbox-sync";
 import { personWritesInMcpTask } from "./mcp-task-access";
+import { isLanguageSample, userLanguageSample } from "./openbot-personality";
 import type { ProviderRuntime } from "./provider-runtime";
 import { quietTeammateTurnDelivery } from "./routine-quiet-runs";
 import type { RoutineScheduler } from "./routine-scheduler";
@@ -282,6 +283,7 @@ export class QueueControls {
           context.delivery.sender.kind === "routine" ? this.#routines.runForDelivery(input.deliveryId) : null;
         const routineTurn =
           this.#hooks.routineRunsTurn(agent, publicThreadId, turnId) ||
+          this.#routines.answersWorkflowStep(input.deliveryId) ||
           Boolean(routineRun && this.#routines.cards.route(routineRun));
         const turnModel = this.#drain.modelForTurn(agent.id, turnId) ?? agent.model;
         if (!this.#endpoints.servesClient(turnModel, client.provider, this.#providers.configRevision(client)))
@@ -334,6 +336,10 @@ export class QueueControls {
         ),
       );
     const pastedTexts = yield* readPastedTexts([context]);
+    const sampleUserText =
+      context.delivery.sender.kind === "user" &&
+      isLanguageSample(context.delivery.text) &&
+      !this.#mailbox.messagingOrigin(input.deliveryId);
     const separatesCommand =
       context.delivery.sender.kind === "user" &&
       client.runsTypedCommand !== undefined &&
@@ -357,6 +363,7 @@ export class QueueControls {
           threadId: session,
           expectedTurnId: turnId,
           clientUserMessageId: input.deliveryId,
+          ...(sampleUserText ? { userLanguageSample: userLanguageSample(context.delivery.text) } : {}),
           ...((provider === "codex" || provider === "antigravity") && userSteer && note
             ? { steerDuringCommand: true }
             : {}),
@@ -417,6 +424,7 @@ export class QueueControls {
               sender: this.#mailbox.senderMember(context.delivery.messageId),
               senderRole: this.#hooks.senderRole(this.#mailbox.senderMember(context.delivery.messageId)?.id),
               closedQuestions: this.#hooks.closedQuestions(input.deliveryId),
+              answeredWorkflowStep: this.#routines.answeredWorkflowStep(input.deliveryId),
               chatGuidance: !routineTurn && publicThreadId === agent.threadId ? this.#hooks.chatGuidance : undefined,
               steerFramedAsUser: provider === "claude",
               steersQuietTurn,

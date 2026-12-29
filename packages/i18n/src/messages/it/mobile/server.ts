@@ -9,8 +9,6 @@ export const messages = {
   "mobile.server.remoteDesktop.connecting": "Connessione al computer…",
   "mobile.server.remoteDesktop.unsupported":
     "Questo server non può condividere il suo schermo. Aggiorna OpenBot sul computer.",
-  "mobile.server.remoteDesktop.notReady":
-    "Il desktop remoto non è configurato su questo computer. Configuralo in OpenBot sul computer, in Impostazioni.",
   "mobile.server.remoteDesktop.offline": "Il server non è connesso. Riprova quando è online.",
   "mobile.server.remoteDesktop.appUpdate": "Aggiorna l’app per controllare un computer.",
   "mobile.server.remoteDesktop.streamNotReady": "Il computer non ha inviato il suo schermo. Riprova.",
@@ -687,7 +685,7 @@ export const messages = {
     "Aggiorna OpenBot su questo server per cambiarne qui il limite di thread.",
   "mobile.server.settings.agentTaskLimit": "Thread in parallelo per agente",
   "mobile.server.settings.agentTaskLimitDescription":
-    "Quanti thread può eseguire contemporaneamente ogni agente senza un limite proprio.",
+    "Quanti thread può eseguire contemporaneamente ogni agente senza un limite proprio. Oltre 8, un agente può anche avviare da solo più thread.",
   "mobile.server.settings.agentTaskLimitDefault": "Predefinito ({count})",
   "mobile.server.settings.agentLimit": "Agenti su questo server",
   "mobile.server.settings.agentLimitDescription": {

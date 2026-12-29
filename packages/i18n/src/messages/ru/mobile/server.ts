@@ -9,8 +9,6 @@ export const messages = {
   "mobile.server.remoteDesktop.connecting": "Подключение к компьютеру…",
   "mobile.server.remoteDesktop.unsupported":
     "Этот сервер не может показать свой экран. Обновите OpenBot на компьютере.",
-  "mobile.server.remoteDesktop.notReady":
-    "Удалённый рабочий стол не настроен на этом компьютере. Настройте его в OpenBot на компьютере, в разделе «Настройки».",
   "mobile.server.remoteDesktop.offline": "Сервер не подключён. Повторите попытку, когда он будет в сети.",
   "mobile.server.remoteDesktop.appUpdate": "Обновите приложение, чтобы управлять компьютером.",
   "mobile.server.remoteDesktop.streamNotReady": "Компьютер не передал изображение экрана. Повторите попытку.",
@@ -750,7 +748,7 @@ export const messages = {
     "Обновите OpenBot на этом сервере, чтобы изменить здесь его ограничение веток.",
   "mobile.server.settings.agentTaskLimit": "Параллельные ветки на агента",
   "mobile.server.settings.agentTaskLimitDescription":
-    "Сколько веток одновременно может выполнять каждый агент без собственного ограничения.",
+    "Сколько веток одновременно может выполнять каждый агент без собственного ограничения. Если значение больше 8, агент также может сам запускать больше веток.",
   "mobile.server.settings.agentTaskLimitDefault": "По умолчанию ({count})",
   "mobile.server.settings.agentLimit": "Агенты на этом сервере",
   "mobile.server.settings.agentLimitDescription": {

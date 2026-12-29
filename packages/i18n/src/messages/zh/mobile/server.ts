@@ -8,7 +8,6 @@ export const messages = {
   "mobile.server.remoteDesktop.unlockPrompt": "解锁以控制电脑",
   "mobile.server.remoteDesktop.connecting": "正在连接电脑…",
   "mobile.server.remoteDesktop.unsupported": "该服务器无法共享屏幕。请在电脑上更新 OpenBot。",
-  "mobile.server.remoteDesktop.notReady": "这台电脑尚未设置远程桌面。请在电脑上打开 OpenBot，在“设置”中进行设置。",
   "mobile.server.remoteDesktop.offline": "服务器未连接。请在服务器上线后重试。",
   "mobile.server.remoteDesktop.appUpdate": "请更新应用以控制电脑。",
   "mobile.server.remoteDesktop.streamNotReady": "电脑没有发送屏幕画面。请重试。",
@@ -644,7 +643,8 @@ export const messages = {
   "mobile.server.settings.turnLimitsSaveFailed": "无法保存话题数限制，请重试。",
   "mobile.server.settings.turnLimitsUnsupported": "请更新该服务器上的 OpenBot，才能在此更改其话题数限制。",
   "mobile.server.settings.agentTaskLimit": "每个助手的并行话题数",
-  "mobile.server.settings.agentTaskLimitDescription": "没有自身限制的每个助手可以同时运行的话题数。",
+  "mobile.server.settings.agentTaskLimitDescription":
+    "没有自身限制的每个助手可以同时运行的话题数。大于 8 时，助手还可以自行启动更多话题。",
   "mobile.server.settings.agentTaskLimitDefault": "默认（{count}）",
   "mobile.server.settings.agentLimit": "此服务器上的助手",
   "mobile.server.settings.agentLimitDescription": {

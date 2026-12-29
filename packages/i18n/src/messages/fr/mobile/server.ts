@@ -9,8 +9,6 @@ export const messages = {
   "mobile.server.remoteDesktop.connecting": "Connexion à l’ordinateur…",
   "mobile.server.remoteDesktop.unsupported":
     "Ce serveur ne peut pas partager son écran. Mettez à jour OpenBot sur l’ordinateur.",
-  "mobile.server.remoteDesktop.notReady":
-    "Le bureau à distance n’est pas configuré sur cet ordinateur. Configurez-le dans OpenBot sur l’ordinateur, dans Réglages.",
   "mobile.server.remoteDesktop.offline": "Le serveur n’est pas connecté. Réessayez quand il sera en ligne.",
   "mobile.server.remoteDesktop.appUpdate": "Mettez à jour l’app pour contrôler un ordinateur.",
   "mobile.server.remoteDesktop.streamNotReady": "L’ordinateur n’a pas envoyé son écran. Réessayez.",
@@ -682,7 +680,7 @@ export const messages = {
     "Mettez à jour OpenBot sur ce serveur pour changer sa limite de fils ici.",
   "mobile.server.settings.agentTaskLimit": "Fils en parallèle par agent",
   "mobile.server.settings.agentTaskLimitDescription":
-    "Le nombre de fils que chaque agent sans limite propre peut exécuter en même temps.",
+    "Le nombre de fils que chaque agent sans limite propre peut exécuter en même temps. Au-delà de 8, un agent peut aussi lancer lui-même plus de fils.",
   "mobile.server.settings.agentTaskLimitDefault": "Par défaut ({count})",
   "mobile.server.settings.agentLimit": "Agents sur ce serveur",
   "mobile.server.settings.agentLimitDescription": {

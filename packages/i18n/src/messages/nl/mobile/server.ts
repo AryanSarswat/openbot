@@ -8,8 +8,6 @@ export const messages = {
   "mobile.server.remoteDesktop.unlockPrompt": "Ontgrendel om de computer te bedienen",
   "mobile.server.remoteDesktop.connecting": "Verbinden met de computer…",
   "mobile.server.remoteDesktop.unsupported": "Deze server kan zijn scherm niet delen. Werk OpenBot bij op de computer.",
-  "mobile.server.remoteDesktop.notReady":
-    "Extern bureaublad is niet ingesteld op deze computer. Stel het in via Instellingen in OpenBot op de computer.",
   "mobile.server.remoteDesktop.offline": "De server is niet verbonden. Probeer het opnieuw als hij online is.",
   "mobile.server.remoteDesktop.appUpdate": "Werk de app bij om een computer te bedienen.",
   "mobile.server.remoteDesktop.streamNotReady": "De computer heeft zijn scherm niet verstuurd. Probeer het opnieuw.",
@@ -678,7 +676,7 @@ export const messages = {
     "Werk OpenBot bij op deze server om de threadlimiet hier te wijzigen.",
   "mobile.server.settings.agentTaskLimit": "Parallelle threads per agent",
   "mobile.server.settings.agentTaskLimitDescription":
-    "Hoeveel threads elke agent zonder eigen limiet tegelijk kan draaien.",
+    "Hoeveel threads elke agent zonder eigen limiet tegelijk kan draaien. Boven 8 kan een agent ook zelf meer threads starten.",
   "mobile.server.settings.agentTaskLimitDefault": "Standaard ({count})",
   "mobile.server.settings.agentLimit": "Agents op deze server",
   "mobile.server.settings.agentLimitDescription": {

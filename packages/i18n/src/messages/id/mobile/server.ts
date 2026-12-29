@@ -121,8 +121,6 @@ export const messages = {
   "mobile.server.remoteDesktop.connecting": "Menghubungkan ke komputer…",
   "mobile.server.remoteDesktop.unsupported":
     "Server ini tidak dapat membagikan layarnya. Perbarui OpenBot di komputer.",
-  "mobile.server.remoteDesktop.notReady":
-    "Desktop jarak jauh belum disiapkan di komputer ini. Buka Pengaturan di OpenBot di komputer untuk menyiapkannya.",
   "mobile.server.remoteDesktop.offline": "Server tidak terhubung. Coba lagi saat server online.",
   "mobile.server.remoteDesktop.appUpdate": "Perbarui aplikasi untuk mengendalikan komputer.",
   "mobile.server.remoteDesktop.streamNotReady": "Komputer tidak mengirim tampilan layarnya. Coba lagi.",
@@ -778,7 +776,7 @@ export const messages = {
     "Perbarui OpenBot di server ini agar dapat mengubah batas utas dari sini.",
   "mobile.server.settings.agentTaskLimit": "Utas paralel per agen",
   "mobile.server.settings.agentTaskLimitDescription":
-    "Jumlah utas yang dapat dijalankan setiap agen secara bersamaan jika agen tidak memiliki batas sendiri.",
+    "Jumlah utas yang dapat dijalankan setiap agen secara bersamaan jika agen tidak memiliki batas sendiri. Di atas 8, agen juga dapat memulai lebih banyak utas sendiri.",
   "mobile.server.settings.agentTaskLimitDefault": "Bawaan ({count})",
   "mobile.server.settings.agentLimit": "Agen di server ini",
   "mobile.server.settings.agentLimitDescription": {
