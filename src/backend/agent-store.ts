@@ -79,6 +79,7 @@ import { isGeneratedAgentId, isUuidV4, legacyAgentId } from "@openbot/contracts/
 import { sourceText } from "@openbot/i18n/source";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { Effect, Result, Semaphore, Stream } from "effect";
+import { AgentSettingsRefused } from "./agent/agent-settings-refused";
 import { isPreviewOf, previewText } from "./agent/preview-text";
 import { ProfileCreationRecovery } from "./agent/profile-creation-recovery";
 import { STUDIO_APP_DATA_FOLDER, StudioAppData } from "./agent/studio-app-data";
@@ -527,7 +528,9 @@ export class AgentStore {
           return hasOtherParent ? [copiedFolder, folder] : [copiedFolder];
         });
       if ((record.excludedFolders?.length ?? 0) > AGENT_FOLDER_LIMIT)
-        throw new Error(sourceText("error.agent.duplicateExclusionLimit", { limit: AGENT_FOLDER_LIMIT }));
+        throw new AgentSettingsRefused(
+          sourceText("error.agent.duplicateExclusionLimit", { limit: AGENT_FOLDER_LIMIT }),
+        );
       record.computerUse = source.computerUse;
       if (source.memory === false) record.memory = false;
       if (source.autoContinue === false) record.autoContinue = false;
