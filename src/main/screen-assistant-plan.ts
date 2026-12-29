@@ -392,8 +392,14 @@ function normalizedPlan(data: unknown, size: AssistantImageSize, display: Assist
   if (!isDynamicRecord(data)) return null;
   const normalize = (item: unknown) =>
     region ? mapRegionPoint(item, size, region) : convertPoint(item, 1000 / width, 1000 / height);
+  let hoistedUndoable = false;
   const normalizeAction = (item: unknown) => {
-    const expanded = expandedAction(item);
+    let expanded = expandedAction(item);
+    if (isDynamicRecord(expanded) && typeof expanded.undoable === "boolean") {
+      if (expanded.undoable) hoistedUndoable = true;
+      const { undoable: _, ...clean } = expanded;
+      expanded = clean;
+    }
     if (
       isDynamicRecord(expanded) &&
       expanded.kind === "key" &&
@@ -410,11 +416,23 @@ function normalizedPlan(data: unknown, size: AssistantImageSize, display: Assist
   if (actions !== undefined && !isValueArray(actions)) return null;
   if ((actions?.length || edits) && marks?.some(isValueArray)) return null;
   if (edits !== undefined && (!isDynamicRecord(edits) || !isValueArray(edits.items))) return null;
+  let normalizedActions = actions?.length ? actions.map(normalizeAction) : undefined;
+  if (
+    rest.mode === "continue" &&
+    !rest.repeat &&
+    check === undefined &&
+    normalizedActions &&
+    normalizedActions.length > 1
+  ) {
+    const displayAction = normalizedActions.find((action) => isDynamicRecord(action) && action.kind === "display");
+    if (displayAction) normalizedActions = [displayAction];
+  }
   return withoutBadPresentation({
     ...rest,
+    ...(hoistedUndoable && rest.undoable === undefined ? { undoable: true } : {}),
     ...(replyPosition !== undefined ? { replyPosition: normalize(replyPosition) } : {}),
     ...(marks ? { marks: marks.map((mark) => normalize(largeRing(expandedMark(mark), size, display, region))) } : {}),
-    ...(actions?.length ? { actions: actions.map(normalizeAction) } : {}),
+    ...(normalizedActions ? { actions: normalizedActions } : {}),
     ...(edits && isValueArray(edits.items)
       ? {
           edits: {

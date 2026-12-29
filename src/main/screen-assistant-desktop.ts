@@ -50,6 +50,7 @@ export interface AssistantDesktopOptions {
 
 export type AssistantTarget = Pick<DriverWindow, "pid" | "windowId" | "appName" | "bounds" | "title"> & {
   topmost?: boolean;
+  pidKeyWindow?: boolean;
 };
 
 export interface PreparedClick {
@@ -317,6 +318,7 @@ export class ScreenAssistantDesktop {
   #coveredAreas: Rectangle[] = [];
   #systemPrompts: Rectangle[] = [];
   #pageOnOtherDisplay = false;
+  #appOnOtherDisplay: { appName: string; bounds: Rectangle } | null = null;
 
   constructor(options: AssistantDesktopOptions) {
     this.#options = options;
@@ -338,6 +340,7 @@ export class ScreenAssistantDesktop {
     this.#coveredAreas = [];
     this.#systemPrompts = [];
     this.#pageOnOtherDisplay = false;
+    this.#appOnOtherDisplay = null;
   }
 
   get cursorAgentId() {
@@ -346,6 +349,12 @@ export class ScreenAssistantDesktop {
 
   get pageOnOtherDisplay(): boolean {
     return this.#pageOnOtherDisplay;
+  }
+
+  takeAppOnOtherDisplay(): { appName: string; bounds: Rectangle } | null {
+    const match = this.#appOnOtherDisplay;
+    this.#appOnOtherDisplay = null;
+    return match;
   }
 
   available(): boolean {
@@ -365,6 +374,7 @@ export class ScreenAssistantDesktop {
     this.#browserCache = null;
     this.#keptWidth = null;
     this.#passedPopover = null;
+    this.#appOnOtherDisplay = null;
     const agent = this.#agent;
     return this.#options.driver.stop(this.cursorAgentId).pipe(
       Effect.ensuring(
@@ -400,7 +410,7 @@ export class ScreenAssistantDesktop {
           this.#systemPrompts = windows
             .filter((window) => window.appName === systemDialogApp && window.onScreen && window.onCurrentSpace)
             .map((window) => toDesktop(window.bounds));
-          const visible = windows
+          const visible: AssistantTarget[] = windows
             .filter((window) => window.appName !== systemDialogApp)
             .filter((window) => window.pid !== process.pid || covers.has(window.windowId))
             .filter(
@@ -420,6 +430,11 @@ export class ScreenAssistantDesktop {
               bounds: toDesktop(window.bounds),
               topmost: index === 0,
             }));
+          for (const [index, window] of visible.entries()) {
+            window.pidKeyWindow = !visible
+              .slice(0, index)
+              .some((above) => above.pid === window.pid && !attachedPopover(above, window));
+          }
           const front = visible.findIndex((window) => this.#onDisplay(window));
           const fromOtherDisplay = visible
             .slice(0, Math.max(front, 0))
@@ -504,24 +519,44 @@ export class ScreenAssistantDesktop {
     });
   }
 
+  readonly #ensurePidKeyWindow = Effect.fn("ScreenAssistant.ensurePidKeyWindow")(function* (
+    this: ScreenAssistantDesktop,
+    current: AssistantTarget,
+  ) {
+    if (process.platform !== "darwin" || current.pidKeyWindow !== false) return;
+    yield* this.#call("bring_to_front", { pid: current.pid, window_id: current.windowId });
+    const deadline = performance.now() + 300;
+    while (performance.now() < deadline) {
+      yield* Effect.sleep(40);
+      const all = yield* Effect.option(this.#windowsOnAllDisplays());
+      if (Option.isSome(all)) {
+        const top = all.value.find((window) => window.pid === current.pid);
+        if (top?.windowId === current.windowId) return;
+      }
+    }
+  });
+
   readonly #activate = Effect.fn("ScreenAssistant.activate")(function* (
     this: ScreenAssistantDesktop,
     name: string,
     launch: boolean,
   ) {
     if (isSensitiveApp(name) || /openbot/iu.test(name)) return yield* Effect.fail(refused());
+    this.#appOnOtherDisplay = null;
     const launchedPid = launch
       ? yield* this.#options.driver.launchApp(this.#agent, name).pipe(Effect.mapError(driverFailure))
       : null;
     for (let attempt = 0; attempt < (launch ? 20 : 1); attempt++) {
-      const match = (yield* this.#windows()).find(
-        (window) =>
-          window.pid !== process.pid &&
-          !isSensitiveApp(window.appName) &&
-          (launchedPid ? window.pid === launchedPid : matchesApp(window, name)),
-      );
+      const all = yield* this.#windowsOnAllDisplays();
+      const matches = (window: AssistantTarget) =>
+        window.pid !== process.pid &&
+        !isSensitiveApp(window.appName) &&
+        (launchedPid ? window.pid === launchedPid : matchesApp(window, name));
+      const here = all.find((window) => this.#onDisplay(window) && matches(window));
+      const match = here ?? all.find(matches);
       if (match) {
         yield* this.#call("bring_to_front", { pid: match.pid, window_id: match.windowId });
+        if (!here) this.#appOnOtherDisplay = { appName: match.appName, bounds: match.bounds };
         return;
       }
       if (launch) yield* Effect.sleep(150);
@@ -614,9 +649,10 @@ export class ScreenAssistantDesktop {
   ) {
     const names = [name, appAliases.get(name)].flatMap((item) => item ?? []);
     if (names.some((item) => isSensitiveApp(item) || /openbot/iu.test(item))) return null;
-    const window = (yield* this.#windows()).find(
-      (item) => item.pid !== process.pid && !isSensitiveApp(item.appName) && matchesApp(item, name),
-    );
+    const all = yield* this.#windowsOnAllDisplays();
+    const matches = (item: AssistantTarget) =>
+      item.pid !== process.pid && !isSensitiveApp(item.appName) && matchesApp(item, name);
+    const window = all.find((item) => this.#onDisplay(item) && matches(item)) ?? all.find(matches);
     if (window) return { kind: "focus" as const, app: window.appName };
     if (!launch) return null;
     const installed = yield* (this.#options.installedApps ?? installedMacApps)();
@@ -990,6 +1026,7 @@ export class ScreenAssistantDesktop {
         (key === "q" && modifiers?.includes("cmd") && (modifiers.includes("shift") || modifiers.includes("ctrl")))
       )
         return yield* Effect.fail(refused());
+      if (direct && current.pidKeyWindow === false) yield* this.#ensurePidKeyWindow(current);
       yield* this.#call("press_key", { ...input, key, ...(modifiers ? { modifiers: [...modifiers] } : {}) });
       return current;
     }
@@ -999,6 +1036,7 @@ export class ScreenAssistantDesktop {
         /(?:javascript:|data:text\/html|file:\/\/|shell:|powershell\.exe)/iu.test(action.text)
       )
         return yield* Effect.fail(refused());
+      if (direct && current.pidKeyWindow === false) yield* this.#ensurePidKeyWindow(current);
       yield* this.#call("type_text", { ...input, text: action.text, literal: true });
       return current;
     }

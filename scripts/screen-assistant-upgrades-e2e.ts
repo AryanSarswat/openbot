@@ -420,6 +420,15 @@ async function runChecks() {
     title: "Private",
   };
   let activeWin: AssistantTarget = chromeTarget;
+  let extraWindows: Array<{
+    pid: number;
+    window_id: number;
+    app_name: string;
+    title: string;
+    bounds: { x: number; y: number; width: number; height: number };
+    z_index: number;
+  }> = [];
+  const driverCalls: Array<{ tool: string; windowId: unknown; key: unknown }> = [];
   const cdpCalls: Array<{ targetId: string; tabId: string; method: string }> = [];
   const desktop = new ScreenAssistantDesktop({
     driver: {
@@ -441,7 +450,16 @@ async function runChecks() {
           return Effect.succeed({ result: { value: "Account status OK token=secret123456" } });
         return Effect.succeed({ ok: true });
       },
-      call: () => Effect.succeed({ text: "", image: null }),
+      call: (_agent, tool, args) => {
+        driverCalls.push({ tool, windowId: args.window_id, key: args.key });
+        if (tool === "bring_to_front") {
+          const targetId = args.window_id;
+          extraWindows = extraWindows.map((win) =>
+            win.window_id === targetId ? { ...win, z_index: 99 } : { ...win, z_index: Math.min(win.z_index, 1) },
+          );
+        }
+        return Effect.succeed({ text: "", image: null });
+      },
       launchApp: () => Effect.succeed(null),
       stop: () => Effect.succeed(false),
       releaseSession: () => Effect.void,
@@ -456,8 +474,9 @@ async function runChecks() {
             app_name: activeWin.appName,
             title: activeWin.title,
             bounds: activeWin.bounds,
-            z_index: 0,
+            z_index: 5,
           },
+          ...extraWindows,
         ],
       }),
     toDesktop: (r) => r,
@@ -482,6 +501,59 @@ async function runChecks() {
   activeWin = chromeTarget;
   await Effect.runPromise(desktop.perform({ kind: "tab", id: 2 }, chromeTarget));
   assert.ok(cdpCalls.some((call) => call.method === "Page.bringToFront" && call.tabId === "tab-b"));
+
+  extraWindows = [
+    {
+      pid: 303,
+      window_id: 30,
+      app_name: "Discord",
+      title: "Discord",
+      bounds: { x: 1600, y: 100, width: 1000, height: 700 },
+      z_index: 2,
+    },
+  ];
+  assert.deepEqual(await Effect.runPromise(desktop.appAction("Discord", false)), { kind: "focus", app: "Discord" });
+  driverCalls.length = 0;
+  await Effect.runPromise(desktop.perform({ kind: "focus", app: "Discord" }, chromeTarget));
+  assert.equal(driverCalls.at(-1)?.tool, "bring_to_front");
+  assert.equal(driverCalls.at(-1)?.windowId, 30);
+  assert.deepEqual(desktop.takeAppOnOtherDisplay(), {
+    appName: "Discord",
+    bounds: { x: 1600, y: 100, width: 1000, height: 700 },
+  });
+  assert.equal(desktop.takeAppOnOtherDisplay(), null);
+
+  if (process.platform === "darwin") {
+    extraWindows = [
+      {
+        pid: chromeTarget.pid,
+        window_id: 99,
+        app_name: chromeTarget.appName,
+        title: "YouTube",
+        bounds: { x: 1600, y: 100, width: 1000, height: 700 },
+        z_index: 20,
+      },
+    ];
+    driverCalls.length = 0;
+    await Effect.runPromise(desktop.perform({ kind: "key", name: "l" }, chromeTarget, { shortcut: true }));
+    const bringIndex = driverCalls.findIndex(
+      (call) => call.tool === "bring_to_front" && call.windowId === chromeTarget.windowId,
+    );
+    const keyIndex = driverCalls.findIndex((call) => call.tool === "press_key" && call.key === "l");
+    assert.ok(bringIndex >= 0 && keyIndex > bringIndex);
+  }
+  extraWindows = [];
+
+  const hoistedUndo = assistantPlan(
+    '{"mode":"continue","summary":"Delete board","actions":[{"kind":"key","name":"delete","undoable":true}]}',
+  );
+  assert.equal(hoistedUndo?.undoable, true);
+  assert.deepEqual(hoistedUndo?.actions, [{ kind: "key", name: "delete" }]);
+
+  const collapsedDisplay = assistantPlan(
+    '{"mode":"continue","summary":"Switch to Discord","actions":[["display","next"],["focus","Discord"]]}',
+  );
+  assert.deepEqual(collapsedDisplay?.actions, [{ kind: "display", direction: "next" }]);
 
   assert.equal(privateModeCommand("only this app"), "lock");
   assert.equal(privateModeCommand("unlock"), "unlock");
@@ -541,8 +613,14 @@ async function runChecks() {
   const modelPrompts: string[] = [];
   const performed: string[] = [];
   const switchedDirections: Array<"next" | "prev"> = [];
+  const switchedPoints: Array<{ x: number; y: number }> = [];
+  let pendingOtherDisplayApp: {
+    appName: string;
+    bounds: { x: number; y: number; width: number; height: number };
+  } | null = null;
   const replies: string[] = [];
   const queuedAnswers: string[] = [];
+  let onStep: ((prompt: string) => void) | null = null;
   const viewEvents = new EventEmitter();
   let busy = false;
   let lastError: string | null = null;
@@ -572,9 +650,17 @@ async function runChecks() {
       menuCommand: () => Effect.succeed(null),
       prepareClick: (target) => Effect.succeed({ target, width: target.bounds.width }),
       pageOnOtherDisplay: false,
+      takeAppOnOtherDisplay: () => {
+        const match = pendingOtherDisplayApp;
+        pendingOtherDisplayApp = null;
+        return match;
+      },
       perform: (action) =>
         Effect.sync(() => {
           performed.push(action.kind);
+          if (action.kind === "focus" && action.app === "Discord") {
+            pendingOtherDisplayApp = { appName: "Discord", bounds: { x: 2200, y: 100, width: 1000, height: 700 } };
+          }
           return currentFront;
         }),
       finish: () => undefined,
@@ -585,6 +671,10 @@ async function runChecks() {
     switchDisplay: (direction) => {
       switchedDirections.push(direction);
       return { label: direction === "next" ? "Monitor 2" : null, index: direction === "next" ? 2 : 1 };
+    },
+    switchDisplayToPoint: (point) => {
+      switchedPoints.push(point);
+      return { label: "Monitor 2", index: 2 };
     },
     capture: (fullRes) =>
       Effect.sync(() => {
@@ -598,6 +688,7 @@ async function runChecks() {
     step: (prompt) =>
       Effect.sync(() => {
         modelPrompts.push(prompt);
+        onStep?.(prompt);
         return { text: queuedAnswers.shift() ?? '{"mode":"done","reply":"ok"}', model: "test-model" };
       }),
     preview: () => undefined,
@@ -685,6 +776,31 @@ async function runChecks() {
     await waitIdle();
     assert.deepEqual(switchedDirections, ["next", "prev"]);
     assert.equal(replies.at(-1), "Checked Monitor 1");
+
+    queuedAnswers.push(
+      '{"mode":"continue","summary":"Focus Discord","actions":[["focus","Discord"]]}',
+      '{"mode":"done","reply":"Ready in Discord"}',
+    );
+    assistant.command({ kind: "say", text: "go to Discord" });
+    await waitIdle();
+    assert.deepEqual(switchedPoints, [{ x: 2700, y: 450 }]);
+    assert.ok(modelPrompts.at(-1)?.includes("Focused Discord and switched Glide to Monitor 2"));
+    assert.equal(replies.at(-1), "Ready in Discord");
+
+    let drawCalls = 0;
+    onStep = () => {
+      if (++drawCalls === 2) assistant.command({ kind: "say", text: "tell me the next step" });
+    };
+    queuedAnswers.push(
+      '{"mode":"done","summary":"Draw a line","edits":{"tools":{"line":"l"},"items":[["line",200,200,500,200]]}}',
+      '{"mode":"done","summary":"Retry the line","edits":{"tools":{"line":"l"},"items":[["line",200,200,500,200]]}}',
+      '{"mode":"done","reply":"Next step handled"}',
+    );
+    assistant.command({ kind: "say", text: "draw a line" });
+    await waitIdle();
+    onStep = null;
+    assert.equal(lastError, null);
+    assert.equal(replies.at(-1), "Next step handled");
   } finally {
     assistant.close();
   }

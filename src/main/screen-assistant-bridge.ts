@@ -50,6 +50,9 @@ export interface AssistantPanel {
   switchDisplay?: (
     direction: "next" | "prev",
   ) => { display: Rectangle; workArea: Rectangle; label: string | null; index: number } | null;
+  switchDisplayToPoint?: (
+    point: Point,
+  ) => { display: Rectangle; workArea: Rectangle; label: string | null; index: number } | null;
   sharing: () => boolean;
 }
 
@@ -223,6 +226,20 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
   };
   panel.on("resize", reposition);
   panel.on("move", reposition);
+  const applyDisplaySwitch = (
+    switched: { display: Rectangle; workArea: Rectangle; label: string | null; index: number } | null | undefined,
+  ) => {
+    if (!switched) return null;
+    currentDisplay = switched.display;
+    currentWorkArea = switched.workArea;
+    surface.display = currentDisplay;
+    desktop.setDisplay(currentDisplay);
+    if (ink && !ink.isDestroyed()) {
+      ink.setBounds(currentDisplay, false);
+      paint();
+    }
+    return { label: switched.label, index: switched.index };
+  };
   const assistant = new ScreenAssistant({
     desktop,
     linkBrowser: options.linkBrowser,
@@ -233,19 +250,12 @@ export function createScreenAssistant(options: AssistantBridgeOptions): Assistan
     ...(options.displayCount ? { displayCount: options.displayCount } : {}),
     ...(options.switchDisplay
       ? {
-          switchDisplay: (direction: "next" | "prev") => {
-            const switched = options.switchDisplay?.(direction);
-            if (!switched) return null;
-            currentDisplay = switched.display;
-            currentWorkArea = switched.workArea;
-            surface.display = currentDisplay;
-            desktop.setDisplay(currentDisplay);
-            if (ink && !ink.isDestroyed()) {
-              ink.setBounds(currentDisplay, false);
-              paint();
-            }
-            return { label: switched.label, index: switched.index };
-          },
+          switchDisplay: (direction: "next" | "prev") => applyDisplaySwitch(options.switchDisplay?.(direction)),
+        }
+      : {}),
+    ...(options.switchDisplayToPoint
+      ? {
+          switchDisplayToPoint: (point: Point) => applyDisplaySwitch(options.switchDisplayToPoint?.(point)),
         }
       : {}),
     replyStyle: { size: glide.replySize, color: glide.replyColor },

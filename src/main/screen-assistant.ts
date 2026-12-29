@@ -131,7 +131,7 @@ import { SpokenSentence } from "./screen-assistant-sentence";
 import { localShapes } from "./screen-assistant-shapes";
 import { ScreenSpeech } from "./screen-assistant-speech";
 import { type ScreenTargetTracker, trackScreenTarget } from "./screen-assistant-tracking";
-import { gridToDesktop, gridToImage } from "./screen-geometry";
+import { gridToDesktop, gridToImage, rectangleCenter } from "./screen-geometry";
 
 const logger = createOpenBotLogger("screen-assistant");
 const logsRequestText = !!process.env.ELECTRON_RENDERER_URL;
@@ -161,12 +161,13 @@ export interface ScreenAssistantOptions {
     | "perform"
     | "finish"
   > &
-    Partial<Pick<ScreenAssistantDesktop, "browserContext" | "readBrowserPage">>;
+    Partial<Pick<ScreenAssistantDesktop, "browserContext" | "readBrowserPage" | "takeAppOnOtherDisplay">>;
   translate: AppTranslate;
   sharing: () => boolean;
   observe?: () => boolean;
   displayCount?: () => number;
   switchDisplay?: (direction: "next" | "prev") => { label: string | null; index: number } | null;
+  switchDisplayToPoint?: (point: Point) => { label: string | null; index: number } | null;
   replyStyle?: ReplyStyle;
   capture: (fullRes?: boolean) => Effect.Effect<ScreenAskImage, Error>;
   encode: (
@@ -1872,6 +1873,17 @@ export class ScreenAssistant {
     return parent;
   });
 
+  readonly #followFocusedDisplay = Effect.fn("ScreenAssistant.followFocusedDisplay")(function* (this: ScreenAssistant) {
+    const movedApp = this.#options.desktop.takeAppOnOtherDisplay?.();
+    if (!movedApp) return null;
+    if (this.#lockedApp || !this.#options.switchDisplayToPoint) return { appName: movedApp.appName, display: null };
+    yield* this.#observation.stop();
+    const switched = this.#options.switchDisplayToPoint(rectangleCenter(movedApp.bounds));
+    if (switched) this.#resetForDisplaySwitch();
+    this.#observation.start();
+    return { appName: movedApp.appName, display: switched };
+  });
+
   readonly #localInput = Effect.fn("ScreenAssistant.localInput")(function* (
     this: ScreenAssistant,
     { actions, button, visibleEffect }: LocalInput,
@@ -1880,6 +1892,7 @@ export class ScreenAssistant {
     const target = yield* this.#commandWindow(previous);
     const tiles = visibleEffect ? yield* this.#observation.read(target, screenTiles) : null;
     yield* this.#execute({ mode: "done", actions }, target, { shortcut: true, buttons: [button] });
+    yield* this.#followFocusedDisplay();
     return { target, unchanged: tiles ? yield* this.#withoutEffect({ target, tiles }) : false };
   });
 
@@ -2582,7 +2595,8 @@ export class ScreenAssistant {
         !reference &&
         !reviewPage &&
         !checkOpen &&
-        !inspectRegion
+        !inspectRegion &&
+        !drawingRepairStep
           ? new EarlyDrawing()
           : null;
       const earlyWork =
@@ -3150,7 +3164,7 @@ export class ScreenAssistant {
               waiting,
               buttons: bound,
               drawing: !!plan.edits,
-              shortcut: !!plan.edits,
+              shortcut: !!plan.edits && !drawingRepairStep,
               ...(earlyRange ? { range: earlyRange } : {}),
             }).pipe(Effect.result);
       if (Result.isSuccess(outcome) && plan.actions?.length) {
@@ -3206,6 +3220,8 @@ export class ScreenAssistant {
         continue;
       }
       if (!outcome.success) return;
+      const movedApp = yield* this.#followFocusedDisplay();
+      if (movedApp?.display) checkWindow = false;
       if (plan.edits) this.#undrawn = "";
       const { edits } = plan;
       const unchecked = check ? !(yield* this.#checkResult(check)) : false;
@@ -3218,13 +3234,17 @@ export class ScreenAssistant {
         drawingRepairStep = repair;
         logger.info("Glide did not find an expected change.", { step, missing: missing.length, repair });
         if (edits && target) yield* this.#keepVisiblePart(target);
-        if (!repair) this.#queue.length = 0;
         if (edits) {
           if (plan.memory !== undefined) this.#memory = plan.memory;
           this.#record(
             `Unverified edits: ${plan.summary}. Glide sent them, but the picture did not change as expected. Check the latest picture before you draw again.`,
           );
         }
+        if (!repair && this.#queue.length > 0) {
+          this.#show({});
+          return;
+        }
+        if (!repair) this.#queue.length = 0;
         const safeLeftX =
           !activeCrop &&
           context.window &&
@@ -3273,16 +3293,20 @@ export class ScreenAssistant {
             : rendered,
         );
       }
-      const result = plan.actions
-        ? actionResult(
-            plan.actions,
-            plan.summary,
-            Boolean(check),
-            target?.appName,
-            desktop.pageOnOtherDisplay,
-            !this.#lockedApp && (options.displayCount?.() ?? 1) > 1,
-          )
-        : "Observed screen.";
+      const result = movedApp
+        ? movedApp.display
+          ? `Focused ${redactSecrets(movedApp.appName).slice(0, 64)} and switched Glide to ${this.#displayName(movedApp.display)}. Inspect this fresh screen.`
+          : `Focused ${redactSecrets(movedApp.appName).slice(0, 64)} on another display. Return mode "continue" with ["display","next"] to switch Glide there.`
+        : plan.actions
+          ? actionResult(
+              plan.actions,
+              plan.summary,
+              Boolean(check),
+              target?.appName,
+              desktop.pageOnOtherDisplay,
+              !this.#lockedApp && (options.displayCount?.() ?? 1) > 1,
+            )
+          : "Observed screen.";
       if (plan.actions) this.#record(result);
       this.#result = `${result}${this.#undrawn}`;
       if (plan.mode !== "continue" && plan.mode !== "follow") this.#following = false;

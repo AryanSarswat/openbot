@@ -821,6 +821,7 @@ export class ScreenAskWindowController {
         capture: (fullRes) => this.#captureFrame(session, fullRes),
         displayCount: () => this.#options.screen.getAllDisplays?.().length ?? 1,
         switchDisplay: (direction) => this.#switchDisplay(entry, direction),
+        switchDisplayToPoint: (point) => this.#switchDisplayToPoint(entry, point),
         sharing: () =>
           entry === this.#selection &&
           entry.session === session &&
@@ -877,6 +878,27 @@ export class ScreenAskWindowController {
     entry: SelectionWindow,
     direction: "next" | "prev",
   ): { display: Rectangle; workArea: Rectangle; label: string | null; index: number } | null {
+    const sorted = this.#switchableDisplays(entry);
+    if (!sorted) return null;
+    const currentIndex = sorted.findIndex((candidate) => candidate.id === entry.display.id);
+    const offset = direction === "prev" ? -1 : 1;
+    const nextIndex = ((currentIndex < 0 ? 0 : currentIndex) + offset + sorted.length) % sorted.length;
+    return this.#moveToDisplay(entry, sorted, nextIndex);
+  }
+
+  #switchDisplayToPoint(
+    entry: SelectionWindow,
+    point: Point,
+  ): { display: Rectangle; workArea: Rectangle; label: string | null; index: number } | null {
+    const sorted = this.#switchableDisplays(entry);
+    if (!sorted) return null;
+    const target = this.#options.screen.getDisplayNearestPoint(point);
+    const nextIndex = sorted.findIndex((candidate) => candidate.id === target.id);
+    if (nextIndex < 0) return null;
+    return this.#moveToDisplay(entry, sorted, nextIndex);
+  }
+
+  #switchableDisplays(entry: SelectionWindow): ScreenAskDisplay[] | null {
     if (
       entry !== this.#selection ||
       entry.session?.kind !== "quick" ||
@@ -887,12 +909,16 @@ export class ScreenAskWindowController {
       return null;
     const all = this.#options.screen.getAllDisplays?.() ?? [];
     if (all.length < 2) return null;
-    const sorted = [...all].sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y || a.id - b.id);
-    const currentIndex = sorted.findIndex((candidate) => candidate.id === entry.display.id);
-    const offset = direction === "prev" ? -1 : 1;
-    const nextIndex = ((currentIndex < 0 ? 0 : currentIndex) + offset + sorted.length) % sorted.length;
+    return [...all].sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y || a.id - b.id);
+  }
+
+  #moveToDisplay(
+    entry: SelectionWindow,
+    sorted: readonly ScreenAskDisplay[],
+    nextIndex: number,
+  ): { display: Rectangle; workArea: Rectangle; label: string | null; index: number } | null {
     const next = sorted[nextIndex];
-    if (!next || next.id === entry.display.id) return null;
+    if (!next || next.id === entry.display.id || entry.session?.kind !== "quick") return null;
     const previousInset = menuBarHeight(entry.display);
     entry.display = next;
     const size = entry.pendingCompact ?? entry.panelSize ?? true;
