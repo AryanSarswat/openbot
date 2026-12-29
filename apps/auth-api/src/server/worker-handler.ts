@@ -845,7 +845,7 @@ function tickAccountDeletion(
       ? new StudioExploreService({
           DB: appsD1(bindings),
           SKILLS: bindings.SKILLS,
-          CATALOG_CACHE: bindings.CATALOG_CACHE,
+          ...(bindings.CATALOG_CACHE ? { CATALOG_CACHE: bindings.CATALOG_CACHE } : {}),
         })
       : null,
     profileChanged: (userId) => notifyAccountProfileChanged(bindings, userId, later),

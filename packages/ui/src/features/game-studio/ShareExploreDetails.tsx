@@ -166,7 +166,7 @@ export function ShareExploreDetails(props: {
         options={CATEGORIES}
         optionValue="id"
         optionTextValue={(option) => t(option.labelKey)}
-        value={category()}
+        value={category() ?? null}
         disabled={props.disabled}
         onChange={(next) => next && next.id !== props.category && props.onCategory(next.id)}
         itemComponent={(item) => <SelectItem item={item.item}>{t(item.item.rawValue.labelKey)}</SelectItem>}

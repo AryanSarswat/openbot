@@ -99,7 +99,7 @@ function isFilterCategory(value: string): value is StudioExploreFilterCategory {
   return CATEGORY_OPTIONS.some((option) => option.id === value);
 }
 
-function masonryColumns(width: number): number {
+function masonryColumns(width: number) {
   if (width >= 1240) return 5;
   if (width >= 960) return 4;
   if (width >= 660) return 3;
@@ -505,7 +505,7 @@ export function StudioExplore(props: StudioExploreProps) {
               options={SORT_OPTIONS}
               optionValue="id"
               optionTextValue={(option) => t(option.labelKey)}
-              value={currentSort()}
+              value={currentSort() ?? null}
               onChange={(next) => {
                 if (next && next.id !== props.sort) props.onSortChange(next.id);
               }}

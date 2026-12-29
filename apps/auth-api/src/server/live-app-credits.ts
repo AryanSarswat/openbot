@@ -117,7 +117,7 @@ export class LiveAppCreditsService {
     this.#now = options.now;
     this.#spending = new CreditSpending({
       database: options.database,
-      hosts: options.hosts,
+      ...(options.hosts ? { hosts: options.hosts } : {}),
       billing: options.billing,
       now: options.now,
     });

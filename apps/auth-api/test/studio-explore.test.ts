@@ -202,7 +202,7 @@ describe("StudioExploreService", () => {
     const bucket = memoryBucket();
     const copiedProfiles: string[] = [];
     const service = new StudioExploreService(
-      { DB: d1(database), SKILLS: bucket.r2, SITE_LOCAL_ORIGIN: undefined },
+      { DB: d1(database), SKILLS: bucket.r2 },
       null,
       () => now,
       (userId) =>

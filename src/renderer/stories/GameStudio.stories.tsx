@@ -267,7 +267,10 @@ function savedProjects(): MockOpenBotOptions {
   };
 }
 
-function GameStudioInApp(props: { options?: MockOpenBotOptions; createMock?: typeof createStudioMock }) {
+function GameStudioInApp(props: {
+  options?: MockOpenBotOptions | undefined;
+  createMock?: typeof createStudioMock | undefined;
+}) {
   skipStartupSplash();
   const { name, more } = untrack(() => {
     const { t } = currentText();

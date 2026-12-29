@@ -87,19 +87,19 @@ export type StudioExploreHostInput =
   | { kind: "status"; agentId: string }
   | { kind: "statuses"; agentId: string }
   | { kind: "liveBudget"; agentId: string; liveCreditCap: number }
-  | { kind: "buySiteSlot"; agentId: string; slots?: number | undefined }
+  | { kind: "buySiteSlot"; agentId: string; slots?: number }
   | {
       kind: "publish";
       agentId: string;
-      title?: string | undefined;
+      title?: string;
       description: string;
       category: StudioExploreCategory;
       allowsRemix: boolean;
-      coverBase64?: string | undefined;
-      coverMimeType?: StudioExploreCoverMimeType | undefined;
-      coverAspectRatio?: number | undefined;
-      keepCover?: boolean | undefined;
-      showCreatorAvatar?: boolean | undefined;
+      coverBase64?: string;
+      coverMimeType?: StudioExploreCoverMimeType;
+      coverAspectRatio?: number;
+      keepCover?: boolean;
+      showCreatorAvatar?: boolean;
     }
   | { kind: "unpublish"; agentId: string };
 
