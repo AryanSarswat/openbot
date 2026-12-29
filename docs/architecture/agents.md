@@ -1391,6 +1391,9 @@ names the agent whose flows changed.
   these turns, for one hour at most (`AgentService.routineLaterTurns`), and hands on the answers of all
   its turns, oldest first. The wait stays in memory: after a restart, Claude background work has ended,
   so the flow hands on the answers that it has. A run with no next agent does not wait.
+  `get_routine_result` of the OpenBot MCP server, which a linked server uses, also gives the answers of all
+  turns, oldest first (`allRunAnswers`). It does not wait: a call before the later turn ends gives the answers
+  so far, or `null`. It leaves out quiet turns and never gives a `forNextAgent` text.
 - In a quiet run, a step can have a result for the next agent and nothing for the user. The prompt of a
   step with a next agent says so, and the agent gives that result to `routine_no_update` in
   `forNextAgent`. The chat stays quiet, and the flow hands the text on
@@ -3774,6 +3777,12 @@ A clicked link still opens a new tab. Downloaded bytes have no local asset folde
 joined server has no such files.
 If the registry is full or the HTML exceeds 8 MiB, the client can show the source. Preview handling
 does not change the MIME type of an imported attachment.
+
+The desktop app shows a PDF in Chromium's own viewer. The password dialog of that viewer is 512 px
+wide, but the side panel can be 360 px wide. `fitPdfPasswordPrompt` limits the dialog to the width of
+the viewer with the Chromium CSS variable `--cr-dialog-width`. After an Electron update, open a
+locked PDF in a 360 px panel and check that Submit shows. The web client uses the viewer of the
+browser, which OpenBot cannot change.
 
 The preview state for the server releases the page when the preview closes, changes or is
 disposed of. It also releases pages from obsolete responses. Switching between source and

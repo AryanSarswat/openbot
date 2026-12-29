@@ -167,7 +167,7 @@ export interface ServerSettingsModalProps {
   loadErrorReference?: string | null;
   restoreFocusTarget?: HTMLElement | null;
   onRetry: () => Promise<void>;
-  onSaveIdentity: (input: { serverName: string; logo?: AvatarImageInput | null }) => Promise<void>;
+  onSaveIdentity: (input: { serverName?: string; logo?: AvatarImageInput | null }) => Promise<void>;
   onSaveAppearance?: ((appearance: ServerAppearance | null, serverId: string) => Promise<void>) | undefined;
   onSetPublished: (published: boolean) => Promise<void>;
   onRotateHostKey?: (() => Promise<void>) | undefined;
@@ -730,7 +730,7 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
     () => ({
       open: props.open,
       id: props.server.id,
-      name: props.server.kind === "local" && !props.hostStatus?.configured ? "" : props.server.name,
+      name: props.server.kind === "local" && !props.hostStatus?.serverName ? "" : props.server.name,
       logoUrl: props.server.logoUrl,
       editing: general.editing(),
       initialSection: untrack(availableInitialSection),
