@@ -114,8 +114,7 @@ async function duplicatesLinkedWorkspace() {
     await symlink("notes.md", join(project, "inside-link.md"));
     await symlink(join("..", "outside.md"), join(project, "outside-link.md"));
     const excludedFolders = [join(project, "private")];
-    const additionalFolders = [join(root, "projects")];
-    await runCauseEffect(store.updateAgent({ agentId: id, additionalFolders, excludedFolders }));
+    await runCauseEffect(store.updateAgent({ agentId: id, excludedFolders }));
 
     const copy = await runCauseEffect(store.duplicateAgent(id));
     assert.equal((await lstat(copy.workspacePath)).isSymbolicLink(), false);
@@ -125,6 +124,11 @@ async function duplicatesLinkedWorkspace() {
     assert.equal(await readFile(join(copy.workspacePath, "notes.md"), "utf8"), "changed in the copy");
     assert.equal(await readFile(join(project, "notes.md"), "utf8"), "original");
     assert.equal((await lstat(workspacePath)).isSymbolicLink(), true);
+
+    const tooMany = Array.from({ length: 17 }, (_, index) => join(project, `private-${index}`));
+    await runCauseEffect(store.updateAgent({ agentId: id, excludedFolders: tooMany }));
+    await assert.rejects(runCauseEffect(store.duplicateAgent(id)), /more than 32 excluded folders/u);
+    assert.equal(store.agentCount(), 2);
   });
   checks.push("Duplicate an agent with a linked workspace folder into a separate folder");
 }

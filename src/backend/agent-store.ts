@@ -518,14 +518,16 @@ export class AgentStore {
       record.access = source.access;
       if (source.additionalFolders) record.additionalFolders = [...source.additionalFolders];
       const copiedParent = yield* storedIO(() => realpath(dirname(record.workspacePath)));
+      const hasOtherParent = dirname(sourceRoot) !== copiedParent;
       if (source.excludedFolders)
         record.excludedFolders = source.excludedFolders.flatMap((folder) => {
           const root = [sourceRoot, source.workspacePath].find((path) => isPathInside(path, folder));
           if (!root) return [folder];
           const copiedFolder = join(copiedParent, basename(record.workspacePath), relative(root, folder));
-          const isInAddedFolder = source.additionalFolders?.some((added) => isPathInside(added, folder));
-          return isInAddedFolder ? [copiedFolder, folder] : [copiedFolder];
+          return hasOtherParent ? [copiedFolder, folder] : [copiedFolder];
         });
+      if ((record.excludedFolders?.length ?? 0) > AGENT_FOLDER_LIMIT)
+        throw new Error(sourceText("error.agent.duplicateExclusionLimit", { limit: AGENT_FOLDER_LIMIT }));
       record.computerUse = source.computerUse;
       if (source.memory === false) record.memory = false;
       if (source.autoContinue === false) record.autoContinue = false;
@@ -596,7 +598,7 @@ export class AgentStore {
               sourcePath: source.workspacePath,
               stagedRoot: stagedWorkspace,
               finalRoot: record.workspacePath,
-              hasOtherParent: dirname(sourceRoot) !== copiedParent,
+              hasOtherParent,
             };
             yield* rewriteWorkspaceSymlinksEffect(copiedWorkspace);
             yield* copyFolderLinksEffect(windowsFolderLinks, copiedWorkspace);
