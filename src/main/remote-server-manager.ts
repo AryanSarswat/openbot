@@ -279,7 +279,7 @@ import {
   TEAM_WEBRTC_REMOTE_REQUEST_TIMEOUT_MILLISECONDS,
   type TeamWebRtcClientTransport,
 } from "./team-webrtc-client-transport";
-import { isUploadStall, TRANSFER_RESUME_MILLISECONDS } from "./team-webrtc-file-transfer";
+import { isUploadStall, TeamFileRefusedError, TRANSFER_RESUME_MILLISECONDS } from "./team-webrtc-file-transfer";
 
 const STOPPED_LOCAL_SERVER_URL = "http://127.0.0.1:0";
 
@@ -3735,7 +3735,9 @@ function sameAppearance(left: ServerAppearance | null | undefined, right: Server
 
 function isConnectionLoss({ cause }: RemoteWorkflowError): boolean {
   if (cause instanceof RemoteRequestError) return cause.code === "remote_disconnected";
-  return !(cause instanceof RemoteProtocolError) && !isUploadStall(cause);
+  if (cause instanceof RemoteProtocolError || cause instanceof TeamFileRefusedError || isUploadStall(cause))
+    return false;
+  return !(cause instanceof Error && cause.message === sourceText("error.remote.fileTransferTimeout"));
 }
 
 function stoppedUploadError(error: RemoteWorkflowError): RemoteWorkflowError {
