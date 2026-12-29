@@ -9573,9 +9573,10 @@ function acknowledgesOnly(answer: ConversationMessage): boolean {
 function turnIdsOfRequest(turnId: string, deliveries: readonly DeliveryContext[]): ReadonlySet<string> {
   return new Set([
     turnId,
-    ...deliveries.flatMap(({ resumeAfterUsageLimit, planContinuation }) => [
+    ...deliveries.flatMap(({ delivery, resumeAfterUsageLimit, planContinuation, restartedTurnId }) => [
       ...(resumeAfterUsageLimit?.previousTurnIds ?? []),
       ...(planContinuation?.turnIds ?? []),
+      ...(delivery.sender.kind === "routine" && restartedTurnId ? [restartedTurnId] : []),
     ]),
   ]);
 }

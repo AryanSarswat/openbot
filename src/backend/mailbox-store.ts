@@ -3609,7 +3609,8 @@ export class MailboxStore {
         } else if (
           delivery.turnId !== turn &&
           delivery.resumeAfterUsageLimit?.previousTurnIds.includes(turn) !== true &&
-          delivery.planContinuation?.turnIds.includes(turn) !== true
+          delivery.planContinuation?.turnIds.includes(turn) !== true &&
+          !this.#restartCut(delivery.id, turn)
         )
           continue;
         found = true;
@@ -4612,7 +4613,7 @@ export class MailboxStore {
           delivery.turnId !== id &&
           !delivery.planContinuation?.turnIds.includes(id) &&
           !delivery.resumeAfterUsageLimit?.previousTurnIds.includes(id) &&
-          this.#state.idempotency[`${RESTARTED_TURN_KEY_PREFIX}${delivery.id}:${id}`] === undefined
+          !this.#restartCut(delivery.id, id)
         )
           continue;
         const message = this.#messageById(delivery.messageId);
@@ -4671,7 +4672,9 @@ export class MailboxStore {
     }
     const read: { turnId: string; createdAt: string }[] = [];
     const teammateTurnIds: string[] = [];
+    const cutTurnId = this.#restartedTurnId(start);
     const turns = new Set([
+      ...(cutTurnId ? [cutTurnId] : []),
       ...(start.turnId ? [start.turnId] : []),
       ...earlierTurnIds,
       ...(start.resumeAfterUsageLimit?.previousTurnIds ?? []),
@@ -6132,8 +6135,12 @@ export class MailboxStore {
     return sender !== undefined && repeatsInNewTurn(sender) && this.#restartedTurnId(delivery) !== undefined;
   }
 
+  #restartCut(deliveryId: string, turnId: string): boolean {
+    return this.#state.idempotency[`${RESTARTED_TURN_KEY_PREFIX}${deliveryId}:${turnId}`] !== undefined;
+  }
+
   #restartedTurnId(delivery: StoredDelivery): string | undefined {
-    if (!this.#restarted(delivery)) return undefined;
+    if (this.#state.idempotency[`${RESTARTED_RESULT_KEY_PREFIX}${delivery.id}`] === undefined) return undefined;
     const turnKeyPrefix = `${RESTARTED_TURN_KEY_PREFIX}${delivery.id}:`;
     return Object.keys(this.#state.idempotency)
       .find((key) => key.startsWith(turnKeyPrefix))

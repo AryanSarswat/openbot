@@ -333,10 +333,8 @@ export class RoutineCards {
   }
 
   #quiet(run: RoutineRun): boolean {
-    const context = run.deliveryId ? this.#mailbox.getDelivery(run.deliveryId) : null;
-    const turnId = context?.delivery.turnId;
-    if (!turnId) return false;
-    const answers = [...new Set([turnId, ...(context.planContinuation?.turnIds ?? [])])].flatMap((id) =>
+    if (!run.deliveryId || !this.#mailbox.getDelivery(run.deliveryId)?.delivery.turnId) return false;
+    const answers = this.#ownTurnIds(run).flatMap((id) =>
       this.#store.database.readTurnAssistantMessages(run.agentId, id),
     );
     return !answers.some(
@@ -567,7 +565,14 @@ export class RoutineCards {
   #ownTurnIds(run: RoutineRun): string[] {
     const context = run.deliveryId ? this.#mailbox.getDelivery(run.deliveryId) : null;
     const turnId = context?.delivery.turnId;
-    return [...new Set([...(context?.planContinuation?.turnIds ?? []), ...(turnId ? [turnId] : [])])];
+    const cutTurnId = context?.restartedTurnId;
+    return [
+      ...new Set([
+        ...(cutTurnId ? [cutTurnId] : []),
+        ...(context?.planContinuation?.turnIds ?? []),
+        ...(turnId ? [turnId] : []),
+      ]),
+    ];
   }
 
   #publish(
