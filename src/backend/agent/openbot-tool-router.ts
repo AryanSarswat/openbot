@@ -236,6 +236,7 @@ import {
 } from "./agent-folders-tool";
 import { AgentInterruptTool } from "./agent-interrupt-tool";
 import type { AgentMemories } from "./agent-memories";
+import { maskSavedOverProfile, readAgentText } from "./agent-profile-text";
 import { AgentSettingsRefused } from "./agent-settings-refused";
 import { type AgentAppLinks, agentChatUrlPattern } from "./app-links";
 import { type ApprovalAutomationPolicy, NO_APPROVAL_AUTOMATION } from "./approval-automation";
@@ -828,6 +829,7 @@ export interface OpenBotToolRouterHooks {
   turnUnfinished(turnId: string): boolean;
   requestsBehindSelfStartedTurn(agentId: string, turnId: string): readonly DeliveryContext[];
   startedTask(turnId: string): void;
+  channelResultMustWait(turnId: string): void;
   toolSucceeded(turnId: string, tool: string, args: unknown): void;
   routineDeliveryBehindTurn(agentId: string, turnId: string): string | undefined;
   requestNoUpdate(
@@ -1098,6 +1100,7 @@ export class OpenBotToolRouter {
           Effect.catch(() => Effect.succeed(null)),
         ),
       recentThreads: (agentId, after, limit, last) => options.tasks.recent(agentId, after, limit, last),
+      externalChats: (agentId) => options.messaging.externalChats(agentId),
       threadWork: (threadId) => options.tasks.threadWork(threadId),
       waitingMessages: (agentId, threadId) => {
         const taskId = options.tasks.taskForThread(threadId);
@@ -1425,7 +1428,9 @@ export class OpenBotToolRouter {
               params.arguments.cursor === undefined;
             const limit = isRecord(params.arguments) ? params.arguments.limit : undefined;
             const history = browse
-              ? this.#history.threads(scope.agentId, scope.threadId, params.arguments)
+              ? this.#history.threads(scope.agentId, scope.threadId, params.arguments, {
+                  externalChats: !this.#mailbox.turnServesExternalChat(scope.agentId, params.turnId),
+                })
               : searchAll
                 ? this.#history.searchAll(scope.agentId, scope.threadId, params.arguments)
                 : readsOne
@@ -3267,16 +3272,16 @@ export class OpenBotToolRouter {
           );
         return yield* this.#sendNoteToOwnChat(params, senderAgentId, channelId);
       }
-      return openBotToolResult(
-        yield* this.#channels.tool(
-          channelId,
-          senderAgentId,
-          params.turnId,
-          params.callId,
-          params.tool,
-          params.arguments,
-        ),
+      const result = yield* this.#channels.tool(
+        channelId,
+        senderAgentId,
+        params.turnId,
+        params.callId,
+        params.tool,
+        params.arguments,
       );
+      if (isRecord(result) && result.endTurn === true) this.#hooks.channelResultMustWait(params.turnId);
+      return openBotToolResult(result);
     }
     if (params.tool.startsWith("channel_")) {
       return {
@@ -3758,7 +3763,7 @@ export class OpenBotToolRouter {
         executionThreadId,
         params.threadId,
       );
-      return { success: true, contentItems: [{ type: "inputText", text: redactText(JSON.stringify(payload)) }] };
+      return { success: true, contentItems: [{ type: "inputText", text: readAgentText(payload) }] };
     }
 
     if (params.tool === "create_agent")
@@ -5962,6 +5967,12 @@ export class OpenBotToolRouter {
       }
       if (isStudioProject(target) && fields.description !== undefined && !isGameStudioProfile(fields.description)) {
         return openBotToolFailure("Keep the description of an App Studio project. You can change its name.");
+      }
+      const maskedField = maskSavedOverProfile(target, fields);
+      if (maskedField) {
+        return openBotToolFailure(
+          `Nothing changed. In the ${maskedField}, read_agent shows [redacted] in place of a secret, and this text would save [redacted] over it. Change the other fields only, or ask the user to change the ${maskedField} in the agent's settings.`,
+        );
       }
       const emailProvider = provider ?? target.provider;
       const providerAccountId =
