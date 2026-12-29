@@ -30,6 +30,7 @@ import {
   secureOAuthFetch,
 } from "../src/backend/mcp-oauth-provider";
 import type { McpOAuthProxySettings } from "../src/backend/mcp-oauth-proxy";
+import { inspectMcpServer } from "../src/backend/mcp-probe";
 import {
   claudeMcpServers,
   codexMcpServerKey,
@@ -757,6 +758,7 @@ async function main() {
 
   const proxy = await proxyCases(auth);
   const unfinished = await unfinishedSignInCases(auth);
+  const missingSignInPage = await missingSignInPageCases();
   const network = await networkCases(auth);
   await auth.close();
   const cases = {
@@ -787,6 +789,7 @@ async function main() {
     unfinishedKept,
     ...proxy,
     ...unfinished,
+    ...missingSignInPage,
     ...network,
   };
   await writeFile(join(OUT, "report.json"), `${JSON.stringify({ ok: true, cases }, null, 2)}\n`);
@@ -1858,6 +1861,111 @@ async function unfinishedSignInCases(auth: Awaited<ReturnType<typeof startAuthor
     await resource.close();
     database.close();
     await rm(root, { recursive: true, force: true });
+  }
+}
+
+async function missingSignInPageCases() {
+  type Publishes = "nothing" | "default-addresses" | "issuer-name" | "issuer-metadata";
+  let publishes: Publishes = "nothing";
+  let base = "";
+  const server = createServer(async (request, response) => {
+    const path = request.url?.split("?")[0];
+    const named = publishes === "issuer-name" || publishes === "issuer-metadata";
+    const registers =
+      (path === "/register" && publishes === "default-addresses") ||
+      (path === "/issuer/register" && publishes === "issuer-metadata");
+    if (path === "/mcp") json(response, 401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+    else if (registers) json(response, 201, { ...JSON.parse(await readBody(request)), client_id: "registered" });
+    else if (path === "/.well-known/oauth-protected-resource/mcp" && named)
+      json(response, 200, { resource: `${base}/mcp`, authorization_servers: [`${base}/issuer`] });
+    else if (path === "/.well-known/oauth-authorization-server/issuer" && publishes === "issuer-metadata")
+      json(response, 200, {
+        issuer: `${base}/issuer`,
+        authorization_endpoint: `${base}/issuer/authorize`,
+        token_endpoint: `${base}/issuer/token`,
+        registration_endpoint: `${base}/issuer/register`,
+        response_types_supported: ["code"],
+        code_challenge_methods_supported: ["S256"],
+      });
+    else json(response, 404, { error: "not_found" });
+  });
+  const port = await freePort();
+  await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
+  base = `http://127.0.0.1:${port}`;
+  const url = `${base}/mcp`;
+  const { records, storage } = memoryStorage();
+  const opened: string[] = [];
+  const oauth: McpOAuth = new McpOAuth({
+    storage,
+    openExternal: async (page) => {
+      opened.push(new URL(page).pathname);
+      oauth.cancelSignIn(url);
+    },
+    redirectUrl: REDIRECT_URL,
+  });
+  const signIn = async (offer: Publishes, record?: McpOAuthRecord) => {
+    publishes = offer;
+    if (record) records.set(url, record);
+    opened.length = 0;
+    const config = mcpServerConfig({ name: "No sign-in page", url });
+    const { error } = await runCauseEffect(inspectMcpServer(config, DEADLINE_MS, undefined, oauth, "here"));
+    return {
+      error,
+      opened: [...opened],
+      signedIn: oauth.signedIn(url),
+      needsSignIn: oauth.needsSignIn(url),
+      record: records.get(url),
+    };
+  };
+  const app = { clientId: "user-entered" };
+  const { client, tokens } = expiredRecord(`${base}/`);
+  const takesKey = {
+    error: sourceText("error.backend.mcpServerBearerKey"),
+    opened: [],
+    signedIn: false,
+    needsSignIn: false,
+  };
+  try {
+    for (const [name, record] of Object.entries({
+      app: { app },
+      lost: { client, lostAt: Date.now() },
+      renewalFailed: { client, tokens, obtainedAt: Date.now(), renewalFailedAt: Date.now() },
+    } satisfies Record<string, McpOAuthRecord>)) {
+      const { record: kept, ...result } = await signIn("nothing", record);
+      assert.deepEqual(result, takesKey, `A server with no sign-in page and a saved ${name} sign-in.`);
+      const { signInPageMissingAt, ...rest } = kept ?? {};
+      assert.equal(typeof signInPageMissingAt, "number");
+      assert.deepEqual(JSON.parse(JSON.stringify(rest)), record, `The saved ${name} sign-in was changed.`);
+    }
+
+    const found = await signIn("issuer-metadata", { app, signInPageMissingAt: Date.now() });
+    assert.deepEqual(found.opened, ["/issuer/authorize"]);
+    assert.equal(found.record?.signInPageMissingAt, undefined, "Found metadata did not clear the mark.");
+    assert.equal(found.needsSignIn, true);
+
+    const named = await signIn("issuer-name", { app });
+    assert.deepEqual(named.opened, [], "A sign-in server with no metadata opened a guessed page.");
+    assert.equal(named.error, sourceText("error.backend.mcpSignInMetadataUnreadable"));
+    assert.equal(named.needsSignIn, true);
+
+    records.clear();
+    const legacy = await signIn("default-addresses");
+    assert.deepEqual(legacy.opened, ["/authorize"], "A server that registers at /register did not open its page.");
+    assert.equal(legacy.record?.signInPageMissingAt, undefined);
+    return {
+      missingSignInPage: {
+        noMetadata: "no page, asks for the API key, saved sign-in kept",
+        metadataFoundLater: "opens its page",
+        issuerWithoutMetadata: "no page, still needs a sign-in",
+        registersAtDefaultAddress: "opens /authorize",
+      },
+    };
+  } finally {
+    await runCauseEffect(oauth.close());
+    await new Promise<void>((done) => {
+      server.close(() => done());
+      server.closeAllConnections();
+    });
   }
 }
 
