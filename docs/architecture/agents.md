@@ -367,7 +367,7 @@ a new count. The last run event holds `providerFailures` so a restart keeps the 
 without this field count as zero. The third failure adds one `turn-failure-notice` to the chat with
 the routine card in the same database transaction. A routine that runs in the main chat gets the
 same notice there. A retry of the same turn does not add another warning. If the user deleted
-the source thread, OpenBot keeps the warning in the existing routine thread without a new card.
+the source thread, the card and the warning go to the main chat.
 The notice includes the routine name after redaction. It does not go to the result destination.
 The trigger, next run time and active state stay the same.
 
@@ -1220,8 +1220,17 @@ a later turn of the same run can then write a real report. The host puts the car
 message ID and the start time of the run (`RoutineCards.restoreCard`, #37444). With `runIn: "chat"`, the
 card and the report are one database write. With `thread`, the card is the only entry to the hidden
 thread, so the host also records it as due and tries again when the database is busy, as it does for a
-report. A card that the user deleted does not come back. When a user deletes a source thread,
-the host keeps the result in the routine thread. It does not send the result to the main chat.
+report. A card that the user deleted does not come back in that conversation.
+
+The host selects the destination when it posts a report or a failed run (`RoutineCards.openRoute`, #44220). When the
+source thread is archived, the host opens it again, so the user sees the report in that thread. When the user deleted the
+source thread, or the agent has no free thread place, the card and the report of that run go to the main chat. The host
+does not archive another thread to make room. The receipt `routine.card-moved` records the move, so later replies of the
+same run also go to the main chat. The next run tries the source thread again. A card of a finished run stays in the source thread when only a later reply moves. Pages and
+files of a thread that a run started also open the source thread. A report in a source thread counts as
+activity of that thread, so the automatic archive of idle threads does not hide a thread that still gets reports. A quiet
+run, a stopped run and a run that waits for the user do not open an archived source thread. The context of a run always
+comes from its source thread.
 
 A run that names a wait of a side thread (`waitId`) works in that thread and has no routine thread, so it gets no
 card receipt. `RoutineCards.rememberWaitThread` saves the thread in the receipt for `routine.wait-thread`, and each
@@ -1416,6 +1425,11 @@ models, conditions, approvals and outputs. The host keeps the workflows. A joine
 web client use them through the optional `workflows-v1` capability (see
 [Workflows](servers.md#workflows)). The agent event `workflows-changed` names the workflow that
 changed, on this computer and on a joined host.
+
+With no workflows, the page shows the templates and a blank canvas (`WorkflowFirstScreen.tsx`). It
+makes the workflow only when the user picks one, so a look at the page leaves no empty workflow. The
+new workflow already has the steps and the name of the template. A template that starts by itself makes
+a paused workflow.
 
 - `packages/ui/src/features/workflows/` is the canvas. It reads no application context: it takes
   the document, catalogs, run state and callbacks as props. Edits stay local for fast drags and
@@ -1688,13 +1702,21 @@ does not move the switch.
   turn in an external chat (Slack, Telegram, Discord) or a channel thread, whose readers can be people
   who are not owners or admins. An agent that an active member (not an owner or admin) can see is
   refused too (`HostService.agentVisibleToMembers`): the member reads the agent's chat and can add a
-  routine to it. A routine run of an agent that no member can see can read the CRM. An agent
-  never writes: `crm_propose` stores a pending proposal, and an owner or admin approves or rejects it
-  on the page. An approved proposal applies as the person who approved it, and its activity names
+  routine to it. A routine run of an agent that no member can see can read the CRM. For an
+  agent that is not trusted, `crm_propose` stores a pending proposal, and an owner or admin approves
+  or rejects it on the page. An approved proposal applies as the person who approved it, and its activity names
   the agent. Amounts in tool input are decimal text in the customer's currency.
 - `crm-agent-view.ts` hides the private fields: a private name reads as `Customer <number>` and other
   private values as `hidden`. A search does not match a private value, so an agent cannot test a
   guess. CRM data does not go to the shared agent data tables.
+- An owner or admin can also trust an agent that has access (`crm_agent_access.trusted_at`, migration
+  93). For a trusted agent, `crm_propose` applies a new customer, a customer update and a tag change at
+  once, as that agent in the activity. Plans, payments and a change to a hidden field always wait for a
+  person. `createMissingLabels` adds a missing status or tag, only for a change that applies at once.
+  When the agent loses access, it also loses the trust.
+- One `crm_propose` call takes 1 to 50 changes in one transaction: all of them are saved or none. An
+  agent can have 250 pending proposals. `crm_find` with no filter also lists the statuses and tags, and
+  an unknown status or tag gets an error that lists the correct ones.
 - A payment source fills the CRM with no agent and no approval. `crm-source.ts` owns the sync and the
   matching; `crm-stripe.ts` is the only adapter. The Connectors button on the CRM page opens the
   dialog. The right-click menu of a pinned CRM rail button also has Connectors (`onCrmConnectors` in
