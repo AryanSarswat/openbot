@@ -3733,11 +3733,16 @@ function sameAppearance(left: ServerAppearance | null | undefined, right: Server
   return left.shape === right.shape && left.color === right.color;
 }
 
+const PART_WITHOUT_PROGRESS: ReadonlySet<string> = new Set([
+  sourceText("error.remote.fileTransferTimeout"),
+  sourceText("error.remote.fileResumeFailed"),
+]);
+
 function isConnectionLoss({ cause }: RemoteWorkflowError): boolean {
   if (cause instanceof RemoteRequestError) return cause.code === "remote_disconnected";
   if (cause instanceof RemoteProtocolError || cause instanceof TeamFileRefusedError || isUploadStall(cause))
     return false;
-  return !(cause instanceof Error && cause.message === sourceText("error.remote.fileTransferTimeout"));
+  return !(cause instanceof Error && PART_WITHOUT_PROGRESS.has(cause.message));
 }
 
 function stoppedUploadError(error: RemoteWorkflowError): RemoteWorkflowError {
