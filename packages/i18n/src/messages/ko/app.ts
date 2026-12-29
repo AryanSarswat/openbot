@@ -197,6 +197,7 @@ export const messages = {
   "app.gameStudio.copyEngine":
     "이 게임은 내 컴퓨터에서만 복사할 수 있어요. 내 컴퓨터에서 App Studio를 열고 링크를 다시 붙여 넣으세요.",
   "app.gameStudio.copyFailed": "이 앱을 복사하지 못했어요. 인터넷 연결을 확인한 후 다시 시도하세요.",
+  "app.gameStudio.shareShared": "공유 중",
   "app.gameStudio.shareLive": "게시 중",
   "app.gameStudio.shareLiveHint": "게시 중입니다. 열어서 링크를 복사하거나 관리하세요.",
   "app.gameStudio.shareLiveOutdatedHint": "게시 중입니다. 새 변경 사항은 아직 게시되지 않았습니다.",

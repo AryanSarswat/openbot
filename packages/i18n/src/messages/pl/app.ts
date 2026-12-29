@@ -217,6 +217,7 @@ export const messages = {
   "app.gameStudio.copyEngine":
     "Tę grę można skopiować tylko na własnym komputerze. Otwórz tam App Studio i wklej link ponownie.",
   "app.gameStudio.copyFailed": "Nie można skopiować aplikacji. Sprawdź połączenie z internetem i spróbuj ponownie.",
+  "app.gameStudio.shareShared": "Udostępniona",
   "app.gameStudio.shareLive": "Online",
   "app.gameStudio.shareLiveHint": "Online. Otwórz, aby skopiować link lub nim zarządzać.",
   "app.gameStudio.shareLiveOutdatedHint": "Online. Nowe zmiany nie są opublikowane.",

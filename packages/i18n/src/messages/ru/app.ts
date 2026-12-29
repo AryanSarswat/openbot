@@ -221,6 +221,7 @@ export const messages = {
     "Эту игру можно скопировать только на своём компьютере. Откройте App Studio там и вставьте ссылку снова.",
   "app.gameStudio.copyFailed":
     "Не удалось скопировать приложение. Проверьте подключение к интернету и попробуйте снова.",
+  "app.gameStudio.shareShared": "Доступ открыт",
   "app.gameStudio.shareLive": "Онлайн",
   "app.gameStudio.shareLiveHint": "Онлайн. Откройте, чтобы скопировать ссылку или управлять ею.",
   "app.gameStudio.shareLiveOutdatedHint": "Онлайн. Новые правки не опубликованы.",

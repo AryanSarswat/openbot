@@ -205,6 +205,7 @@ export const messages = {
     "אי אפשר להעתיק את האפליקציה הזאת. בקשו ממי ששלח אותה לשתף שוב ולהפעיל את ״לאפשר לאחרים ליצור גרסה משלהם״.",
   "app.gameStudio.copyEngine": "אפשר להעתיק את המשחק הזה רק במחשב שלכם. פתחו שם את App Studio והדביקו שוב את הקישור.",
   "app.gameStudio.copyFailed": "לא הצלחנו להעתיק את האפליקציה. בדקו את החיבור לאינטרנט ונסו שוב.",
+  "app.gameStudio.shareShared": "משותף",
   "app.gameStudio.shareLive": "באוויר",
   "app.gameStudio.shareLiveHint": "באוויר. אפשר לפתוח כדי להעתיק את הקישור או לנהל אותו.",
   "app.gameStudio.shareLiveOutdatedHint": "באוויר. יש שינויים שלא פורסמו.",

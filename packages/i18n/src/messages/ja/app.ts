@@ -206,6 +206,7 @@ export const messages = {
     "このゲームは自分のパソコンでのみコピーできます。そこで App Studio を開き、リンクをもう一度貼り付けてください。",
   "app.gameStudio.copyFailed":
     "このアプリをコピーできませんでした。インターネット接続を確認して、もう一度お試しください。",
+  "app.gameStudio.shareShared": "共有中",
   "app.gameStudio.shareLive": "公開中",
   "app.gameStudio.shareLiveHint": "公開中。開いてリンクのコピーや管理ができます。",
   "app.gameStudio.shareLiveOutdatedHint": "公開中。新しい変更はまだ公開されていません。",

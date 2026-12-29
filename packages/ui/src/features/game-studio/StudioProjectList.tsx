@@ -1,15 +1,13 @@
 import {
+  AppTile,
   Button,
   buttonVariants,
   ContextMenu,
   DropdownMenu,
   Ellipsis,
-  Gamepad,
-  Globe2,
   LabelTooltip,
   LabelTooltipTrigger,
   Pencil,
-  Plus,
   Trash2,
 } from "@openbot/ui";
 import { createSignal, For, Show } from "solid-js";
@@ -52,7 +50,6 @@ export interface StudioListProps {
   states?: Readonly<Record<string, SidebarAgentState>> | undefined;
   sharedStates?: Readonly<Record<string, StudioSharedProjectState>> | undefined;
   exploreOpen?: boolean | undefined;
-  onExplore?: (() => void) | undefined;
   onSelect: (id: string | null) => void;
 }
 
@@ -117,7 +114,7 @@ function StudioProjectRow(props: {
           aria-current={current()}
           onClick={() => props.onSelect()}
         >
-          <Gamepad aria-hidden="true" />
+          <AppTile aria-hidden="true" />
           <span class="studio-row-name" dir="auto">
             {props.project.name}
           </span>
@@ -191,36 +188,8 @@ export function StudioProjectList(
   },
 ) {
   const { t } = useText();
-  const newCurrent = () => (!props.exploreOpen && props.selected === null ? "page" : undefined);
-  const exploreCurrent = () => (props.exploreOpen ? "page" : undefined);
   return (
     <nav id={STUDIO_LIST_ID} class="studio-side" aria-label={t("app.gameStudio.projects")}>
-      <div class="studio-row studio-row-new">
-        <Button
-          type="button"
-          variant="ghost"
-          class="studio-row-open"
-          aria-current={newCurrent()}
-          onClick={() => props.onSelect(null)}
-        >
-          <Plus aria-hidden="true" />
-          <span class="studio-row-name">{t("app.gameStudio.newProject")}</span>
-        </Button>
-      </div>
-      <Show when={props.onExplore}>
-        <div class="studio-row studio-row-explore">
-          <Button
-            type="button"
-            variant="ghost"
-            class="studio-row-open"
-            aria-current={exploreCurrent()}
-            onClick={() => props.onExplore?.()}
-          >
-            <Globe2 aria-hidden="true" />
-            <span class="studio-row-name">{t("app.gameStudio.explore")}</span>
-          </Button>
-        </div>
-      </Show>
       <ul class="studio-rows">
         <For each={props.projects} keyed={(project) => project.id}>
           {(project) => (

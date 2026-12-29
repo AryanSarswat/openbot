@@ -136,13 +136,13 @@ export {
 } from "./editor-icons";
 export {
   Activity,
+  AppTile,
   Bot,
   BriefcaseBusiness,
   CalendarDays,
   CircleQuestionMark,
   Ellipsis,
   Folders,
-  Gamepad,
   LayoutDashboard,
   Mail,
   MessageCircle,

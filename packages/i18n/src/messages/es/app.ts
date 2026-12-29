@@ -204,6 +204,7 @@ export const messages = {
   "app.gameStudio.copyEngine":
     "Este juego solo se puede copiar en tu propia computadora. Abre App Studio ahí y pega el enlace de nuevo.",
   "app.gameStudio.copyFailed": "No se pudo copiar esta app. Revisa tu conexión a internet e inténtalo de nuevo.",
+  "app.gameStudio.shareShared": "Compartida",
   "app.gameStudio.shareLive": "En línea",
   "app.gameStudio.shareLiveHint": "En línea. Abre para copiar el enlace o gestionarlo.",
   "app.gameStudio.shareLiveOutdatedHint": "En línea. Hay cambios nuevos sin publicar.",

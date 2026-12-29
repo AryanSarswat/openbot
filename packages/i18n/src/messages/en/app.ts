@@ -203,6 +203,7 @@ export const messages = defineMessages("app", {
   "app.gameStudio.copyEngine":
     "This game can be copied only on your own computer. Open App Studio there, then paste the link again.",
   "app.gameStudio.copyFailed": "Could not copy this app. Check your internet connection, then try again.",
+  "app.gameStudio.shareShared": "Shared",
   "app.gameStudio.shareLive": "Live",
   "app.gameStudio.shareLiveHint": "Live. Open to copy the link or manage it.",
   "app.gameStudio.shareLiveOutdatedHint": "Live. New edits are not published.",

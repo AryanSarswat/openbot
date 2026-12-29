@@ -221,6 +221,7 @@ export const messages = {
   "app.gameStudio.copyEngine":
     "لا يمكن نسخ هذه اللعبة إلا على الكمبيوتر الخاص بك. افتح App Studio هناك، ثم الصق الرابط مرة أخرى.",
   "app.gameStudio.copyFailed": "تعذّر نسخ هذا التطبيق. تحقّق من اتصالك بالإنترنت ثم حاول مرة أخرى.",
+  "app.gameStudio.shareShared": "تمت المشاركة",
   "app.gameStudio.shareLive": "متاح الآن",
   "app.gameStudio.shareLiveHint": "متاح الآن. افتح لنسخ الرابط أو إدارته.",
   "app.gameStudio.shareLiveOutdatedHint": "متاح الآن. توجد تعديلات جديدة لم تُنشر.",

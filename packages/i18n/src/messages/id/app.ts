@@ -208,6 +208,7 @@ export const messages = {
   "app.gameStudio.copyEngine":
     "Game ini hanya dapat disalin di komputer Anda sendiri. Buka App Studio di sana, lalu tempelkan tautannya lagi.",
   "app.gameStudio.copyFailed": "Tidak dapat menyalin aplikasi ini. Periksa koneksi internet Anda, lalu coba lagi.",
+  "app.gameStudio.shareShared": "Dibagikan",
   "app.gameStudio.shareLive": "Online",
   "app.gameStudio.shareLiveHint": "Online. Buka untuk menyalin atau mengelola tautan.",
   "app.gameStudio.shareLiveOutdatedHint": "Online. Perubahan baru belum diterbitkan.",

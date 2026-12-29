@@ -197,6 +197,7 @@ export const messages = {
   "app.gameStudio.copyClosed": "此應用無法複製。請讓朋友開啟「允許別人製作自己的版本」，然後重新分享。",
   "app.gameStudio.copyEngine": "此遊戲只能在你自己的電腦上複製。請在那裡開啟 App Studio，然後再次貼上連結。",
   "app.gameStudio.copyFailed": "無法複製此應用。請檢查網路連線，然後重試。",
+  "app.gameStudio.shareShared": "已分享",
   "app.gameStudio.shareLive": "已上線",
   "app.gameStudio.shareLiveHint": "已上線。開啟即可複製連結或管理。",
   "app.gameStudio.shareLiveOutdatedHint": "已上線。新修改尚未發布。",

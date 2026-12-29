@@ -209,6 +209,7 @@ export const messages = {
     "Deze game kun je alleen op je eigen computer kopiëren. Open daar App Studio en plak de link opnieuw.",
   "app.gameStudio.copyFailed":
     "Deze app kon niet worden gekopieerd. Controleer je internetverbinding en probeer het opnieuw.",
+  "app.gameStudio.shareShared": "Gedeeld",
   "app.gameStudio.shareLive": "Live",
   "app.gameStudio.shareLiveHint": "Live. Open om de link te kopiëren of te beheren.",
   "app.gameStudio.shareLiveOutdatedHint": "Live. Nieuwe wijzigingen zijn niet gepubliceerd.",

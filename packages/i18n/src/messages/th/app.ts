@@ -197,6 +197,7 @@ export const messages = {
   "app.gameStudio.copyClosed": "คัดลอกแอปนี้ไม่ได้ ขอให้เพื่อนแชร์อีกครั้งและเปิด “ให้คนอื่นทำเวอร์ชันของตัวเองได้”",
   "app.gameStudio.copyEngine": "คัดลอกเกมนี้ได้เฉพาะบนคอมพิวเตอร์ของคุณเอง เปิด App Studio บนเครื่องนั้น แล้ววางลิงก์อีกครั้ง",
   "app.gameStudio.copyFailed": "คัดลอกแอปนี้ไม่ได้ ตรวจสอบการเชื่อมต่ออินเทอร์เน็ต แล้วลองอีกครั้ง",
+  "app.gameStudio.shareShared": "แชร์อยู่",
   "app.gameStudio.shareLive": "ออนไลน์",
   "app.gameStudio.shareLiveHint": "ออนไลน์อยู่ เปิดเพื่อคัดลอกลิงก์หรือจัดการ",
   "app.gameStudio.shareLiveOutdatedHint": "ออนไลน์อยู่ การแก้ไขใหม่ยังไม่เผยแพร่",

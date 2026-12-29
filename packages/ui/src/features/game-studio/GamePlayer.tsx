@@ -15,7 +15,7 @@ import {
 } from "@openbot/ui";
 import { Dynamic, Portal } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, Show, useContext } from "solid-js";
-import controller from "../../assets/game-studio/controller.webp";
+import appWindow from "../../assets/game-studio/app-window.webp";
 import { useText } from "../../text";
 import type { ChatVisualPick } from "../conversation/ChatVisual";
 import { GameStage } from "./GameStage";
@@ -194,7 +194,7 @@ export function GamePlayer(props: {
         keyed
         fallback={
           <div class="studio-cover">
-            <img src={controller} alt="" draggable={false} />
+            <img src={appWindow} alt="" draggable={false} />
             <div class="studio-cover-status" role="status">
               <Show when={coverText()}>{(text) => <p>{text()}</p>}</Show>
               <Show when={props.phase === "making"}>

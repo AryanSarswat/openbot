@@ -203,6 +203,7 @@ export const messages = {
   "app.gameStudio.copyEngine":
     "Bu oyun yalnızca kendi bilgisayarında kopyalanabilir. App Studio’yu orada aç, sonra bağlantıyı yeniden yapıştır.",
   "app.gameStudio.copyFailed": "Bu uygulama kopyalanamadı. İnternet bağlantını kontrol et, sonra tekrar dene.",
+  "app.gameStudio.shareShared": "Paylaşıldı",
   "app.gameStudio.shareLive": "Yayında",
   "app.gameStudio.shareLiveHint": "Yayında. Bağlantıyı kopyalamak veya yönetmek için aç.",
   "app.gameStudio.shareLiveOutdatedHint": "Yayında. Yeni düzenlemeler yayınlanmadı.",
