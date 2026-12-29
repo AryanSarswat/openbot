@@ -7,6 +7,10 @@
 - In Ask about the screen, select an area and click Start Glide to talk with your agent about that area. Each request includes a new picture of it.
 - Turn on Smart Turn in Settings > Voice to send a spoken request sooner when you finish speaking. OpenBot checks for the end of the request on your computer.
 
+### Changed
+
+- Computer Use now uses `cua-driver` 0.88.0.
+
 ### Fixed
 
 - After a pause, local dictation starts faster: OpenBot prepares the model when you start to speak.

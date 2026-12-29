@@ -707,7 +707,7 @@ the app is not there, or when there is no list. macOS connects the captures to O
 `CuaDriver.app`, and `cua-driver permissions grant` does not count for an embedded driver (#42790,
 v0.96.8). Thus the daemon gets `CUA_DRIVER_ALLOW_CAPTURE_CONSENT_ALERT=1` on macOS, which turns off only
 this check, as with the bare binary. macOS can then show its own question about screen capture at the
-first screenshot. Drivers 0.84.1 to 0.87.0 have this check. Only the daemon gets the variable, not the
+first screenshot. Drivers 0.84.1 to 0.88.0 have this check. Only the daemon gets the variable, not the
 `mcp` proxies.
 
 The daemon gets `CUA_DRIVER_RS_HOME` set to `cua-driver-home` in the OpenBot profile, also when the
@@ -1290,7 +1290,7 @@ can ask for a terminal window.
 On Windows, the driver sends a foreground click and then checks which window is in front. It accepts
 the target, or a window that Windows links to the target as its owner. A dropdown or a dialog with no
 such link gives `foreground_unavailable: ... was not foreground after the click`, although the click
-worked (#9666, upstream trycua/cua#2681). Driver 0.87.0 says in that message that the click was sent, so
+worked (#9666, upstream trycua/cua#2681). Drivers 0.87.0 and 0.88.0 say in that message that the click was sent, so
 OpenBot adds no text of its own.
 
 On macOS, `bring_to_front` answers "activated" when the window is the focused window of the front app.
@@ -1376,7 +1376,7 @@ name on a separate connection when a named call starts, each 20 s while it runs,
 session thus never ends before a named session of the same connection. `get_session` and
 `list_sessions` do not keep a session in use, and `start_session` starts one again that a stop ended. The tap does not add a name to
 the agent's calls: a recording that starts with no name keeps the actions of all sessions of its
-connection, and with a name it keeps only its own. The pinned driver, 0.87.0, no longer needs
+connection, and with a name it keeps only its own. The pinned driver, 0.88.0, no longer needs
 `#keepConnectionSession`. It does no harm there, and can go in a change of its own.
 
 When the user turns off Computer Use in the agent's settings, `AgentService` sends the same stop
@@ -1388,7 +1388,7 @@ A stop stays on the host. A joined server's agent uses the server's display, whi
 does not see. The chat Stop of the client already stops that turn through the Team API. A client
 tray item would need a new Team API capability for a display that the client does not show.
 
-The pinned driver is 0.87.0. On Windows, drivers before 0.76.1 wait with no limit for the app to answer
+The pinned driver is 0.88.0. On Windows, drivers before 0.76.1 wait with no limit for the app to answer
 a click on an element. An app that does not answer holds the driver's one input lane, so each later
 click or key also times out after 150 s (#35846). Since trycua/cua#9434 the click waits at most 4 s.
 `invoke_menu` still has no limit (#19136).
@@ -1430,7 +1430,7 @@ On KDE Wayland, the driver lists windows from the accessibility bus. A program w
 placeholder there: 0x0, `is_on_screen: true`, and a `window_id` equal to its pid. KDE always runs its
 password helper, `polkit-kde-authentication-agent-1`, and often its wallet service, `ksecretd` or
 `kwalletd6`. The driver counts such an idle helper as an open prompt and refuses each click and key press
-(#42036, #42863, drivers 0.84.0 to 0.87.0). Agents then told the user that a password prompt was open.
+(#42036, #42863, drivers 0.84.0 to 0.88.0). Agents then told the user that a password prompt was open.
 `withPasswordHelperLead` (`src/main/cua-driver-structured-text.ts`) puts text before such a refusal, only
 on KDE Wayland: the agent reads the entry of every password helper in `list_windows`. The driver names only
 the first helper in its list: with an idle `ksecretd` and a real polkit prompt, it names `ksecretd`. A
@@ -1533,7 +1533,7 @@ click with no `x,y`, or for a failed `click` step that names its element.
 `bun scripts/computer-use-locked-screen-e2e.ts` checks the answers.
 
 When the target app opens a menu, the driver refuses all later input of the same request with `input
-interrupted: target opened a menu` (#41401, drivers 0.84.1 to 0.87.0, not 0.78.0). One `run_steps` is one
+interrupted: target opened a menu` (#41401, drivers 0.84.1 to 0.88.0, not 0.78.0). One `run_steps` is one
 request, and `invoke_menu` is not available there. When the window was already in front, the menu stays open
 and a separate call can choose the item. When it was not, Windows can close the menu, and the text also covers
 that. `withStoppedInputLead` (`src/main/cua-driver-structured-text.ts`) puts text before the driver message:
@@ -1546,7 +1546,7 @@ before the menu opened can hit a wrong item. Remove the text when the pinned dri
 `bun scripts/computer-use-locked-screen-e2e.ts` checks the answers.
 
 When the target window was not in front, the driver only borrows the focus for a foreground `run_steps`
-(#43512, drivers 0.84.1 and 0.87.0, not 0.78.0). It ends that focus after 250 ms without input,
+(#43512, drivers 0.84.1 to 0.88.0, not 0.78.0). It ends that focus after 250 ms without input,
 or after 2 s in total, and refuses the next input with `input interrupted: borrowed focus expired`. But
 `delay_ms` can be up to 2000, so a list with a longer wait stops after its first step. A window that is
 already in front has no such limit. `WINDOWS_FRONT_TIME_RULE` (`src/backend/agent/client-computer-tools.ts`)
@@ -1559,7 +1559,7 @@ bring the window forward by itself, because the window of the user does not come
 texts when the pinned driver keeps the focus during `delay_ms`.
 `bun scripts/computer-use-locked-screen-e2e.ts` checks the answers.
 
-On Windows, `launch_app` waits 15 s for the shell to start the app (#42740, drivers 0.84.1 to 0.87.0). Then
+On Windows, `launch_app` waits 15 s for the shell to start the app (#42740, drivers 0.84.1 to 0.88.0). Then
 the driver stops waiting, but it cannot cancel the launch: the app can be open already, or open later. Its
 error still says `aborted` and names a missing handler, so an agent could launch the app again and open it
 twice. When the driver runs as administrator, a helper process starts the app. The driver ends the helper
