@@ -112,6 +112,8 @@ function customWidgetLayout(
     };
     const artOf = (art: DesignArt) => props.dir + (dark ? art.dark : art.light);
     const weightOf = (weight: string) => (weight === "regular" ? "400" : weight === "medium" ? "500" : "700");
+    const fontOf = (design: string) =>
+      design === "monospaced" ? "monospace" : design === "serif" ? "serif" : undefined;
     const alignOf = (align: string) => (align === "center" ? "center" : align === "end" ? "end" : "start");
     const share = (total: number, taken: number, count: number) =>
       count > 0 ? Math.max(0, Math.floor((total - taken) / count)) : 0;
@@ -158,14 +160,63 @@ function customWidgetLayout(
       }
       return widthsUpTo(Math.floor(limit));
     };
-    const drawnLine = (node: { size: number; line: number }) => Math.max(node.line, Math.ceil(node.size * 1.36));
+    const fontScale = props.fontScale ?? 1;
+    const smallestZoom = 0.7;
+    let zoom = 1;
+    const px = (value: number) => (value > 0 ? Math.max(1, Math.round(value * zoom)) : value);
+    const pxOrNull = (value: number | null) => (value === null ? null : px(value));
+    const zoomed = (node: DesignNode): DesignNode => {
+      const box = { w: px(node.w), h: px(node.h) };
+      switch (node.type) {
+        case "stack":
+          return {
+            ...node,
+            ...box,
+            spacing: px(node.spacing),
+            padding: px(node.padding),
+            radius: px(node.radius),
+            children: node.children.map(zoomed),
+          };
+        case "text":
+        case "date":
+          return { ...node, ...box, size: node.size * zoom, line: px(node.line) };
+        case "picture":
+        case "shape":
+          return {
+            ...node,
+            ...box,
+            width: pxOrNull(node.width),
+            height: pxOrNull(node.height),
+            radius: px(node.radius),
+          };
+        case "chart":
+          return { ...node, ...box, height: px(node.height) };
+        case "icon":
+        case "progress":
+        case "spacer":
+          return { ...node, ...box, size: px(node.size) };
+      }
+    };
+    const lineOf = (sizeSp: number) => Math.ceil(sizeSp * 1.36 * fontScale);
+    const drawnLine = (node: { size: number; line: number }) => Math.max(node.line, lineOf(node.size));
+    const linesOf = (value: string, textWidth: number, w: number) =>
+      value
+        .split("\n")
+        .reduce(
+          (sum, line) =>
+            sum + Math.max(1, Math.ceil((textWidth * line.length) / Math.max(1, value.length) / Math.max(1, w))),
+          0,
+        );
     const naturalHeight = (node: DesignNode, w: number, drawn = false): number => {
       if (node.type === "spacer") return node.axis === "v" ? node.size : 0;
       if (node.type === "text") {
-        const needed = Math.max(1, Math.ceil(node.w / Math.max(1, w)));
+        const needed = linesOf(node.text, drawn ? node.w * fontScale : node.w, w);
         return (drawn ? drawnLine(node) : node.line) * (node.lines > 0 ? Math.min(needed, node.lines) : needed);
       }
       if (node.type === "date" && drawn) return drawnLine(node);
+      if (node.type === "chart" && drawn && node.labels.length > 0) return node.height + px(4) + lineOf(11 * zoom);
+      if (node.type === "progress" && drawn && node.shape === "bar" && node.label)
+        return px(6) + px(4) + lineOf(12 * zoom);
       if (node.type !== "stack") return node.flexV ? 0 : node.h;
       const widths = widthsOf(node, w);
       const heights = node.children.map((child, index) => naturalHeight(child, widths[index] ?? 0, drawn));
@@ -405,6 +456,7 @@ function customWidgetLayout(
               style={{
                 fontSize: node.size,
                 fontWeight: weightOf(node.weight),
+                fontFamily: node.type === "text" ? fontOf(node.design) : undefined,
                 textAlign: node.type === "text" && node.align ? alignOf(node.align) : undefined,
               }}
               modifiers={flex(node, slot)}
@@ -477,14 +529,14 @@ function customWidgetLayout(
                 <Spacer key="plot" modifiers={[height(node.height)]} />
               )}
               {node.labels.length > 0 ? (
-                <Row key="labels" modifiers={[fillMaxWidth(), padding(0, 4, 0, 0)]}>
+                <Row key="labels" modifiers={[fillMaxWidth(), padding(0, px(4), 0, 0)]}>
                   {grouped(
                     node.labels.map((label, index) => (
                       <Text
                         key={label.key}
                         color={colorOf(node.color)}
                         maxLines={1}
-                        style={{ fontSize: 11, textAlign: labelAlign(index) }}
+                        style={{ fontSize: 11 * zoom, textAlign: labelAlign(index) }}
                         modifiers={[width(cell)]}
                       >
                         {label.value}
@@ -506,7 +558,7 @@ function customWidgetLayout(
               key="label"
               color={colorOf(node.color)}
               maxLines={1}
-              style={{ fontSize: 12, fontWeight: "700", textAlign: "center" }}
+              style={{ fontSize: 12 * zoom, fontWeight: "700", textAlign: "center" }}
             >
               {node.label}
             </Text>
@@ -515,13 +567,13 @@ function customWidgetLayout(
             return (
               <Column key={node.key} modifiers={flex(node, slot)}>
                 {caption}
-                {caption ? <Spacer key="gap" modifiers={[height(4)]} /> : null}
+                {caption ? <Spacer key="gap" modifiers={[height(px(4))]} /> : null}
                 <LinearProgressIndicator
                   key="bar"
                   progress={node.share}
                   color={colorOf(node.color)}
                   trackColor={colorOf(node.track)}
-                  modifiers={[fillMaxWidth(), height(6)]}
+                  modifiers={[fillMaxWidth(), height(px(6))]}
                 />
               </Column>
             );
@@ -543,6 +595,12 @@ function customWidgetLayout(
           return <Spacer key={node.key} modifiers={[node.axis === "h" ? width(node.size) : height(node.size)]} />;
       }
     };
+    const room = Math.max(1, heightDp - edge * 2);
+    let content: DesignNode = tree.root;
+    while (zoom > smallestZoom && naturalHeight(content, innerWidth, true) > room) {
+      zoom = Math.max(smallestZoom, zoom - 0.02);
+      content = zoomed(tree.root);
+    }
     const backdrop = tree.art ? artOf(tree.art) : design.picture && design.dim <= 0 ? props.dir + design.picture : "";
     const seeThrough = dark ? design.seeThrough?.dark : design.seeThrough?.light;
     return (
@@ -559,9 +617,9 @@ function customWidgetLayout(
           <Image key="backdrop" source={{ uri: backdrop }} contentScale="crop" modifiers={[fillMaxSize()]} />
         ) : null}
         <Box key="content" modifiers={[fillMaxSize(), paddingAll(edge)]}>
-          {draw(tree.root, {
+          {draw(content, {
             w: innerWidth,
-            h: Math.max(1, heightDp - edge * 2),
+            h: room,
             fillsWidth: true,
             fillsHeight: true,
             parentHeightIsSet: true,
