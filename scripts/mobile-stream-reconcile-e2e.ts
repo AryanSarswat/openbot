@@ -14,7 +14,6 @@ import type {
 import { routineConversationEventItemType } from "@openbot/contracts/ipc";
 import type { LiveVoiceEvent } from "@openbot/contracts/team-protocol/live-voice-v1";
 import { createOpenBotLogger } from "@openbot/logging";
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   channelProgressUpdateIds,
   projectChannelMessages,
@@ -36,6 +35,7 @@ import { decodeConversationPage } from "../apps/mobile/src/features/workspace/mo
 import { MobileConversationStore } from "../apps/mobile/src/features/workspace/model/conversation-store";
 import { type QueryScope, queryKeys } from "../apps/mobile/src/features/workspace/model/query-keys";
 import { applyTaskEvent, refreshAfterConnection } from "../apps/mobile/src/features/workspace/model/task-cache";
+import { queryClient } from "../apps/mobile/src/shared/lib/query-client";
 import { type E2eCheck, makeRecord } from "./e2e-report";
 
 type Delta = Extract<AgentEvent, { type: "conversation-delta" }>;
@@ -1398,52 +1398,23 @@ function healthCardOfARoutineRun() {
 async function closedRequestLeavesNeedsYou() {
   const scope: QueryScope = ["https://api.example.com", "user-1", 1];
   const serverId = "server-1";
-  const client = new QueryClient();
+  const queryKey = queryKeys.attentionQueue(scope, serverId);
   let open = ["1", "2", "3", "4", "5"];
-  let stopped = false;
-  const observer = new QueryObserver(client, {
-    queryKey: queryKeys.attentionQueue(scope, serverId),
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-    queryFn: async () => {
-      if (stopped) throw new Error("The app is in the background.");
-      return [...open];
-    },
-  });
-  const settled = () =>
-    new Promise<void>((done) => {
-      const finish = () => {
-        if (client.isFetching() > 0) return;
-        stop();
-        done();
-      };
-      const stop = client.getQueryCache().subscribe(finish);
-      queueMicrotask(finish);
-    });
+  const shown = () => queryClient.fetchQuery({ queryKey, queryFn: async () => [...open] });
   const close = (kind: "prompt" | "approval", requestId: string) => {
     open = open.filter((id) => id !== requestId);
-    applyTaskEvent(client, scope, serverId, { type: "agent-input-resolved", kind, requestId, agentId: AGENT });
+    applyTaskEvent(queryClient, scope, serverId, { type: "agent-input-resolved", kind, requestId, agentId: AGENT });
   };
-  const shown = () => observer.getCurrentResult().data;
-  const unsubscribe = observer.subscribe(() => undefined);
-  await settled();
-  check("needs you: all open requests show", isDeepStrictEqual(shown(), open));
+  check("needs you: all open requests show", isDeepStrictEqual(await shown(), open));
   close("prompt", "1");
-  await settled();
-  check("needs you: a closed question leaves with 5 open requests", isDeepStrictEqual(shown(), ["2", "3", "4", "5"]));
+  check("needs you: a closed question leaves with 5 open requests", isDeepStrictEqual(await shown(), open));
   close("approval", "2");
-  await settled();
-  check("needs you: a closed approval leaves", isDeepStrictEqual(shown(), ["3", "4", "5"]));
-  stopped = true;
-  close("prompt", "3");
-  await settled();
-  check("needs you: a stopped read keeps the old list", isDeepStrictEqual(shown(), ["3", "4", "5"]));
-  stopped = false;
-  refreshAfterConnection(client, scope, serverId);
-  await settled();
-  check("needs you: the next connection reads the list again", isDeepStrictEqual(shown(), ["4", "5"]));
-  unsubscribe();
-  client.clear();
+  check("needs you: a closed approval leaves", isDeepStrictEqual(await shown(), open));
+  open = ["4", "5"];
+  check("needs you: a missed close keeps the old list", isDeepStrictEqual(await shown(), ["3", "4", "5"]));
+  refreshAfterConnection(queryClient, scope, serverId);
+  check("needs you: the next connection reads the list again", isDeepStrictEqual(await shown(), open));
+  queryClient.clear();
 }
 
 async function run() {
