@@ -12,6 +12,7 @@ import {
   type RoutineRun,
 } from "@openbot/contracts/ipc";
 import { sourceText } from "@openbot/i18n";
+import { routineRunDetails } from "@openbot/team-client/agent-tasks";
 import { Effect } from "effect";
 import { readJsonLines } from "./complete-lines";
 import { ClaudeStandIn } from "./provider-fakes/agent-stand-in";
@@ -142,7 +143,13 @@ const report: {
   cutInAnswer?: CaseResult;
   cutRunTurns?: { status: string; current: boolean }[];
   personMessage?: { prompts: number; status: string; chat: string[] };
-  secondRestart?: { cutPrompts: number; personPrompts: number; chat: string[]; routineThread: string[] };
+  secondRestart?: {
+    cutPrompts: number;
+    personPrompts: number;
+    chat: string[];
+    routineThread: string[];
+    cardTime?: string;
+  };
   readers?: Record<string, ReaderResult>;
   checks: { name: string; passed: boolean; detail?: string }[];
   passed: boolean;
@@ -305,7 +312,7 @@ async function chatTexts(service: Service, agentId: string): Promise<string[]> {
   return messages.slice(start).map((message) => message.text);
 }
 
-function routineThreadTexts(service: Service, deliveryId: string): string[] {
+function routineThread(service: Service, deliveryId: string): ConversationMessage[] {
   const rows = service.database.connection
     .prepare(
       `SELECT message_json FROM projection_thread_messages
@@ -313,7 +320,7 @@ function routineThreadTexts(service: Service, deliveryId: string): string[] {
     )
     .all(deliveryId);
   const messages = rows.map((row): ConversationMessage => JSON.parse(String(row.message_json)));
-  return sortConversationMessages(messages).map((message) => message.text);
+  return sortConversationMessages(messages);
 }
 
 function routineTurns(service: Service, deliveryId: string): { status: string; current: boolean }[] {
@@ -485,16 +492,24 @@ try {
   await runCauseEffect(service.agents.sendMessage({ agentId: helper.id, text: LAST_MESSAGE }));
   await waitFor("the last message to reach Claude", () => prompts(LAST_MESSAGE).length === 1, 60_000);
   await waitFor("the queue of Helper to be idle again", () => idle(service, helper.id), 60_000);
+  const thread = routineThread(service, cutRuns[0]?.deliveryId ?? "");
   report.secondRestart = {
     cutPrompts: prompts(CUT_INSTRUCTION).length,
     personPrompts: prompts(PERSON_MESSAGE).length,
     chat: await chatTexts(service, helper.id),
-    routineThread: routineThreadTexts(service, cutRuns[0]?.deliveryId ?? ""),
+    routineThread: thread.map((message) => message.text),
+    cardTime: routineRunDetails(thread, cutRuns[0]?.id ?? "")?.endedAt,
   };
   pass(
     "The thread of the cut run shows the first text and then the answer, one time",
     report.secondRestart.routineThread.join("|") === [CUT_INSTRUCTION, "I start.", "Done."].join("|"),
     report.secondRestart.routineThread.join("|"),
+  );
+  pass(
+    "The card of the cut run takes its end time from the retry",
+    report.secondRestart.cardTime !== undefined &&
+      report.secondRestart.cardTime === thread.find((message) => message.text === "Done.")?.createdAt,
+    String(report.secondRestart.cardTime),
   );
   pass(
     "A second restart starts nothing again",

@@ -1,6 +1,6 @@
 ### Fixed
 
-- When OpenBot repeats a routine run that a restart stopped, the stored record of its turn now says that
-  the agent works. Before, the record said "interrupted" until the run ended.
-- The thread of a routine run that OpenBot repeated after a restart now shows the text of the first try
-  above the answer. Before, a ChatGPT agent showed that text below the answer.
+- A routine run that OpenBot repeats after a restart now keeps the text of the first try, above the
+  answer. Before, an OpenCode agent lost that text, and a ChatGPT agent showed it below the answer.
+- The stored record of a routine run that OpenBot repeats after a restart now says that the agent works.
+  Before, the record said "interrupted" until the run ended.
