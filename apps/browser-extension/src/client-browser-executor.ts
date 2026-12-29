@@ -2152,15 +2152,25 @@ async function pageLocate(input: {
     const shown = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     return shown !== null && !node.contains(shown);
   };
-  const wasPressed = () => {
+  const scrolledBy = (node: Element) => {
+    const parents = withParents(node).slice(1);
+    return {
+      left: parents.reduce((sum, parent) => sum + parent.scrollLeft, 0),
+      top: parents.reduce((sum, parent) => sum + parent.scrollTop, 0),
+    };
+  };
+  const holdsPressed = () => {
+    const pressed = globalThis.openbotPress?.element.deref();
+    return pressed !== undefined && element.contains(pressed);
+  };
+  const isAtPress = () => {
     const press = globalThis.openbotPress;
-    if (!press) return false;
-    const pressed = press.element.deref();
-    if (pressed && element.contains(pressed)) return true;
-    if (pressed?.isConnected && !pressed.contains(element)) return false;
+    const pressed = press?.element.deref();
+    if (!press || (pressed?.isConnected && !pressed.contains(element))) return false;
     const box = element.getBoundingClientRect();
-    const x = press.x - scrollX;
-    const y = press.y - scrollY;
+    const scrolled = scrolledBy(element);
+    const x = press.x + press.scrolledLeft - scrolled.left;
+    const y = press.y + press.scrolledTop - scrolled.top;
     return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
   };
   const deepestActive = () => {
@@ -2177,20 +2187,23 @@ async function pageLocate(input: {
     if (!active || !(isWritable(active) || isOpaque(active))) return null;
     if (ownsFocus(active)) return active;
     if (isTextInput(field) || isWritable(field) || isOpaque(field)) return null;
-    const pressed = wasPressed();
     const press = globalThis.openbotPress;
-    if (pressed && press && !press.keyed && press.before?.deref() !== active) return active;
-    const drawnHere = field instanceof HTMLCanvasElement || pressed;
+    if (press && !press.keyed && isWritable(active) && holdsPressed() && press.before?.deref() !== active)
+      return active;
+    const drawnHere = field instanceof HTMLCanvasElement || holdsPressed() || isAtPress();
     return drawnHere && (isParked(active) || isBehindItsEditor(active)) ? active : null;
   };
   if (input.purpose === "click") {
     const last = globalThis.openbotPress;
     const active = deepestActive();
     const before = last?.element.deref() === element ? last.before : active && new WeakRef(active);
+    const scrolled = scrolledBy(element);
     globalThis.openbotPress = {
       element: new WeakRef(element),
-      x: x + scrollX,
-      y: y + scrollY,
+      x,
+      y,
+      scrolledLeft: scrolled.left,
+      scrolledTop: scrolled.top,
       before,
       awaited: true,
       keyed: false,
@@ -2203,7 +2216,7 @@ async function pageLocate(input: {
         (event) => {
           const press = globalThis.openbotPress;
           if (!event.isTrusted || !press) return;
-          if (press.awaited && near(event.pageX, press.x) && near(event.pageY, press.y)) press.awaited = false;
+          if (press.awaited && near(event.clientX, press.x) && near(event.clientY, press.y)) press.awaited = false;
           else globalThis.openbotPress = undefined;
         },
         true,

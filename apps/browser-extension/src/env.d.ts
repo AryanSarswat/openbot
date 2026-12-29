@@ -15,6 +15,8 @@ declare var openbotPress:
       element: WeakRef<Element>;
       x: number;
       y: number;
+      scrolledLeft: number;
+      scrolledTop: number;
       before: WeakRef<Element> | null;
       awaited: boolean;
       keyed: boolean;

@@ -72,9 +72,11 @@ const define = (name, html) => customElements.define(name, class extends HTMLEle
 define("inner-field", '<input type="password">'); define("outer-field", "<inner-field></inner-field>");
 layer.onmousedown = (event) => { event.preventDefault(); layerInput.focus(); };
 const popup = (id) => { if (!document.getElementById(id)) document.body.append(Object.assign(document.createElement("input"), { id })); return document.getElementById(id); };
-picker.onclick = () => { const search = popup("search"); search.focus(); search.onblur = () => setTimeout(() => search.focus()); };
+picker.onclick = () => { const search = popup("search"); search.focus(); search.onblur = () => setTimeout(() => { if (document.activeElement?.tagName !== "IFRAME") search.focus(); }); };
 sheet.onmousedown = (event) => { event.preventDefault(); popup("cell").focus(); };
-</script><div style="height:2000px"></div><input id="email"><div style="height:900px"></div><div id="note" style="width:180px;height:30px">Note</div><div style="height:2000px"></div>`;
+</script><div style="height:200px;width:300px;overflow:auto"><div style="height:600px"></div><h2 id="title" style="height:30px">Title</h2><div style="height:600px"></div><div id="summary" style="height:30px">Summary</div><div style="height:600px"></div></div>
+<script>title.onclick = () => { const field = Object.assign(document.createElement("input"), { id: "titleInput" }); title.replaceWith(field); field.focus(); };</script>
+<div style="height:2000px"></div><input id="email"><div style="height:900px"></div><div id="note" style="width:180px;height:30px">Note</div><div style="height:2000px"></div>`;
 const framed = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -498,6 +500,13 @@ try {
   await clickOn("#email");
   await assert.rejects(typeIn("#note", "Lost"), /does not take text/, "Each target scrolls to the same place.");
   assert.equal(await editors.locator("#email").inputValue(), "");
+  await clickOn("#title");
+  await assert.rejects(
+    typeIn("#summary", "Lost"),
+    /does not take text/,
+    "Each target scrolls to the same place in a pane.",
+  );
+  assert.equal(await editors.locator("#titleInput").inputValue(), "");
   await editors.locator("#layerFrame").scrollIntoViewIfNeeded();
   const pad = /\[(e\d+)\] button "Pad"/.exec(await command({ kind: "snapshot", tabId: editorsTab }))?.[1];
   assert.ok(pad, "The snapshot lists the pad in the frame.");
@@ -508,6 +517,17 @@ try {
   await editors.locator("#other").evaluate((field) => (field instanceof HTMLElement ? field.focus() : undefined));
   await assert.rejects(command({ kind: "type", ...padTarget, text: "Lost", submit: false }), /does not take text/);
   assert.equal(await editors.locator("#other").inputValue(), "Other", "The text does not leave the frame.");
+  await clickOn("#picker");
+  await editors
+    .frameLocator("#layerFrame")
+    .locator("#padInput")
+    .evaluate((field) => (field instanceof HTMLElement ? field.focus() : undefined));
+  await assert.rejects(
+    typeIn("#picker", "Lost"),
+    /does not take text/,
+    "A frame that got the focus later is not chosen.",
+  );
+  assert.equal(await editors.frameLocator("#layerFrame").locator("#padInput").inputValue(), "Pad");
   await editors.close();
 
   const made: Record<string, string> = {};
