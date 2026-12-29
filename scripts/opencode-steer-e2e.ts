@@ -82,7 +82,7 @@ interface Report {
   passed: boolean;
   answerAfterSteer?: { status: string | null; replies: ShownReply[] };
   workAfterSteer?: { status: string | null; replies: ShownReply[] };
-  chatAfterSteer?: Record<string, ShownChat>;
+  chatAfterSteer?: Record<string, ShownChat | undefined>;
   twoSteers?: { status: string | null; replies: ShownReply[] };
   heldReplyAtSteer?: { status: string | null; replies: ShownReply[] };
   catalog?: { withMethod: CatalogSteering; withoutMethod: CatalogSteering };
@@ -228,6 +228,7 @@ async function steerDuringReply(
   const steerTimes: number[] = [];
   for (const [index, message] of messages.entries()) {
     await replyStarted(index + 1);
+    if (index > 0 && steerAfterMethod) await methodSeen("turn/plan/updated");
     steerTimes.push(events);
     await steer(client, thread, turnId, [{ type: "text", text: message, text_elements: [] }], fromUser);
   }
@@ -367,7 +368,11 @@ try {
   const chatOf = async (
     name: string,
     env: Readonly<Record<string, string>>,
-    { provider = "opencode", fromUser = true }: { provider?: SteeringProvider; fromUser?: boolean } = {},
+    {
+      provider = "opencode",
+      fromUser = true,
+      messages = ["switch the branch"],
+    }: { provider?: SteeringProvider; fromUser?: boolean; messages?: readonly string[] } = {},
   ) => {
     const opened = await open(
       `chat-${name}`,
@@ -380,7 +385,7 @@ try {
       opened.client,
       chatThread,
       opened.log,
-      ["switch the branch"],
+      messages,
       env.FAKE_STEER_AT ? "thread/tokenUsage/updated" : undefined,
       fromUser,
     );
@@ -398,12 +403,23 @@ try {
     ),
   );
   const retried = await chatOf("retried", { FAKE_STEER_AT: "tool", FAKE_RETRY_ANSWER: "1" });
+  const twoMessages = await Promise.all(
+    (["opencode", "copilot"] as const).map((provider) =>
+      chatOf(
+        `${provider}-two-messages`,
+        { FAKE_STEER_AT: "text", FAKE_STEERS_PER_TURN: "2" },
+        { provider, messages: ["the first question", "the second question"] },
+      ),
+    ),
+  );
   const teammate = await chatOf("teammate", {}, { fromUser: false });
   const chatAfterSteer = {
     writing: shownInChat(workAfterSteer),
     writingWithNotes: shownInChat(workAfterSteer, true),
     ...Object.fromEntries(steeredSteps),
     retried,
+    opencodeTwoMessages: twoMessages[0],
+    copilotTwoMessages: twoMessages[1],
     teammate,
   };
   report.chatAfterSteer = chatAfterSteer;
@@ -413,6 +429,14 @@ try {
   for (const [name, shown] of steeredSteps)
     assert.deepEqual(shown, onlyReply, `Only the note that the agent writes after it read the steer shows (${name}).`);
   assert.deepEqual(retried, onlyReply, "A reply that the model writes again shows once, without its cut attempt.");
+  const twoReplies = ["answer: the first question", "answer: the second question"];
+  const withTwoReplies = ["ask", "steer 0", "steer 1", ...twoReplies, "done"];
+  for (const shown of twoMessages)
+    assert.deepEqual(
+      shown,
+      { phone: withTwoReplies, phoneOutsideSteps: twoReplies, desktop: withTwoReplies },
+      "A second message that comes while the agent thinks about the first gets its own reply.",
+    );
   const withNotes = ["ask", "Ready.", "steer 0", reply, "done"];
   assert.deepEqual(chatAfterSteer.writingWithNotes, {
     phone: withNotes,

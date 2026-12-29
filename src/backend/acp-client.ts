@@ -9197,7 +9197,7 @@ function expectSteerReply(turn: AcpTurn, sentAt: number): void {
   const mayReadNow = turn.stepOpenedAt !== null && sentAt - turn.stepOpenedAt < ACP_STEP_REQUEST_MS;
   if (turn.stepTools.size > 0 || mayReadNow) turn.nextNoteAnswersSteer = true;
   if (turn.stepTools.size === 0) turn.nextStepAnswersSteer = true;
-  turn.stepMessageId = openReplyMessageId(turn) ?? turn.stepMessageId;
+  if (turn.leadingThought.hidden) turn.stepMessageId = turn.leadingThought.messageId;
 }
 
 function startsStepAfterSteer(turn: AcpTurn, messageId: string | null): boolean {
