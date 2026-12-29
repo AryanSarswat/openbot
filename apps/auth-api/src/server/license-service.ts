@@ -843,12 +843,8 @@ export class LicenseService {
     const seat = yield* licenseSeatRow(database, owner.id, email);
     if (manager === "admin" && (email === owner.email || seat?.role === "admin")) return yield* organizationOwnerOnly();
     if (!seat) return;
-    if (
-      rowPlan(license).tier === "team" &&
-      licenseEntitled(license, now()) &&
-      email !== owner.email &&
-      this.#onPersonRemoved
-    ) {
+    const revokeOrganizationAccess = rowPlan(license).tier === "team" && licenseEntitled(license, now());
+    if (revokeOrganizationAccess && email !== owner.email && this.#onPersonRemoved) {
       const account = yield* this.#accountOf(email);
       yield* this.#onPersonRemoved(owner.id, { id: account, email }).pipe(
         Effect.mapError(
@@ -870,7 +866,8 @@ export class LicenseService {
     }
     yield* moveSeatsBelow(database, owner.id, license.users);
     yield* this.#seatChanged(email);
-    if (email !== owner.email) yield* this.#sendSeatEmail("removed", license, owner.email, email);
+    if (email !== owner.email)
+      yield* this.#sendSeatEmail("removed", license, owner.email, email, revokeOrganizationAccess);
   });
 
   readonly #licenseOwner = Effect.fn("LicenseService.licenseOwner")(function* (
@@ -950,6 +947,7 @@ export class LicenseService {
       license: LicenseRow,
       buyerEmail: string,
       email: string,
+      organizationAccessLost = false,
     ): Effect.fn.Return<void, BillingError | BillingOperationError, LicenseDependencies> {
       const send = this.#onLicenseEmail;
       if (!send) return;
@@ -957,7 +955,7 @@ export class LicenseService {
       const { database, now } = yield* LicenseDependencies;
       if (!(yield* claimSeatEmail(database, kind, license, email, now()))) return;
       if (this.#admitSeatEmail && !(yield* this.#admitSeatEmail(email))) return;
-      send({ kind, buyerEmail, email });
+      send(kind === "removed" ? { kind, buyerEmail, email, organizationAccessLost } : { kind, buyerEmail, email });
     },
     (operation) =>
       operation.pipe(

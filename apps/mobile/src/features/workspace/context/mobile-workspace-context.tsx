@@ -644,6 +644,7 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
   const queryClient = useQueryClient();
   useEffect(() => () => queryClient.removeQueries({ queryKey: queryKeys.chatQueue() }), [queryClient]);
   const presenceSignatures = useRef(new Map<string, string>());
+  const organizationMemberCountSignatures = useRef(new Map<string, string>());
   const memberCountRequests = useRef(new Map<string, number>());
   const [memberCountByServer, setMemberCountByServer] = useState<Readonly<Record<string, number>>>({});
   if (!session) throw new Error("MobileWorkspaceProvider requires a signed-in mobile session.");
@@ -935,6 +936,7 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
         void workspaceCache?.remove(serverId).catch(() => undefined);
         persistedInputs.current.delete(serverId);
         presenceSignatures.current.delete(serverId);
+        organizationMemberCountSignatures.current.delete(serverId);
         memberCountRequests.current.delete(serverId);
         for (const queryKey of [
           queryKeys.chatQueue(serverId),
@@ -1039,6 +1041,7 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
         const previous = previousById.get(host.hostId);
         if (previous && (previous.organization !== host.organization || previous.hosted !== host.hosted)) {
           presenceSignatures.current.delete(host.hostId);
+          organizationMemberCountSignatures.current.delete(host.hostId);
           void queryClient.invalidateQueries({ queryKey: queryKeys.serverMembers(queryScope, host.hostId) });
           if (host.organization !== undefined && host.hosted !== true) refreshOrganizationMemberCount(host.hostId);
         }
@@ -2575,8 +2578,16 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
         if (presenceSignatures.current.get(serverId) !== signature) {
           presenceSignatures.current.set(serverId, signature);
           if (excludesGuests) {
-            refreshOrganizationMemberCount(serverId);
+            const countSignature = JSON.stringify([
+              server?.organization ?? null,
+              event.snapshot.members.map((member) => [member.id, member.role, member.disabled]),
+            ]);
+            if (organizationMemberCountSignatures.current.get(serverId) !== countSignature) {
+              organizationMemberCountSignatures.current.set(serverId, countSignature);
+              refreshOrganizationMemberCount(serverId);
+            }
           } else {
+            organizationMemberCountSignatures.current.delete(serverId);
             const members = event.snapshot.members.filter((member) => !member.disabled).length;
             setMemberCountByServer((current) =>
               current[serverId] === members ? current : { ...current, [serverId]: members },

@@ -75,6 +75,7 @@ interface LicenseAssignedEmailInput {
 
 interface LicenseRemovedEmailInput {
   buyerEmail: string;
+  organizationAccessLost?: boolean;
 }
 
 export type LicenseEmailInput =
@@ -488,13 +489,16 @@ function renderLicenseAssigned(input: LicenseAssignedEmailInput): RenderedEmail 
 }
 
 function renderLicenseRemoved(input: LicenseRemovedEmailInput): RenderedEmail {
+  const accessSentence = input.organizationAccessLost
+    ? " You also lose access to the servers of that organization."
+    : "";
   return renderPlainLicenseEmail({
     subject: "Your OpenBot license was removed",
     preheader: `${input.buyerEmail} removed the OpenBot license that they gave you.`,
     title: "Your license was removed",
     paragraphs: [
       `${input.buyerEmail} removed the OpenBot license that they gave you.`,
-      "Your account stays, and you keep the credits that you already have until they expire. If the license was from an organization, you also lose access to the servers of that organization.",
+      `Your account stays, and you keep the credits that you already have until they expire.${accessSentence}`,
       "To use OpenBot for work, you need a license. If you have no other license, ask this person or buy your own.",
     ],
     rows: [["Removed by", input.buyerEmail]],

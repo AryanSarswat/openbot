@@ -5206,7 +5206,7 @@ export class RemoteControlPlane {
         revoked += 1;
         continue;
       }
-      if (!organization || holders.memberOf(membership.user_id, membership.owner_user_id)) {
+      if (membership.custom_member_limit !== null || holders.memberOf(membership.user_id, membership.owner_user_id)) {
         const changed = yield* remoteCall(() =>
           hostRowWrites(dependencies)
             .prepare(
