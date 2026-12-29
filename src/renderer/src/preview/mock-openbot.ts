@@ -448,6 +448,7 @@ function mockTurnTrace(turnId: string, endedAt: Date): ConversationTurnTrace {
       { id: `${turnId}:answer`, kind: "message", startedAt: at(5_560), endedAt: at(6_400) },
     ],
     tokens: 18_342,
+    modelRequests: 4,
     cachedInput: 14_120,
     costUsd: 0.0427,
   };
@@ -1897,6 +1898,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     screenAsk: {
       configure: async () => "unavailable",
       previewShortcut: async () => "unavailable",
+      onShortcutTaken: () => () => undefined,
       open: async () => undefined,
       takeSnapshot: async () => {
         throw new Error("Screen selection requires the desktop app.");
@@ -4611,6 +4613,8 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         return () => agentListeners.delete(notify);
       },
       onWorkflowOpened: () => () => undefined,
+      onAgentPictureRequested: () => () => undefined,
+      answerAgentPicture: async () => undefined,
     },
     maintenance: {
       exportData: async () => ({ saved: true }),
