@@ -8,7 +8,7 @@ const logger = createOpenBotLogger("shortcut-key-state");
 const requireModule = createRequire(import.meta.url);
 
 const APPLICATION_SERVICES_PATH = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices";
-const COMBINED_SESSION_STATE = 0;
+const HID_SYSTEM_STATE = 1;
 const EVENT_FLAGS = { shift: 1 << 17, ctrl: 1 << 18, alt: 1 << 19, meta: 1 << 20 } as const;
 const WINDOWS_MODIFIER_KEYS = { shift: [0x10], ctrl: [0x11], alt: [0x12], meta: [0x5b, 0x5c] } as const;
 const MAC_ANSI_KEY_CODES: ReadonlyMap<string, number> = new Map([
@@ -104,10 +104,10 @@ function macKeyStates(): KeyStates {
   const keyState = library.func("bool CGEventSourceKeyState(int32_t state, uint16_t key)");
   const flagsState = library.func("uint64_t CGEventSourceFlagsState(int32_t state)");
   return {
-    modifierDown: (modifier) => (Number(flagsState(COMBINED_SESSION_STATE)) & EVENT_FLAGS[modifier]) !== 0,
+    modifierDown: (modifier) => (Number(flagsState(HID_SYSTEM_STATE)) & EVENT_FLAGS[modifier]) !== 0,
     keyDown(code) {
       const key = LAYOUT_INDEPENDENT_KEY_CODES.get(code) ?? MAC_ANSI_KEY_CODES.get(code);
-      return key !== undefined && Boolean(keyState(COMBINED_SESSION_STATE, key));
+      return key !== undefined && Boolean(keyState(HID_SYSTEM_STATE, key));
     },
   };
 }

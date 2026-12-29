@@ -1032,13 +1032,21 @@ export class ScreenAssistant {
   }
 
   #bargeIn(request: QueuedRequest): boolean {
-    if (this.#steer === "closed" || this.#pending || this.#following) return false;
+    if (this.#pending || this.#following) return false;
     const undo = (this.#drawing || this.#unfinished) && undoes(request.text);
-    if (undo || (this.#steer === "replace" && this.#queue.length === 1 && this.#steers(request))) {
+    if (undo) {
       this.#queue.length = 0;
       this.#activity = this.#status(request);
       this.#start(this.#begin(request) ?? Effect.void);
-      logger.info("Glide replaces its work with new speech.", { undo: !!undo });
+      logger.info("Glide replaces its work with new speech.", { undo: true });
+      return true;
+    }
+    if (this.#steer === "closed") return false;
+    if (this.#steer === "replace" && this.#queue.length === 1 && this.#steers(request)) {
+      this.#queue.length = 0;
+      this.#activity = this.#status(request);
+      this.#start(this.#begin(request) ?? Effect.void);
+      logger.info("Glide replaces its work with new speech.", { undo: false });
       return true;
     }
     if (this.#steer !== "update" || this.#restarts >= SPEECH_RESTARTS) return false;

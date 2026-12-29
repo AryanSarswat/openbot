@@ -708,7 +708,7 @@ describe("screen selection access", () => {
     expect(controller.configure).toHaveBeenLastCalledWith(talkInput);
   });
 
-  it("triggers push-to-talk from the talk key while Glide is open and unfocused", async () => {
+  it("triggers push-to-talk from the talk key across focus changes while Glide is open", async () => {
     vi.useFakeTimers();
     let held = false;
     const { call, controller, picker } = consentWindow(0, () => () => held);
@@ -745,17 +745,19 @@ describe("screen selection access", () => {
       picker.focus();
       held = true;
       vi.advanceTimersByTime(90);
-      expect(picker.webContents.send).not.toHaveBeenCalled();
+      expect(picker.webContents.send).toHaveBeenCalledWith(IPC_ENDPOINTS.screenAsk.modeChange.channel, {
+        mode: "talk",
+        held: true,
+      });
+      picker.webContents.send.mockClear();
       picker.blur();
       vi.advanceTimersByTime(90);
       expect(picker.webContents.send).not.toHaveBeenCalled();
       held = false;
       vi.advanceTimersByTime(30);
-      held = true;
-      vi.advanceTimersByTime(60);
-      expect(picker.webContents.send).toHaveBeenCalledWith(IPC_ENDPOINTS.screenAsk.modeChange.channel, {
+      expect(picker.webContents.send).toHaveBeenLastCalledWith(IPC_ENDPOINTS.screenAsk.modeChange.channel, {
         mode: "talk",
-        held: true,
+        held: false,
       });
     } finally {
       controller.destroy();

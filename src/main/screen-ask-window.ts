@@ -492,11 +492,6 @@ export class ScreenAskWindowController {
       return;
     }
     const down = watch.held();
-    if (!watch.active && entry.window.isFocused()) {
-      watch.ticks = 0;
-      watch.waitForRelease = down;
-      return;
-    }
     if (watch.waitForRelease) {
       if (!down) watch.waitForRelease = false;
       watch.ticks = 0;

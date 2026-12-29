@@ -130,9 +130,8 @@ export function ScreenAssistantPanel(props: {
   const talkLabel = () => (push() ? t("conversation.voice.holdToTalk") : microphoneLabel(voice, t));
   const showMuted = () => state.typing || (!push() && voice.muted());
   const live = () => !voice.muted();
-  const hearing = () => listening() && (!working() || voice.talking());
-  const transcribing = () =>
-    voice.phase() === "thinking" && !busy() && !state.dispatching && !state.typing && !state.confirming;
+  const hearing = () => voice.talking() || (listening() && !working());
+  const transcribing = () => voice.phase() === "thinking" && !state.typing && !state.confirming;
   const answerable = () =>
     !state.typing && !state.confirming && !voice.error() && (push() || (live() && voice.phase() !== "starting"));
   const attending = () =>
@@ -149,6 +148,7 @@ export function ScreenAssistantPanel(props: {
   const pillFocus = createPillFocus();
   const pillFit = createMemo((): PillFit => {
     if (inputVisible() || expanded()) return "full";
+    if (voice.talking() || transcribing() || (attending() && voice.speaking())) return "wave";
     if (folded()) return "title";
     if (starting()) return slowStart() ? "title" : "wave";
     if (!live() || push() || state.confirming) return "full";
@@ -174,6 +174,7 @@ export function ScreenAssistantPanel(props: {
     if (welcome()) return t("agent.screenAsk.live.title");
     if (state.confirming) return t("common.connecting");
     if (confirmation()) return view()?.title || t("chat.marker.status.needsAttention");
+    if (voice.talking()) return voiceStatus(voice, { t, format }, t("common.connecting"));
     if (busy() || state.dispatching) return view()?.title || t("conversation.tasks.section.working");
     if (state.typing) return t("conversation.voice.phase.muted");
     if (unheard()) return t("composer.voice.noSpeechRecorded");
@@ -411,8 +412,10 @@ export function ScreenAssistantPanel(props: {
     () => ({ ready: props.talkHeld && canTalk(), talkHeld: props.talkHeld }),
     ({ ready, talkHeld }) => {
       untrack(() => {
-        if (ready) startTalking("global");
-        else if (!talkHeld) finishTalking("global");
+        if (ready) {
+          if (heldBy === "shortcut") heldBy = "global";
+          else startTalking("global");
+        } else if (!talkHeld) finishTalking("global");
         else if (heldBy === "global") cancelTalking();
       });
     },
@@ -487,7 +490,9 @@ export function ScreenAssistantPanel(props: {
         },
         onTalkStart: () => startTalking("shortcut"),
         onTalkEnd: () => finishTalking("shortcut"),
-        onTalkCancel: cancelTalking,
+        onTalkCancel: () => {
+          if (heldBy === "shortcut") cancelTalking();
+        },
         onTalkBlur: blurTalking,
       },
       () => canTalk() && !voice.talking(),
