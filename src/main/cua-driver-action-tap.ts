@@ -723,8 +723,8 @@ abstract class AnswerLines extends Transform {
     this.handlers = handlers;
   }
 
-  protected startLine(): "pass" | "hold" {
-    return "hold";
+  protected startLine(): boolean {
+    return true;
   }
 
   protected finishLine(): void {
@@ -741,7 +741,7 @@ abstract class AnswerLines extends Transform {
   override _transform(chunk: Buffer, _encoding: BufferEncoding, callback: TransformCallback): void {
     let start = 0;
     while (start < chunk.length) {
-      this.line ??= this.startLine();
+      this.line ??= this.startLine() ? "hold" : "pass";
       const newline = chunk.indexOf(NEWLINE, start);
       const end = newline < 0 ? chunk.length : newline + 1;
       const piece = chunk.subarray(start, end);
@@ -868,9 +868,9 @@ class CallAnswerLines extends AnswerLines {
     this.end();
   }
 
-  protected override startLine(): "pass" | "hold" {
+  protected override startLine(): boolean {
     this.#answering = this.#nextAnswer();
-    return this.#answering ? "hold" : "pass";
+    return Boolean(this.#answering);
   }
 
   protected override finishLine(): void {
