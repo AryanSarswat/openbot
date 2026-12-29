@@ -242,9 +242,15 @@ interface WakeCli {
   installedChosen: boolean;
   preferInstalled: boolean;
 }
+interface ProgramVersion {
+  readonly cli: AgentCliInfo;
+  readonly fileVersion: string;
+}
+
 const LAUNCH_START_CONCURRENCY = 2;
 const RECHECKED_STATES: ReadonlySet<AgentProviderState> = new Set(["not-installed", "outdated", "checking"]);
 const AGENT_RECHECK_WAIT_MS = 20_000;
+const FAILED_PROGRAM_READ_GAP_MS = 30_000;
 const AGENT_RECHECK_FRESH_LOOKUP_GAP_MS = 15_000;
 const NAMED_PAUSED_START_GAP_MS = 30_000;
 const UNNAMED_PAUSED_START_GAP_MS = 5 * 60_000;
@@ -625,6 +631,9 @@ export class ProviderRuntime implements ProviderPort {
   readonly #relisting = new Set<AgentProvider>();
   readonly #lateRelists = new Set<AgentProvider>();
   readonly #heldListTimeouts = new Map<AgentProvider, unknown>();
+  readonly #listedPrograms = new Map<AgentProvider, ProgramVersion>();
+  readonly #failedProgramReads = new Map<AgentProvider, { fileVersion: string; at: number }>();
+  readonly #programReads = new Map<AgentProvider, Fiber.Fiber<void>>();
   #modelsReadAt = 0;
   #fixedListsReadAt = 0;
   #catalogRefreshes = 0;
@@ -2231,6 +2240,10 @@ export class ProviderRuntime implements ProviderPort {
   }
 
   #canReadModelFiles(provider: AgentProvider): boolean {
+    return !this.#ownSignedOut.has(provider) && this.#canReadModels(provider);
+  }
+
+  #canReadModels(provider: AgentProvider): boolean {
     return (
       this.isReady() &&
       !this.#hooks.isStopping() &&
@@ -2238,7 +2251,6 @@ export class ProviderRuntime implements ProviderPort {
       !this.#catalogRefreshes &&
       !this.#off.has(provider) &&
       !this.#startFailures.has(provider) &&
-      !this.#ownSignedOut.has(provider) &&
       !this.signInRequired(provider) &&
       !(isCustomProviderHarness(provider) && this.#hooks.endpointsPending?.(provider)) &&
       !this.#environmentReloadPending.has(provider) &&
@@ -2511,7 +2523,12 @@ export class ProviderRuntime implements ProviderPort {
       (row) => RECHECKED_STATES.has(row.state) && !this.#off.has(row.id) && (!providers || providers.includes(row.id)),
     );
     const paused = this.#pausedProvidersToStart(providers);
-    if (!mayChange && paused.length === 0) return;
+    const updated = BUILT_IN_PROVIDER_DRIVERS.map(({ id }) => id).filter(
+      (provider) =>
+        (!providers || providers.includes(provider)) &&
+        (this.#programReads.has(provider) || this.#updatedProgram(provider) !== null),
+    );
+    if (!mayChange && paused.length === 0 && updated.length === 0) return;
     if (paused.length > 0) {
       forgetLoginPath();
       forgetWindowsLookups();
@@ -2523,11 +2540,71 @@ export class ProviderRuntime implements ProviderPort {
           concurrency: "unbounded",
           discard: true,
         }),
+        Effect.forEach(updated, (provider) => this.#readUpdatedProgram(provider), {
+          concurrency: "unbounded",
+          discard: true,
+        }),
       ],
       { concurrency: "unbounded", discard: true },
     ).pipe(Effect.forkDetach({ startImmediately: true }));
     yield* Effect.interruptible(Fiber.await(recheck).pipe(Effect.timeoutOption(AGENT_RECHECK_WAIT_MS)));
   }).bind(this);
+
+  #programOnDisk(provider: AgentProvider): ProgramVersion | null {
+    const cli = this.#cli.get(provider);
+    if (!cli || !requireProviderDriver(provider).catalog?.listFollowsProgram) return null;
+    const fileVersion = filesVersion([cli.executable]);
+    return fileVersion === "missing" || fileVersion === "unreadable" ? null : { cli, fileVersion };
+  }
+
+  #updatedProgram(provider: AgentProvider): ProgramVersion | null {
+    const program = this.#programOnDisk(provider);
+    if (!program || this.#relisting.has(provider) || this.#providerChanging(provider) || !this.#canReadModels(provider))
+      return null;
+    const failed = this.#failedProgramReads.get(provider);
+    if (failed?.fileVersion === program.fileVersion)
+      return Date.now() - failed.at < FAILED_PROGRAM_READ_GAP_MS ? null : program;
+    const listed = [this.#listedPrograms.get(provider), this.#wakeClis.get(provider)].find(
+      (known) => known?.cli === program.cli,
+    );
+    if (!listed) this.#listedPrograms.set(provider, program);
+    return !listed || listed.fileVersion === program.fileVersion ? null : program;
+  }
+
+  readonly #readUpdatedProgram = Effect.fn("ProviderRuntime.readUpdatedProgram")(function* (
+    this: ProviderRuntime,
+    provider: AgentProvider,
+  ) {
+    let read = this.#programReads.get(provider);
+    if (!read) {
+      const program = this.#updatedProgram(provider);
+      if (!program) return;
+      logger.info("A provider program changed, so OpenBot reads its models for an agent.", { provider });
+      read = yield* this.#readProgramModels(provider, program).pipe(Effect.forkIn(this.#scope));
+      this.#programReads.set(provider, read);
+    }
+    yield* Fiber.await(read);
+    if (this.#programReads.get(provider) === read) this.#programReads.delete(provider);
+  });
+
+  readonly #readProgramModels = Effect.fn("ProviderRuntime.readProgramModels")(function* (
+    this: ProviderRuntime,
+    provider: AgentProvider,
+    { cli, fileVersion }: ProgramVersion,
+  ) {
+    this.#relisting.add(provider);
+    const ownModels = Effect.suspend(() =>
+      this.#clients.has(provider) ? this.#rereadRunningModels(provider) : this.#rereadStoppedProvider(provider, cli),
+    ).pipe(Effect.ensuring(Effect.sync(() => this.#releaseRelisting(provider))));
+    const [ownListed, accountsListed] = yield* Effect.all(
+      [ownModels, this.#rereadAccountModels((id) => id === provider)],
+      {
+        concurrency: "unbounded",
+      },
+    );
+    if (ownListed && accountsListed) this.#failedProgramReads.delete(provider);
+    else this.#failedProgramReads.set(provider, { fileVersion, at: Date.now() });
+  });
 
   #pausedProvidersToStart(named?: readonly AgentProvider[]): AgentProvider[] {
     return (this.#status.providers ?? [])
@@ -3757,7 +3834,7 @@ export class ProviderRuntime implements ProviderPort {
     while (true) {
       yield* this.#awaitIdleForUpdate(provider, signal, onWait, waitingSince);
       const status = yield* this.#runProviderConnectionCommand(provider, () =>
-        this.#updateProviderCli(provider, install, keepsWorkingCopy),
+        this.#updateProviderCli(provider, install, keepsWorkingCopy, waitingSince),
       );
       if (status) return status;
     }
@@ -3803,6 +3880,7 @@ export class ProviderRuntime implements ProviderPort {
     provider: AgentProvider,
     install: () => Effect.Effect<string, ProviderOperationFailed>,
     keepsWorkingCopy: boolean,
+    waitingSince: number,
   ) {
     yield* this.#endAgentStart(provider);
     const start = this.#providerStarts.get(provider);
@@ -3823,7 +3901,7 @@ export class ProviderRuntime implements ProviderPort {
       providerStep(() => {
         if ((provider === "codex" && this.#codexLogin.pending) || this.#cliLogin.has(provider))
           throw new Error(sourceText("error.provider.cliSigningIn", { provider: agentProviderName(provider) }));
-        if (this.#hooks.isProviderBusy(provider)) return false;
+        if (this.#hooks.isProviderBusy(provider) || this.#holdsBackgroundWork(provider, waitingSince)) return false;
         this.#updatesWhenIdle.delete(provider);
         this.#setProviderConnectionState(provider, false);
         this.#replacingCli.add(provider);
@@ -6606,6 +6684,8 @@ export class ProviderRuntime implements ProviderPort {
     for (const driver of BUILT_IN_PROVIDER_DRIVERS) {
       const provider = driver.id;
       this.#retryUsageAfterWake(provider);
+      if (this.#providerAccounts && !this.#off.has(provider))
+        Effect.runFork(this.#providerAccounts.recheckFailed(provider));
       if (
         !driver.hasSavedSignIn?.() ||
         !this.signInRequired(provider) ||
@@ -6789,69 +6869,82 @@ export class ProviderRuntime implements ProviderPort {
         !this.#relisting.has(provider),
     );
     if (providers.length === 0) return;
-    const errorSerialAtStart = this.#errorSerial;
-    const listOf = (provider: AgentProvider) =>
-      JSON.stringify([
-        this.#modelCatalog.list().filter((model) => model.provider === provider),
-        this.#modelCatalog.source(provider) ?? null,
-      ]);
-    let changed = false;
     for (const provider of providers) this.#relisting.add(provider);
     yield* Effect.forEach(
       providers,
       (provider) =>
-        Effect.gen({ self: this }, function* () {
-          const before = listOf(provider);
-          const showHeldTimeout = () => {
-            if (!this.#heldListTimeouts.has(provider)) return;
-            this.#recordProviderError(provider, this.#heldListTimeouts.get(provider));
-            changed = true;
-          };
-          if (
-            !(yield* this.#modelCatalog.relist(provider, {
-              quiet: true,
-              onQuietFailure: showHeldTimeout,
-              newProcess: true,
-            }))
-          )
-            return;
-          yield* this.#hooks.onModelsReread?.(provider) ?? Effect.void;
-          if (listOf(provider) !== before) changed = true;
-          const lastError = this.#lastErrors.get(provider);
-          if (lastError && lastError.serial <= errorSerialAtStart) {
-            this.#lastErrors.delete(provider);
-            changed = true;
-          }
-        }).pipe(Effect.ensuring(Effect.sync(() => this.#releaseRelisting(provider)))),
+        this.#rereadRunningModels(provider).pipe(Effect.ensuring(Effect.sync(() => this.#releaseRelisting(provider)))),
       { concurrency: "unbounded", discard: true },
     );
-    if (changed) this.#setStatus({});
+  });
+
+  readonly #rereadRunningModels = Effect.fn("ProviderRuntime.rereadRunningModels")(function* (
+    this: ProviderRuntime,
+    provider: AgentProvider,
+  ) {
+    const errorSerialAtStart = this.#errorSerial;
+    const program = this.#programOnDisk(provider);
+    const list = () =>
+      JSON.stringify([
+        this.#modelCatalog.list().filter((model) => model.provider === provider),
+        this.#modelCatalog.source(provider) ?? null,
+      ]);
+    const before = list();
+    const showHeldTimeout = () => {
+      if (!this.#heldListTimeouts.has(provider)) return;
+      this.#recordProviderError(provider, this.#heldListTimeouts.get(provider));
+      this.#setStatus({});
+    };
+    const listed = yield* this.#modelCatalog.relist(provider, {
+      quiet: true,
+      onQuietFailure: showHeldTimeout,
+      newProcess: true,
+    });
+    if (!listed) return false;
+    if (program) this.#listedPrograms.set(provider, program);
+    yield* this.#hooks.onModelsReread?.(provider) ?? Effect.void;
+    const lastError = this.#lastErrors.get(provider);
+    const errorEnded = lastError !== undefined && lastError.serial <= errorSerialAtStart;
+    if (errorEnded) this.#lastErrors.delete(provider);
+    if (errorEnded || list() !== before) this.#setStatus({});
+    return true;
   });
 
   readonly #rereadStoppedModels = Effect.fn("ProviderRuntime.rereadStoppedModels")(function* (this: ProviderRuntime) {
     for (const provider of this.#stoppedForIdleness) {
-      const catalog = requireProviderDriver(provider).catalog;
       const cli = this.#cli.get(provider);
-      const mayRead = () =>
-        this.wakesAfterIdleStop(provider) && !this.#providerChanging(provider) && this.#cli.get(provider) === cli;
-      if (!catalog?.listFixedAtStart || !cli || !mayRead()) continue;
-      const result = yield* Effect.result(
-        this.#withShortLivedClient(provider, cli, (client) =>
-          this.#modelCatalog.read(client, catalog, this.#requestTimeoutMs),
-        ),
-      );
-      if (Result.isFailure(result)) logger.warn("A stopped provider did not list its models.", { provider });
-      if (Result.isFailure(result) || !result.success.listed || !mayRead()) continue;
-      const previous = this.#modelCatalog.list().filter((model) => model.provider === provider);
-      const models = withKnownModels(result.success.models, previous);
-      if (isDeepStrictEqual(previous, models)) continue;
-      this.#modelCatalog.replaceProviderModels(provider, models);
-      yield* this.#hooks.onModelsReread?.(provider) ?? Effect.void;
-      this.#setStatus({});
+      if (cli && requireProviderDriver(provider).catalog?.listFixedAtStart)
+        yield* this.#rereadStoppedProvider(provider, cli);
     }
   });
 
-  #rereadAccountModels(isDue: (provider: AgentProvider) => boolean): Effect.Effect<void> {
+  readonly #rereadStoppedProvider = Effect.fn("ProviderRuntime.rereadStoppedProvider")(function* (
+    this: ProviderRuntime,
+    provider: AgentProvider,
+    cli: AgentCliInfo,
+  ) {
+    const mayRead = () =>
+      this.wakesAfterIdleStop(provider) && !this.#providerChanging(provider) && this.#cli.get(provider) === cli;
+    if (!mayRead()) return false;
+    const program = this.#programOnDisk(provider);
+    const result = yield* Effect.result(
+      this.#withShortLivedClient(provider, cli, (client) =>
+        this.#modelCatalog.read(client, requireProviderDriver(provider).catalog, this.#requestTimeoutMs),
+      ),
+    );
+    if (Result.isFailure(result)) logger.warn("A stopped provider did not list its models.", { provider });
+    if (Result.isFailure(result) || !result.success.listed || !mayRead()) return false;
+    if (program) this.#listedPrograms.set(provider, program);
+    const previous = this.#modelCatalog.list().filter((model) => model.provider === provider);
+    const models = withKnownModels(result.success.models, previous);
+    if (isDeepStrictEqual(previous, models)) return true;
+    this.#modelCatalog.replaceProviderModels(provider, models);
+    yield* this.#hooks.onModelsReread?.(provider) ?? Effect.void;
+    this.#setStatus({});
+    return true;
+  });
+
+  #rereadAccountModels(isDue: (provider: AgentProvider) => boolean): Effect.Effect<boolean> {
     const accounts = new Map<string, AgentProvider>();
     for (const { client, accountId } of this.#confined.values()) {
       if (accountId === null || this.#off.has(client.provider) || !isDue(client.provider)) continue;
@@ -6859,9 +6952,9 @@ export class ProviderRuntime implements ProviderPort {
     }
     return Effect.forEach(
       accounts,
-      ([id, provider]) => this.#providerAccounts?.readAgentModels(provider, id) ?? Effect.void,
-      { concurrency: "unbounded", discard: true },
-    );
+      ([id, provider]) => this.#providerAccounts?.readAgentModels(provider, id) ?? Effect.succeed(true),
+      { concurrency: "unbounded" },
+    ).pipe(Effect.map((listed) => listed.every(Boolean)));
   }
 
   #relistLateModels(client: AgentClient): void {

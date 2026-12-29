@@ -975,7 +975,7 @@ export const messages = {
   "server.computer.approve.computerUse": "ใช้เมาส์ แป้นพิมพ์ และหน้าจอของคอมพิวเตอร์เครื่องนี้: {tool}\n\n{arguments}",
   "server.computer.approve.deny": "ปฏิเสธ",
   "server.computer.approve.allow": "อนุญาต",
-  "server.computer.approve.always": "อนุญาตเอเจนต์นี้เสมอ",
+  "server.computer.approve.always": "อนุญาตเอเจนต์นี้จนกว่าจะปิดการแชร์",
   "server.settings.computerName": "ชื่อคอมพิวเตอร์",
   "server.settings.runnerTitle": "รันเนอร์",
   "server.settings.runner": "ใช้เป็นรันเนอร์",

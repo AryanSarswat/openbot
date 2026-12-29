@@ -33,6 +33,10 @@ export const messages = {
     "لم يحمّل {provider} أدوات OpenBot في هذه المحادثة، لذا لا يستطيع الوكيل هنا الوصول إلى زملائه أو استخدام المتصفح أو إرفاق الملفات. ابدأ محادثة جديدة لتحميلها مرة أخرى.",
   "error.provider.acpRefusesOpenBotTools":
     "لا يقبل {provider} أدوات OpenBot، لذا يعمل هذا الوكيل بدونها. لا يمكنه الوصول إلى زملائه أو استخدام المتصفح أو إرفاق الملفات أو استخدام خوادم MCP الخاصة بك.",
+  "error.provider.acpToolsUnreached":
+    "لم يتصل {provider} بأدوات OpenBot، لذا لا يستطيع هذا الوكيل الوصول إلى زملائه أو استخدام المتصفح أو إرفاق الملفات. تأكد من أن الوكيل يستطيع استخدام خوادم MCP عبر HTTP، ثم ابدأ دردشة جديدة.",
+  "error.provider.acpToolsUnreachedWsl":
+    "يعمل {provider} داخل WSL ولا يستطيع الوصول إلى أدوات OpenBot، لذا لا يستطيع هذا الوكيل الوصول إلى زملائه أو استخدام المتصفح أو إرفاق الملفات. افتح WSL Settings، واضبط Networking mode على Mirrored، وأعد تشغيل الكمبيوتر، ثم ابدأ دردشة جديدة.",
   "error.provider.acpOwnMcpServerFailed":
     "تعذّر على {provider} تشغيل خادم MCP {name}، لذا توقّف الرد. هذا الخادم موجود في إعدادات {provider} الخاصة بك، وليس في OpenBot. أزِل الخادم من هناك أو أصلحه، ثم ابدأ محادثة جديدة.",
   "error.provider.endpointsReadOnly":
@@ -266,6 +270,8 @@ export const messages = {
     'رفض مزوّد النموذج "{provider}" الطلب. لدى OpenCode مفتاح لهذا المزوّد، لذا قد تكون الشبكة هي السبب: بعض المزوّدين يحظرون شبكات VPN أو الوكلاء أو بعض الدول. أوقف VPN أو استخدم شبكة أخرى، ثم أعد المحاولة. إذا استمر الخطأ، فقد يكون المفتاح غير صحيح: شغّل `opencode auth login` في نافذة طرفية وأدخل المفتاح مرة أخرى.',
   "error.provider.opencodeProviderKeyRefused":
     'رفض مزوّد النموذج "{provider}" مفتاح API الذي يملكه OpenCode له. شغّل `opencode auth login` في نافذة طرفية وأدخل المفتاح الصحيح لهذا المزوّد. ثم أعد المحاولة.',
+  "error.provider.opencodeProviderRefusedReason":
+    "رفض مزوّد النموذج «{provider}» الطلب. تحقّق من خطتك ورصيدك ومفتاح API لديه، أو اختر نموذجًا آخر. السبب:\n{detail}",
   "error.provider.opencodeFreeModelRefused":
     "رفض OpenCode هذا النموذج المجاني. بعض النماذج المجانية غير متاحة في كل البلدان. اختر نموذجًا آخر يحمل التسمية Free، أو الصق مفتاح OpenCode Go في إعدادات OpenCode واختر نموذج OpenCode Go.",
   "error.provider.customEndpointKeyRefused":
@@ -717,6 +723,8 @@ export const messages = {
     "رفض Gemini مفتاح API المحفوظ. استبدل المفتاح أو أزله في الإعدادات، ثم اتصل مرة أخرى.",
   "error.provider.geminiKeyRateLimited":
     "رفض Gemini الطلب لأن مفتاح Gemini API المحفوظ بلغ حد المعدل أو حصته. يُستخدم المفتاح بدلًا من خطة Google. انتظر بضع دقائق أو اختر نموذجًا آخر، ثم أعد المحاولة. لاستخدام خطة Google، أزل المفتاح في الإعدادات.\n{detail}",
+  "error.provider.geminiKeyCreditsDepleted":
+    "لم يتبق رصيد في مفتاح Gemini API المحفوظ. يُستخدم المفتاح بدلًا من خطة Google. أضف رصيدًا إلى المفتاح في AI Studio، أو أزل المفتاح في الإعدادات لاستخدام خطة Google.\n{detail}",
   "error.provider.geminiKeyQuotaZero":
     "ليس لمفتاح Gemini API المحفوظ حصة لهذا النموذج. يُستخدم المفتاح بدلًا من خطة Google. اختر نموذجًا آخر، أو أزل المفتاح في الإعدادات لاستخدام خطة Google.\n{detail}",
   "error.provider.geminiAccountSettingsUnreadable":

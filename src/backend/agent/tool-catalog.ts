@@ -7,7 +7,7 @@ import { CHANNEL_TOOL_DEFINITIONS } from "../channel-tools";
 import type { DynamicToolNamespace } from "../local-mcp-bridge";
 import type { ListedMcpTool } from "../mcp-probe";
 import { OPENBOT_DYNAMIC_TOOLS, OPENBOT_TOOL_DEFINITIONS } from "../openbot-tools";
-import { type DynamicToolCallParams, isRecord, qualifiedToolName } from "../protocol";
+import { calledToolName, type DynamicToolCallParams, isRecord, qualifiedToolName } from "../protocol";
 import { advertisedJsonSchema } from "./advertised-json-schema";
 import { nullStructuredItemPaths, withSchemaTypes } from "./schema-typed-arguments";
 import { DOWNLOAD_FILE_TOOL } from "./sound-files";
@@ -340,15 +340,9 @@ export function withChannelTools(namespaces: readonly DynamicToolNamespace[]): D
 
 export function claudeBridgedToolName(name: string, input: unknown): string {
   if (name !== "mcp__openbot__tool_call") return name;
-  const called = bridgedName(input);
+  const called = calledToolName(input);
   const entry = called ? catalogEntry(BUILTIN_TOOL_CATALOG, called) : undefined;
   return entry ? `mcp__${entry.namespace}__${entry.tool}` : name;
-}
-
-function bridgedName(input: unknown): string | null {
-  if (typeof input !== "object" || input === null) return null;
-  const name = "name" in input ? input.name : "tool" in input ? input.tool : null;
-  return typeof name === "string" ? name : null;
 }
 
 const CALL_NOTE =
@@ -561,8 +555,8 @@ function callArguments(sent: unknown): DynamicRecord | null {
 function withoutRepeatedEnvelope(envelope: DynamicRecord, sent: DynamicRecord | null): DynamicRecord | null {
   if (sent === null) return null;
   const keys = Object.keys(sent);
-  const outer = bridgedName(envelope);
-  const inner = bridgedName(sent);
+  const outer = calledToolName(envelope);
+  const inner = calledToolName(sent);
   const repeated = outer !== null && inner !== null && qualifiedToolName(inner) === qualifiedToolName(outer);
   return repeated && keys.length === 2 && keys.includes("arguments") ? callArguments(sent.arguments) : sent;
 }
@@ -579,12 +573,12 @@ function catalogEntry(catalog: typeof BUILTIN_TOOL_CATALOG, name: string) {
   return catalog.find((tool) => tool.name === qualified);
 }
 
-function calledName(call: { name?: string | undefined; tool?: string | undefined }): string {
-  return qualifiedToolName(call.name ?? call.tool ?? "");
+function calledName(call: unknown): string {
+  return qualifiedToolName(calledToolName(call) ?? "");
 }
 
 function callsDiscoveryTool(envelope: unknown): boolean {
-  const named = bridgedName(envelope);
+  const named = calledToolName(envelope);
   return named !== null && /^openbot\.tool_(?:search|describe)$/.test(qualifiedToolName(named));
 }
 
@@ -595,7 +589,7 @@ export function deferredCallArgumentsError(
 ): string | null {
   if (callsDiscoveryTool(params.arguments)) return sourceText("error.agent.toolCallDiscoveryTool");
   const error = refusedCallError(params, provider);
-  const named = bridgedName(params.arguments);
+  const named = calledToolName(params.arguments);
   if (error === null || (named !== null && catalogEntry(catalogFor(provider), named))) return error;
   const note = unknownToolNote();
   return note ? `${error} ${note}` : error;
@@ -664,7 +658,7 @@ export function deferredCall(
   params: DynamicToolCallParams,
 ): { name: string; arguments: z.infer<typeof callArgumentsObject> } | null {
   const parsed = parseCall(params);
-  const name = parsed.success ? (parsed.data.name ?? parsed.data.tool)?.trim() : undefined;
+  const name = parsed.success ? calledToolName(parsed.data)?.trim() : undefined;
   return parsed.success && name ? { name, arguments: parsed.data.arguments } : null;
 }
 

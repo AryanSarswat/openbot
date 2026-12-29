@@ -31,6 +31,10 @@ export const messages = {
     "{provider} 未在此聊天中加载 OpenBot 工具，因此智能体在这里无法联系队友、使用浏览器或附加文件。开始新的聊天即可重新加载。",
   "error.provider.acpRefusesOpenBotTools":
     "{provider} 不接受 OpenBot 的工具，因此这个智能体在没有这些工具的情况下工作。它无法联系队友、使用浏览器、附加文件或使用你的 MCP 服务器。",
+  "error.provider.acpToolsUnreached":
+    "{provider} 没有连接到 OpenBot 的工具，因此此智能体无法联系队友、使用浏览器或附加文件。请确认此智能体可以通过 HTTP 使用 MCP 服务器，然后开始新的聊天。",
+  "error.provider.acpToolsUnreachedWsl":
+    "{provider} 在 WSL 中运行，无法访问 OpenBot 的工具，因此此智能体无法联系队友、使用浏览器或附加文件。请打开 WSL Settings，将 Networking mode 设为 Mirrored，重启电脑，然后开始新的聊天。",
   "error.provider.acpOwnMcpServerFailed":
     "{provider} 无法启动 MCP 服务器 {name}，因此回复已停止。此服务器位于你自己的 {provider} 设置中，而不在 OpenBot 中。请在那里移除或修复该服务器，然后开始新的聊天。",
   "error.provider.endpointsReadOnly":
@@ -244,6 +248,8 @@ export const messages = {
     "模型服务商“{provider}”拒绝了请求。OpenCode 已有该服务商的密钥，因此原因可能是你的网络：部分服务商会屏蔽 VPN、代理或部分国家和地区。请关闭 VPN 或换用其他网络，然后重试。如果错误仍然出现，密钥可能不正确：在终端中运行 `opencode auth login` 并重新输入密钥。",
   "error.provider.opencodeProviderKeyRefused":
     "模型服务商“{provider}”拒绝了 OpenCode 为其保存的 API 密钥。请在终端中运行 `opencode auth login`，并输入该服务商的正确密钥。然后重试。",
+  "error.provider.opencodeProviderRefusedReason":
+    "模型服务商“{provider}”拒绝了请求。请在该服务商处检查套餐、余额和 API 密钥，或选择其他模型。原因：\n{detail}",
   "error.provider.opencodeFreeModelRefused":
     "OpenCode 拒绝了这个免费模型。部分免费模型并非在所有国家/地区都可用。请选择其他带“免费”标签的模型，或在 OpenCode 设置中粘贴 OpenCode Go 密钥并选择 OpenCode Go 模型。",
   "error.provider.customEndpointKeyRefused":
@@ -668,6 +674,8 @@ export const messages = {
   "error.provider.geminiKeyRefused": "Gemini 拒绝了已保存的 API 密钥。请在“设置”中替换或移除该密钥，然后重新连接。",
   "error.provider.geminiKeyRateLimited":
     "由于已保存的 Gemini API 密钥触发速率限制或用尽配额，Gemini 拒绝了该请求。该密钥正在代替你的 Google 套餐使用。请等待几分钟或改用其他模型后重试。如需使用 Google 套餐，请在设置中移除该密钥。\n{detail}",
+  "error.provider.geminiKeyCreditsDepleted":
+    "已保存的 Gemini API 密钥额度已用完。该密钥正在代替你的 Google 套餐使用。请在 AI Studio 中为该密钥添加额度，或在设置中移除该密钥以使用 Google 套餐。\n{detail}",
   "error.provider.geminiKeyQuotaZero":
     "已保存的 Gemini API 密钥没有此模型的配额。该密钥正在代替你的 Google 套餐使用。请改用其他模型，或在设置中移除该密钥以使用 Google 套餐。\n{detail}",
   "error.provider.geminiAccountSettingsUnreadable":

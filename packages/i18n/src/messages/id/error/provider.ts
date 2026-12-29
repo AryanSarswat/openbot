@@ -38,6 +38,10 @@ export const messages = {
     "{provider} tidak memuat alat OpenBot di obrolan ini sehingga agen tidak dapat menghubungi rekan tim, menggunakan browser, atau melampirkan file di sini. Mulai obrolan baru untuk memuatnya lagi.",
   "error.provider.acpRefusesOpenBotTools":
     "{provider} tidak menerima alat OpenBot, jadi agen ini bekerja tanpanya. Agen ini tidak dapat menghubungi rekan timnya, menggunakan browser, melampirkan file, atau menggunakan server MCP Anda.",
+  "error.provider.acpToolsUnreached":
+    "{provider} tidak terhubung ke alat OpenBot, jadi agen ini tidak dapat menghubungi rekan timnya, menggunakan browser, atau melampirkan file. Pastikan agen dapat menggunakan server MCP melalui HTTP, lalu mulai obrolan baru.",
+  "error.provider.acpToolsUnreachedWsl":
+    "{provider} berjalan di WSL dan tidak dapat menjangkau alat OpenBot, jadi agen ini tidak dapat menghubungi rekan timnya, menggunakan browser, atau melampirkan file. Buka WSL Settings, atur Networking mode ke Mirrored, mulai ulang komputer, lalu mulai obrolan baru.",
   "error.provider.acpOwnMcpServerFailed":
     "{provider} gagal memulai server MCP {name} sehingga balasan terhenti. Server ini ada di pengaturan {provider} Anda sendiri, bukan di OpenBot. Hapus atau perbaiki server di sana, lalu mulai obrolan baru.",
   "error.provider.endpointsReadOnly":
@@ -289,6 +293,8 @@ export const messages = {
     "Penyedia model “{provider}” menolak permintaan. OpenCode memiliki kunci untuk penyedia ini sehingga penyebabnya mungkin jaringan Anda. Beberapa penyedia memblokir VPN, proksi, atau negara tertentu. Nonaktifkan VPN atau gunakan jaringan lain, lalu coba lagi. Jika kesalahan berlanjut, kunci mungkin salah. Jalankan `opencode auth login` di terminal dan masukkan kembali kunci.",
   "error.provider.opencodeProviderKeyRefused":
     "Penyedia model “{provider}” menolak kunci API yang disimpan OpenCode untuknya. Jalankan `opencode auth login` di terminal dan masukkan kunci yang benar untuk penyedia ini. Lalu coba lagi.",
+  "error.provider.opencodeProviderRefusedReason":
+    "Penyedia model “{provider}” menolak permintaan. Periksa paket, saldo, dan kunci API Anda di sana, atau pilih model lain. Alasan:\n{detail}",
   "error.provider.opencodeFreeModelRefused":
     "OpenCode menolak model gratis ini. Beberapa model gratis tidak tersedia di semua negara. Pilih model lain berlabel Gratis atau tempelkan kunci OpenCode Go di pengaturan OpenCode dan pilih model OpenCode Go.",
   "error.provider.customEndpointKeyRefused":
@@ -743,6 +749,8 @@ export const messages = {
     "Gemini menolak kunci API yang tersimpan. Ganti atau hapus kunci di Pengaturan, lalu hubungkan kembali.",
   "error.provider.geminiKeyRateLimited":
     "Gemini menolak permintaan karena kunci API Gemini yang tersimpan mencapai batas laju permintaan atau kuotanya. Kunci tersebut digunakan sebagai pengganti paket Google Anda. Tunggu beberapa menit atau pilih model lain, lalu coba lagi. Untuk menggunakan paket Google Anda, hapus kunci di Pengaturan.\n{detail}",
+  "error.provider.geminiKeyCreditsDepleted":
+    "Kredit kunci API Gemini yang tersimpan habis. Kunci tersebut digunakan sebagai pengganti paket Google Anda. Tambahkan kredit ke kunci di AI Studio, atau hapus kunci di Pengaturan untuk menggunakan paket Google Anda.\n{detail}",
   "error.provider.geminiKeyQuotaZero":
     "Kunci API Gemini yang tersimpan tidak memiliki kuota untuk model ini. Kunci tersebut digunakan sebagai pengganti paket Google Anda. Pilih model lain atau hapus kunci di Pengaturan untuk menggunakan paket Google Anda.\n{detail}",
   "error.provider.geminiAccountSettingsUnreadable":

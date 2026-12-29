@@ -57,6 +57,7 @@ import { Cause, Deferred, Effect, Exit, Option, Result, Schedule, Schema, Scope 
 import type { AgentClient, AgentProvider, UnfinishedBackgroundWork } from "../agent-client";
 import type { AgentStore } from "../agent-store";
 import type { BrowserOperationError } from "../browser-effects";
+import type { BrowserTabCloseReason } from "../browser-host";
 import type { BrowserDynamicToolHooks } from "../browser-tool-actions";
 import { newAssistantMessage, normalizeCompletionStatus } from "../conversation-snapshots";
 import type { ProviderSession } from "../database/provider-sessions";
@@ -77,6 +78,7 @@ import type { ModelTextMask } from "../mcp-redaction";
 import { perfCount } from "../perf-probe-hooks";
 import {
   type AppServerNotification,
+  calledToolName,
   type DynamicToolCallParams,
   type DynamicToolResult,
   decodeAccountLoginCompletedResult,
@@ -101,6 +103,7 @@ import type {
   CodexSubagentParent,
 } from "./attention-registry";
 import type { BrowserUploadTarget } from "./browser-uploads";
+import { USER_APPROVALS_REVIEWER } from "./codex-approvals-reviewer";
 import { CAPACITY_CAUSE, modelAtCapacity, retryNoticeCause } from "./codex-error-cause";
 import { type ContextCompaction, compactsOnRequest } from "./context-compaction";
 import type { ConversationRuntime } from "./conversation-runtime";
@@ -170,19 +173,24 @@ import {
 import { isStepListTool, PLAN_UPDATED_METHOD, planFromNotification } from "./plan-updates";
 import { PromptSuggestions, recentUserText } from "./prompt-suggestions";
 import {
+  APP_ACCESS_NOTE,
   codexAppNeedsAutoReview,
+  codexAppStepNeedsAutoReview,
   codexToolFormShown,
   codexToolViewShown,
+  isHostNoteId,
   TOOL_VIEW_NOTE_ID_PREFIX,
   toolFormNote,
   toolViewNote,
 } from "./prompts";
 import {
   codexWorkspaceCreditsText,
+  GEMINI_CREDITS_DEPLETED,
   GEMINI_INVALID_CREDENTIALS,
   isBalanceDiagnostic,
   isCodexAccountSettingsFailure,
   isGeminiAccountDisabled,
+  isGeminiKeyCreditsDepleted,
   isGeminiLocationRefusal,
   isImageCountDiagnostic,
   isLastingGeminiRefusal,
@@ -193,7 +201,11 @@ import {
   reportedRetryAfter,
   usageLimitCause,
 } from "./provider-diagnostics";
-import { PROVIDER_BACKGROUND_WORK_WAIT_MS, type ProviderRuntime } from "./provider-runtime";
+import {
+  PROVIDER_BACKGROUND_WORK_WAIT_MS,
+  type ProviderOperationFailed,
+  type ProviderRuntime,
+} from "./provider-runtime";
 import { newestFiles, readFilePaths } from "./refused-files";
 import { type FinishedReply, ReplyMask } from "./reply-mask";
 import {
@@ -364,6 +376,22 @@ function keepNewest(turns: Set<string>, turnId: string): void {
   if (oldest !== undefined) turns.delete(oldest);
 }
 const SESSION_FAILURE_LIMIT = 2;
+const UNEXPLAINED_CAUSES: ReadonlySet<CauseCode> = new Set([
+  "provider_internal_error",
+  "invalid_request",
+  "context_too_long",
+  "unknown",
+]);
+const GENERAL_OPENCODE_FAILURES: ReadonlySet<string> = new Set([
+  "error.provider.opencodeProviderFailed",
+  "error.provider.opencodeServiceFailure",
+]);
+
+function mayComeFromOpenCodeSession(cause: CauseCode | undefined, error: string | undefined): boolean {
+  if (cause === undefined || error === undefined) return false;
+  if (cause === "provider_unavailable") return true;
+  return UNEXPLAINED_CAUSES.has(cause) && matchingSourceKeys(error).every((key) => GENERAL_OPENCODE_FAILURES.has(key));
+}
 const HANDOFF_COMPACTION_LIMIT = 3;
 const HANDOFF_PROGRESS_TOOL_CALLS = 3;
 
@@ -615,7 +643,7 @@ export interface AgentBrowserHost extends AttentionBrowserHost, BrowserUploadTar
   onDocumentChanged(listener: (tabId: string, documentIds: ReadonlySet<string>) => void): () => void;
   clearControls(): void;
   endControl(threadId: string, turnId: string): void;
-  close(tabId: string): Effect.Effect<void, BrowserOperationError>;
+  close(tabId: string, reason?: BrowserTabCloseReason): Effect.Effect<void, BrowserOperationError>;
   clearAgentSession(agentId: string): Effect.Effect<void, BrowserOperationError>;
   handleDynamicTool(
     params: DynamicToolCallParams,
@@ -648,6 +676,7 @@ export interface TurnHooks {
   keepRefusedSound(agentId: string, externalThreadId: string): void;
   forgetRefusedInput(agentId: string, externalThreadId: string): void;
   listAgents(): AgentSummary[];
+  approvalsReviewer(client: AgentClient): string;
   redactMcp(text: string): string;
   redactMcpKeepingUnscanned(text: string): string;
   modelTextMask(): ModelTextMask;
@@ -863,6 +892,8 @@ interface LimitFailure extends UsageLimitKey {
   startedModel: string;
 }
 
+type ToolNoteKind = "form" | "view" | "access";
+
 interface RunningTurn {
   client: AgentClient;
   agentId: string;
@@ -901,13 +932,14 @@ interface RunningTurn {
   lastEventAt: number;
   ownFailureAt: number | null;
   credentialReplaced?: true;
+  serverLost?: true;
   unprompted: boolean;
   startedOn: UsageLimitKey | null;
   openRetry?: { startedAt: number; detail: string; wait: TurnRetryWait | null };
   reports: Map<string, string>;
   continues: readonly string[];
   taskReports: Map<string, string[]>;
-  toolNotes: Set<"form" | "view">;
+  toolNotes: Set<ToolNoteKind>;
 }
 
 interface SelfStartedOrigins {
@@ -992,6 +1024,7 @@ export class TurnLifecycle {
   readonly #failedAttempts = new Map<string, string>();
   readonly #lastTurnItems = new Map<string, string>();
   readonly #capacityNotices = new Set<string>();
+  readonly #toldAutoReviewRequired = new Set<string>();
   readonly #retryNotices = new Set<string>();
   readonly #gaveUpRetries = new Map<string, number>();
   readonly #signInRetries = new Set<string>();
@@ -2309,12 +2342,16 @@ export class TurnLifecycle {
       })
       .sort((first, second) => snapshot.messages.indexOf(first) - snapshot.messages.indexOf(second))
       .map((message) => redactAnswer(message.text));
+    const agent = this.#store.get(agentId);
+    const appsRefuse = agent?.provider === "codex" && codexSandboxMode(agent) === "danger-full-access";
+    const stepError = (step: ConversationTraceStep, error: string) =>
+      appsRefuse && codexAppStepNeedsAutoReview(step) ? sourceText("error.backend.mcpAppAutoReview") : redact(error);
     const redactStep = (step: ConversationTraceStep) => ({
       ...step,
       ...(step.text === undefined ? {} : { text: redact(step.text) }),
       ...(step.toolName === undefined ? {} : { toolName: redact(step.toolName) }),
       ...(step.command === undefined ? {} : { command: redact(step.command) }),
-      ...(step.error === undefined ? {} : { error: redact(step.error) }),
+      ...(step.error === undefined ? {} : { error: stepError(step, step.error) }),
     });
     const earlierSteps = [...earlierTurnIds]
       .flatMap((id) => traceMessage(snapshot.messages, id)?.trace ?? this.#unshownTraces.get(id) ?? [])
@@ -2695,17 +2732,22 @@ export class TurnLifecycle {
   }
 
   #noteToolView(client: AgentClient, threadId: string, turnId: string, item: unknown): void {
-    const running = this.#runningTurns.get(turnId);
     const kind = codexToolFormShown(item) ? "form" : codexToolViewShown(item) ? "view" : null;
-    if (!running || !kind || running.toolNotes.has(kind)) return;
-    running.toolNotes.add(kind);
+    if (!kind) return;
     const note = kind === "form" ? toolFormNote : toolViewNote;
+    this.#steerToolNote(client, threadId, turnId, kind, note(getString(item, "server"), getString(item, "tool")));
+  }
+
+  #steerToolNote(client: AgentClient, threadId: string, turnId: string, kind: ToolNoteKind, text: string): void {
+    const running = this.#runningTurns.get(turnId);
+    if (!running || running.toolNotes.has(kind)) return;
+    running.toolNotes.add(kind);
     const steer = {
       threadId,
       expectedTurnId: turnId,
       clientUserMessageId: `${TOOL_VIEW_NOTE_ID_PREFIX}${randomUUID()}`,
       hostNote: true,
-      input: [{ type: "text", text: note(getString(item, "server"), getString(item, "tool")) }],
+      input: [{ type: "text", text }],
     };
     Effect.runFork(
       client.request("turn/steer", steer, decodeRecordResponse).pipe(
@@ -2824,6 +2866,15 @@ export class TurnLifecycle {
       causeCode: "content_blocked",
     });
     return true;
+  }
+
+  #tellAutoReviewRequired(agentId: string, turnId: string): void {
+    if (this.#toldAutoReviewRequired.has(agentId)) return;
+    this.#toldAutoReviewRequired.add(agentId);
+    this.#hooks.emitError("codex_auto_review_required", sourceText("error.backend.codexAutoReviewRequired"), agentId, {
+      turnId,
+      severity: "warning",
+    });
   }
 
   #holdNoAnswer(
@@ -3687,7 +3738,9 @@ export class TurnLifecycle {
     const { causeCode, provider } = failover.context;
     return {
       resetDelayMs,
-      spent: failover.quiet === true && resetDelayMs === null && isBalanceDiagnostic(failover.message),
+      spent:
+        (failover.quiet === true && resetDelayMs === null && isBalanceDiagnostic(failover.message)) ||
+        isGeminiKeyCreditsDepleted(provider, failover.message),
       refused: causeCode === "authentication",
       notOffered: causeCode === "model_not_found" && provider === "claude",
       unlicensed: isLastingGeminiRefusal(provider, failover.message),
@@ -3981,7 +4034,10 @@ export class TurnLifecycle {
     }
   }
 
-  readonly handleNotification = Effect.fn("TurnLifecycle.handleNotification")(function* (
+  readonly handleNotification: (
+    notification: AppServerNotification,
+    source: AgentClient,
+  ) => Effect.Effect<void, ProviderOperationFailed> = Effect.fn("TurnLifecycle.handleNotification")(function* (
     this: TurnLifecycle,
     notification: AppServerNotification,
     source: AgentClient,
@@ -4142,6 +4198,8 @@ export class TurnLifecycle {
         if (starting) this.#noteGreetingTurn(turnId, [starting.id]);
         this.#hooks.emit({ type: "turn-started", agentId, threadId: publicThreadId, turnId, origin });
         this.#conversation.emitConversation(snapshot, "turn.started", { turnId });
+        if (source.provider === "codex" && this.#hooks.approvalsReviewer(source) !== USER_APPROVALS_REVIEWER)
+          this.#tellAutoReviewRequired(agentId, turnId);
         return;
       }
       case "item/started":
@@ -4179,8 +4237,10 @@ export class TurnLifecycle {
         );
         if (notification.method === "item/completed" && source.provider === "codex" && codexAppNeedsAutoReview(item)) {
           const agent = this.#store.get(agentId);
-          if (agent && codexSandboxMode(agent) === "danger-full-access")
+          if (agent && codexSandboxMode(agent) === "danger-full-access") {
             this.#hooks.emitError("mcp_app_auto_review", sourceText("error.backend.mcpAppAutoReview"), agentId);
+            this.#steerToolNote(source, threadId, turnId, "access", APP_ACCESS_NOTE);
+          }
         }
         const itemId = getString(item, "id");
         if (itemId) this.trackItem(itemId, turnId);
@@ -4361,6 +4421,28 @@ export class TurnLifecycle {
         if (turn?.handledCommand === true) keepBounded(this.#handledCommandTurns, turnId, true);
         const reported = getString(turn, "status") ?? "completed";
         if (this.#leftForRestartRecovery(agentId, threadId, turnId, reported, turn?.quietStop === true)) return;
+        const resultError = getRecord(turn, "error");
+        const safetyBlocked = isCodexSafetyBlock(source.provider, resultError);
+        if (
+          reported === "failed" &&
+          source.provider === "codex" &&
+          this.#runningTurns.has(turnId) &&
+          getString(resultError, "message") &&
+          !safetyBlocked &&
+          !this.#turnErrors.has(turnId)
+        ) {
+          yield* this.handleNotification(
+            { method: "error", params: { threadId, turnId, error: resultError, willRetry: false } },
+            source,
+          );
+          if (this.#completingTurns.has(turnId) || this.#endedTurns.has(turnId)) return;
+        }
+        const silentFailure =
+          reported === "failed" &&
+          !safetyBlocked &&
+          this.#runningTurns.get(turnId)?.produced === false &&
+          !this.#quietEmptyAnswers.has(turnId) &&
+          this.#hooks.mayFailOver(agentId, turnId);
         if (
           reported === "interrupted" &&
           turn?.quietStop === true &&
@@ -4372,9 +4454,11 @@ export class TurnLifecycle {
         const ending = this.#runningTurns.get(turnId);
         if (ending && ending.narrationLaterTools.size > 0) ending.narration = null;
         const rejected =
-          reported === "completed" &&
+          (reported === "completed" || silentFailure) &&
           turn?.handledCommand !== true &&
-          ((turn?.modelAnswered !== true && this.#channelPromptBlocked(agentId, threadId, turnId, source)) ||
+          ((reported === "completed" &&
+            turn?.modelAnswered !== true &&
+            this.#channelPromptBlocked(agentId, threadId, turnId, source)) ||
             this.#holdNoAnswer(
               agentId,
               threadId,
@@ -4530,7 +4614,8 @@ export class TurnLifecycle {
           this.#compaction.clearRunningCompaction(threadId);
           return;
         }
-        this.#compaction.observeCompaction(threadId, status, "none");
+        const runningSince = isRecord(params) && typeof params.startedAt === "number" ? params.startedAt : undefined;
+        this.#compaction.observeCompaction(threadId, status, "none", runningSince);
         if (status === "completed" && getString(params, "compactionId"))
           this.#countHandoffCompaction(agentId, threadId, source);
         return;
@@ -4747,6 +4832,7 @@ export class TurnLifecycle {
           const failedTurn = this.#runningTurns.get(errorTurnId);
           if (failedTurn && isRecord(params) && params.credentialReplaced === true)
             failedTurn.credentialReplaced = true;
+          if (failedTurn && isRecord(params) && params.serverLost === true) failedTurn.serverLost = true;
           if (
             isRecord(params) &&
             params.refusedRequest === true &&
@@ -4792,6 +4878,7 @@ export class TurnLifecycle {
         if (
           notification.method === "error" &&
           (causeCode === "rate_limit" ||
+            GEMINI_CREDITS_DEPLETED.test(message) ||
             (source.provider === "antigravity" && causeCode === "usage_limit" && !usageLimitError)) &&
           agentId &&
           errorTurnId !== null &&
@@ -5944,6 +6031,8 @@ export class TurnLifecycle {
             threadId,
             status,
             !limited &&
+              !running.serverLost &&
+              (running.client.provider !== "opencode" || mayComeFromOpenCodeSession(failureCause, reportedError)) &&
               failover?.context.causeCode !== "usage_limit" &&
               compactionFailure === undefined &&
               !transientRoutine,
@@ -7392,7 +7481,7 @@ export class TurnLifecycle {
     count: boolean,
     needsFreshSession: boolean,
   ): boolean {
-    if (running.client.provider !== "antigravity") return false;
+    if (running.client.provider !== "antigravity" && running.client.provider !== "opencode") return false;
     if (status === "completed") this.#sessionFailures.delete(threadId);
     if (status !== "failed" || !count) return false;
     const failures = (this.#sessionFailures.get(threadId) ?? 0) + 1;
@@ -8123,6 +8212,7 @@ export class TurnLifecycle {
   ) {
     if (!completed && this.#endedTurns.has(turnId)) return;
     if (isString(item.id)) this.#lastTurnItems.set(turnId, item.id);
+    if (item.type === "userMessage" && item.clientId && isHostNoteId(item.clientId)) return;
     if (item.type === "userMessage") this.#retriedAnswers.delete(turnId);
     const usage = completed ? toolUsage(item) : null;
     if (usage) this.#hooks.emitToolUsage({ ...usage, agentId, turnId });
@@ -9286,7 +9376,7 @@ function channelNoteStep(item: DynamicRecord): "result" | "other" | null {
   }
   if (!BRIDGE_TOOL.test(name)) return CHANNEL_RESULT_NAME.test(name) ? "result" : "other";
   const args = threadItem.arguments;
-  const called = getString(args, "name") ?? getString(args, "tool") ?? getString(args, "tool_name");
+  const called = calledToolName(args) ?? getString(args, "tool_name");
   if (called === null) return null;
   return CHANNEL_RESULT_NAME.test(called) ? "result" : "other";
 }
@@ -9303,7 +9393,7 @@ function outcomeOfItem(item: ThreadItem): RoutineRunOutcome | null {
 
 function codeModeOpenBotTool(call: unknown): string | null {
   const tool = getString(call, "tool");
-  const name = tool === "openbot.tool_call" ? getString(getRecord(call, "input"), "name") : tool;
+  const name = tool === "openbot.tool_call" ? calledToolName(getRecord(call, "input")) : tool;
   return name?.startsWith("openbot.") ? name.slice("openbot.".length) : null;
 }
 

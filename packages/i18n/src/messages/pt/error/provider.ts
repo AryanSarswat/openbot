@@ -38,6 +38,10 @@ export const messages = {
     "O {provider} não carregou as ferramentas do OpenBot neste chat, então aqui o agente não pode falar com os colegas, usar o navegador nem anexar arquivos. Comece um chat novo para carregá-las de novo.",
   "error.provider.acpRefusesOpenBotTools":
     "O {provider} não aceita as ferramentas do OpenBot, então este agente funciona sem elas. Ele não pode falar com os colegas, usar o navegador, anexar arquivos nem usar seus servidores MCP.",
+  "error.provider.acpToolsUnreached":
+    "O {provider} não se conectou às ferramentas do OpenBot, então este agente não pode falar com os colegas, usar o navegador nem anexar arquivos. Confira se o agente pode usar servidores MCP por HTTP e depois inicie um novo chat.",
+  "error.provider.acpToolsUnreachedWsl":
+    "O {provider} roda no WSL e não alcança as ferramentas do OpenBot, então este agente não pode falar com os colegas, usar o navegador nem anexar arquivos. Abra o WSL Settings, defina Networking mode como Mirrored, reinicie o computador e depois inicie um novo chat.",
   "error.provider.acpOwnMcpServerFailed":
     "O {provider} não conseguiu iniciar o servidor MCP {name}, então a resposta parou. Este servidor está nas suas próprias configurações do {provider}, não no OpenBot. Remova ou repare o servidor lá e depois inicie um novo chat.",
   "error.provider.endpointsReadOnly":
@@ -292,6 +296,8 @@ export const messages = {
     'O provedor do modelo "{provider}" recusou a solicitação. O OpenCode tem uma chave para este provedor, então a causa pode ser a sua rede: alguns provedores bloqueiam VPNs, proxies ou alguns países. Desative a VPN ou use outra rede e tente novamente. Se o erro continuar, a chave pode estar incorreta: execute `opencode auth login` em um terminal e digite a chave novamente.',
   "error.provider.opencodeProviderKeyRefused":
     'O provedor do modelo "{provider}" recusou a chave de API que o OpenCode tem para ele. Execute `opencode auth login` em um terminal e digite a chave correta deste provedor. Depois tente novamente.',
+  "error.provider.opencodeProviderRefusedReason":
+    'O provedor do modelo "{provider}" recusou a solicitação. Verifique nele seu plano, saldo e chave de API ou escolha outro modelo. Motivo:\n{detail}',
   "error.provider.opencodeFreeModelRefused":
     "O OpenCode recusou este modelo grátis. Alguns modelos grátis não estão disponíveis em todos os países. Escolha outro modelo com o rótulo Grátis ou cole uma chave do OpenCode Go nas configurações do OpenCode e escolha um modelo do OpenCode Go.",
   "error.provider.customEndpointKeyRefused":
@@ -747,6 +753,8 @@ export const messages = {
     "O Gemini recusou a chave de API salva. Substitua ou remova a chave nas Configurações e conecte novamente.",
   "error.provider.geminiKeyRateLimited":
     "O Gemini recusou a solicitação porque sua chave de API do Gemini salva atingiu um limite de requisições ou a cota dela. A chave é usada no lugar do seu plano do Google. Aguarde alguns minutos ou escolha outro modelo e tente novamente. Para usar seu plano do Google, remova a chave nas Configurações.\n{detail}",
+  "error.provider.geminiKeyCreditsDepleted":
+    "Sua chave de API do Gemini salva não tem mais créditos. A chave é usada no lugar do seu plano do Google. Adicione créditos à chave no AI Studio ou remova a chave em Configurações para usar seu plano do Google.\n{detail}",
   "error.provider.geminiKeyQuotaZero":
     "Sua chave de API do Gemini salva não tem cota para este modelo. A chave é usada no lugar do seu plano do Google. Escolha outro modelo ou remova a chave nas Configurações para usar seu plano do Google.\n{detail}",
   "error.provider.geminiAccountSettingsUnreadable":

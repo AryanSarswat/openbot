@@ -964,7 +964,7 @@ export const messages = {
   "server.computer.approve.computerUse": "이 컴퓨터의 마우스, 키보드, 화면 사용: {tool}\n\n{arguments}",
   "server.computer.approve.deny": "거부",
   "server.computer.approve.allow": "허용",
-  "server.computer.approve.always": "이 에이전트 항상 허용",
+  "server.computer.approve.always": "공유를 끌 때까지 이 에이전트 허용",
   "server.settings.computerName": "컴퓨터 이름",
   "server.settings.runnerTitle": "러너",
   "server.settings.runner": "러너로 사용",

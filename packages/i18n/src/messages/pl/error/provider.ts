@@ -38,6 +38,10 @@ export const messages = {
     "{provider} nie wczytał narzędzi OpenBot w tym czacie, więc agent nie może tu skontaktować się z członkami zespołu, użyć przeglądarki ani załączyć plików. Rozpocznij nowy czat, aby wczytać je ponownie.",
   "error.provider.acpRefusesOpenBotTools":
     "{provider} nie przyjmuje narzędzi OpenBot, więc ten agent działa bez nich. Nie może skontaktować się z członkami zespołu, użyć przeglądarki, załączyć plików ani użyć Twoich serwerów MCP.",
+  "error.provider.acpToolsUnreached":
+    "{provider} nie połączył się z narzędziami OpenBot, więc ten agent nie może kontaktować się z członkami zespołu, używać przeglądarki ani dołączać plików. Sprawdź, czy agent może używać serwerów MCP przez HTTP, a potem rozpocznij nowy czat.",
+  "error.provider.acpToolsUnreachedWsl":
+    "{provider} działa w WSL i nie może dotrzeć do narzędzi OpenBot, więc ten agent nie może kontaktować się z członkami zespołu, używać przeglądarki ani dołączać plików. Otwórz WSL Settings, ustaw Networking mode na Mirrored, uruchom ponownie komputer, a potem rozpocznij nowy czat.",
   "error.provider.acpOwnMcpServerFailed":
     "{provider} nie mógł uruchomić serwera MCP {name}, więc odpowiedź została przerwana. Ten serwer jest w Twoich ustawieniach {provider}, a nie w OpenBot. Usuń go tam lub napraw, a potem rozpocznij nowy czat.",
   "error.provider.endpointsReadOnly":
@@ -283,6 +287,8 @@ export const messages = {
     "Dostawca modelu „{provider}” odrzucił żądanie. OpenCode ma klucz do tego dostawcy, więc przyczyną może być Twoja sieć: niektórzy dostawcy blokują VPN, serwery proxy lub niektóre kraje. Wyłącz VPN albo użyj innej sieci, a potem spróbuj ponownie. Jeśli błąd się powtarza, klucz może być nieprawidłowy: uruchom `opencode auth login` w terminalu i wpisz klucz ponownie.",
   "error.provider.opencodeProviderKeyRefused":
     "Dostawca modelu „{provider}” odrzucił klucz API, który OpenCode ma dla niego zapisany. Uruchom `opencode auth login` w terminalu i wpisz prawidłowy klucz tego dostawcy. Potem spróbuj ponownie.",
+  "error.provider.opencodeProviderRefusedReason":
+    "Dostawca modelu „{provider}” odrzucił żądanie. Sprawdź u niego plan, saldo i klucz API lub wybierz inny model. Powód:\n{detail}",
   "error.provider.opencodeFreeModelRefused":
     "OpenCode odrzucił ten darmowy model. Niektóre darmowe modele nie są dostępne w każdym kraju. Wybierz inny model z etykietą Darmowy albo wklej klucz OpenCode Go w ustawieniach OpenCode i wybierz model OpenCode Go.",
   "error.provider.customEndpointKeyRefused":
@@ -741,6 +747,8 @@ export const messages = {
     "Gemini odrzucił zapisany klucz API. Zastąp lub usuń klucz w Ustawieniach, a następnie połącz ponownie.",
   "error.provider.geminiKeyRateLimited":
     "Gemini odrzucił żądanie, ponieważ zapisany klucz API Gemini osiągnął limit zapytań lub swój limit użycia. Klucz jest używany zamiast Twojego planu Google. Zaczekaj kilka minut lub wybierz inny model, a potem spróbuj ponownie. Aby używać planu Google, usuń klucz w Ustawieniach.\n{detail}",
+  "error.provider.geminiKeyCreditsDepleted":
+    "Zapisany klucz API Gemini nie ma już środków. Klucz jest używany zamiast Twojego planu Google. Doładuj klucz w AI Studio lub usuń klucz w Ustawieniach, aby używać planu Google.\n{detail}",
   "error.provider.geminiKeyQuotaZero":
     "Zapisany klucz API Gemini nie ma limitu użycia dla tego modelu. Klucz jest używany zamiast Twojego planu Google. Wybierz inny model lub usuń klucz w Ustawieniach, aby używać planu Google.\n{detail}",
   "error.provider.geminiAccountSettingsUnreadable":

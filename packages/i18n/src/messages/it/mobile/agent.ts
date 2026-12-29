@@ -247,6 +247,8 @@ export const messages = {
   "mobile.agent.webhook.secret": "Secret di firma",
   "mobile.agent.webhook.secretHidden": "Secret di firma, nascosto",
   "mobile.agent.webhook.secretOnce": "Copia subito questo secret. Non verrà mostrato di nuovo.",
+  "mobile.agent.webhook.secretUnreadable":
+    "OpenBot non riesce a leggere il secret di firma di questa routine, quindi rifiuta ogni richiesta. Rigenera il secret e dai quello nuovo al mittente.",
   "mobile.agent.webhook.copySecret": "Copia secret",
   "mobile.agent.webhook.secretUrl": "URL con segreto",
   "mobile.agent.webhook.copySecretUrl": "Copia l’URL con segreto",
@@ -337,6 +339,7 @@ export const messages = {
   "mobile.agent.record.minute": "Minuto",
   "mobile.agent.record.timeZone": "Fuso orario",
   "mobile.agent.record.missedPolicy": "Se il server era spento all'ora pianificata",
+  "mobile.agent.record.missedPolicyBusy": "Se il server era spento o occupato all'ora pianificata",
   "mobile.agent.record.missedPolicy.skip": "Salta questa esecuzione",
   "mobile.agent.record.missedPolicy.runOnce": "Esegui una volta al ritorno del server",
   "mobile.agent.record.checkScript": "Script di controllo",

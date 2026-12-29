@@ -1004,7 +1004,7 @@ export const messages = {
     "Gebruik de muis, het toetsenbord en het scherm van deze computer: {tool}\n\n{arguments}",
   "server.computer.approve.deny": "Weigeren",
   "server.computer.approve.allow": "Toestaan",
-  "server.computer.approve.always": "Deze agent altijd toestaan",
+  "server.computer.approve.always": "Deze agent toestaan tot je het delen uitzet",
   "server.settings.computerName": "Computernaam",
   "server.settings.runnerTitle": "Runner",
   "server.settings.runner": "Als runner gebruiken",

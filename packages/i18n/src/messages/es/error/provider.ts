@@ -37,6 +37,10 @@ export const messages = {
     "{provider} no cargó las herramientas de OpenBot en este chat, así que aquí el agente no puede comunicarse con sus compañeros, usar el navegador ni adjuntar archivos. Inicia un chat nuevo para cargarlas otra vez.",
   "error.provider.acpRefusesOpenBotTools":
     "{provider} no acepta las herramientas de OpenBot, así que este agente funciona sin ellas. No puede comunicarse con sus compañeros, usar el navegador, adjuntar archivos ni usar tus servidores MCP.",
+  "error.provider.acpToolsUnreached":
+    "{provider} no se conectó a las herramientas de OpenBot, así que este agente no puede comunicarse con sus compañeros, usar el navegador ni adjuntar archivos. Comprueba que el agente pueda usar servidores MCP por HTTP y luego inicia un chat nuevo.",
+  "error.provider.acpToolsUnreachedWsl":
+    "{provider} se ejecuta en WSL y no puede llegar a las herramientas de OpenBot, así que este agente no puede comunicarse con sus compañeros, usar el navegador ni adjuntar archivos. Abre WSL Settings, cambia Networking mode a Mirrored, reinicia el equipo y luego inicia un chat nuevo.",
   "error.provider.acpOwnMcpServerFailed":
     "{provider} no pudo iniciar el servidor MCP {name}, así que la respuesta se detuvo. Este servidor está en tu propia configuración de {provider}, no en OpenBot. Quítalo o repáralo allí y luego inicia un chat nuevo.",
   "error.provider.endpointsReadOnly":
@@ -293,6 +297,8 @@ export const messages = {
     'El proveedor del modelo "{provider}" rechazó la solicitud. OpenCode tiene una clave para este proveedor, así que la causa puede ser tu red: algunos proveedores bloquean VPN, proxies o algunos países. Desactiva la VPN o usa otra red y vuelve a intentarlo. Si el error continúa, la clave puede ser incorrecta: ejecuta `opencode auth login` en un terminal e introduce la clave de nuevo.',
   "error.provider.opencodeProviderKeyRefused":
     'El proveedor del modelo "{provider}" rechazó la clave de API que OpenCode tiene para él. Ejecuta `opencode auth login` en un terminal e introduce la clave correcta de este proveedor. Luego inténtalo de nuevo.',
+  "error.provider.opencodeProviderRefusedReason":
+    "El proveedor del modelo «{provider}» rechazó la solicitud. Revisa allí tu plan, saldo y clave de API, o elige otro modelo. Motivo:\n{detail}",
   "error.provider.opencodeFreeModelRefused":
     "OpenCode rechazó este modelo gratuito. Algunos modelos gratuitos no están disponibles en todos los países. Elige otro modelo con la etiqueta Gratis o pega una clave de OpenCode Go en los ajustes de OpenCode y elige un modelo de OpenCode Go.",
   "error.provider.customEndpointKeyRefused":
@@ -748,6 +754,8 @@ export const messages = {
     "Gemini rechazó la clave de API guardada. Reemplaza o elimina la clave en Ajustes y vuelve a conectar.",
   "error.provider.geminiKeyRateLimited":
     "Gemini rechazó la solicitud porque tu clave de API de Gemini guardada alcanzó un límite de frecuencia o su cuota. La clave se usa en lugar de tu plan de Google. Espera unos minutos o elige otro modelo y vuelve a intentarlo. Para usar tu plan de Google, elimina la clave en Ajustes.\n{detail}",
+  "error.provider.geminiKeyCreditsDepleted":
+    "Tu clave de API de Gemini guardada no tiene créditos. La clave se usa en lugar de tu plan de Google. Añade créditos a la clave en AI Studio o quita la clave en Ajustes para usar tu plan de Google.\n{detail}",
   "error.provider.geminiKeyQuotaZero":
     "Tu clave de API de Gemini guardada no tiene cuota para este modelo. La clave se usa en lugar de tu plan de Google. Elige otro modelo o elimina la clave en Ajustes para usar tu plan de Google.\n{detail}",
   "error.provider.geminiAccountSettingsUnreadable":

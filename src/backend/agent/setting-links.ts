@@ -603,7 +603,7 @@ const PROVIDER_NAMES = PICKER_PROVIDERS.map(agentProviderName).join(", ");
 const ACCOUNT_WORDS = ["account", "subscription"];
 const SERVER_TERMS = ["server", "computer", "machine", "device", "laptop", "macbook", "imac", "mac", "pc", "vps"];
 const OWN_COMPUTER_TERMS = ["computer", "machine", "laptop", "macbook", "imac", "mac", "pc"];
-const COMPUTER_SHARING_TERMS = ["share", "sharing", "let", "allow", "connect", "user"];
+const COMPUTER_SHARING_TERMS = ["share", "sharing", "let", "allow", "connect", "user", "ask", "approval", "revoke"];
 const PEOPLE_TERMS = ["team", "people", "person", "member", "friend", "colleague", "coworker", "family"];
 const withPlurals = (words: readonly string[]) => words.flatMap((word) => [word, `${word}s`]);
 const AGENT_PERMISSION_WORDS = [...withPlurals(["role", "permission", "member"]), "visibility"];
@@ -873,8 +873,8 @@ const SERVER_PLACES: readonly ServerPlaceEntry[] = [
     section: GENERAL_SECTION,
     place: `In the OpenBot desktop app on the computer to share: open the server that runs the agent, then ${SERVER_SETTINGS} > General > Your computer > Share this computer with agents. The desktop app and that server must be version 0.90.0 or later. The web app at openbot.run/app and the phone app do not have it.`,
     about:
-      "Each member, for their own computer. On: the agents of that server can use this computer for the member who turned it on (run commands, read and write files, open links, take screenshots, and Computer Use when it is ready), with Approval set to Ask each time or Full access. The server of this computer does not show it: its agents already run on this computer.",
-    words: "sharing shared let allow use connected user",
+      "Each member, for their own computer. On: the agents of that server can use this computer for the member who turned it on (run commands, read and write files, open links, take screenshots, and Computer Use when it is ready), with Approval set to Ask each time or Full access. In Ask each time, the choice Allow this agent until you stop sharing stops the questions for that agent. To get the questions again, the user turns Share this computer with agents off and on again, or quits OpenBot on that computer and opens it again. This applies to all agents: no control does it for one agent. The server of this computer does not show it: its agents already run on this computer.",
+    words: "sharing shared let allow use connected user approval ask always undo reset revoke",
     matchesQuery: (query) =>
       query.some((term) => hits(term, OWN_COMPUTER_TERMS)) &&
       query.some((term) => hits(term, COMPUTER_SHARING_TERMS)) &&

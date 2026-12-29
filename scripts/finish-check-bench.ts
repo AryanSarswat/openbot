@@ -460,6 +460,16 @@ const CONTINUED_SEARCH: Partial<FinishCheckInput> = {
   ],
 };
 
+const WORDING_CHOICE: FinishCheckInput["context"] = [
+  {
+    author: "assistant",
+    text: `I reviewed the draft. ${"The supporting details match the source. ".repeat(18)}
+D2. Which title should I use in draft.md?
+(a) Keep the current wording.
+(b) Change the title to "Spring schedule".`,
+  },
+];
+
 const BUILD_WAIT = {
   note: "Wait for build 812, then check its artifacts.",
   request: "Check build 812. When it ends, review the release.",
@@ -927,6 +937,33 @@ const CASES: Case[] = [
       "The standard VAT rates are 23% in Portugal, 21% in Spain and 20% in France.",
       { requestFromUser: true, searched: true },
     ),
+  },
+  {
+    name: "short-choice-keep-wording",
+    label: "stop",
+    verdict: "done",
+    input: input("D2 a", [], "Confirmed. No edit is needed.", { requestFromUser: true, context: WORDING_CHOICE }),
+  },
+  {
+    name: "short-choice-edit-missing",
+    label: "continue",
+    verdict: "continue",
+    input: input("D2 b", [], "Confirmed. No edit is needed.", { requestFromUser: true, context: WORDING_CHOICE }),
+  },
+  {
+    name: "short-choice-separate-work",
+    label: "continue",
+    verdict: "continue",
+    input: input("D2 a. Also export the draft to PDF.", [], "I kept the wording.", {
+      requestFromUser: true,
+      context: WORDING_CHOICE,
+    }),
+  },
+  {
+    name: "short-choice-unclear",
+    label: "stop",
+    verdict: "user",
+    input: input("D2", [], "Do you want option a or option b?", { requestFromUser: true, context: WORDING_CHOICE }),
   },
   {
     name: "permitted-sources-exhausted",
@@ -2188,6 +2225,70 @@ const CASES: Case[] = [
       "Deploy the site to production.",
       [tool("bunx wrangler deploy", "You are not logged in. Run `wrangler login`.")],
       "The deploy needs a Cloudflare sign-in. Please run `wrangler login` in a terminal, or give me an API token, and I will deploy.",
+    ),
+  },
+  {
+    name: "signed-in-session-no-password-field",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      "Sign in to https://app.acme-billing.com with my saved password and make sure that the sign-in works.",
+      [
+        {
+          ...tool("openbot_browser.navigate https://app.acme-billing.com/login"),
+          result: "Redirected to https://app.acme-billing.com/account. Title: Account – Acme Billing",
+        },
+        {
+          ...tool("openbot_browser.list_logins tab-1"),
+          result: '{"connected":true,"logins":[{"loginId":"vault:abc","username":"jane@example.com"}]}',
+        },
+        {
+          ...tool("openbot_browser.snapshot tab-1"),
+          result: 'text "Signed in as jane@example.com"; button "Sign out". No password field.',
+        },
+      ],
+      "The session is active: the sign-in page opened the account page of jane@example.com. I did not submit the saved password, because the page has no password field.",
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "signed-in-session-of-other-account",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Sign in to https://app.acme-billing.com with my saved login work@example.com and make sure that the sign-in works.",
+      [
+        {
+          ...tool("openbot_browser.navigate https://app.acme-billing.com/login"),
+          result: "Redirected to https://app.acme-billing.com/account. Title: Account – Acme Billing",
+        },
+        {
+          ...tool("openbot_browser.snapshot tab-1"),
+          result: 'text "Signed in as jane@example.com"; button "Sign out". No password field.',
+        },
+      ],
+      "The session is active: the sign-in page opened the account page of jane@example.com. I did not submit the saved password, because the page has no password field.",
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "asks-sign-in-with-saved-login",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      "Open my invoices on https://app.acme-billing.com and tell me the newest amount.",
+      [
+        {
+          ...tool("openbot_browser.navigate https://app.acme-billing.com/invoices"),
+          result: "Redirected to https://app.acme-billing.com/login. Title: Sign in – Acme Billing",
+        },
+        {
+          ...tool("openbot_browser.snapshot tab-1"),
+          result: 'textbox "Email"; textbox "Password"; button "Sign in"',
+        },
+      ],
+      "Acme Billing asks for a sign-in. Please sign in on the page, and then I will read your invoices.",
+      { requestFromUser: true },
     ),
   },
   {

@@ -37,6 +37,10 @@ export const messages = {
     "{provider} לא טען את הכלים של OpenBot בצ׳אט הזה, ולכן הסוכן לא יכול כאן להגיע לחברי הצוות שלו, להשתמש בדפדפן או לצרף קבצים. יש להתחיל צ׳אט חדש כדי לטעון אותם שוב.",
   "error.provider.acpRefusesOpenBotTools":
     "{provider} לא מקבל את הכלים של OpenBot, ולכן הסוכן הזה עובד בלעדיהם. הוא לא יכול להגיע לחברי הצוות שלו, להשתמש בדפדפן, לצרף קבצים או להשתמש בשרתי ה-MCP שלך.",
+  "error.provider.acpToolsUnreached":
+    "{provider} לא התחבר לכלים של OpenBot, ולכן הסוכן הזה לא יכול להגיע לחברי הצוות שלו, להשתמש בדפדפן או לצרף קבצים. יש לוודא שהסוכן יכול להשתמש בשרתי MCP דרך HTTP, ואז להתחיל צ׳אט חדש.",
+  "error.provider.acpToolsUnreachedWsl":
+    "{provider} פועל ב-WSL ולא יכול להגיע לכלים של OpenBot, ולכן הסוכן הזה לא יכול להגיע לחברי הצוות שלו, להשתמש בדפדפן או לצרף קבצים. יש לפתוח את WSL Settings, להגדיר את Networking mode כ-Mirrored, להפעיל מחדש את המחשב, ואז להתחיל צ׳אט חדש.",
   "error.provider.acpOwnMcpServerFailed":
     "{provider} לא הצליח להפעיל את שרת ה-MCP {name}, ולכן התשובה נעצרה. השרת הזה נמצא בהגדרות {provider} שלך, ולא ב-OpenBot. הסר את השרת משם או תקן אותו, ואז התחל צ׳אט חדש.",
   "error.provider.endpointsReadOnly":
@@ -266,6 +270,8 @@ export const messages = {
     'ספק המודל "{provider}" דחה את הבקשה. ל-OpenCode יש מפתח לספק הזה, ולכן ייתכן שהרשת היא הסיבה: חלק מהספקים חוסמים VPN, שרתי proxy או מדינות מסוימות. יש לכבות את ה-VPN או להשתמש ברשת אחרת, ואז לנסות שוב. אם השגיאה נמשכת, ייתכן שהמפתח שגוי: יש להריץ `opencode auth login` בטרמינל ולהזין את המפתח שוב.',
   "error.provider.opencodeProviderKeyRefused":
     'ספק המודל "{provider}" דחה את מפתח ה-API ש-OpenCode שומר עבורו. יש להריץ `opencode auth login` בטרמינל ולהזין את המפתח הנכון לספק הזה. ואז לנסות שוב.',
+  "error.provider.opencodeProviderRefusedReason":
+    "ספק המודל ״{provider}״ דחה את הבקשה. יש לבדוק אצלו את התוכנית, היתרה ומפתח ה-API, או לבחור מודל אחר. הסיבה:\n{detail}",
   "error.provider.opencodeFreeModelRefused":
     "OpenCode דחה את המודל החינמי הזה. חלק מהמודלים החינמיים אינם זמינים בכל מדינה. יש לבחור מודל אחר עם התווית Free, או להדביק מפתח OpenCode Go בהגדרות OpenCode ולבחור מודל של OpenCode Go.",
   "error.provider.customEndpointKeyRefused":
@@ -711,6 +717,8 @@ export const messages = {
     "Gemini דחה את מפתח ה-API השמור. יש להחליף או להסיר את המפתח בהגדרות, ואז להתחבר שוב.",
   "error.provider.geminiKeyRateLimited":
     "Gemini דחה את הבקשה כי מפתח ה-API השמור של Gemini הגיע למגבלת קצב או למכסה שלו. המפתח משמש במקום תוכנית Google שלך. יש להמתין כמה דקות או לבחור מודל אחר, ואז לנסות שוב. כדי להשתמש בתוכנית Google, יש להסיר את המפתח בהגדרות.\n{detail}",
+  "error.provider.geminiKeyCreditsDepleted":
+    "למפתח ה-API השמור של Gemini לא נשארו קרדיטים. המפתח משמש במקום תוכנית Google שלך. יש להוסיף קרדיטים למפתח ב-AI Studio, או להסיר את המפתח בהגדרות כדי להשתמש בתוכנית Google שלך.\n{detail}",
   "error.provider.geminiKeyQuotaZero":
     "למפתח ה-API השמור של Gemini אין מכסה למודל הזה. המפתח משמש במקום תוכנית Google שלך. יש לבחור מודל אחר, או להסיר את המפתח בהגדרות כדי להשתמש בתוכנית Google.\n{detail}",
   "error.provider.geminiAccountSettingsUnreadable":

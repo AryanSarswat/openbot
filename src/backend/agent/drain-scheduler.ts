@@ -18,7 +18,7 @@ import {
 } from "@openbot/contracts/ipc";
 import type { ClientComputerInfo } from "@openbot/contracts/team-protocol/client-computer-v1";
 import { isFixedSourceText, isPoolSignInText, matchingSourceKeys, sourceText } from "@openbot/i18n/source";
-import { createOpenBotLogger, redactText } from "@openbot/logging";
+import { createOpenBotLogger, redactText, toLogValue } from "@openbot/logging";
 import { classifyFailure } from "@openbot/telemetry";
 import { classifyUserError, qoderSessionWriteError } from "@openbot/user-errors";
 import { Cause, Deferred, Effect, Exit, Result, Schema } from "effect";
@@ -42,6 +42,7 @@ import {
 import type { AgentStore } from "../agent-store";
 import type { ChannelService } from "../channel-service";
 import { incomingAgentExchange } from "../conversation-snapshots";
+import { BusyDatabasePeriods, isDatabaseBusy } from "../database/busy-database";
 import { causeHelpers, reportOriginalFailure } from "../effect-boundary";
 import {
   channelLane,
@@ -143,6 +144,7 @@ export const OTHER_WORK_HOLDS: ReadonlySet<string> = new Set([
   "compaction",
   "routine",
 ]);
+const OWN_LANE_HOLDS: ReadonlySet<string> = new Set(["drain-running", "active-turn"]);
 const PROVIDER_SESSION_BUSY_RETRY_MS = 15_000;
 const PROVIDER_SESSION_BUSY_RETRY_MAX_MS = 2 * 60_000;
 const STOPPED_TURN_RECHECK_MS = 5_000;
@@ -335,6 +337,7 @@ export class DrainScheduler {
   readonly #drainTasks = new Map<string, Deferred.Deferred<void, DeliveryStartFailed>>();
   readonly #unconfirmedStarts = new Map<string, Deferred.Deferred<void>>();
   readonly #startAttempts = new Map<string, StartAttempt>();
+  readonly #busyPeriods = new BusyDatabasePeriods();
   readonly #startRetry = new RoutineStartRetry({
     retry: (deliveryId, agentId, provider) => Effect.runFork(this.#retryRoutineStart(deliveryId, agentId, provider)),
   });
@@ -637,6 +640,8 @@ export class DrainScheduler {
   }
 
   #reportHold(lane: Lane, reason: string, moveFailed = false): void {
+    if (reason === "usage-limit")
+      this.#routines.noteUsageLimitHold(this.#mailbox.laneQueuedIds(lane.agentId, lane.taskId));
     const key = laneKey(lane);
     const waits = this.#mailbox.nextQueued(lane.agentId, lane.taskId) !== null;
     const provider = reason === "sign-in" ? this.#laneProvider(lane) : null;
@@ -645,9 +650,15 @@ export class DrainScheduler {
       (moveFailed ? this.waitsForMissingSignIn(lane.agentId) : waits && !this.#mayFailOver(lane, this.#ownRun(lane)))
     )
       this.#hooks.signInWait(lane.agentId, provider);
-    if (!waits || this.#reportedHolds.get(key) === reason) return;
-    this.#reportedHolds.set(key, reason);
-    if (reason === "endpoint-reload" || reason === "stopped-turn") this.#mailboxSync.emitQueue(lane.agentId);
+    const reported =
+      reason === "machine" ? `machine:${this.#memory.mayDrain()}:${this.#memory.turnLimitChosen()}` : reason;
+    const previous = this.#reportedHolds.get(key);
+    if (!waits || previous === reported) return;
+    this.#reportedHolds.set(key, reported);
+    const shownHoldMayChange =
+      !OWN_LANE_HOLDS.has(reported) || (previous !== undefined && !OWN_LANE_HOLDS.has(previous));
+    if (reason === "endpoint-reload" || (lane.taskId === null && shownHoldMayChange))
+      this.#mailboxSync.emitQueue(lane.agentId);
     const working =
       reason === "active-turn" && lane.taskId === null ? this.#conversation.workingSnapshot(lane.agentId) : undefined;
     const channelId = laneChannelId(lane.taskId);
@@ -762,6 +773,10 @@ export class DrainScheduler {
 
   ownChatHold(agentId: string): string | null {
     return this.#heldBy({ agentId, taskId: null });
+  }
+
+  ownChatQueueHold(agentId: string): string | null {
+    return this.#mailbox.nextQueued(agentId, null) ? this.laneHold(agentId, null) : null;
   }
 
   taskHold(agentId: string, taskId: string): string | null {
@@ -902,6 +917,7 @@ export class DrainScheduler {
   }
 
   #clearRefusals(agentId: string): void {
+    this.#busyPeriods.ended(agentId);
     const entry = this.#busyRetries.get(agentId);
     if (!entry?.waiting) {
       this.#busyRetries.delete(agentId);
@@ -939,11 +955,55 @@ export class DrainScheduler {
   }
 
   #reportHeldStart(agentId: string, failure: unknown): void {
+    const shown = isDatabaseBusy(failure) ? this.#busyPeriods.errorToReport(agentId, failure) : failure;
     const entry = this.#busyRetryEntry(agentId);
-    if (entry.startFailureReported) return;
-    this.#hooks.emitError("delivery_start_failed", failure, agentId);
+    if (shown === null || entry.startFailureReported) return;
+    this.#hooks.emitError("delivery_start_failed", shown, agentId);
     entry.startFailureReported = true;
   }
+
+  readonly #returnToQueue = Effect.fn("DrainScheduler.returnToQueue")(function* (
+    this: DrainScheduler,
+    agentId: string,
+    deliveryIds: readonly string[],
+    reportsFailure: boolean,
+  ): Effect.fn.Return<boolean> {
+    const starting = deliveryIds.filter((id) => this.#mailbox.getDelivery(id)?.delivery.status === "starting");
+    const returned = yield* Effect.result(
+      Effect.forEach(starting, (id) => this.#mailbox.restoreQueued(id), { discard: true }),
+    );
+    if (Result.isFailure(returned)) {
+      if (reportsFailure) this.#reportHeldStart(agentId, returned.failure.cause);
+      return false;
+    }
+    this.#busyPeriods.ended(agentId);
+    yield* Effect.try(() => this.#mailboxSync.emitQueue(agentId)).pipe(
+      Effect.catch((failure) =>
+        Effect.sync(() =>
+          logger.warn("The queue was not shown after a message returned to it.", {
+            agentId,
+            error: toLogValue(failure.cause),
+          }),
+        ),
+      ),
+    );
+    return true;
+  });
+
+  readonly #returnToQueueLater = Effect.fn("DrainScheduler.returnToQueueLater")(function* (
+    this: DrainScheduler,
+    agentId: string,
+    deliveryIds: readonly string[],
+    reportsFailure: boolean,
+  ) {
+    while (true) {
+      yield* Effect.sleep(PROVIDER_SESSION_BUSY_RETRY_MS);
+      if (this.#hooks.isStopping()) return;
+      if (this.#hooks.isDeleting(agentId)) continue;
+      if (yield* this.#returnToQueue(agentId, deliveryIds, reportsFailure)) break;
+    }
+    this.scheduleDrain(agentId);
+  });
 
   #recheckStoppedTurn(agentId: string): void {
     if (this.#stoppedTurnRechecks.has(agentId) || !this.#mailbox.nextQueued(agentId, null)) return;
@@ -1108,6 +1168,7 @@ export class DrainScheduler {
     this.#startRetry.forgetAgent(agentId);
     this.#replyRetry.forgetAgent(agentId);
     this.#busyRetries.delete(agentId);
+    this.#busyPeriods.ended(agentId);
     this.#stoppedTurnRechecks.delete(agentId);
     this.retrySlotWaiters();
   }
@@ -1128,13 +1189,19 @@ export class DrainScheduler {
 
   #heldByMachine(lane: Lane): boolean {
     if (!this.#memory.mayDrain()) {
-      if (this.#mailbox.nextQueued(lane.agentId, lane.taskId)) this.#memory.held(lane.agentId);
+      if (this.#mailbox.nextQueued(lane.agentId, lane.taskId))
+        this.#memory.held(lane.agentId, this.#agentChatMessageWaits(lane));
       return true;
     }
     const key = laneKey(lane);
     if (this.#slots.mayStart(key)) return false;
     this.#slotWaiters.add(key);
     return true;
+  }
+
+  #agentChatMessageWaits(lane: Lane): boolean {
+    const inAgentChat = (deliveryId: string) => this.#messaging?.outsideAgentChat(deliveryId) !== true;
+    return this.#mailbox.nextQueued(lane.agentId, lane.taskId, inAgentChat) !== null;
   }
 
   #mayStartNow(lane: Lane): boolean {
@@ -1148,7 +1215,10 @@ export class DrainScheduler {
 
   #nextOpenQueued({ agentId, taskId }: Lane): DeliveryContext | null {
     let context = this.#mailbox.nextQueued(agentId, taskId);
-    while (context && this.#hooks.dropClosedTeammateQuestion(context.delivery.id))
+    while (
+      context &&
+      (this.#hooks.dropClosedTeammateQuestion(context.delivery.id) || this.#routines.skipStaleRun(context.delivery.id))
+    )
       context = this.#mailbox.nextQueued(agentId, taskId);
     return context;
   }
@@ -1895,7 +1965,7 @@ export class DrainScheduler {
             cwd,
             runtimeWorkspaceRoots,
             approvalPolicy: this.#threads.approvalPolicy(agent),
-            approvalsReviewer: "user",
+            approvalsReviewer: this.#threads.approvalsReviewer(client),
             sandboxPolicy,
             ...(client.provider === "codex" || client.provider === "claude" || client.provider === "openrouter"
               ? this.#serviceTier(ownRun ?? this.#store.get(agent.id) ?? agent, client.provider)
@@ -2073,13 +2143,23 @@ export class DrainScheduler {
             if (ref) this.#hooks.reminderFailed(ref);
             return;
           }
-          if (!startSaved) {
-            yield* this.#holdUntilRetry({ agentId: delivery.recipientAgentId, taskId: laneId });
+          const busyBeforeRequest =
+            requestedThreadId === null &&
+            isDatabaseBusy(error) &&
+            this.#mailbox.getDelivery(delivery.id)?.delivery.status === "starting";
+          if (!startSaved || busyBeforeRequest) {
+            const agentId = delivery.recipientAgentId;
+            yield* this.#holdUntilRetry({ agentId, taskId: laneId });
             logger.warn("The start of a message was not saved. The message stays in the queue.", {
-              agentId: delivery.recipientAgentId,
+              agentId,
               reason: this.#hooks.redactMcp(error instanceof Error ? error.message : String(error)),
             });
-            if (!ref) this.#reportHeldStart(delivery.recipientAgentId, error);
+            if (!ref) this.#reportHeldStart(agentId, error);
+            if (!startSaved) return;
+            const ids = batch.map(({ delivery: item }) => item.id);
+            this.#forgetStartAttempt(ids, attempt);
+            if (!(yield* this.#returnToQueue(agentId, ids, !ref)))
+              yield* Effect.forkDetach(this.#returnToQueueLater(agentId, ids, !ref));
             return;
           }
           const providerStopped = error instanceof ProviderStoppedError;

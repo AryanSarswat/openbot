@@ -968,7 +968,7 @@ export const messages = {
   "server.computer.approve.computerUse": "Usa mouse, tastiera e schermo di questo computer: {tool}\n\n{arguments}",
   "server.computer.approve.deny": "Rifiuta",
   "server.computer.approve.allow": "Consenti",
-  "server.computer.approve.always": "Consenti sempre questo agente",
+  "server.computer.approve.always": "Consenti questo agente finché condividi",
   "server.settings.computerName": "Nome del computer",
   "server.settings.runnerTitle": "Runner",
   "server.settings.runner": "Usa come runner",

@@ -948,7 +948,7 @@ export const messages = {
   "server.computer.approve.computerUse": "使用這台電腦的滑鼠、鍵盤和螢幕：{tool}\n\n{arguments}",
   "server.computer.approve.deny": "不允許",
   "server.computer.approve.allow": "允許",
-  "server.computer.approve.always": "始終允許該助手",
+  "server.computer.approve.always": "關閉共享前始終允許該助手",
   "server.settings.computerName": "電腦名稱",
   "server.settings.runnerTitle": "執行器",
   "server.settings.runner": "用作執行器",

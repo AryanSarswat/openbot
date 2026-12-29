@@ -37,6 +37,10 @@ export const messages = {
     "{provider}가 이 채팅에서 OpenBot 도구를 불러오지 않아, 여기서는 에이전트가 팀원에게 연락하거나 브라우저를 사용하거나 파일을 첨부할 수 없습니다. 새 채팅을 시작하면 다시 불러옵니다.",
   "error.provider.acpRefusesOpenBotTools":
     "{provider}가 OpenBot 도구를 받지 않아서 이 에이전트는 도구 없이 작동합니다. 팀원에게 연락하거나 브라우저를 사용하거나 파일을 첨부하거나 MCP 서버를 사용할 수 없습니다.",
+  "error.provider.acpToolsUnreached":
+    "{provider}가 OpenBot 도구에 연결하지 않아 이 에이전트는 팀원에게 연락하거나 브라우저를 사용하거나 파일을 첨부할 수 없습니다. 에이전트가 HTTP로 MCP 서버를 사용할 수 있는지 확인한 다음 새 채팅을 시작하세요.",
+  "error.provider.acpToolsUnreachedWsl":
+    "{provider}가 WSL에서 실행되어 OpenBot 도구에 연결할 수 없으므로 이 에이전트는 팀원에게 연락하거나 브라우저를 사용하거나 파일을 첨부할 수 없습니다. WSL Settings를 열고 Networking mode를 Mirrored로 설정한 뒤 컴퓨터를 다시 시작하고 새 채팅을 시작하세요.",
   "error.provider.acpOwnMcpServerFailed":
     "{provider}가 MCP 서버 {name}을(를) 시작하지 못해 응답이 중단되었습니다. 이 서버는 OpenBot이 아니라 사용자의 {provider} 설정에 있습니다. 그곳에서 서버를 제거하거나 고친 다음 새 채팅을 시작하세요.",
   "error.provider.endpointsReadOnly":
@@ -285,6 +289,8 @@ export const messages = {
     '모델 제공자 "{provider}"이(가) 요청을 거부했어요. OpenCode에 이 제공자의 키가 있으므로 네트워크가 원인일 수 있어요. 일부 제공자는 VPN, 프록시 또는 일부 국가를 차단해요. VPN을 끄거나 다른 네트워크를 사용한 다음 다시 시도해 주세요. 오류가 계속되면 키가 올바르지 않을 수 있어요. 터미널에서 `opencode auth login`을 실행하고 키를 다시 입력하세요.',
   "error.provider.opencodeProviderKeyRefused":
     '모델 제공자 "{provider}"이(가) OpenCode에 저장된 API 키를 거부했어요. 터미널에서 `opencode auth login`을 실행하고 이 제공자의 올바른 키를 입력하세요. 그런 다음 다시 시도해 주세요.',
+  "error.provider.opencodeProviderRefusedReason":
+    '모델 제공자 "{provider}"이(가) 요청을 거부했어요. 제공자 쪽에서 요금제, 잔액, API 키를 확인하거나 다른 모델을 선택해 주세요. 이유:\n{detail}',
   "error.provider.opencodeFreeModelRefused":
     "OpenCode가 이 무료 모델을 거부했어요. 일부 무료 모델은 국가에 따라 사용할 수 없어요. 무료 라벨이 있는 다른 모델을 선택하거나, OpenCode 설정에 OpenCode Go 키를 붙여넣고 OpenCode Go 모델을 선택하세요.",
   "error.provider.customEndpointKeyRefused":
@@ -737,6 +743,8 @@ export const messages = {
     "Gemini가 저장된 API 키를 거부했어요. 설정에서 키를 교체하거나 제거한 후 다시 연결하세요.",
   "error.provider.geminiKeyRateLimited":
     "저장된 Gemini API 키가 속도 제한 또는 할당량에 도달해서 Gemini가 요청을 거부했어요. 이 키는 Google 요금제 대신 사용돼요. 몇 분 기다리거나 다른 모델을 선택한 후 다시 시도해 주세요. Google 요금제를 사용하려면 설정에서 키를 제거하세요.\n{detail}",
+  "error.provider.geminiKeyCreditsDepleted":
+    "저장된 Gemini API 키에 남은 크레딧이 없어요. 이 키는 Google 요금제 대신 사용돼요. AI Studio에서 키에 크레딧을 추가하거나, Google 요금제를 사용하려면 설정에서 키를 제거하세요.\n{detail}",
   "error.provider.geminiKeyQuotaZero":
     "저장된 Gemini API 키에는 이 모델의 할당량이 없어요. 이 키는 Google 요금제 대신 사용돼요. 다른 모델을 선택하거나, Google 요금제를 사용하려면 설정에서 키를 제거하세요.\n{detail}",
   "error.provider.geminiAccountSettingsUnreadable":

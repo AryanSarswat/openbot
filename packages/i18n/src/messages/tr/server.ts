@@ -963,7 +963,7 @@ export const messages = {
     "Bu bilgisayarın faresini, klavyesini ve ekranını kullan: {tool}\n\n{arguments}",
   "server.computer.approve.deny": "Geri çevir",
   "server.computer.approve.allow": "Kabul et",
-  "server.computer.approve.always": "Bu ajana her zaman izin ver",
+  "server.computer.approve.always": "Paylaşımı kapatana kadar bu ajana izin ver",
   "server.settings.computerName": "Bilgisayar adı",
   "server.settings.runnerTitle": "Runner",
   "server.settings.runner": "Runner olarak kullan",

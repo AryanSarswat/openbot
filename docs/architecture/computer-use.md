@@ -218,7 +218,9 @@ Startup calls `warmUp()`, which reads the state once and keeps the daemon only w
 there. A user who granted them keeps the tools after a restart, and a remote request or a scheduled
 task — neither of which opens a window — reaches them too. A user who granted nothing keeps no
 process, and no prompt is raised either way: only using the driver asks for a grant. Every other
-start is lazy, on a state read from the panel.
+start is lazy, on a state read from the panel. On macOS there is one more: while a grant is missing and
+an agent has Computer Use on, `recheckMissingPermissions()` reads the state again when an OpenBot window
+gets focus, at most once in 5 s (#29438).
 
 The control socket lives in the private per-user runtime directory, mode `0o700`, not in `/tmp`:
 whoever reaches it can drive the whole desktop. It cannot live under `userData`, because
@@ -423,6 +425,11 @@ app image before and after the inputs, the visible text and canvas labels at eac
 and up to 12 warnings or errors. A cancelled test releases the window. With `players: 2` the tool
 opens two windows of the same session, one as the host of a room and one as a guest, and each step
 names the player that does it.
+
+Some agents stop waiting for a tool after a fixed time, but the first Godot test must download the
+engine. When the call has a time limit (`detachAfterMs` or `answerBeforeMs`), `GamePlaytests` answers
+`waiting` before that limit and keeps the test running. The same call again waits for the same test, unless
+the project files changed. Run `bun scripts/browser-godot-game-e2e.ts` to check this path.
 
 Chromium draws a hidden window that changes all the time about one time each second, also with
 `backgroundThrottling` off, so a game almost stops. For this reason, the test starts a screencast

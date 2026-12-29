@@ -31,6 +31,10 @@ export const messages = {
     "{provider} ไม่ได้โหลดเครื่องมือของ OpenBot ในแชตนี้ เอเจนต์จึงติดต่อเพื่อนร่วมทีม ใช้เบราว์เซอร์ หรือแนบไฟล์ในแชตนี้ไม่ได้ เริ่มแชตใหม่เพื่อโหลดอีกครั้ง",
   "error.provider.acpRefusesOpenBotTools":
     "{provider} ไม่รับเครื่องมือของ OpenBot เอเจนต์นี้จึงทำงานโดยไม่มีเครื่องมือเหล่านั้น และติดต่อเพื่อนร่วมทีม ใช้เบราว์เซอร์ แนบไฟล์ หรือใช้เซิร์ฟเวอร์ MCP ของคุณไม่ได้",
+  "error.provider.acpToolsUnreached":
+    "{provider} ไม่ได้เชื่อมต่อกับเครื่องมือของ OpenBot เอเจนต์นี้จึงติดต่อเพื่อนร่วมทีม ใช้เบราว์เซอร์ หรือแนบไฟล์ไม่ได้ ตรวจสอบว่าเอเจนต์ใช้เซิร์ฟเวอร์ MCP ผ่าน HTTP ได้ แล้วเริ่มแชตใหม่",
+  "error.provider.acpToolsUnreachedWsl":
+    "{provider} ทำงานใน WSL และเข้าถึงเครื่องมือของ OpenBot ไม่ได้ เอเจนต์นี้จึงติดต่อเพื่อนร่วมทีม ใช้เบราว์เซอร์ หรือแนบไฟล์ไม่ได้ เปิด WSL Settings ตั้ง Networking mode เป็น Mirrored รีสตาร์ตคอมพิวเตอร์ แล้วเริ่มแชตใหม่",
   "error.provider.acpOwnMcpServerFailed":
     "{provider} ไม่สามารถเริ่มเซิร์ฟเวอร์ MCP {name} ได้ การตอบกลับจึงหยุด เซิร์ฟเวอร์นี้อยู่ในการตั้งค่า {provider} ของคุณเอง ไม่ได้อยู่ใน OpenBot นำเซิร์ฟเวอร์ออกหรือซ่อมแซมที่นั่น แล้วเริ่มแชทใหม่",
   "error.provider.endpointsReadOnly":
@@ -251,6 +255,8 @@ export const messages = {
     "ผู้ให้บริการโมเดล “{provider}” ปฏิเสธคำขอ OpenCode มีคีย์สำหรับผู้ให้บริการนี้แล้ว สาเหตุจึงอาจเป็นเครือข่ายของคุณ: ผู้ให้บริการบางรายบล็อก VPN พร็อกซี หรือบางประเทศ ปิด VPN หรือใช้เครือข่ายอื่น แล้วลองอีกครั้ง หากข้อผิดพลาดยังเกิดอยู่ คีย์อาจไม่ถูกต้อง: รัน `opencode auth login` ในเทอร์มินัลแล้วป้อนคีย์อีกครั้ง",
   "error.provider.opencodeProviderKeyRefused":
     "ผู้ให้บริการโมเดล “{provider}” ปฏิเสธ API key ที่ OpenCode มีสำหรับผู้ให้บริการนี้ รัน `opencode auth login` ในเทอร์มินัลแล้วป้อนคีย์ที่ถูกต้องสำหรับผู้ให้บริการนี้ แล้วลองอีกครั้ง",
+  "error.provider.opencodeProviderRefusedReason":
+    "ผู้ให้บริการโมเดล “{provider}” ปฏิเสธคำขอ ตรวจสอบแพ็กเกจ ยอดเงิน และ API key กับผู้ให้บริการนี้ หรือเลือกโมเดลอื่น เหตุผล:\n{detail}",
   "error.provider.opencodeFreeModelRefused":
     "OpenCode ปฏิเสธโมเดลฟรีนี้ โมเดลฟรีบางตัวใช้ไม่ได้ในทุกประเทศ เลือกโมเดลอื่นที่มีป้าย Free หรือวางคีย์ OpenCode Go ในการตั้งค่า OpenCode แล้วเลือกโมเดล OpenCode Go",
   "error.provider.customEndpointKeyRefused":
@@ -673,6 +679,8 @@ export const messages = {
   "error.provider.geminiKeyRefused": "Gemini ปฏิเสธ API key ที่บันทึกไว้ แทนที่หรือนำคีย์ออกในการตั้งค่า แล้วเชื่อมต่ออีกครั้ง",
   "error.provider.geminiKeyRateLimited":
     "Gemini ปฏิเสธคำขอเพราะ Gemini API key ที่บันทึกไว้ถึงขีดจำกัดอัตราหรือโควตาแล้ว ระบบใช้คีย์นี้แทนแพ็กเกจ Google ของคุณ รอสักครู่หรือเลือกโมเดลอื่น แล้วลองอีกครั้ง หากต้องการใช้แพ็กเกจ Google ให้นำคีย์ออกในการตั้งค่า\n{detail}",
+  "error.provider.geminiKeyCreditsDepleted":
+    "Gemini API key ที่บันทึกไว้ไม่มีเครดิตเหลือ ระบบใช้คีย์นี้แทนแพ็กเกจ Google ของคุณ เติมเครดิตให้คีย์ใน AI Studio หรือลบคีย์ในการตั้งค่าเพื่อใช้แพ็กเกจ Google ของคุณ\n{detail}",
   "error.provider.geminiKeyQuotaZero":
     "Gemini API key ที่บันทึกไว้ไม่มีโควตาสำหรับโมเดลนี้ ระบบใช้คีย์นี้แทนแพ็กเกจ Google ของคุณ เลือกโมเดลอื่น หรือนำคีย์ออกในการตั้งค่าเพื่อใช้แพ็กเกจ Google\n{detail}",
   "error.provider.geminiAccountSettingsUnreadable":

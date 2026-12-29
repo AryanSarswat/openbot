@@ -235,6 +235,8 @@ export const messages = {
   "mobile.agent.webhook.secret": "簽名用金鑰",
   "mobile.agent.webhook.secretHidden": "簽名金鑰，已隱藏",
   "mobile.agent.webhook.secretOnce": "請立即複製此金鑰。它不會再次顯示。",
+  "mobile.agent.webhook.secretUnreadable":
+    "OpenBot 無法讀取該自動化任務的簽名金鑰，因此會拒絕每個請求。請重新生成金鑰，並將新金鑰提供給傳送方。",
   "mobile.agent.webhook.copySecret": "複製此金鑰",
   "mobile.agent.webhook.secretUrl": "帶金鑰的 URL",
   "mobile.agent.webhook.copySecretUrl": "複製帶金鑰的 URL",
@@ -314,6 +316,7 @@ export const messages = {
   "mobile.agent.record.minute": "分",
   "mobile.agent.record.timeZone": "所在時區",
   "mobile.agent.record.missedPolicy": "如果伺服器在計劃時間處於關閉狀態",
+  "mobile.agent.record.missedPolicyBusy": "如果伺服器在計劃時間處於關閉或忙碌狀態",
   "mobile.agent.record.missedPolicy.skip": "跳過此次執行",
   "mobile.agent.record.missedPolicy.runOnce": "伺服器恢復後補跑一次",
   "mobile.agent.record.checkScript": "檢查指令碼",
