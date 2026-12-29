@@ -112,9 +112,23 @@ function sameStringSet(previous: ReadonlySet<string>, next: ReadonlySet<string>)
   return true;
 }
 
-function textStart(text: string, end: number): string {
+function endOutsideEmbeddedPicture(text: string, end: number): number {
+  const address = text.lastIndexOf("](data:image/", end);
+  if (address < 0) return end;
+  const close = text.indexOf(")", address);
+  if (close >= 0 && close < end) return end;
+  const fences = text.slice(0, address).match(/^ {0,3}(?:```|~~~)/gmu)?.length ?? 0;
+  if (fences % 2 === 1) return end;
+  if (close >= 0) return close + 1;
+  const picture = text.lastIndexOf("![", address);
+  return picture < 0 ? address : picture;
+}
+
+function textStart(text: string, latestEnd: number): string {
+  const end = endOutsideEmbeddedPicture(text, latestEnd);
   const last = text.charCodeAt(end - 1);
-  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end).trimEnd();
+  const start = text.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end).trimEnd();
+  return start.length < text.trimEnd().length ? start : text;
 }
 
 function messagePreview(text: string): string {
@@ -126,8 +140,7 @@ function streamedMessageStart(text: string): string {
   const latestEnd = LONG_MESSAGE_CHARACTERS + STREAMED_LINE_END_CHARACTERS;
   const lineEnd = text.slice(0, latestEnd).indexOf("\n", LONG_MESSAGE_CHARACTERS);
   if (lineEnd < 0 && text.length <= latestEnd) return text;
-  const start = textStart(text, lineEnd < 0 ? latestEnd : lineEnd);
-  return start.length < text.trimEnd().length ? start : text;
+  return textStart(text, lineEnd < 0 ? latestEnd : lineEnd);
 }
 
 export function conversationBubbleVariant(message: AgentMessage): BubbleVariant {

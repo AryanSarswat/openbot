@@ -525,6 +525,38 @@ async function checkEmbeddedImages(page: Page) {
   await page.getByRole("button", { name: "Preview image.gif" }).waitFor();
   await checkPictures(page.locator("body"));
 
+  const large = `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><desc>${"x".repeat(30_000)}</desc></svg>`)}`;
+  const picture = page.getByRole("img", { name: "Large chart" });
+  const expand = page.getByRole("button", { name: "Show full message" });
+  const rawCode = page.getByText("base64", { exact: false });
+  for (const streaming of [false, true]) {
+    await page.reload();
+    await page.getByRole("button", { name: "Copy code" }).first().waitFor();
+    if (streaming) {
+      await reply(page, `# Large\n\n![Large chart](${large.slice(0, 30_000)}`, true);
+      await expand.waitFor();
+      assert.equal(await rawCode.count(), 0);
+    }
+    await reply(page, `# Large\n\n![Large chart](${large})\n\n## After the chart`, streaming);
+    await picture.waitFor();
+    assert.equal(
+      await picture.evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth)),
+      80,
+    );
+    assert.equal(await rawCode.count(), 0);
+    await expand.click();
+    await page.getByRole("heading", { name: "After the chart" }).waitFor();
+    await picture.waitFor();
+  }
+  await page.reload();
+  await page.getByRole("button", { name: "Copy code" }).first().waitFor();
+  await reply(page, `![Large chart](${large})`);
+  await picture.waitFor();
+  assert.equal(await expand.count(), 0);
+  await reply(page, ["```md", `![Large chart](${large})`, "```"].join("\n"));
+  await expand.waitFor();
+  assert.ok((await page.locator("body").innerText()).length < 5_000);
+
   const story = "conversation-filepreviewpanel--markdown-review";
   await open(page, story);
   await page.getByRole("heading", { name: "Import review" }).waitFor();
@@ -534,7 +566,9 @@ async function checkEmbeddedImages(page: Page) {
   });
   await page.getByRole("heading", { name: "Embedded" }).waitFor();
   await checkPictures(page.getByRole("article"));
-  report.checks.push("Embedded pictures show in a reply and in a file, and their raw code never shows.");
+  report.checks.push(
+    "Embedded pictures, also large ones in a folded reply, show in a reply and in a file with no raw code.",
+  );
 }
 
 async function checkDiagramPermission(page: Page) {
