@@ -30,6 +30,10 @@ export function serverUnreachable(
   );
 }
 
+export function organizationExcludesGuests(server: Pick<MobileServer, "organization" | "hosted"> | undefined): boolean {
+  return server?.organization !== undefined && server.hosted !== true;
+}
+
 export function showsOnline(server: Pick<MobileServer, "state" | "resuming"> | undefined): boolean {
   return server?.state === "online" || server?.resuming === true;
 }

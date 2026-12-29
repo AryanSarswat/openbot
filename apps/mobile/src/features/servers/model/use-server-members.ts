@@ -10,6 +10,7 @@ import {
   useMobileWorkspaceSelector,
 } from "@/features/workspace/context/mobile-workspace-context";
 import { queryKeys } from "@/features/workspace/model/query-keys";
+import { organizationExcludesGuests } from "@/features/workspace/model/server-status";
 import type { MobileServer } from "@/features/workspace/model/workspace-types";
 
 function isPendingInvite(invite: RemoteTeamInvite, now: number): boolean {
@@ -49,10 +50,9 @@ export function useServerMembers(serverId: string) {
   const activeMembers = members.data?.filter((member) => member.status === "active");
   const pendingInvites = invites.data?.filter((invite) => isPendingInvite(invite, now));
   const memberLimit = server ? serverMemberLimit(server) : DEFAULT_TEAM_MEMBER_LIMIT;
-  const countedMembers =
-    server?.organization !== undefined && server.hosted !== true
-      ? activeMembers?.filter((member) => !member.guest)
-      : activeMembers;
+  const countedMembers = organizationExcludesGuests(server)
+    ? activeMembers?.filter((member) => !member.guest)
+    : activeMembers;
   return {
     server,
     teamDirectory,

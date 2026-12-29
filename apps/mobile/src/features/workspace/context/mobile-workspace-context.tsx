@@ -408,6 +408,7 @@ import {
 import {
   applyServerRecovery,
   hostWithHidden,
+  organizationExcludesGuests,
   sameServerRecovery,
   serverFromHost,
   serverKind,
@@ -998,14 +999,18 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
         .then((members) => {
           if (memberCountRequests.current.get(serverId) !== request || removedServers.current.has(serverId)) return;
           const server = serversRef.current.find((item) => item.id === serverId);
-          if (!server || server.organization === undefined || server.hosted === true) return;
+          if (!organizationExcludesGuests(server)) return;
           const count = members.filter((member) => member.status === "active" && !member.guest).length;
           setMemberCountByServer((current) =>
             current[serverId] === count ? current : { ...current, [serverId]: count },
           );
           rememberDrawerValues(serverId, { memberCount: count });
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (memberCountRequests.current.get(serverId) !== request) return;
+          organizationMemberCountSignatures.current.delete(serverId);
+          presenceSignatures.current.delete(serverId);
+        });
     },
     [directory],
   );
@@ -1043,7 +1048,7 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
           presenceSignatures.current.delete(host.hostId);
           organizationMemberCountSignatures.current.delete(host.hostId);
           void queryClient.invalidateQueries({ queryKey: queryKeys.serverMembers(queryScope, host.hostId) });
-          if (host.organization !== undefined && host.hosted !== true) refreshOrganizationMemberCount(host.hostId);
+          if (organizationExcludesGuests(host)) refreshOrganizationMemberCount(host.hostId);
         }
       }
       setServers((current) => {
@@ -2564,12 +2569,12 @@ export function MobileWorkspaceProvider({ children }: PropsWithChildren) {
       if (event.type === "member-licensed-changed") {
         void queryClient.invalidateQueries({ queryKey: queryKeys.serverMembers(queryScope, serverId) });
         const server = serversRef.current.find((item) => item.id === serverId);
-        if (server?.organization !== undefined && server.hosted !== true) refreshOrganizationMemberCount(serverId);
+        if (organizationExcludesGuests(server)) refreshOrganizationMemberCount(serverId);
         return;
       }
       if (event.type === "team-presence") {
         const server = serversRef.current.find((item) => item.id === serverId);
-        const excludesGuests = server?.organization !== undefined && server.hosted !== true;
+        const excludesGuests = organizationExcludesGuests(server);
         const signature = JSON.stringify([
           server?.organization ?? null,
           excludesGuests,

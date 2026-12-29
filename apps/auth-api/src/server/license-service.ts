@@ -74,7 +74,7 @@ import {
   seatedAccountIds,
   setOrganizationName,
   setSeatRole,
-  trimSurplusSeats,
+  TRIM_SURPLUS_SEATS_SQL,
 } from "./license-seats";
 import { d1Wrote, replicaD1 } from "./observed-d1";
 import type { RemoteFailure } from "./remote-control-plane";
@@ -1019,11 +1019,11 @@ export class LicenseService {
             "SELECT users, status, current_period_end, cancel_at_period_end, tier, billing_interval, bundle, updated_at FROM licenses WHERE stripe_subscription_id = ?",
           )
           .bind(subscription.id),
-        dependencies.database
-          .prepare(`SELECT 1 AS open FROM licenses WHERE user_id = ? AND status IN ${OPEN_STATUSES_SQL} LIMIT 1`)
-          .bind(ownerId),
         ...(openStatus
-          ? [dependencies.database.prepare(SEAT_BUYER_SQL).bind(ownerId, subscription.id, dependencies.now())]
+          ? [
+              dependencies.database.prepare(SEAT_BUYER_SQL).bind(ownerId, subscription.id, dependencies.now()),
+              dependencies.database.prepare(TRIM_SURPLUS_SEATS_SQL).bind(ownerId, users, subscription.id),
+            ]
           : []),
         dependencies.database
           .prepare(
@@ -1066,18 +1066,21 @@ export class LicenseService {
           ),
       ];
       const batchResults = yield* billingCall(() =>
-        dependencies.database.batch<StoredLicense & { open?: number }>(batchStatements),
+        dependencies.database.batch<StoredLicense & { email?: string }>(batchStatements),
       );
       const before = batchResults[0];
-      const hadOpen = (batchResults[1]?.results.length ?? 0) > 0;
       const written = batchResults.at(-1);
       const previous = before?.results[0] ?? null;
       if (openStatus) {
-        yield* moveSeatsBelow(dependencies.database, ownerId, users);
-        if (previous === null && !hadOpen) {
-          const trimmed = yield* trimSurplusSeats(dependencies.database, ownerId, users);
-          for (const email of trimmed) yield* this.#seatChanged(email);
+        const trimmed = batchResults[2]?.results ?? [];
+        for (const row of trimmed) {
+          if (row.email) yield* this.#seatChanged(row.email);
         }
+        yield* moveSeatsBelow(dependencies.database, ownerId, users).pipe(
+          Effect.catch(() =>
+            Effect.sync(() => console.warn("billing: seat compaction failed", { subscriptionId: subscription.id })),
+          ),
+        );
       }
       if (d1Wrote(written)) yield* purgeLockedCurrency(this.#serverWallets, [ownerId], dependencies.now());
       const change =

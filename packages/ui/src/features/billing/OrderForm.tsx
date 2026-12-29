@@ -503,12 +503,9 @@ export function OrderForm(props: OrderFormProps) {
     if (plan.soldOut) return t("settings.hostedServers.plan.soldOut");
     return plan.id === "standard" ? t("billing.order.server.bestValue") : undefined;
   };
-  const pickServer = (choice: ServerChoice) => {
-    setServerId(choice);
-  };
   const chooseServer = (value: string) => {
     const choice = value === "none" ? "none" : plans().find((plan) => plan.id === value)?.id;
-    if (choice && choice !== serverId()) pickServer(choice);
+    if (choice && choice !== serverId()) setServerId(choice);
   };
   const chooseLicense = (value: string) => {
     if ((value === "none" || value === "starter" || value === "team") && value !== license()) setLicense(value);

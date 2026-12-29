@@ -5259,7 +5259,7 @@ export class RemoteControlPlane {
       let cursor = "";
       let checked = 0;
       let revoked = 0;
-      for (let page = 0; page < 20; page += 1) {
+      for (;;) {
         const memberships = yield* remoteCall(() =>
           hostTruthPrimary(dependencies, dependencies.database)
             .prepare(
@@ -5286,7 +5286,9 @@ export class RemoteControlPlane {
         checked += memberships.results.length;
         revoked += yield* this.#reconcileGuestMemberships(memberships.results);
         if (memberships.results.length < batchSize) break;
-        cursor = memberships.results[memberships.results.length - 1]?.membership_id ?? "";
+        const nextCursor = memberships.results[memberships.results.length - 1]?.membership_id ?? "";
+        if (nextCursor === cursor) break;
+        cursor = nextCursor;
       }
       return { checked, revoked };
     },

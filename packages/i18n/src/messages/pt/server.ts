@@ -666,7 +666,7 @@ export const messages = {
   "server.organization.guestLicense": "Licença de outra organização",
   "server.organization.noLicense": "Sem licença",
   "server.organization.unlicensed":
-    "As pessoas sem licença mantêm o acesso. Dê uma licença a elas na cobrança das configurações.",
+    "As pessoas sem licença mantêm o acesso. Dê uma licença a elas em Configurações > Faturamento.",
   "server.organization.unlicensedAdmin":
     "As pessoas sem licença mantêm o acesso. Um admin da organização pode dar uma licença a elas.",
   "server.invite.email": "E-mail",

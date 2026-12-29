@@ -9,6 +9,12 @@ export const SEAT_BUYER_SQL = `INSERT INTO license_seats(owner_user_id, seat, em
      AND NOT EXISTS (SELECT 1 FROM licenses WHERE stripe_subscription_id = ?2)
      AND NOT EXISTS (SELECT 1 FROM license_seats WHERE owner_user_id = ?1)`;
 
+export const TRIM_SURPLUS_SEATS_SQL = `DELETE FROM license_seats
+  WHERE owner_user_id = ?1 AND seat > ?2
+    AND NOT EXISTS (SELECT 1 FROM licenses WHERE stripe_subscription_id = ?3)
+    AND NOT EXISTS (SELECT 1 FROM licenses WHERE user_id = ?1 AND status IN ${OPEN_STATUSES_SQL})
+  RETURNING email`;
+
 const FREE_SEAT_SQL = `(SELECT MIN(free.seat) FROM (
     SELECT 1 AS seat UNION ALL SELECT seat + 1 FROM license_seats WHERE owner_user_id = ?1
   ) free WHERE free.seat NOT IN (SELECT seat FROM license_seats WHERE owner_user_id = ?1))`;
@@ -118,19 +124,6 @@ export function seatedAccountIds(
       .bind(ownerId)
       .all<{ id: string }>(),
   ).pipe(Effect.map((rows) => rows.results.map((row) => row.id)));
-}
-
-export function trimSurplusSeats(
-  database: D1Database,
-  ownerId: string,
-  users: number,
-): Effect.Effect<string[], BillingError | BillingOperationError> {
-  return billingCall(() =>
-    database
-      .prepare("DELETE FROM license_seats WHERE owner_user_id = ?1 AND seat > ?2 RETURNING email")
-      .bind(ownerId, users)
-      .all<{ email: string }>(),
-  ).pipe(Effect.map((rows) => rows.results.map((row) => row.email)));
 }
 
 export function licenseCoverage(

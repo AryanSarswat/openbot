@@ -154,7 +154,7 @@ export const messages = {
     many: "Pierwszych {count} licencji",
     other: "Pierwsze {count} licencji",
   },
-  "billing.license.line.extra": "Dodatkowi: {extra} × {price}",
+  "billing.license.line.extra": "Dodatkowe: {extra} × {price}",
   "billing.license.credits.month": {
     one: "{amount} kredyt miesięcznie",
     few: "{amount} kredyty miesięcznie",
@@ -298,7 +298,7 @@ export const messages = {
   "billing.order.license.starter": "Licencja Starter",
   "billing.order.license.team": "Licencja Team",
   "billing.order.license.bundleSaving": "−{percent}% razem z serwerem",
-  "billing.order.license.teamDetail": "{included} w cenie, +{price} za każdego kolejnego",
+  "billing.order.license.teamDetail": "{included} w cenie, +{price} za każdą kolejną",
   "billing.order.license.withCredits": "{detail} · {credits}",
   "billing.order.license.members": "Liczba licencji",
   "billing.order.license.fewer": "Mniej licencji",

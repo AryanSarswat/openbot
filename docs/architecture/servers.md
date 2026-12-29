@@ -3090,7 +3090,7 @@ the tiers used the same lookup key. The license terms allow 3 devices for each u
   A client with the old local `shown` flag makes the same request without opening the reminder.
   The local `claimed` flag then prevents further requests. Account deletion clears the account flag.
 - The other routes are `GET /v1/me/license`, and `POST /v1/me/license/checkout`, `/users`, `/plan`,
-  `/renewal` and `/seats`. The
+  `/renewal`, `/seats` and `/organization`. The
   state is `available: false` only when the Worker has no billing, and the app then shows nothing.
   When Stripe has no active license price (it is archived to pause sales), checkout returns 503
   `license_unavailable`, and the app shows a toast with the sales address. An app on a Worker
@@ -3133,7 +3133,9 @@ number and the email address. `apps/auth-api/src/server/license-seats.ts` owns i
   than `licenses.users` and the license is `active`, `trialing`, or `past_due` before its period end
   (`licensedUserIds`). An address with no account waits: the first sign-in with it has the license. No
   code runs at the sign-in, because each read joins the seat and the account by email address.
-- **Assign and remove.** `POST /v1/me/license/seats` with `{action: "assign" | "remove", email}`. The
+- **Assign and remove.** `POST /v1/me/license/seats` with `{action: "assign" | "remove" | "make_admin" | "make_member", email, ownerEmail?}`.
+  `make_admin` and `make_member` are owner-only on Team licenses. An organization admin can pass
+  `ownerEmail` with `assign` or `remove` to manage member seats of that organization. The
   first sync of a license gives seat 1 to the buyer, who can remove it and give it to another person.
   With no free seat the answer is 409 `license_seats_full`. When the seats go down, `moveSeatsBelow`
   moves people from the highest seat numbers to the free lower ones. A new person gets the lowest free

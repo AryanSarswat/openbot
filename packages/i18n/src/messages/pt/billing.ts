@@ -293,7 +293,7 @@ export const messages = {
   "billing.order.license.starter": "Licença Starter",
   "billing.order.license.team": "Licença Team",
   "billing.order.license.bundleSaving": "−{percent}% com seu servidor",
-  "billing.order.license.teamDetail": "{included} incluídos, +{price} por membro adicional",
+  "billing.order.license.teamDetail": "{included} incluídas, +{price} por licença adicional",
   "billing.order.license.withCredits": "{detail} · {credits}",
   "billing.order.license.members": "Número de licenças",
   "billing.order.license.fewer": "Menos licenças",

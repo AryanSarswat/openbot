@@ -19,6 +19,7 @@ import {
   SettingsSection,
 } from "@/features/settings/components/settings-content";
 import { SettingsPicker } from "@/features/settings/components/settings-controls";
+import { organizationExcludesGuests } from "@/features/workspace/model/server-status";
 import { SaveError } from "@/shared/components/save-error";
 import { SheetFormField } from "@/shared/components/sheet-form-field";
 import { SheetSaveAction } from "@/shared/components/sheet-save-action";
@@ -147,7 +148,7 @@ export function ServerInviteScreen() {
           : t("mobile.server.members.oneTimeCreated", { date: format.date(created.expiresAt, EXPIRY_FORMAT) })
     : null;
 
-  const inviteBlocked = membersFull && (server.organization === undefined || server.hosted === true);
+  const inviteBlocked = membersFull && !organizationExcludesGuests(server);
 
   return (
     <SettingsContent>

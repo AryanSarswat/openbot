@@ -696,7 +696,8 @@ export const messages = {
   "server.organization.guest": "Гость",
   "server.organization.guestLicense": "Лицензия другой организации",
   "server.organization.noLicense": "Нет лицензии",
-  "server.organization.unlicensed": "Люди без лицензии сохраняют доступ. Назначьте им лицензию в настройках оплаты.",
+  "server.organization.unlicensed":
+    "Люди без лицензии сохраняют доступ. Назначьте им лицензию в разделе «Настройки > Платежи».",
   "server.organization.unlicensedAdmin":
     "Люди без лицензии сохраняют доступ. Лицензию им может назначить админ организации.",
   "server.invite.email": "Эл. почта",

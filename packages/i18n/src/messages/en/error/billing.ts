@@ -12,11 +12,10 @@ export const messages = defineMessages("error.billing", {
   "error.billing.planChangeUnavailable": "This plan change is not available for this server.",
   "error.billing.planPaymentFailed": "The payment for the new plan failed. Update the payment method and try again.",
   "error.billing.planQuoteExpired": "The price changed. Check the new price and try again.",
-  "error.billing.licenseExists": "This account already has a license. Change the number of licenses instead.",
+  "error.billing.licenseExists": "This account already has a license. Change its users instead.",
   "error.billing.licenseCurrency": "The license must use the currency of your other plans.",
   "error.billing.planCurrency": "A new plan must use the currency of your other plans.",
-  "error.billing.licenseUsersInUse":
-    "You cannot have fewer licenses than the people who have one. Remove a person first.",
+  "error.billing.licenseUsersInUse": "The license cannot have fewer users than the people who use it now.",
   "error.billing.licenseSeatsFull": "All licenses are in use. Add a license or remove a person.",
   "error.billing.licenseRemovalIncomplete": "The person could not be removed from all servers. Try again.",
   "error.billing.organizationManagersOnly": "Only an admin of this organization can do this.",
@@ -55,7 +54,7 @@ export const messages = defineMessages("error.billing", {
   "error.billing.mediaResultInvalid":
     "The model sent back a file that is not an image or a video. Try a different model.",
   "error.billing.mediaSignInRequired": "Sign in or use a server to generate with credits.",
-  "error.billing.licenseOneUser": "You have 1 license. Change to Team to add licenses.",
+  "error.billing.licenseOneUser": "This license is for 1 user. Change it to Team to add users.",
   "error.billing.licensePlanChange": "This license cannot change to that plan. Cancel it and buy the new plan.",
   "error.billing.noLicense": "This account has no license.",
   "error.billing.countryRequired":
