@@ -1669,6 +1669,14 @@ variable turned this Auto mode off on Grok CLI 1.0.116. `bun run test:grok-auto-
 against a local stand-in model, with no account, and reports in `.openbot-build/grok-auto-mode-e2e/`.
 Run it after a change of the Grok CLI: `GROK_CLI=<path>` selects a version.
 
+Grok keeps an item that the model refuses, such as a tool call with a bad name, in its session and sends it
+again with each message. Grok's own `_x.ai/session/repair` does not remove it (checked on Grok CLI 1.0.122).
+So a Grok HTTP 400 with the cause `invalid_request` is a refused request (`isGrokRefusedRequest` in
+`acp-flavor.ts`), as a general OpenCode refusal is: the turn continues one time in a new session with the chat
+history, and a second refusal shows `error.provider.grokRequestRefused` (#44467). An API key, limit, balance,
+model or context error is not one. When an automatic backup model can take the message, the backup keeps
+priority.
+
 The pinned runtime is OpenCode 2 (`@opencode/cli`). Its platform tarballs carry no licence file, so
 the stage step copies `LICENSE` from the `opencode-ai` tarball that `licensePackage` in
 `native-runtime.lock.json` names. Every OpenCode install on the computer shares
@@ -2702,8 +2710,9 @@ Antigravity 1.3.0 keeps `session/prompt` open until its harness reports
 `STATE_FULLY_IDLE`. A background task can thus keep a turn open after answer text
 arrives. The adapter streams that text at once. A later tool or thought changes
 the same message to commentary. It does not use a quiet period or a usage update
-as proof that the turn ended, with two exceptions, when only shell commands hold the prompt: a complete
-answer in the agent's own chat, and a turn that called `routine_no_update` (`docs/architecture/agents.md`).
+as proof that the turn ended, with three exceptions, when only shell commands hold the prompt: a complete
+answer in the agent's own chat, a turn that called `routine_no_update`, and a channel turn that posted its
+`channel_result` (`docs/architecture/agents.md`).
 
 Stop sends `session/cancel`, ends the local turn, and saves unfinished tool calls
 as interrupted. Before the next message, `session/resume` rebuilds the harness
