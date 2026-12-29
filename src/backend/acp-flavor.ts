@@ -4,6 +4,7 @@ import {
   type PromptResponse,
   RequestError,
   type RequestPermissionRequest,
+  type SessionNotification,
   type SessionUpdate,
 } from "@agentclientprotocol/sdk";
 import { agentProviderName, customAgentCommandName } from "@openbot/contracts/agent-providers";
@@ -265,6 +266,7 @@ export interface AcpFlavor {
   silentTurnLimitMs?: number;
   unsentBackgroundTurns?: true;
   steeringTellsRunningTurn?: true;
+  modelResponseId?(notification: SessionNotification): string | null;
   backgroundJobTurns?: true;
   backgroundTurnsSentSince?: { tasks: string; jobs: string };
   unsentTaskTurns?: AcpTaskTurns;
@@ -496,6 +498,10 @@ function grokMcpStartedSession(method: string, params: DynamicRecord): string | 
   return method === "x.ai/mcp_initialized" && typeof params.sessionId === "string" ? params.sessionId : null;
 }
 
+function grokModelResponseId({ _meta }: SessionNotification): string | null {
+  return isRecord(_meta) && typeof _meta.streamStartMs === "number" ? String(_meta.streamStartMs) : null;
+}
+
 const GROK_ASKS_OPENBOT = {
   method: "_x.ai/yolo_mode_changed",
   params: { yolo_mode: false, auto_mode: false },
@@ -505,6 +511,7 @@ export const GROK_ACP_FLAVOR: AcpFlavor = {
   openedSessionNotice: GROK_ASKS_OPENBOT,
   reopenKeepsPrompts: true,
   streamAnswerBeforePromptReturns: true,
+  modelResponseId: grokModelResponseId,
   mediaTools: { kind: grokMediaKind, item: grokMediaItem, permitted: grokMediaToolKind },
   promptUsage: (response) => (isRecord(response._meta) && isRecord(response._meta.usage) ? response._meta.usage : null),
   emptyAnswerError: /\bempty response from model\b/u,
