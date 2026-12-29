@@ -3363,6 +3363,7 @@ export function createConversationViewScope(props: ConversationProps) {
     }
     stickToLatest = true;
     readerLeftLatest = false;
+    unreadOpening.pending = false;
     unreadOpening.holding = false;
   }
   function leaveLatest() {
@@ -3477,6 +3478,7 @@ export function createConversationViewScope(props: ConversationProps) {
     const intent = readerIntent && performance.now() - readerIntent.at < READER_INPUT_WINDOW_MS ? readerIntent : null;
     if (moved < 0 && (readerDragsChat() || intent?.up === true || readerScrolledUpInFrame(element))) {
       leaveLatest();
+      if (props.channel?.awaitsUnreadPage?.()) readingPlace.forget();
       if (answerStop && readerAboveAnswer(element, answerStop.answerId)) answerStop = undefined;
     } else if (moved > 0 && (readerDragsChat() || intent?.up === false || readerReachedEndInFrame(element))) {
       readerLeftLatest = false;
