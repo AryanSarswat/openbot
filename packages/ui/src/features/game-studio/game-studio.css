@@ -2337,7 +2337,7 @@
 
 .studio-explore-drawer-remix {
   height: var(--openbot-control-xs);
-  padding-inline: var(--openbot-space-2-5);
+  padding-inline: var(--openbot-space-3);
   border-radius: var(--openbot-radius-pill);
 }
 
