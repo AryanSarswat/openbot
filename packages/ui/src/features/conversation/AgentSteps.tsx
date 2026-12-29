@@ -9,11 +9,11 @@ import { Brain, ChevronRight, Puzzle, Sparkles } from "../../icons";
 import { type TextValue, useText } from "../../text";
 import { prefersReducedMotion } from "../../utils";
 import { ActivityShine } from "./ActivityShine";
+import { END_ROUNDING_PX } from "./inner-scroll";
 import { useTurnDuration } from "./RunGroup";
 import { type TraceKeyboard, TraceWaterfallDialog } from "./TraceWaterfall";
 
 const STEPS_MAX_HEIGHT = 220;
-const END_ROUNDING_PX = 2;
 
 const MEMORY_ACTION_LABEL = {
   saved: "chat.steps.saved",

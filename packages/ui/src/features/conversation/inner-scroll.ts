@@ -1,3 +1,4 @@
+export const END_ROUNDING_PX = 2;
 const SCROLLBAR_EDGE_PX = 16;
 
 function scrollsVertically(element: Element): boolean {
@@ -10,7 +11,7 @@ export function innerScrollTakes(target: EventTarget | null, scroller: HTMLEleme
   if (!(target instanceof Element) || !scroller.contains(target)) return false;
   for (let node: Element | null = target; node && node !== scroller; node = node.parentElement) {
     if (!scrollsVertically(node)) continue;
-    if (up ? node.scrollTop > 0 : node.scrollTop + node.clientHeight < node.scrollHeight) return true;
+    if (up ? node.scrollTop > 0 : node.scrollTop + node.clientHeight < node.scrollHeight - END_ROUNDING_PX) return true;
   }
   return false;
 }
