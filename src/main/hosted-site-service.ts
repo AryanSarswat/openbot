@@ -17,6 +17,7 @@ import {
   type HostedSitePathProblem,
   parseHostedSiteLimitReason,
   parseHostedSiteList,
+  parseHostedSiteSlotPurchaseResult,
   parseHostedSiteSummary,
 } from "@openbot/contracts/hosted-sites";
 import type {
@@ -223,19 +224,20 @@ export class HostedSiteDesktopService {
     slots,
     requestId,
   }: BuyHostedSiteSlotsInput): Effect.Effect<HostedSiteSlotPurchaseResult, HostedSiteFailure> {
-    return Effect.suspend(() =>
-      this.auth
+    return Effect.gen({ self: this }, function* () {
+      const credential = yield* siteSync(() => this.requestCredential());
+      return yield* this.auth
         .requestAuthorized(
           "/v1/sites/slots",
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...(credential ? serverHeaders(credential) : {}) },
             body: JSON.stringify({ slots, requestId }),
           },
           decodeBuySiteSlots,
         )
-        .pipe(toHostedSiteFailure),
-    );
+        .pipe(toHostedSiteFailure);
+    });
   }
 
   setServerLiveCreditCap(siteId: string, liveCreditCap: number): Effect.Effect<HostedSiteSummary, HostedSiteFailure> {
@@ -782,20 +784,10 @@ function decodeSiteSummary(value: unknown): HostedSiteSummary {
   return site;
 }
 
-function decodeBuySiteSlots(value: unknown): { addedSlots: number; extraSlots: number; creditsCharged: number } {
-  if (
-    !isDynamicRecord(value) ||
-    typeof value.addedSlots !== "number" ||
-    typeof value.extraSlots !== "number" ||
-    typeof value.creditsCharged !== "number"
-  ) {
-    throw new Error("The site slot purchase response is invalid.");
-  }
-  return {
-    addedSlots: value.addedSlots,
-    extraSlots: value.extraSlots,
-    creditsCharged: value.creditsCharged,
-  };
+function decodeBuySiteSlots(value: unknown): HostedSiteSlotPurchaseResult {
+  const result = parseHostedSiteSlotPurchaseResult(value);
+  if (!result) throw new Error("The site slot purchase response is invalid.");
+  return result;
 }
 
 function authErrorCode(error: unknown): string | null {

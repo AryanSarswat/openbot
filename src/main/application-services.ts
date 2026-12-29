@@ -65,7 +65,6 @@ import type { LiveActivityRelayPush } from "@openbot/contracts/live-activity-rel
 import { decodeMcpLinkResult } from "@openbot/contracts/openbot-mcp";
 import { OUTLOOK_MCP_PLUGINS } from "@openbot/contracts/outlook-mcp";
 import { isValidSemver } from "@openbot/contracts/release-version";
-import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import {
   LOMASUB_OPEN_MODEL_DIRECTORY,
   PARAKEET_MODEL_DIRECTORY,
@@ -2590,7 +2589,6 @@ export async function createApplicationServices({
   };
   const decodeExploreApp = (value: unknown): StudioExploreApp => {
     if (isStudioExploreApp(value)) return value;
-    if (isDynamicRecord(value) && isStudioExploreApp(value.app)) return value.app;
     throw new Error("The App Studio explore response is invalid.");
   };
   const gameSharing = new StudioGameSharing({
@@ -2613,9 +2611,15 @@ export async function createApplicationServices({
           decodeExploreApp,
           HOSTED_SITE_ACTIVATE_TIMEOUT_MS,
         ),
-      unpublish: (appId) =>
+      find: (appOrSiteId) =>
         exploreAuth.requestAuthorized(
-          `/v1/studio/explore/apps/${encodeURIComponent(appId)}`,
+          `/v1/studio/explore/apps/${encodeURIComponent(appOrSiteId)}`,
+          { method: "GET", headers: exploreServerHeaders() },
+          decodeExploreApp,
+        ),
+      unpublish: (appOrSiteId) =>
+        exploreAuth.requestAuthorized(
+          `/v1/studio/explore/apps/${encodeURIComponent(appOrSiteId)}`,
           {
             method: "DELETE",
             headers: exploreServerHeaders(),

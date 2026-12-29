@@ -46,6 +46,7 @@ import {
   uploadRequestHash,
 } from "./hosted-site-records";
 import {
+  accountSiteLimit,
   bucketHasRoomSql,
   bucketServerId,
   type HostedSiteBucket,
@@ -908,6 +909,24 @@ export class HostedSiteService {
           .run(),
       );
       return { serverId, ownerUserId, siteLimit };
+    },
+    (operation) => operation.pipe(Effect.provide(HostedSiteStorage.layer(this.database, this.bucket))),
+  );
+
+  readonly paidSiteSlotCapacity = Effect.fn("HostedSites.paidSiteSlotCapacity")(
+    { self: this },
+    function* (scope: HostedSiteScope) {
+      const { database } = yield* HostedSiteStorage;
+      const { extraSlots } = yield* accountSiteLimit(database, scope.userId);
+      const { limit } = yield* resolveHostedSiteBucket(
+        database,
+        scope.userId,
+        scopeServerId(scope),
+        this.now(),
+        this.main,
+        this.hosts,
+      );
+      return extraSlots + HOSTED_SITE_LIMITS.accountSites - limit;
     },
     (operation) => operation.pipe(Effect.provide(HostedSiteStorage.layer(this.database, this.bucket))),
   );

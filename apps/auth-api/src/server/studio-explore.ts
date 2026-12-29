@@ -68,10 +68,6 @@ interface StudioExploreCoverObject {
   etag: string;
 }
 
-interface StudioExplorePublishResult extends StudioExploreApp {
-  expiresAt: number;
-}
-
 interface ExploreAppRow {
   id: string;
   owner_user_id: string;
@@ -292,13 +288,13 @@ export class StudioExploreService {
     );
   }
 
-  get(appId: string, viewerUserId?: string) {
+  get(appOrSiteId: string, viewerUserId?: string) {
     const read = Effect.fn("StudioExplore.get")({ self: this }, function* (): Effect.fn.Return<
       CachedExploreApp | null,
       StudioExploreError | StudioExploreStorageError,
       MarketplaceStorage
     > {
-      if (!isIdentifier(appId)) return null;
+      if (!isIdentifier(appOrSiteId)) return null;
       const bindings = yield* MarketplaceStorage;
       const row = yield* exploreCall(() =>
         bindings.DB.prepare(
@@ -306,16 +302,16 @@ export class StudioExploreService {
            FROM studio_explore_apps a
            INNER JOIN hosted_sites hs ON hs.id = a.site_id
            LEFT JOIN apps_user_profiles u ON u.user_id = a.owner_user_id
-           WHERE a.id = ? AND a.unpublished_at IS NULL AND hs.status = 'active'
-             AND (hs.expires_at IS NULL OR hs.expires_at > ?)`,
+           WHERE (a.id = ?1 OR a.site_id = ?1) AND a.unpublished_at IS NULL AND hs.status = 'active'
+             AND (hs.expires_at IS NULL OR hs.expires_at > ?2)`,
         )
-          .bind(appId, this.now())
+          .bind(appOrSiteId, this.now())
           .first<ExploreAppRow>(),
       );
       return row ? { app: mapAppRow(row, this.localSiteOrigin, undefined), ownerUserId: row.owner_user_id } : null;
     })().pipe(Effect.provide(MarketplaceStorage.layer(this.catalogBindings)));
 
-    return cachedCatalogAnswer(this.cache, "studioApps", `get:${appId}`, read).pipe(
+    return cachedCatalogAnswer(this.cache, "studioApps", `get:${appOrSiteId}`, read).pipe(
       Effect.map((entry) => (entry ? projectViewerApp(entry, viewerUserId) : null)),
     );
   }
@@ -353,7 +349,7 @@ export class StudioExploreService {
 
   publish(userId: string, input: StudioExplorePublishInput, cover?: StudioExploreCoverUpload | null) {
     return Effect.fn("StudioExplore.publish")({ self: this }, function* (): Effect.fn.Return<
-      StudioExplorePublishResult,
+      StudioExploreApp,
       StudioExploreError | StudioExploreStorageError,
       MarketplaceStorage
     > {
@@ -480,23 +476,20 @@ export class StudioExploreService {
         return yield* new StudioExploreError(500, "publish_failed", "The published app could not be read.");
       }
 
-      return {
-        ...mapAppRow(row, this.localSiteOrigin, userId),
-        expiresAt: site.expires_at ?? 0,
-      };
+      return mapAppRow(row, this.localSiteOrigin, userId);
     })().pipe(
       Effect.provide(MarketplaceStorage.layer(this.bindings)),
       Effect.ensuring(purgeCatalog(this.cache, "studioApps")),
     );
   }
 
-  unpublish(userId: string, appId: string, serverId?: string | null) {
+  unpublish(userId: string, appOrSiteId: string, serverId?: string | null) {
     return Effect.fn("StudioExplore.unpublish")({ self: this }, function* (): Effect.fn.Return<
       void,
       StudioExploreError | StudioExploreStorageError,
       MarketplaceStorage
     > {
-      if (!isIdentifier(appId)) {
+      if (!isIdentifier(appOrSiteId)) {
         return yield* new StudioExploreError(404, "app_not_found", "The app was not found.");
       }
       const bindings = yield* MarketplaceStorage;
@@ -505,9 +498,9 @@ export class StudioExploreService {
           `SELECT a.id, a.owner_user_id, a.cover_key, hs.server_id
            FROM studio_explore_apps a
            LEFT JOIN hosted_sites hs ON hs.id = a.site_id
-           WHERE a.id = ? AND a.unpublished_at IS NULL`,
+           WHERE (a.id = ?1 OR a.site_id = ?1) AND a.unpublished_at IS NULL`,
         )
-          .bind(appId)
+          .bind(appOrSiteId)
           .first<{ id: string; owner_user_id: string; cover_key: string | null; server_id: string | null }>(),
       );
       if (!row) {
@@ -524,7 +517,7 @@ export class StudioExploreService {
            WHERE id = ? AND unpublished_at IS NULL
            RETURNING id`,
         )
-          .bind(now, now, appId)
+          .bind(now, now, row.id)
           .all(),
       );
       if (updated.results.length !== 1) {

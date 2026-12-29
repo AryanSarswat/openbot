@@ -81,7 +81,10 @@ export function bucketServerId(bucket: HostedSiteBucket): string | null {
   return bucket.kind === "unlinked" ? null : bucket.serverId;
 }
 
-const accountSiteLimit = Effect.fn("HostedSites.accountSiteLimit")(function* (database: D1Database, userId: string) {
+export const accountSiteLimit = Effect.fn("HostedSites.accountSiteLimit")(function* (
+  database: D1Database,
+  userId: string,
+) {
   const row = yield* siteCall(() =>
     database.prepare(ACCOUNT_SITE_LIMIT_SQL).bind(userId).first<{ extra_slots: number; custom_limit: number | null }>(),
   );

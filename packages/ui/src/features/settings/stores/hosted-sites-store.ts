@@ -71,7 +71,7 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
             if (api) {
               const [list, appStatuses] = await Promise.all([
                 api.list(serverId),
-                props.apps?.statuses().catch(() => []) ?? [],
+                props.apps ? props.apps.statuses().catch(() => null) : [],
               ]);
               if (serverId !== props.serverId) {
                 reloadRequested = true;
@@ -79,7 +79,7 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
               }
               setHosting((state) => {
                 state.sites = list.sites;
-                state.appStatuses = [...appStatuses];
+                if (appStatuses) state.appStatuses = [...appStatuses];
                 state.limit = list.limit;
                 state.used = list.used;
               });
@@ -103,22 +103,27 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
   }
 
   let shownServerId: string | null = null;
+  function resetForServer(): void {
+    shownServerId = null;
+    setHosting((state) => {
+      state.error = null;
+      state.sites = [];
+      state.appStatuses = [];
+      state.limit = null;
+      state.used = 0;
+      state.pendingDelete = null;
+      state.deleteError = null;
+      state.buyingSlot = false;
+    });
+  }
+
   createEffect(
     () => (props.open && isActive() ? props.serverId : null),
     (serverId) => {
       if (serverId === null) return;
       if (serverId !== shownServerId) {
+        resetForServer();
         shownServerId = serverId;
-        setHosting((state) => {
-          state.error = null;
-          state.sites = [];
-          state.appStatuses = [];
-          state.limit = null;
-          state.used = 0;
-          state.pendingDelete = null;
-          state.deleteError = null;
-          state.buyingSlot = false;
-        });
       }
       void load();
     },
@@ -253,6 +258,7 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
     canManageLimits,
     canBuySlots,
     load,
+    resetForServer,
     state: hosting,
   };
 }

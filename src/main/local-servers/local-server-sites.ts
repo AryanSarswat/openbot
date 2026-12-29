@@ -190,13 +190,19 @@ function siteRequest(
     if (!integerInRange(parsed.slots, 1, 50) || !isIdentifier(parsed.requestId)) return null;
     return {
       path: SITE_SLOTS_PATH,
-      init: { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(parsed) },
+      init: {
+        method,
+        headers: { "Content-Type": "application/json", ...serverHeaders },
+        body: JSON.stringify(parsed),
+      },
       startsUpload: false,
     };
   }
   if (body !== undefined) return null;
   if (url.pathname === SITES_PATH && method === "GET")
     return { path: SITES_PATH, init: { method, headers: serverHeaders }, startsUpload: false };
+  if (method === "GET" && EXPLORE_APP_PATH.test(url.pathname))
+    return { path: url.pathname, init: { method, headers: serverHeaders }, startsUpload: false };
   if (method === "DELETE" && (SITE_PATH.test(url.pathname) || EXPLORE_APP_PATH.test(url.pathname)))
     return {
       path: url.pathname,

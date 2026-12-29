@@ -9,6 +9,7 @@ import {
   creditMediaErrorResponse,
   hostedSiteErrorResponse,
   json,
+  requestHostedSiteScope,
   requestLiveAppCredits,
   requestUser,
 } from "../../../server/request-auth";
@@ -23,7 +24,8 @@ export const Route = createFileRoute("/v1/sites/slots")({
             if (!user) return apiError(401, "unauthorized", "Sign in is required.");
             const parsed = parseBuySiteSlotsRequest(yield* readJsonObject(request));
             if (!parsed) return apiError(400, "invalid_request", "The site slot request is invalid.");
-            return json(yield* requestLiveAppCredits().buySiteSlots(user.id, parsed));
+            const scope = yield* requestHostedSiteScope(request, user.id);
+            return json(yield* requestLiveAppCredits().buySiteSlots(scope, parsed));
           }),
           (error) =>
             error instanceof HostedSiteInputError ? hostedSiteErrorResponse(error) : creditMediaErrorResponse(error),

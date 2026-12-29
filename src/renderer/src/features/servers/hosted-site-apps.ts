@@ -2,6 +2,7 @@ import type { StudioShareInput, StudioShareResult } from "@openbot/contracts/gam
 import type { ServerSummary } from "@openbot/contracts/ipc";
 import type { StudioAppInput, StudioAppResult } from "@openbot/contracts/studio-apps";
 import type { StudioExploreHostInput, StudioExploreHostResult } from "@openbot/contracts/studio-explore";
+import { sourceText } from "@openbot/i18n/source";
 import type { HostedSiteApps } from "@openbot/ui/features/settings/stores/hosted-sites-store";
 import { trackedExploreHost, trackedShare } from "../game-studio/game-studio-analytics";
 
@@ -22,7 +23,8 @@ export function createHostedSiteApps(
       const agentId = firstAppId();
       if (!agentId) return [];
       const result = await calls.exploreHost({ kind: "statuses", agentId });
-      return result.kind === "statuses" ? result.items : [];
+      if (result.kind !== "statuses") throw new Error(sourceText("error.team.requestFailed"));
+      return result.items;
     },
     share: (kind, agentId) => trackedShare({ kind, agentId }, serverKind, () => calls.share({ kind, agentId })),
     exploreHost: (input) => trackedExploreHost(input, serverKind, () => calls.exploreHost(input)),

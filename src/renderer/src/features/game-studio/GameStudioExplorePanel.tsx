@@ -196,17 +196,18 @@ export function GameStudioExplorePanel(props: {
       actionToast.warning(t("app.gameStudio.exploreRemixOff"));
       return;
     }
+    const record = props.recordRemix;
     setState((draft) => {
       draft.remixingId = app.id;
     });
     try {
       const copied = await props.onRemixApp(app);
-      if (!copied || !mounted()) return;
-      setState((draft) => {
-        const target = draft.items.find((item) => item.id === app.id);
-        if (target) target.remixes += 1;
-      });
-      const record = props.recordRemix;
+      if (!copied) return;
+      if (mounted())
+        setState((draft) => {
+          const target = draft.items.find((item) => item.id === app.id);
+          if (target) target.remixes += 1;
+        });
       if (record) {
         void record({ appId: app.id, receiptId: crypto.randomUUID() })
           .then((result) => {

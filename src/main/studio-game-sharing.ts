@@ -22,7 +22,7 @@ import type {
   HostedSiteSummary,
 } from "@openbot/contracts/ipc";
 import { LIVE_APP_FILE } from "@openbot/contracts/live-apps";
-import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
+import { isString } from "@openbot/contracts/runtime-values";
 import type { StudioAnswer } from "@openbot/contracts/studio-apps";
 import {
   STUDIO_EXPLORE_COVER_MAX_BYTES,
@@ -46,7 +46,7 @@ import { isMissingFileError } from "../backend/file-errors";
 import type { DashboardPageSites } from "./dashboard-page-publisher";
 import { gamePageSource, gamePageWithoutPack, htmlText } from "./game-page";
 import { type GameSource, gameSources, sourceHash } from "./game-sources";
-import type { HostedSiteFailure } from "./hosted-site-service";
+import { type HostedSiteFailure, isTransportFailure } from "./hosted-site-service";
 import type { SharedGame, SharedGameExplore, SharedGamesStore } from "./shared-games-store";
 import {
   collectLiveAnswers,
@@ -105,8 +105,9 @@ export interface StudioExplorePublishInput {
 }
 
 export interface StudioExploreApi {
-  publish(input: StudioExplorePublishInput): Effect.Effect<StudioExploreApp, unknown>;
-  unpublish(appId: string): Effect.Effect<void, unknown>;
+  publish(input: StudioExplorePublishInput): Effect.Effect<StudioExploreApp, { readonly cause: unknown }>;
+  unpublish(appOrSiteId: string): Effect.Effect<void, { readonly cause: unknown }>;
+  find(appOrSiteId: string): Effect.Effect<StudioExploreApp, { readonly cause: unknown }>;
 }
 
 interface StudioGameSites extends DashboardPageSites {
@@ -169,9 +170,19 @@ function shareProblem(cause: unknown): StudioShareProblem {
   return refusedSize || (code && TOO_LARGE.has(code)) ? "large" : "failed";
 }
 
-function exploreFailure(error: unknown): StudioShareFailure {
-  const cause = isDynamicRecord(error) && !(error instanceof Error) && "cause" in error ? error.cause : error;
-  return new StudioShareFailure({ cause });
+function exploreRecord(app: StudioExploreApp): SharedGameExplore {
+  return {
+    appId: app.id,
+    title: app.title,
+    description: app.description,
+    category: app.category,
+    coverUrl: app.coverUrl,
+    coverAspectRatio: app.coverAspectRatio,
+    allowsRemix: app.allowsRemix,
+    remixes: app.remixes,
+    featured: app.featured,
+    updatedAt: app.updatedAt,
+  };
 }
 
 function exploreProblem(cause: unknown): StudioExploreHostProblem {
@@ -565,7 +576,7 @@ export class StudioGameSharing implements StudioShareHost {
       };
     }
     const live = Boolean(game.live);
-    const listed = game.live || game.explore ? yield* this.#listedSites() : [];
+    const listed = yield* this.#listedSites();
     const usage = liveUsageOf(game, listed);
     const explore = yield* this.#listedExplore(agent.id, game, listed);
     if (!explore) return { kind: "unlisted", live, ...usage };
@@ -586,13 +597,23 @@ export class StudioGameSharing implements StudioShareHost {
     { siteId, explore }: SharedGame,
     listed: readonly HostedSiteSummary[],
   ): Effect.Effect<SharedGameExplore | undefined> {
-    if (!explore || listed.find(({ id }) => id === siteId)?.inExplore !== false) return Effect.succeed(explore);
+    const inExplore = listed.find(({ id }) => id === siteId)?.inExplore;
+    if (inExplore === undefined || inExplore === Boolean(explore)) return Effect.succeed(explore);
+    const { store, exploreApi } = this.#options;
     return this.#queue.withPermit(
       Effect.suspend(() => {
-        const game = this.#options.store.get(agentId);
-        if (game?.explore !== explore) return Effect.succeed(game?.explore);
+        const game = store.get(agentId);
+        if (game?.siteId !== siteId || game.explore !== explore) return Effect.succeed(game?.explore);
+        if (inExplore)
+          return exploreApi
+            ? exploreApi.find(siteId).pipe(
+                Effect.map(exploreRecord),
+                Effect.tap((found) => store.set(agentId, { ...game, explore: found })),
+                Effect.orElseSucceed(() => undefined),
+              )
+            : Effect.succeed(undefined);
         const { explore: _, ...unlisted } = game;
-        return this.#options.store.set(agentId, unlisted).pipe(Effect.ignore, Effect.as(undefined));
+        return store.set(agentId, unlisted).pipe(Effect.ignore, Effect.as(undefined));
       }),
     );
   }
@@ -611,16 +632,17 @@ export class StudioGameSharing implements StudioShareHost {
   ): Effect.fn.Return<StudioExploreHostResult> {
     const items: StudioSharedSiteStatus[] = [];
     const shared = this.#options.store.allGames().filter(([, game]) => !game.stopped && !isExpired(game.expiresAt));
-    const listed = shared.some(([, game]) => game.live || game.explore) ? yield* this.#listedSites() : [];
+    const listed = shared.length > 0 ? yield* this.#listedSites() : [];
     for (const [agentId, game] of shared) {
       const agent = this.#options.agent(agentId);
       if (!agent) continue;
       const current = yield* this.#isCurrent(agent, game);
+      const explore = yield* this.#listedExplore(agentId, game, listed);
       items.push({
         agentId,
         url: game.url,
         current,
-        public: Boolean(yield* this.#listedExplore(agentId, game, listed)),
+        public: Boolean(explore) || listed.find(({ id }) => id === game.siteId)?.inExplore === true,
         live: Boolean(game.live),
         ...liveUsageOf(game, listed),
       });
@@ -678,19 +700,11 @@ export class StudioGameSharing implements StudioShareHost {
     }
     const game = this.#active(agent.id);
     if (!game) return { kind: "refused", problem: "failed" };
-    const app = yield* exploreApi.publish({ siteId: game.siteId, ...input }).pipe(Effect.mapError(exploreFailure));
-    const explore: SharedGameExplore = {
-      appId: app.id,
-      title: app.title,
-      description: app.description,
-      category: app.category,
-      coverUrl: app.coverUrl,
-      coverAspectRatio: app.coverAspectRatio,
-      allowsRemix: app.allowsRemix,
-      remixes: app.remixes,
-      featured: app.featured,
-      updatedAt: app.updatedAt,
-    };
+    const publish = exploreApi.publish({ siteId: game.siteId, ...input }).pipe(rewrap);
+    const app = yield* publish.pipe(
+      Effect.catch((failure) => (isTransportFailure(failure.cause) ? publish : Effect.fail(failure))),
+    );
+    const explore = exploreRecord(app);
     yield* this.#options.store.set(agent.id, { ...game, explore }).pipe(rewrap);
     return {
       kind: "published",
@@ -709,9 +723,9 @@ export class StudioGameSharing implements StudioShareHost {
   ): Effect.fn.Return<StudioExploreHostResult, StudioShareFailure> {
     const { store, exploreApi } = this.#options;
     const game = store.get(agentId);
-    if (game?.explore?.appId && exploreApi) {
-      yield* exploreApi.unpublish(game.explore.appId).pipe(
-        Effect.mapError(exploreFailure),
+    if (game && exploreApi) {
+      yield* exploreApi.unpublish(game.explore?.appId ?? game.siteId).pipe(
+        rewrap,
         Effect.catch((failure) =>
           failureCode(failure.cause) === "app_not_found" ? Effect.void : Effect.fail(failure),
         ),

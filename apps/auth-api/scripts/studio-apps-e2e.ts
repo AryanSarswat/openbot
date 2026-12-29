@@ -383,6 +383,23 @@ async function closedSitesLeaveExplore(): Promise<void> {
     foreign,
   );
 
+  addSite(database, { id: "comet", userId: "alice" });
+  const comet = await publishApp(env, "alice", "comet");
+  const bySite = await runApiEffect(explore.get("comet", "alice"));
+  const foreignBySite = await refusal(runApiEffect(explore.unpublish("bob", "comet")));
+  const keptBySite = await visible(comet.id);
+  await runApiEffect(explore.unpublish("alice", "comet"));
+  check(
+    "the owner finds and removes an app by its site, and another account cannot remove it",
+    bySite?.id === comet.id &&
+      bySite.owned === true &&
+      foreignBySite === "forbidden" &&
+      keptBySite &&
+      !(await visible(comet.id)) &&
+      (await refusal(runApiEffect(explore.unpublish("alice", "comet")))) === "app_not_found",
+    { bySite, foreignBySite, keptBySite },
+  );
+
   await runApiEffect(sites.delete({ kind: "account", userId: "bob" }, "quiz", "delete-site-quiz-1"));
   await runApiEffect(sites.setBlocked("pixel", true));
   check("a deleted site and a blocked site leave Explore", !(await visible(quiz.id)) && !(await visible(pixel.id)));
@@ -512,7 +529,7 @@ async function liveCreditsAndSlots(): Promise<void> {
   );
 
   const requestIds = Array.from(
-    { length: 8 },
+    { length: 9 },
     (_, index) => `${String(index + 1).repeat(8)}-1111-4111-8111-111111111111`,
   );
   const charge = (index: number, credits: number) =>
@@ -567,8 +584,8 @@ async function liveCreditsAndSlots(): Promise<void> {
     INSERT INTO credit_ledger(entry_id, user_id, server_id, amount_tenths, kind, actor_user_id, reference, created_at)
     VALUES ('purchase:pack-1', 'alice', NULL, 100, 'purchase', 'alice', 'pack-1', 101)`);
   const slots = { slots: 2, requestId: requestIds[6] ?? "" };
-  const bought = await runApiEffect(billing.buySiteSlots("alice", slots));
-  const boughtAgain = await runApiEffect(billing.buySiteSlots("alice", slots));
+  const bought = await runApiEffect(billing.buySiteSlots(scope, slots));
+  const boughtAgain = await runApiEffect(billing.buySiteSlots(scope, slots));
   const slotLimit = (await runApiEffect(sites.list(scope))).limit;
   await runApiEffect(sites.setAccountSiteLimit("alice", 20));
   const customLimit = (await runApiEffect(sites.list(scope))).limit;
@@ -604,14 +621,31 @@ async function liveCreditsAndSlots(): Promise<void> {
   database.exec(`
     INSERT INTO credit_ledger(entry_id, user_id, server_id, amount_tenths, kind, actor_user_id, reference, created_at)
     VALUES ('purchase:pack-2', 'alice', NULL, 100, 'purchase', 'alice', 'pack-2', 102)`);
-  const afterRelease = await runApiEffect(billing.buySiteSlots("alice", releasedSlot));
-  const afterReleaseAgain = await runApiEffect(billing.buySiteSlots("alice", releasedSlot));
+  const afterRelease = await runApiEffect(billing.buySiteSlots(scope, releasedSlot));
+  const afterReleaseAgain = await runApiEffect(billing.buySiteSlots(scope, releasedSlot));
   check(
     "a slot purchase that was released with no charge is bought one time when the same request comes again",
     isDeepStrictEqual(afterRelease, { addedSlots: 1, extraSlots: 3, creditsCharged: 5 }) &&
       isDeepStrictEqual(afterReleaseAgain, afterRelease) &&
       paidCredits("site-slots") === 15,
     { afterRelease, afterReleaseAgain, paid: paidCredits("site-slots") },
+  );
+
+  await runApiEffect(sites.setAccountSiteLimit("alice", 297));
+  const fullLimit = (await runApiEffect(sites.list(scope))).limit;
+  const aboveMaximum = await refusal(
+    runApiEffect(billing.buySiteSlots(scope, { slots: 1, requestId: requestIds[8] ?? "" })),
+  );
+  const repeatedAtMaximum = await runApiEffect(billing.buySiteSlots(scope, releasedSlot));
+  const extraSlots = database.prepare("SELECT extra_slots FROM account_site_limits WHERE user_id = 'alice'").get();
+  check(
+    "a slot above the largest website limit is refused with no charge, and an earlier purchase still answers",
+    fullLimit === 300 &&
+      aboveMaximum === "site_limit_max" &&
+      paidCredits("site-slots") === 15 &&
+      extraSlots?.extra_slots === 3 &&
+      isDeepStrictEqual(repeatedAtMaximum, afterRelease),
+    { fullLimit, aboveMaximum, repeatedAtMaximum, extraSlots },
   );
 
   const oldEnd = clock.now + 5 * DAY;

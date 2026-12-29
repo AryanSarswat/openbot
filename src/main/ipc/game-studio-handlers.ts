@@ -13,8 +13,6 @@ import {
   type StudioShareResult,
 } from "@openbot/contracts/game-studio";
 import type { ChatWindowTarget } from "@openbot/contracts/ipc";
-import { integerInRange } from "@openbot/contracts/ipc-bounded-values";
-import { isDynamicRecord } from "@openbot/contracts/runtime-values";
 import { isStudioAppResult, parseStudioAppInput, type StudioAppResult } from "@openbot/contracts/studio-apps";
 import {
   isStudioExploreHostResult,
@@ -57,8 +55,6 @@ function decodeExploreList(value: unknown): StudioExploreListResult {
 
 function decodeExploreRemix(value: unknown): StudioExploreRecordRemixResult {
   if (isStudioExploreRecordRemixResult(value)) return value;
-  if (isDynamicRecord(value) && integerInRange(value.remixes, 0, Number.MAX_SAFE_INTEGER))
-    return { ok: true, remixes: value.remixes };
   throw new Error(sourceText("error.team.requestFailed"));
 }
 

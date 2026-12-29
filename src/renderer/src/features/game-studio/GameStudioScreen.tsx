@@ -225,13 +225,14 @@ export function GameStudioScreen(props: StudioScreenProps) {
   const [exploreRefresh, setExploreRefresh] = createSignal(0);
   const [sharedStates, setSharedStates] = createSignal<Readonly<Record<string, StudioSharedProjectState>>>({});
   let sharedRefreshToken = 0;
-  function refreshSharedStates(firstId = props.projects[0]?.id, enabled = supportsExploreHost()) {
+  function refreshSharedStates() {
+    const firstId = props.projects[0]?.id;
     const host = props.port.exploreHost;
-    if (!firstId || !host || !enabled) {
+    const token = ++sharedRefreshToken;
+    if (!firstId || !host || !supportsExploreHost()) {
       setSharedStates({});
       return;
     }
-    const token = ++sharedRefreshToken;
     void host({ kind: "statuses", agentId: firstId })
       .then((result) => {
         if (!mounted() || token !== sharedRefreshToken || result.kind !== "statuses") return;
@@ -474,19 +475,10 @@ export function GameStudioScreen(props: StudioScreenProps) {
   const workingKey = createMemo(() =>
     props.projects.map((project) => `${project.id}:${props.states?.[project.id]?.kind ?? ""}`).join(","),
   );
-  createEffect(
-    () =>
-      [
-        supportsExploreHost(),
-        props.projects[0]?.id ?? "",
-        props.server?.id ?? "",
-        workingKey(),
-        selected() ?? "",
-      ] as const,
-    ([enabled, firstId]) => {
-      refreshSharedStates(firstId || undefined, enabled);
-    },
+  const sharedStatesKey = createMemo(() =>
+    JSON.stringify([supportsExploreHost(), props.projects[0]?.id, props.server?.id, workingKey(), selected()]),
   );
+  createEffect(sharedStatesKey, () => untrack(refreshSharedStates));
   return (
     <StudioFrame
       projects={projects()}

@@ -2540,7 +2540,6 @@
     inset: 0;
     z-index: 12;
     border-inline-start: 0;
-    box-shadow: var(--openbot-shadow-raised);
   }
 
   .studio-explore-spotlight {

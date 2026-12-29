@@ -761,6 +761,7 @@ export function ServerSettingsModal(props: ServerSettingsModalProps) {
         roles.resetForServer();
         audit.resetForServer();
         agents.resetForServer();
+        hostedSites.resetForServer();
       }
       if (!editing) general.syncFromServer(name, logoUrl);
     },

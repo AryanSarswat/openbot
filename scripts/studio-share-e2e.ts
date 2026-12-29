@@ -88,15 +88,29 @@ await runCauseEffect(agents.initialize());
 const folder = join(root, "shared-games");
 let signedIn = true;
 
+let lostPublishAnswers = 0;
+const exploreApp = (value: unknown) => z.custom<StudioExploreApp>(isStudioExploreApp).parse(value);
 const exploreApi: StudioExploreApi = {
   publish: (input) =>
-    auth.requestAuthorized(
-      "/v1/studio/explore/apps",
-      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
-      (value) => z.custom<StudioExploreApp>(isStudioExploreApp).parse(value),
-    ),
-  unpublish: (appId) =>
-    auth.requestAuthorized(`/v1/studio/explore/apps/${appId}`, { method: "DELETE" }, () => undefined),
+    auth
+      .requestAuthorized(
+        "/v1/studio/explore/apps",
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) },
+        exploreApp,
+      )
+      .pipe(
+        Effect.filterOrFail(
+          () => lostPublishAnswers === 0,
+          () => {
+            lostPublishAnswers -= 1;
+            return new CentralAuthOperationError({ cause: new TypeError("The connection closed.") });
+          },
+        ),
+      ),
+  unpublish: (appOrSiteId) =>
+    auth.requestAuthorized(`/v1/studio/explore/apps/${appOrSiteId}`, { method: "DELETE" }, () => undefined),
+  find: (appOrSiteId) =>
+    auth.requestAuthorized(`/v1/studio/explore/apps/${appOrSiteId}`, { method: "GET" }, exploreApp),
 };
 
 async function openSharing() {
@@ -492,15 +506,25 @@ try {
   const listed = await createGame("Listed game");
   await page(listed, "<!doctype html><title>Listed</title><p>Listed game</p>");
   const inExplore = (input: StudioExploreHostInput) => runCauseEffect(sharing.explore(input, listed));
-  const entry = await inExplore({
-    kind: "publish",
-    agentId: listed.id,
-    title: "Listed game",
-    description: "A game for the share check.",
-    category: "games",
-    allowsRemix: true,
-  });
-  assert.equal(entry.kind, "published");
+  const listInExplore = () =>
+    inExplore({
+      kind: "publish",
+      agentId: listed.id,
+      title: "Listed game",
+      description: "A game for the share check.",
+      category: "games",
+      allowsRemix: true,
+    });
+  const exploreState = async () => (await inExplore({ kind: "status", agentId: listed.id })).kind;
+  const forgetExplore = async () => {
+    const game = store.get(listed.id);
+    assert.ok(game?.explore);
+    const { explore: _, ...forgotten } = game;
+    await runCauseEffect(store.set(listed.id, forgotten));
+  };
+  lostPublishAnswers = 1;
+  assert.equal((await listInExplore()).kind, "published");
+  assert.equal(lostPublishAnswers, 0);
   assert.equal((await inExplore({ kind: "status", agentId: listed.id })).kind, "published");
   const listing = store.get(listed.id);
   assert.ok(listing?.explore?.appId);
@@ -509,6 +533,24 @@ try {
   assert.equal(store.get(listed.id)?.explore, undefined);
   assert.equal((await openLink(listing.url)).status, 200);
   pass("an app that left Explore on another device shows as not listed and keeps its link");
+
+  lostPublishAnswers = 2;
+  assert.equal((await listInExplore()).kind, "refused");
+  assert.equal(store.get(listed.id)?.explore, undefined);
+  const recovered = await inExplore({ kind: "statuses", agentId: listed.id });
+  assert.ok(recovered.kind === "statuses" && recovered.items.find(({ agentId }) => agentId === listed.id)?.public);
+  assert.ok(store.get(listed.id)?.explore?.appId);
+  assert.equal(await exploreState(), "published");
+  pass("an app that is in Explore shows as listed when the answer to its publish was lost");
+
+  await forgetExplore();
+  await inExplore({ kind: "unpublish", agentId: listed.id });
+  assert.equal(await exploreState(), "unlisted");
+  assert.equal((await listInExplore()).kind, "published");
+  await Effect.runPromise(exploreApi.unpublish(listing.siteId));
+  assert.equal((await inExplore({ kind: "unpublish", agentId: listed.id })).kind, "unlisted");
+  assert.equal(await exploreState(), "unlisted");
+  pass("an app leaves Explore with no local record, and a second removal is safe");
 
   d1(
     [

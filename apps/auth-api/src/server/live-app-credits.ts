@@ -1,11 +1,6 @@
 import { creditsFromTenths } from "@openbot/contracts/credits";
 import { googleAppsMonth, isGoogleAppsMonth, isGoogleAppsRequestId } from "@openbot/contracts/google-apps-usage";
-import {
-  HOSTED_SITE_ACCOUNT_LIMIT,
-  HOSTED_SITE_EXTRA_SLOT_CREDITS,
-  HOSTED_SITE_EXTRA_SLOT_MODEL_ID,
-  HOSTED_SITE_UNLINKED_LIMIT,
-} from "@openbot/contracts/hosted-sites";
+import { HOSTED_SITE_EXTRA_SLOT_CREDITS, HOSTED_SITE_EXTRA_SLOT_MODEL_ID } from "@openbot/contracts/hosted-sites";
 import { LIVE_CREDIT_BLOCK_BULK, LIVE_CREDIT_MODEL_ID } from "@openbot/contracts/live-apps";
 import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { Effect } from "effect";
@@ -13,6 +8,7 @@ import { BillingError, type BillingOperationError, billingCall } from "./billing
 import { type CreditHold, type CreditHoldInput, CreditSpending } from "./credit-spending";
 import { HostedSiteInputError } from "./hosted-site-contract";
 import { type HostedSiteFailure, siteCall } from "./hosted-site-effects";
+import type { HostedSiteScope } from "./hosted-site-server";
 import type { HostedSiteService } from "./hosted-site-service";
 
 type Failure = BillingError | BillingOperationError | HostedSiteFailure;
@@ -244,9 +240,10 @@ export class LiveAppCreditsService {
 
   readonly buySiteSlots = Effect.fn("LiveAppCredits.buySiteSlots")(function* (
     this: LiveAppCreditsService,
-    userId: string,
+    scope: HostedSiteScope,
     request: BuySiteSlotsRequest,
   ): Effect.fn.Return<BuySiteSlotsResult, Failure> {
+    const { userId } = scope;
     const creditsCharged = request.slots * HOSTED_SITE_EXTRA_SLOT_CREDITS;
     const prefix = slotJobPrefix(userId);
     const jobId = yield* this.#openJobId(`${prefix}${request.requestId}`);
@@ -261,7 +258,7 @@ export class LiveAppCreditsService {
       },
       {
         prefix,
-        credits: (HOSTED_SITE_ACCOUNT_LIMIT - HOSTED_SITE_UNLINKED_LIMIT) * HOSTED_SITE_EXTRA_SLOT_CREDITS,
+        credits: (yield* this.#sites.paidSiteSlotCapacity(scope)) * HOSTED_SITE_EXTRA_SLOT_CREDITS,
         error: new HostedSiteInputError(409, "site_limit_max", "The account reached the maximum site limit."),
       },
     );

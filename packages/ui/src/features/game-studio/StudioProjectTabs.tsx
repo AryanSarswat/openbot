@@ -127,7 +127,7 @@ export function StudioProjectTabs(props: StudioTabsProps) {
       if (list?.isConnected && props.selected === id) selectedTab()?.focus({ preventScroll: true });
     });
   }
-  function findDrop(time: number) {
+  function findDrop(time: number): TabId | undefined {
     if (!dragging || !list) return;
     const x = dragging.x + dragging.delta;
     tabRow.scrollAtEdge(x, time);
@@ -135,10 +135,14 @@ export function StudioProjectTabs(props: StudioTabsProps) {
     const hit = document.elementFromPoint(Math.max(left + 1, Math.min(x, right - 1)), dragging.top);
     const key = hit?.closest<HTMLElement>(".studio-tab")?.dataset.tabId;
     const target = props.tabs.find((id) => studioTabKey(id) === key);
-    if (target === undefined || target === dragging.id) setDrop(undefined);
-    else if (drop()?.id !== target) {
+    if (target === undefined || target === dragging.id) {
+      setDrop(undefined);
+      return;
+    }
+    if (drop()?.id !== target) {
       setDrop({ id: target, side: props.tabs.indexOf(dragging.id) < props.tabs.indexOf(target) ? "end" : "start" });
     }
+    return target;
   }
   function scrollDuringDrag(time: number) {
     if (!dragging) return;
@@ -165,9 +169,8 @@ export function StudioProjectTabs(props: StudioTabsProps) {
       if (dragging.frame) {
         cancelAnimationFrame(dragging.frame);
         dragging.delta = delta;
-        findDrop(performance.now());
-        const target = drop();
-        if (target) move(dragging.id, target.id);
+        const target = findDrop(performance.now());
+        if (target !== undefined) move(dragging.id, target);
       }
       dragging = undefined;
       setDrop(undefined);
