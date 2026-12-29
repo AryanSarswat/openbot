@@ -46,7 +46,7 @@ if (mode === "ansi") {
 const hangs = mode.startsWith("hang");
 const refused = mode.startsWith("refused") ? mode.slice("refused-".length) : null;
 if (refused === "null-with-log") process.stderr.write("Server started\\n");
-if (mode === "hang-json-log") process.stdout.write(JSON.stringify({ level: "error", error: "Adapter started" }) + "\\n");
+if (mode === "hang-json-log") process.stdout.write(JSON.stringify({ level: "error", error: "Adapter started", result: "waiting" }) + "\\n");
 function refusedAnswer(id) {
   const result = { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: process.env.WP_TOKEN, version: process.env.WP_QUOTED } };
   const answer = JSON.stringify({ jsonrpc: "2.0", id, result });
@@ -55,8 +55,11 @@ function refusedAnswer(id) {
   if (refused === "framed") return "Content-Length: " + answer.length + "\\r\\n\\r\\n" + answer;
   if (refused === "no-version") return JSON.stringify({ id, result }) + "\\n";
   if (refused === "no-line-end") return answer;
+  if (refused === "other-id") return JSON.stringify({ jsonrpc: "2.0", id: 9, result }) + "\\n";
+  if (refused === "lines") return JSON.stringify({ jsonrpc: "2.0", id, result }, null, 2) + "\\n";
   return JSON.stringify({ jsonrpc: "2.0", id, result, error: null }) + "\\n";
 }
+if (mode === "hang-log-secret") process.stderr.write(JSON.stringify({ token: process.env.WP_QUOTED }) + "\\n");
 if (mode === "hang") process.stderr.write('npm warn Unknown cli config "--y @infisical/mcp" (token ' + process.env.WP_TOKEN + ")\\n");
 if (mode === "long") {
   process.stderr.write("first line that is cut away\\n" + "x".repeat(5000) + "\\nlast line: missing WP_URL\\n");
@@ -244,7 +247,21 @@ try {
   for (const silentServer of [hangSilent, hangJsonLog])
     assert.equal(silentServer.error, sourceText("error.backend.mcpServerSilent", { seconds: 3 }));
 
-  const refusedModes = ["null", "null-with-log", "bom", "utf16", "framed", "no-version", "no-line-end"];
+  const hangLogSecret = await test("hang-log-secret", 3_000);
+  assert.deepEqual(matchingSourceKeys(hangLogSecret.error ?? ""), ["error.backend.mcpServerNoAnswerWithOutput"]);
+  assert.ok(!hangLogSecret.error?.includes("7d2e8b4c6a"), "a configured value with a quote is masked in a log line");
+
+  const refusedModes = [
+    "null",
+    "null-with-log",
+    "bom",
+    "utf16",
+    "framed",
+    "no-version",
+    "no-line-end",
+    "other-id",
+    "lines",
+  ];
   const refused = Object.fromEntries(
     await Promise.all(refusedModes.map(async (mode) => [mode, await test(`refused-${mode}`, 4_000)] as const)),
   );

@@ -830,7 +830,7 @@ class OutputTail {
 function isAnswer(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(isAnswer);
   if (!isDynamicRecord(value) || typeof value.method === "string") return false;
-  return "jsonrpc" in value || "result" in value || ("id" in value && "error" in value);
+  return "jsonrpc" in value || ("id" in value && ("result" in value || isDynamicRecord(value.error)));
 }
 
 function answerText(line: string): string {
@@ -858,6 +858,7 @@ class TailedStdioTransport implements Transport {
   readonly #stderr = new OutputTail();
   readonly #stdout = new OutputTail();
   readonly #refused = new OutputTail();
+  readonly #requestIds = new Set<string>();
   readonly #ended: Promise<void>;
   #markEnded: () => void = () => undefined;
   #child: ChildProcess | undefined;
@@ -940,7 +941,10 @@ class TailedStdioTransport implements Transport {
       return;
     }
     this.#stdout.clear();
-    if (!("method" in message)) this.#refused.clear();
+    if (!("method" in message)) {
+      this.#refused.clear();
+      if (!this.#requestIds.has(String(message.id))) this.#keepRefused(line);
+    }
     this.onmessage?.(message);
   }
 
@@ -951,10 +955,17 @@ class TailedStdioTransport implements Transport {
     this.#refused.keep(answer);
   }
 
+  #keepUnendedAnswer() {
+    const pending = this.#pending.toString("utf8");
+    this.#keepRefused(pending);
+    if (!this.#refused.read().output) this.#keepRefused(`${this.#stdout.read().output}\n${pending}`);
+  }
+
   send(message: JSONRPCMessage): Promise<void> {
     return new Promise((resolve, reject) => {
       const stdin = this.#child?.stdin;
       if (!stdin) return reject(new Error("Not connected"));
+      if ("method" in message && "id" in message) this.#requestIds.add(String(message.id));
       if (stdin.write(serializeMessage(message))) resolve();
       else stdin.once("drain", resolve);
     });
@@ -964,7 +975,7 @@ class TailedStdioTransport implements Transport {
     return Effect.promise(() => this.#ended).pipe(
       Effect.timeoutOption(MCP_STDERR_SETTLE_MS),
       Effect.map(() => {
-        this.#keepRefused(this.#pending.toString("utf8"));
+        this.#keepUnendedAnswer();
         return {
           stderr: this.#stderr.read(),
           stdout: this.#stdout.read(),
@@ -978,7 +989,7 @@ class TailedStdioTransport implements Transport {
   async close() {
     const child = this.#child;
     this.#child = undefined;
-    this.#keepRefused(this.#pending.toString("utf8"));
+    this.#keepUnendedAnswer();
     this.#pending = Buffer.alloc(0);
     if (!child) return;
     const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
@@ -1381,14 +1392,10 @@ class McpServerExit extends Error {
 }
 
 function serverOutput(error: ServerOutput, config: McpServerConfig): string {
-  const output = redactMcpSecrets(error.output, config).trim();
+  const escaped = mcpSecretValues([config]).map((value) => JSON.stringify(value).slice(1, -1));
+  const output = redactMcpSecrets(redactMcpValues(error.output, escaped), config).trim();
   if (!error.cut && output.length <= MCP_STDERR_SHOWN) return output;
   return `…${output.slice(-MCP_STDERR_SHOWN).replace(/^[\uDC00-\uDFFF]/u, "")}`;
-}
-
-function refusedAnswerText({ output, cut }: ServerOutput, config: McpServerConfig): string {
-  const escaped = mcpSecretValues([config]).map((value) => JSON.stringify(value).slice(1, -1));
-  return serverOutput({ output: redactMcpValues(output, escaped), cut }, config);
 }
 
 function serverExitText(error: McpServerExit, config: McpServerConfig): string {
@@ -1416,7 +1423,7 @@ function describeMcpError(error: unknown, config: McpServerConfig, host = mcpSer
 
 function describeMcpErrorText(error: unknown, config: McpServerConfig, host: string | null): string {
   if (error instanceof McpAnswerUnreadable)
-    return sourceText("error.backend.mcpServerAnswerUnreadable", { detail: refusedAnswerText(error.answer, config) });
+    return sourceText("error.backend.mcpServerAnswerUnreadable", { detail: serverOutput(error.answer, config) });
   if (error instanceof McpSilentServer)
     return sourceText("error.backend.mcpServerSilent", { seconds: Math.round(error.timeoutMs / 1000) });
   if (error instanceof McpTimeout && error.output)
