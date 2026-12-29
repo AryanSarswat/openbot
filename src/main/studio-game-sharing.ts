@@ -137,12 +137,12 @@ function failureCode(cause: unknown): string | undefined {
   return cause instanceof Error && "code" in cause && isString(cause.code) ? cause.code : undefined;
 }
 
-function isExpired(expiresAt: number, now = Date.now()): boolean {
-  return expiresAt > 0 && expiresAt <= now;
+function isExpired(expiresAt: number): boolean {
+  return expiresAt > 0 && expiresAt <= Date.now();
 }
 
-function isPastGrace(expiresAt: number, now = Date.now()): boolean {
-  return expiresAt > 0 && expiresAt + KEPT_AFTER_END_MS < now;
+function isPastGrace(expiresAt: number): boolean {
+  return expiresAt > 0 && expiresAt + KEPT_AFTER_END_MS < Date.now();
 }
 
 function isGone(cause: unknown, expiresAt: number): boolean {

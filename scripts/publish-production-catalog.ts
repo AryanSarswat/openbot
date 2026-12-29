@@ -1,22 +1,24 @@
-import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { isDynamicRecord, isNumber, isString } from "@openbot/contracts/runtime-values";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { APPS_D1_DATABASE, APPS_D1_TRUTH_SQL, readAppsD1Truth } from "./apps-d1-truth";
 import { buildProductionCatalog } from "./build-production-catalog";
 import { cloudflareAccessHeaders } from "./cloudflare-access-headers";
 import { sqlStatements, withLocalWorkerStorage } from "./local-worker-storage";
-import { catalogOwnerProfileSql, catalogOwnerSql, productionCatalogOwner } from "./production-catalog-owner";
+import {
+  authApiRoot,
+  catalogOwnerProfileSql,
+  catalogOwnerSql,
+  productionCatalogOwner,
+  runWrangler,
+  sql,
+  wrangler,
+} from "./production-catalog";
 
 const logger = createOpenBotLogger("publish-production-catalog");
 
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const authApiRoot = join(projectRoot, "apps", "auth-api");
-const executableSuffix = process.platform === "win32" ? ".exe" : "";
-const wrangler = join(projectRoot, "node_modules", ".bin", `wrangler${executableSuffix}`);
 const productionApiUrl = "https://api.openbot.run";
 const productionDatabase = "openbot-auth";
 const productionBucket = "openbot-skills";
@@ -138,7 +140,7 @@ async function publishToProduction(
   await verifyProductionAdmin(token);
 
   for (const skill of publication.skills) {
-    await run(wrangler, [
+    await runWrangler([
       "r2",
       "object",
       "put",
@@ -150,7 +152,7 @@ async function publishToProduction(
       "application/zip",
       "--force",
     ]);
-    await run(wrangler, [
+    await runWrangler([
       "r2",
       "object",
       "put",
@@ -171,11 +173,11 @@ async function publishToProduction(
     const appsSqlPath = join(temporaryRoot, "publish-apps.sql");
     await writeFile(sqlPath, split.main);
     await writeFile(appsSqlPath, split.apps);
-    await run(wrangler, ["d1", "execute", productionDatabase, "--remote", "--file", sqlPath, "--yes"]);
-    await run(wrangler, ["d1", "execute", APPS_D1_DATABASE, "--remote", "--file", appsSqlPath, "--yes"]);
+    await runWrangler(["d1", "execute", productionDatabase, "--remote", "--file", sqlPath, "--yes"]);
+    await runWrangler(["d1", "execute", APPS_D1_DATABASE, "--remote", "--file", appsSqlPath, "--yes"]);
   } else {
     await writeFile(sqlPath, createPublicationSql(publication, publishedAt));
-    await run(wrangler, ["d1", "execute", productionDatabase, "--remote", "--file", sqlPath, "--yes"]);
+    await runWrangler(["d1", "execute", productionDatabase, "--remote", "--file", sqlPath, "--yes"]);
   }
 }
 
@@ -389,24 +391,6 @@ function remoteBundleKey(skill: PublishedSkill): string {
 
 function remoteIconKey(skill: PublishedSkill): string {
   return `skills/${skill.id}/versions/${skill.versionId}.icon`;
-}
-
-function sql(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
-}
-
-async function run(command: string, args: string[]): Promise<void> {
-  await new Promise<void>((resolvePromise, reject) => {
-    const child = spawn(command, args, { cwd: authApiRoot, stdio: "inherit" });
-    child.once("error", reject);
-    child.once("exit", (code, signal) => {
-      if (code === 0) resolvePromise();
-      else
-        reject(
-          new Error(`${command} failed${signal ? ` with signal ${signal}` : ` with exit code ${code ?? "unknown"}`}.`),
-        );
-    });
-  });
 }
 
 function parsePublicationArguments(args: string[]): { apply: boolean; target: "local" | "production" } {

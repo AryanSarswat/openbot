@@ -1,9 +1,8 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { SHARED_GAME_DESCRIPTION } from "@openbot/contracts/artifact-links";
 import { WEB_GAME_FILE } from "@openbot/contracts/game-studio";
 import { hostedSiteDeploymentPrefix, hostedSiteRouteKey } from "@openbot/contracts/hosted-sites";
@@ -11,13 +10,16 @@ import { Schema } from "effect";
 import { STUDIO_REMIX_FILE } from "../src/main/studio-remix";
 import { APPS_D1_DATABASE, APPS_D1_TRUTH_SQL, readAppsD1Truth } from "./apps-d1-truth";
 import { sqlStatements, withLocalWorkerStorage } from "./local-worker-storage";
-import { catalogOwnerProfileSql, catalogOwnerSql, productionCatalogOwner } from "./production-catalog-owner";
+import {
+  authApiRoot,
+  catalogOwnerProfileSql,
+  catalogOwnerSql,
+  productionCatalogOwner,
+  runWrangler,
+  sql,
+  wrangler,
+} from "./production-catalog";
 import { loadStudioTemplates, STUDIO_TEMPLATES_COMMIT, type StudioTemplate } from "./studio-templates";
-
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const authApiRoot = join(projectRoot, "apps", "auth-api");
-const executableSuffix = process.platform === "win32" ? ".exe" : "";
-const wrangler = join(projectRoot, "node_modules", ".bin", `wrangler${executableSuffix}`);
 
 const productionDatabase = "openbot-auth";
 const productionSkillsBucket = "openbot-skills";
@@ -52,19 +54,11 @@ function sha256Hex(value: string | Buffer): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function sql(value: string | number | null): string {
-  if (value === null) return "NULL";
-  if (typeof value === "number") return String(value);
-  return `'${value.replaceAll("'", "''")}'`;
-}
-
 const decodeBlockedSites = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Array(Schema.Struct({ results: Schema.Array(Schema.Struct({ id: Schema.String })) }))),
 );
 
-const SEED_SITE_TTL_MS = 10 * 365 * 86_400_000;
-
-function buildSeedAssets(templates: readonly StudioTemplate[], expiresAt: number): BuiltSeedAsset[] {
+function buildSeedAssets(templates: readonly StudioTemplate[]): BuiltSeedAsset[] {
   const accountKey = sha256Hex(productionCatalogOwner.id).slice(0, 16);
   const assets: BuiltSeedAsset[] = [];
 
@@ -96,7 +90,7 @@ function buildSeedAssets(templates: readonly StudioTemplate[], expiresAt: number
       status: "active",
       siteId: entry.siteId,
       deploymentId: entry.deploymentId,
-      expiresAt,
+      expiresAt: null,
       spaFallback: false,
       files: {
         [WEB_GAME_FILE]: { key: htmlKey, size: htmlBytes.byteLength, mimeType: "text/html; charset=utf-8" },
@@ -124,7 +118,7 @@ function buildSeedAssets(templates: readonly StudioTemplate[], expiresAt: number
   return assets;
 }
 
-function exploreStatements(assets: readonly BuiltSeedAsset[], now: number, expiresAt: number): string[] {
+function exploreStatements(assets: readonly BuiltSeedAsset[], now: number): string[] {
   const statements: string[] = [];
   const activeIds = assets.map((asset) => sql(asset.entry.id)).join(", ");
   if (activeIds) {
@@ -139,7 +133,7 @@ function exploreStatements(assets: readonly BuiltSeedAsset[], now: number, expir
     const updatedAt = createdAt + 3_600_000;
 
     statements.push(
-      `INSERT INTO hosted_sites(id, user_id, server_id, hostname, title, description, framework, spa_fallback, status, current_deployment_id, created_at, updated_at, expires_at, deleted_at, blocked_at, route_synced_at) VALUES (${sql(entry.siteId)}, ${sql(productionCatalogOwner.id)}, NULL, ${sql(entry.hostname)}, ${sql(entry.title)}, ${sql(SHARED_GAME_DESCRIPTION)}, 'vanilla', 0, 'active', ${sql(entry.deploymentId)}, ${createdAt}, ${updatedAt}, ${expiresAt}, NULL, NULL, ${now}) ON CONFLICT(id) DO UPDATE SET hostname = excluded.hostname, title = excluded.title, description = excluded.description, status = CASE WHEN hosted_sites.status = 'blocked' THEN 'blocked' ELSE 'active' END, current_deployment_id = excluded.current_deployment_id, expires_at = excluded.expires_at, deleted_at = NULL, blocked_at = CASE WHEN hosted_sites.status = 'blocked' THEN hosted_sites.blocked_at END, route_synced_at = excluded.route_synced_at, updated_at = excluded.updated_at;`,
+      `INSERT INTO hosted_sites(id, user_id, server_id, hostname, title, description, framework, spa_fallback, status, current_deployment_id, created_at, updated_at, expires_at, deleted_at, blocked_at, route_synced_at) VALUES (${sql(entry.siteId)}, ${sql(productionCatalogOwner.id)}, NULL, ${sql(entry.hostname)}, ${sql(entry.title)}, ${sql(SHARED_GAME_DESCRIPTION)}, 'vanilla', 0, 'active', ${sql(entry.deploymentId)}, ${createdAt}, ${updatedAt}, NULL, NULL, NULL, ${now}) ON CONFLICT(id) DO UPDATE SET hostname = excluded.hostname, title = excluded.title, description = excluded.description, status = CASE WHEN hosted_sites.status = 'blocked' THEN 'blocked' ELSE 'active' END, current_deployment_id = excluded.current_deployment_id, expires_at = excluded.expires_at, deleted_at = NULL, blocked_at = CASE WHEN hosted_sites.status = 'blocked' THEN hosted_sites.blocked_at END, route_synced_at = excluded.route_synced_at, updated_at = excluded.updated_at;`,
       `INSERT INTO site_deployments(id, site_id, user_id, status, base_deployment_id, file_count, total_bytes, manifest_json, site_title, site_description, site_framework, site_spa_fallback, idempotency_key, request_hash, created_at, upload_expires_at, activated_at) VALUES (${sql(entry.deploymentId)}, ${sql(entry.siteId)}, ${sql(productionCatalogOwner.id)}, 'active', NULL, 2, ${asset.totalBytes}, ${sql(asset.siteManifestJson)}, ${sql(entry.title)}, ${sql(SHARED_GAME_DESCRIPTION)}, 'vanilla', 0, ${sql(`seed:${entry.deploymentId}`)}, ${sql(asset.requestHash)}, ${createdAt}, ${createdAt + 3_600_000}, ${updatedAt}) ON CONFLICT(id) DO UPDATE SET status = 'active', file_count = excluded.file_count, total_bytes = excluded.total_bytes, manifest_json = excluded.manifest_json, site_title = excluded.site_title, activated_at = excluded.activated_at, objects_deleted_at = NULL;`,
       `UPDATE site_deployments SET status = 'superseded' WHERE site_id = ${sql(entry.siteId)} AND id <> ${sql(entry.deploymentId)} AND status = 'active';`,
       `INSERT INTO studio_explore_apps(id, owner_user_id, site_id, title, description, category, cover_key, cover_aspect_ratio, allows_remix, remixes, featured, spotlight_rank, unpublished_at, created_at, updated_at) VALUES (${sql(entry.id)}, ${sql(productionCatalogOwner.id)}, ${sql(entry.siteId)}, ${sql(entry.title)}, ${sql(entry.description)}, ${sql(entry.category)}, ${sql(asset.coverKey)}, ${entry.coverAspectRatio}, 1, 0, ${entry.featured ? 1 : 0}, ${entry.spotlightRank}, (SELECT ${now} FROM hosted_sites WHERE id = ${sql(entry.siteId)} AND status = 'blocked'), ${createdAt}, ${updatedAt}) ON CONFLICT(id) DO UPDATE SET title = excluded.title, description = excluded.description, category = excluded.category, cover_key = excluded.cover_key, cover_aspect_ratio = excluded.cover_aspect_ratio, allows_remix = 1, featured = excluded.featured, spotlight_rank = excluded.spotlight_rank, unpublished_at = CASE WHEN excluded.unpublished_at IS NULL THEN NULL ELSE COALESCE(studio_explore_apps.unpublished_at, excluded.unpublished_at) END, updated_at = excluded.updated_at;`,
@@ -149,22 +143,18 @@ function exploreStatements(assets: readonly BuiltSeedAsset[], now: number, expir
   return statements;
 }
 
-function createSingleDbSql(assets: readonly BuiltSeedAsset[], now: number, expiresAt: number): string {
-  return `${["PRAGMA foreign_keys = ON;", catalogOwnerSql(now), ...exploreStatements(assets, now, expiresAt)].join("\n")}\n`;
+function createSingleDbSql(assets: readonly BuiltSeedAsset[], now: number): string {
+  return `${["PRAGMA foreign_keys = ON;", catalogOwnerSql(now), ...exploreStatements(assets, now)].join("\n")}\n`;
 }
 
-function createSplitDbSql(
-  assets: readonly BuiltSeedAsset[],
-  now: number,
-  expiresAt: number,
-): { main: string; apps: string } {
+function createSplitDbSql(assets: readonly BuiltSeedAsset[], now: number): { main: string; apps: string } {
   return {
     main: `${["PRAGMA foreign_keys = ON;", catalogOwnerSql(now)].join("\n")}\n`,
-    apps: `${[catalogOwnerProfileSql(), ...exploreStatements(assets, now, expiresAt)].join("\n")}\n`,
+    apps: `${[catalogOwnerProfileSql(), ...exploreStatements(assets, now)].join("\n")}\n`,
   };
 }
 
-async function publishLocal(assets: readonly BuiltSeedAsset[], now: number, expiresAt: number): Promise<void> {
+async function publishLocal(assets: readonly BuiltSeedAsset[], now: number): Promise<void> {
   const location = {
     config: join(authApiRoot, "wrangler.jsonc"),
     persistTo: join(authApiRoot, ".wrangler", "state"),
@@ -199,11 +189,11 @@ async function publishLocal(assets: readonly BuiltSeedAsset[], now: number, expi
     }
 
     if (truth === "apps") {
-      const split = createSplitDbSql(assets, now, expiresAt);
+      const split = createSplitDbSql(assets, now);
       await main.batch(sqlStatements(main, split.main));
       await apps.batch(sqlStatements(apps, split.apps));
     } else {
-      await main.batch(sqlStatements(main, createSingleDbSql(assets, now, expiresAt)));
+      await main.batch(sqlStatements(main, createSingleDbSql(assets, now)));
     }
   });
 }
@@ -223,7 +213,7 @@ function readBlockedProductionSites(assets: readonly BuiltSeedAsset[], database:
   return new Set(decodeBlockedSites(result.stdout).flatMap((page) => page.results.map((row) => row.id)));
 }
 
-async function publishProduction(assets: readonly BuiltSeedAsset[], now: number, expiresAt: number): Promise<void> {
+async function publishProduction(assets: readonly BuiltSeedAsset[], now: number): Promise<void> {
   const truth = readAppsD1Truth({ wrangler, cwd: authApiRoot, location: "--remote" });
   const blocked = readBlockedProductionSites(assets, truth === "apps" ? APPS_D1_DATABASE : productionDatabase);
   const temporaryRoot = await mkdtemp(join(tmpdir(), "openbot-studio-explore-publish-"));
@@ -239,7 +229,7 @@ async function publishProduction(assets: readonly BuiltSeedAsset[], now: number,
       await writeFile(remixPath, asset.remixBytes);
       await writeFile(routePath, asset.routeManifestJson);
 
-      await run(wrangler, [
+      await runWrangler([
         "r2",
         "object",
         "put",
@@ -251,7 +241,7 @@ async function publishProduction(assets: readonly BuiltSeedAsset[], now: number,
         "text/html; charset=utf-8",
         "--force",
       ]);
-      await run(wrangler, [
+      await runWrangler([
         "r2",
         "object",
         "put",
@@ -264,7 +254,7 @@ async function publishProduction(assets: readonly BuiltSeedAsset[], now: number,
         "--force",
       ]);
       if (!blocked.has(entry.siteId)) {
-        await run(wrangler, [
+        await runWrangler([
           "r2",
           "object",
           "put",
@@ -277,7 +267,7 @@ async function publishProduction(assets: readonly BuiltSeedAsset[], now: number,
           "--force",
         ]);
       }
-      await run(wrangler, [
+      await runWrangler([
         "r2",
         "object",
         "put",
@@ -293,30 +283,19 @@ async function publishProduction(assets: readonly BuiltSeedAsset[], now: number,
 
     const sqlPath = join(temporaryRoot, "publish-explore.sql");
     if (truth === "apps") {
-      const split = createSplitDbSql(assets, now, expiresAt);
+      const split = createSplitDbSql(assets, now);
       const appsSqlPath = join(temporaryRoot, "publish-explore-apps.sql");
       await writeFile(sqlPath, split.main);
       await writeFile(appsSqlPath, split.apps);
-      await run(wrangler, ["d1", "execute", productionDatabase, "--remote", "--file", sqlPath, "--yes"]);
-      await run(wrangler, ["d1", "execute", APPS_D1_DATABASE, "--remote", "--file", appsSqlPath, "--yes"]);
+      await runWrangler(["d1", "execute", productionDatabase, "--remote", "--file", sqlPath, "--yes"]);
+      await runWrangler(["d1", "execute", APPS_D1_DATABASE, "--remote", "--file", appsSqlPath, "--yes"]);
     } else {
-      await writeFile(sqlPath, createSingleDbSql(assets, now, expiresAt));
-      await run(wrangler, ["d1", "execute", productionDatabase, "--remote", "--file", sqlPath, "--yes"]);
+      await writeFile(sqlPath, createSingleDbSql(assets, now));
+      await runWrangler(["d1", "execute", productionDatabase, "--remote", "--file", sqlPath, "--yes"]);
     }
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true });
   }
-}
-
-function run(command: string, args: string[]): Promise<void> {
-  return new Promise((resolveRun, rejectRun) => {
-    const child = spawn(command, args, { cwd: authApiRoot, stdio: "inherit" });
-    child.on("error", rejectRun);
-    child.on("exit", (code) => {
-      if (code === 0) resolveRun();
-      else rejectRun(new Error(`${command} ${args.join(" ")} exited with code ${code ?? "unknown"}.`));
-    });
-  });
 }
 
 async function main(): Promise<void> {
@@ -333,8 +312,7 @@ async function main(): Promise<void> {
   if (directory !== undefined && !local) throw new Error("Use --templates only with --local.");
 
   const now = Date.now();
-  const expiresAt = now + SEED_SITE_TTL_MS;
-  const assets = buildSeedAssets(await loadStudioTemplates(directory), expiresAt);
+  const assets = buildSeedAssets(await loadStudioTemplates(directory));
   const source = directory ?? `studio-templates ${STUDIO_TEMPLATES_COMMIT.slice(0, 12)}`;
   if (!apply) {
     process.stdout.write(
@@ -343,8 +321,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (local) await publishLocal(assets, now, expiresAt);
-  else await publishProduction(assets, now, expiresAt);
+  if (local) await publishLocal(assets, now);
+  else await publishProduction(assets, now);
 
   process.stdout.write(
     `Published ${assets.length} App Studio Explore apps of ${source} to ${local ? "local" : "production"} under owner ${productionCatalogOwner.name}.\n`,

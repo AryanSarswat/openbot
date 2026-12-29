@@ -408,10 +408,6 @@ export function GameStudioScreen(props: StudioScreenProps) {
   }
   async function remixExploreApp(app: StudioExploreApp): Promise<boolean> {
     if (draft.state.sending || !start.current()) return false;
-    if (!supportsData()) {
-      actionToast.warning(t("app.gameStudio.exploreRemixUnavailable"));
-      return false;
-    }
     const model = start.requireModel();
     return model ? start.copy(app.url, model, app) : false;
   }

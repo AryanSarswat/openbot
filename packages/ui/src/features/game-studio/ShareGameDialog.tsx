@@ -289,15 +289,18 @@ export function ShareGameDialog(props: {
       return;
     }
     const saved = await saveRemix(allow);
-    if (closed) return;
     if (saved !== allow) {
+      if (closed) return;
       refuse("failed");
       setState((draft) => {
         draft.remix = before;
       });
       return;
     }
-    if (!shared || (!shared.current && allow)) return finish();
+    if (!shared || (!shared.current && allow)) {
+      if (!closed) finish();
+      return;
+    }
     if (await shareLink()) return;
     const restored = await saveRemix(!allow);
     if (!closed && restored === !allow)

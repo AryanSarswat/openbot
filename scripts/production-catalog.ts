@@ -1,3 +1,12 @@
+import { spawn } from "node:child_process";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+export const authApiRoot = join(projectRoot, "apps", "auth-api");
+const executableSuffix = process.platform === "win32" ? ".exe" : "";
+export const wrangler = join(projectRoot, "node_modules", ".bin", `wrangler${executableSuffix}`);
+
 export const productionCatalogOwner = {
   id: "openbot-production-catalog",
   identityKey: "openbot-production-catalog",
@@ -6,8 +15,24 @@ export const productionCatalogOwner = {
   avatarUrl: "https://openbot.run/icon-192x192.png",
 } as const;
 
-function sql(value: string): string {
+export function sql(value: string | number | null): string {
+  if (value === null) return "NULL";
+  if (typeof value === "number") return String(value);
   return `'${value.replaceAll("'", "''")}'`;
+}
+
+export function runWrangler(args: string[]): Promise<void> {
+  return new Promise((resolveRun, rejectRun) => {
+    const child = spawn(wrangler, args, { cwd: authApiRoot, stdio: "inherit" });
+    child.once("error", rejectRun);
+    child.once("exit", (code, signal) => {
+      if (code === 0) resolveRun();
+      else
+        rejectRun(
+          new Error(`wrangler failed${signal ? ` with signal ${signal}` : ` with exit code ${code ?? "unknown"}`}.`),
+        );
+    });
+  });
 }
 
 export function catalogOwnerSql(now: number): string {

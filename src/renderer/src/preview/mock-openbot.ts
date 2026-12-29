@@ -2002,7 +2002,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         if (kind === "share" && mockExplore.isFull(agentId)) return { kind: "refused", problem: "limit" };
         if (kind === "share")
           sharedGames.set(agentId, {
-            url: "https://star-chaser-4f2a.openbot.site/",
+            url: `https://${agentId.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "-")}.openbot.site/`,
             live: true,
             liveCreditCap: 0,
             liveCreditsUsed: 0,
