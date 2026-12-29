@@ -1974,8 +1974,8 @@ export class MailboxStore {
 
   waitTurnIds(requestDeliveryId: string): string[] {
     const delivery = this.#deliveryById(requestDeliveryId);
-    const held = delivery && this.#messageById(delivery.messageId)?.heldRequestIds;
-    return (held?.flatMap((id) => this.#deliveriesOfMessage(id)) ?? [delivery]).flatMap((asked) => asked?.turnId ?? []);
+    const held = (delivery && this.#messageById(delivery.messageId)?.heldRequestIds) ?? [];
+    return [delivery, ...held.flatMap((id) => this.#deliveriesOfMessage(id))].flatMap((asked) => asked?.turnId ?? []);
   }
 
   #closesWaitOfOtherRun(agentId: string, { messageId, closedWaitRequestIds = [] }: StoredDelivery): boolean {

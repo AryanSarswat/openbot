@@ -9079,6 +9079,51 @@ try {
       return { results: 1 };
     });
 
+  await check("a person who joins the thread that opens a wait keeps the later text private", async () => {
+    const lead = await createAgent("Joinwaitlead");
+    const worker = await createAgent("Joinwaitworker");
+    const routine = waitRoutine(worker.id, "Build event");
+    const hold = join(root, "join-wait-thread");
+    const wait = { tool: "await_event", arguments: { note: "Wait for it.", routineId: routine.id } };
+    const brief = plan({ steps: [], answer: "Private start.", calls: [wait], takesSteer: true, holdUntil: hold });
+    const task = { tool: "start_task", arguments: { title: "Build", brief } };
+    const work = plan({ steps: [], answer: "It runs.", calls: [task, accepts("I accept it.")] });
+    const asked = await send(
+      lead.id,
+      `Get it. ${plan({ steps: [], answer: "I asked.", calls: [asksAgent(worker.id, work)] })}`,
+    );
+    assert.equal(await settled(asked), "completed");
+    const opened = await waitFor("the wait", () => current.service.listWaits(worker.id).waits[0]);
+    const taskId = current.service.listTasks(worker.id).tasks[0]?.id;
+    assert.ok(taskId, "The thread runs.");
+    const person = await send(worker.id, `Only for me. ${plan({ steps: [], answer: "Private words." })}`, taskId);
+    await waitFor("the message to join", () => current.mailbox.getDelivery(person)?.delivery.status === "running");
+    await writeFile(hold, "");
+    const incoming = () =>
+      current.service
+        .listQueue(lead.id)
+        .deliveries.filter(({ sender }) => sender.kind === "agent" && sender.agentId === worker.id)
+        .map(({ text }) => text.replace(/<<PLAN[\s\S]*?PLAN>>/g, ""));
+    await waitFor("the note of the thread", () => incoming().length === 2 && queuesEnded(lead.id, worker.id));
+    const closes = [{ tool: "close_wait", arguments: { waitId: opened.id } }];
+    const closing = plan({ steps: [], answer: "Private end.", calls: closes });
+    current.service.updateRoutine({
+      agentId: worker.id,
+      routineId: routine.id,
+      instruction: `Report. ${plan({
+        steps: [],
+        answer: "A thread does it.",
+        calls: [{ tool: "start_task", arguments: { title: "Close", brief: closing } }],
+      })}`,
+    });
+    await runCauseEffect(current.service.testRoutine({ agentId: worker.id, routineId: routine.id }));
+    await waitFor("the end of the wait", () => current.service.listWaits(worker.id).waits.length === 0);
+    await waitFor("the note for the wait", () => incoming().length === 3 && queuesEnded(lead.id, worker.id));
+    for (const text of incoming().slice(1)) assert.match(text, /^Status: partial\n/);
+    assert.ok(!incoming().join().includes("Private"), "The lead does not get a text for the person.");
+    return { notes: 2 };
+  });
+
   for (const work of ["thread closes the wait", "person joins the channel request"] as const)
     await check(`a result comes back one time and private when a ${work}`, async () => {
       const joins = work === "person joins the channel request";
