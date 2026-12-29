@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import type { AgentProviderStatus } from "@openbot/contracts/ipc";
+import { type AgentProviderStatus, DEFAULT_PROVIDER_ACCOUNT_ID } from "@openbot/contracts/ipc";
 import { Effect } from "effect";
 import { ConversationRuntime } from "../src/backend/agent/conversation-runtime";
 import { ProviderRuntime } from "../src/backend/agent/provider-runtime";
 import { AgentStore } from "../src/backend/agent-store";
 import { runCauseEffect } from "../src/backend/effect-boundary";
+import { MuseAgentClient } from "../src/backend/muse-client";
 import { OpenBotDatabase } from "../src/backend/openbot-database";
 import { BUILT_IN_PROVIDER_DRIVERS, NO_PROVIDER_CREDENTIALS } from "../src/backend/provider-drivers";
 import { idleProviderHooks } from "./provider-fakes/host";
@@ -44,6 +45,8 @@ lines.on("line", (line) => {
       if (answer.outcome === "granted") fs.writeFileSync(signedIn, "");
       return send({ method: "account/loginCompleted", params: answer });
     case "account/read":
+      fs.appendFileSync(path.join(dir, "account-reads"), "x");
+      if (fs.existsSync(path.join(dir, "no-account-answer"))) return;
       return reply(fs.existsSync(signedIn)
         ? { state: "accountLogin", credentialRequired: true, label: "user@example.com" }
         : { state: "loggedOut", credentialRequired: true });
@@ -59,6 +62,12 @@ interface Case {
   name: string;
   answer: { outcome: string; message?: string };
   check: (row: AgentProviderStatus) => void;
+}
+
+interface MuseReadiness {
+  state: string | undefined;
+  message: string | null;
+  accountReady: boolean;
 }
 
 const CASES: Case[] = [
@@ -95,7 +104,50 @@ const store = new AgentStore(join(root, "profile"), join(root, "home"), new Open
 const report: {
   passed: boolean;
   cases: { name: string; state?: string; message?: string | null; opened: string[]; error?: string }[];
-} = { passed: false, cases: [] };
+  lateAccountCheck: {
+    afterStart?: MuseReadiness;
+    afterFailedTurns?: MuseReadiness;
+    rechecks?: number;
+    error?: string;
+  };
+} = { passed: false, cases: [], lateAccountCheck: {} };
+
+function createRuntime(onMuse: (row: AgentProviderStatus) => void): ProviderRuntime {
+  return new ProviderRuntime({
+    offProviders: BUILT_IN_PROVIDER_DRIVERS.map((driver) => driver.id).filter((id) => id !== "muse"),
+    conversation: new ConversationRuntime(
+      store,
+      () => undefined,
+      () => store.list(),
+    ),
+    hooks: idleProviderHooks(root),
+    emit: (event) => {
+      if (event.type !== "status") return;
+      const row = event.status.providers?.find((candidate) => candidate.id === "muse");
+      if (row) onMuse(row);
+    },
+    emitError: () => undefined,
+    requestTimeoutMs: 5_000,
+    preferredProvider: "muse",
+    clientFactory: null,
+    bundledExecutables: {},
+    credentials: NO_PROVIDER_CREDENTIALS,
+    redactMcp: (text) => text,
+  });
+}
+
+async function disposeRuntime(runtime: ProviderRuntime): Promise<void> {
+  for (const client of await runCauseEffect(runtime.dispose())) await runCauseEffect(client.stop());
+}
+
+function museReadiness(runtime: ProviderRuntime): MuseReadiness {
+  const row = runtime.status().providers?.find((candidate) => candidate.id === "muse");
+  return {
+    state: row?.state,
+    message: row?.message ?? null,
+    accountReady: runtime.accountReady("muse", DEFAULT_PROVIDER_ACCOUNT_ID),
+  };
+}
 
 async function connect(item: Case): Promise<void> {
   const dir = join(root, item.name);
@@ -109,28 +161,9 @@ async function connect(item: Case): Promise<void> {
   const ended = new Promise<AgentProviderStatus>((done) => {
     settle = done;
   });
-  const runtime = new ProviderRuntime({
-    offProviders: BUILT_IN_PROVIDER_DRIVERS.map((driver) => driver.id).filter((id) => id !== "muse"),
-    conversation: new ConversationRuntime(
-      store,
-      () => undefined,
-      () => store.list(),
-    ),
-    hooks: idleProviderHooks(root),
-    emit: (event) => {
-      if (event.type !== "status") return;
-      const row = event.status.providers?.find((candidate) => candidate.id === "muse");
-      if (!row) return;
-      if (row.connectionState === "connecting") connecting = true;
-      else if (connecting) settle(row);
-    },
-    emitError: () => undefined,
-    requestTimeoutMs: 5_000,
-    preferredProvider: "muse",
-    clientFactory: null,
-    bundledExecutables: {},
-    credentials: NO_PROVIDER_CREDENTIALS,
-    redactMcp: (text) => text,
+  const runtime = createRuntime((row) => {
+    if (row.connectionState === "connecting") connecting = true;
+    else if (connecting) settle(row);
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -153,7 +186,56 @@ async function connect(item: Case): Promise<void> {
     result.error = error instanceof Error ? error.message || String(error) : String(error);
   } finally {
     clearTimeout(timer);
-    for (const client of await runCauseEffect(runtime.dispose())) await runCauseEffect(client.stop());
+    await disposeRuntime(runtime);
+  }
+}
+
+async function checkLateAccount(): Promise<void> {
+  const dir = join(root, "late-account-check");
+  const reads = async () => (await readFile(join(dir, "account-reads"), "utf8")).length;
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "case.json"), "{}");
+  await writeFile(join(dir, "no-account-answer"), "");
+  process.env.FAKE_MUSE_DIR = dir;
+  const result = report.lateAccountCheck;
+  let signedOut: () => void = () => {};
+  const asksForSignIn = new Promise<void>((done) => {
+    signedOut = done;
+  });
+  const runtime = createRuntime((row) => {
+    if (result.afterStart && row.state === "sign-in-required") signedOut();
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Effect.runPromise(runtime.ensureProvider("muse"));
+    result.afterStart = museReadiness(runtime);
+    assert.equal(result.afterStart.state, "available", "A late account check keeps Muse available.");
+    assert.equal(result.afterStart.accountReady, true, "A late account check keeps the Muse account ready.");
+
+    await rm(join(dir, "no-account-answer"));
+    const readsBefore = await reads();
+    const client = runtime.currentClient("muse");
+    assert.ok(client instanceof MuseAgentClient, "The Muse client runs.");
+    for (const turnId of ["first", "second"])
+      client.emit("notification", {
+        method: "error",
+        params: { threadId: "thread", turnId, error: { message: "401 Unauthorized" }, willRetry: false },
+      });
+    await Promise.race([
+      asksForSignIn,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("A signed-out Muse did not ask for sign-in.")), WAIT_MS);
+      }),
+    ]);
+    result.afterFailedTurns = museReadiness(runtime);
+    result.rechecks = (await reads()) - readsBefore;
+    assert.equal(result.afterFailedTurns.accountReady, false, "A signed-out Muse is not ready.");
+    assert.equal(result.rechecks, 1, "Two failed turns at once check the account once.");
+  } catch (error) {
+    result.error = error instanceof Error ? error.message || String(error) : String(error);
+  } finally {
+    clearTimeout(timer);
+    await disposeRuntime(runtime);
   }
 }
 
@@ -162,7 +244,11 @@ try {
   await writeFile(executable, FAKE_MUSE);
   await chmod(executable, 0o755);
   for (const item of CASES) await connect(item);
-  report.passed = report.cases.length === CASES.length && report.cases.every((item) => item.error === undefined);
+  await checkLateAccount();
+  report.passed =
+    report.cases.length === CASES.length &&
+    report.cases.every((item) => item.error === undefined) &&
+    report.lateAccountCheck.error === undefined;
 } finally {
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key];
