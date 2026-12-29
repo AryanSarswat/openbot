@@ -495,6 +495,48 @@ async function checkImageAfterTable(page: Page) {
   report.checks.push("Mobile finds the file in the indented table and skips the link in the code sample.");
 }
 
+async function checkEmbeddedImages(page: Page) {
+  const pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  const body = [
+    "# Embedded",
+    `![Chart](${pixel})`,
+    `![](${pixel})`,
+    "![](data:image/webp;base64,AAAA/BBBB)",
+    "![Page](data:text/html;base64,PGI+)",
+  ].join("\n\n");
+  const checkPictures = async (content: Locator) => {
+    await content.getByText("Image unavailable: image.webp").waitFor();
+    const pictures = content.locator(`img[src="${pixel}"]`);
+    assert.equal(await pictures.count(), 2);
+    for (const picture of await pictures.all()) {
+      await picture.scrollIntoViewIfNeeded();
+      assert.equal(
+        await picture.evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth)),
+        1,
+      );
+    }
+    assert.ok(!(await content.innerText()).includes("base64"));
+    await content.getByText("Page", { exact: true }).waitFor();
+  };
+
+  await open(page, REVIEW);
+  await page.getByRole("button", { name: "Copy code" }).first().waitFor();
+  await reply(page, body);
+  await page.getByRole("button", { name: "Preview image.gif" }).waitFor();
+  await checkPictures(page.locator("body"));
+
+  const story = "conversation-filepreviewpanel--markdown-review";
+  await open(page, story);
+  await page.getByRole("heading", { name: "Import review" }).waitFor();
+  const bytes = new TextEncoder().encode(body);
+  await updateStoryArgs(page, story, {
+    preview: { name: "report.md", size: bytes.length, mimeType: "text/markdown", previewKind: "markdown", bytes },
+  });
+  await page.getByRole("heading", { name: "Embedded" }).waitFor();
+  await checkPictures(page.getByRole("article"));
+  report.checks.push("Embedded pictures show in a reply and in a file, and their raw code never shows.");
+}
+
 async function checkDiagramPermission(page: Page) {
   const story = "conversation-filepreviewpanel--markdown";
   await page.route("https://diagram.invalid/**", (route) => route.abort());
@@ -621,6 +663,7 @@ try {
   report.checks.push("The comparison table keeps its values in a narrow window.");
   await page.setViewportSize({ width: 980, height: 850 });
   await checkFile(page);
+  await checkEmbeddedImages(page);
   await checkDiagramPermission(page);
   assert.deepEqual(report.errors, []);
   report.passed = true;
