@@ -3,6 +3,16 @@ import type { messages as source } from "../../en/error/mcp";
 
 export const messages = {
   "error.mcp.publicAddressUnavailable": "Publiczny adres HTTPS nie jest gotowy. Spróbuj ponownie za minutę.",
+  "error.mcp.invitationForMembers":
+    "To zaproszenie jest dla osoby, która dołącza do serwera. Wybierz „Dodaj serwer”, potem „Dołącz do serwera” i wklej je tam.",
+  "error.mcp.invitationInvalid":
+    "To nie jest pełne jednorazowe zaproszenie. Skopiuj całe zaproszenie z drugiego serwera i wklej je ponownie.",
+  "error.mcp.invitationRefused":
+    "To zaproszenie już nie działa. Działa tylko raz i tylko przez kilka minut. Poproś właściciela drugiego serwera o nowe.",
+  "error.mcp.invitationUnreachable":
+    "OpenBot nie mógł połączyć się z drugim serwerem. Sprawdź, czy jest online, i spróbuj ponownie. Jeśli problem się powtarza, poproś właściciela o nowe zaproszenie.",
+  "error.mcp.invitationNotSaved":
+    "OpenBot nie mógł zapisać połączenia, a to zaproszenie jest już wykorzystane. Poproś właściciela drugiego serwera o nowe.",
   "error.mcp.linkOwner":
     "Nie można połączyć tych serwerów. Sprawdź, czy oba opublikowano na tym samym koncie właściciela.",
   "error.mcp.linkCheckFailed": "OpenBot nie mógł sprawdzić kont serwerów. Spróbuj ponownie później.",

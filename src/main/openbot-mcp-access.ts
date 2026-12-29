@@ -19,7 +19,7 @@ import {
 import { writeFileAtomically } from "../backend/atomic-json-file";
 import { mcpCall, mcpFailure, mcpSync, toMcpOperationError } from "../backend/mcp-effects";
 import { CLOUD_SERVER_OWNER, McpPublicAddress } from "./mcp-public-address";
-import { OpenBotMcpRemote, redeemOpenBotMcpInvite } from "./openbot-mcp-remote";
+import { invitationFailure, OpenBotMcpRemote, redeemOpenBotMcpInvite } from "./openbot-mcp-remote";
 import type { McpLinkCheck, OpenBotMcpOptions } from "./openbot-mcp-tools";
 
 export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -449,7 +449,9 @@ export class McpAccess {
     } else if (input.action === "redeem") {
       if (!this.options.savePeer) return yield* invalid();
       const config = yield* redeemOpenBotMcpInvite(input.invite, `peer-${randomUUID().slice(0, 8)}`);
-      yield* this.options.savePeer(config);
+      yield* this.options
+        .savePeer(config)
+        .pipe(Effect.mapError(() => invitationFailure("error.mcp.invitationNotSaved")));
     } else if (input.action === "link" || input.action === "unlink") {
       yield* this.#setLink(input, start);
     } else if (input.action !== "list") {
