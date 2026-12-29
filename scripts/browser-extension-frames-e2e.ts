@@ -90,6 +90,7 @@ const top = Bun.serve({
 <div style="position:relative;overflow:hidden;width:300px;height:40px"><div style="position:absolute;left:-1200px;width:2000px"><input id="slideNote" style="margin-left:1210px"></div></div>
 <div style="position:relative;overflow:hidden;width:300px;height:40px"><div style="position:absolute;top:-1200px"><input id="reelNote" style="margin-top:1210px"></div></div>
 <div style="position:relative;overflow:auto;width:300px;height:60px"><div style="position:absolute;top:-1200px"><input id="paneReelNote" style="margin-top:1210px"></div><div style="height:2000px"></div><canvas id="paneReelDrawing" width="60" height="30"></canvas></div>
+<div dir="rtl" style="position:relative;overflow:auto;width:300px;height:60px"><div style="position:absolute;right:1500px;top:0"><input id="gridNote"></div><canvas id="gridDrawing" width="60" height="30"></canvas></div>
 <div style="height:3000px"></div><canvas id="farDrawing" width="60" height="30"></canvas><div id="topSink" contenteditable style="position:absolute;top:-9999px;width:20px;height:20px"></div>
 <script>farDrawing.onmousedown = (event) => { event.preventDefault(); topSink.focus({ preventScroll: true }); };</script>`,
           )
@@ -343,6 +344,8 @@ try {
     ["slideNote", "#farDrawing"],
     ["reelNote", "#farDrawing"],
     ["paneReelNote", "#paneReelDrawing"],
+    ["gridNote", "#farDrawing"],
+    ["gridNote", "#gridDrawing"],
     ["paneNote", "#paneDrawing"],
     ["slotNote", "#slotDrawing"],
     ["reverseNote", "#reverseDrawing"],
@@ -353,8 +356,24 @@ try {
       /did not take the focus/,
       "A canvas does not write into another field.",
     );
+    assert.ok(
+      await groupPage.locator(canvas).evaluate((drawing) => {
+        const { top, bottom } = drawing.getBoundingClientRect();
+        return top >= 0 && bottom <= innerHeight;
+      }),
+      "A refusal keeps the canvas in view.",
+    );
   }
-  for (const id of ["secret", "paneNote", "slotNote", "reverseNote", "slideNote", "reelNote", "paneReelNote"])
+  for (const id of [
+    "secret",
+    "paneNote",
+    "slotNote",
+    "reverseNote",
+    "slideNote",
+    "reelNote",
+    "paneReelNote",
+    "gridNote",
+  ])
     assert.equal(await groupPage.locator(`#${id}`).inputValue(), "");
   await command({ kind: "click", tabId: groupTab, target: { css: "#drawing" } });
   await typeAt("#drawing", "Drawn");

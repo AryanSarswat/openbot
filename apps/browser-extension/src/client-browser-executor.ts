@@ -2131,18 +2131,30 @@ function pageLocate(input: {
     while (host.parentElement?.isContentEditable) host = host.parentElement;
     return host.innerText;
   };
+  const withParents = (start: Element) => {
+    const nodes: Element[] = [];
+    for (let node: Element | null = start; node; ) {
+      nodes.push(node);
+      const root: Node = node.getRootNode();
+      node = node.assignedSlot ?? node.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+    }
+    return nodes;
+  };
+  const scrollsIntoView = (node: Element) => {
+    const places = withParents(node).map((parent) => ({ parent, left: parent.scrollLeft, top: parent.scrollTop }));
+    node.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    const { left, right, top, bottom } = node.getBoundingClientRect();
+    for (const place of places) place.parent.scrollTo({ left: place.left, top: place.top, behavior: "instant" });
+    return right > 0 && bottom > 0 && left < innerWidth && top < innerHeight;
+  };
   const hiddenInputHasFocus = () => {
     let active = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     if (!active) return false;
     const box = active.getBoundingClientRect();
     if (box.width < 4 || box.height < 4 || getComputedStyle(active).opacity === "0") return true;
-    const aroundCanvas = new Set<Element>();
-    for (let node: Element | null = field; node; ) {
-      aroundCanvas.add(node);
-      const root: Node = node.getRootNode();
-      node = node.assignedSlot ?? node.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
-    }
+    if (scrollsIntoView(active)) return false;
+    const aroundCanvas = new Set(withParents(field));
     let right = box.width;
     let bottom = box.height;
     for (let node: Element | null = active; node instanceof HTMLElement; node = node.offsetParent) {
