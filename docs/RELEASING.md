@@ -357,7 +357,7 @@ port, and the viewer stopped with `ConnectionTerminated with code -100`. Upstrea
 `c10125088da1f61e72fe1c65faa996a297490d36`. Remove this part of the patch when the pinned Sunshine
 version contains that commit.
 
-### Linux runtime (recipe 24)
+### Linux runtime
 
 The `linux-x64` target builds in an Ubuntu 22.04 container with GCC 14, X11 capture and software
 encoding only (CUDA, DRM, KWin, VAAPI, Vulkan, Wayland, portal and tray are off).
