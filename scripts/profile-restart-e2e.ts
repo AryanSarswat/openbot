@@ -114,12 +114,13 @@ async function duplicatesLinkedWorkspace() {
     await symlink("notes.md", join(project, "inside-link.md"));
     await symlink(join("..", "outside.md"), join(project, "outside-link.md"));
     const excludedFolders = [join(project, "private")];
-    await runCauseEffect(store.updateAgent({ agentId: id, excludedFolders }));
+    const additionalFolders = [join(root, "projects")];
+    await runCauseEffect(store.updateAgent({ agentId: id, additionalFolders, excludedFolders }));
 
     const copy = await runCauseEffect(store.duplicateAgent(id));
     assert.equal((await lstat(copy.workspacePath)).isSymbolicLink(), false);
     assert.equal(await readFile(join(copy.workspacePath, "outside-link.md"), "utf8"), "outside");
-    assert.deepEqual(copy.excludedFolders, [join(copy.workspacePath, "private")]);
+    assert.deepEqual(copy.excludedFolders, [join(copy.workspacePath, "private"), ...excludedFolders]);
     await writeFile(join(copy.workspacePath, "inside-link.md"), "changed in the copy");
     assert.equal(await readFile(join(copy.workspacePath, "notes.md"), "utf8"), "changed in the copy");
     assert.equal(await readFile(join(project, "notes.md"), "utf8"), "original");

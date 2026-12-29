@@ -519,9 +519,12 @@ export class AgentStore {
       if (source.additionalFolders) record.additionalFolders = [...source.additionalFolders];
       const copiedParent = yield* storedIO(() => realpath(dirname(record.workspacePath)));
       if (source.excludedFolders)
-        record.excludedFolders = source.excludedFolders.map((folder) => {
+        record.excludedFolders = source.excludedFolders.flatMap((folder) => {
           const root = [sourceRoot, source.workspacePath].find((path) => isPathInside(path, folder));
-          return root ? join(copiedParent, basename(record.workspacePath), relative(root, folder)) : folder;
+          if (!root) return [folder];
+          const copiedFolder = join(copiedParent, basename(record.workspacePath), relative(root, folder));
+          const isInAddedFolder = source.additionalFolders?.some((added) => isPathInside(added, folder));
+          return isInAddedFolder ? [copiedFolder, folder] : [copiedFolder];
         });
       record.computerUse = source.computerUse;
       if (source.memory === false) record.memory = false;
