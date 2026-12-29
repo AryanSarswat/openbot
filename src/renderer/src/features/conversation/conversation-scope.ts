@@ -41,6 +41,7 @@ import {
   createChatLengthHold,
 } from "@openbot/ui/features/conversation/chat-length-hold";
 import { answersAbovePlacedFiles } from "@openbot/ui/features/conversation/file-rows";
+import { innerScrollTakes, pressesInnerScrollbar } from "@openbot/ui/features/conversation/inner-scroll";
 import type { AgentThreadVoice, AgentThreadVoiceCall } from "@openbot/ui/features/conversation/threads/AgentThreadView";
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { currentText } from "@openbot/ui/text";
@@ -3488,13 +3489,14 @@ export function createConversationViewScope(props: ConversationProps) {
     lengthHold?.noteScroll(stickToLatest);
     readingPlace.remember(element);
   };
-  function noteReaderIntent(up: boolean) {
+  function noteReaderIntent(up: boolean, target: EventTarget | null) {
+    if (scrollElement && innerScrollTakes(target, scrollElement, up)) return;
     readerIntent = { up, at: performance.now() };
     stopChatGlides();
   }
   function readerWheel(event: WheelEvent) {
     if (event.ctrlKey || event.deltaY === 0 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-    noteReaderIntent(event.deltaY < 0);
+    noteReaderIntent(event.deltaY < 0, event.target);
   }
   function readerKeyDown(event: KeyboardEvent) {
     if (event.defaultPrevented || sideThreadOpen()) return;
@@ -3505,13 +3507,14 @@ export function createConversationViewScope(props: ConversationProps) {
       (target instanceof HTMLElement && target.isContentEditable)
     )
       return;
-    if (event.key === "ArrowUp" || event.key === "PageUp" || event.key === "Home") noteReaderIntent(true);
-    else if (event.key === "ArrowDown" || event.key === "PageDown" || event.key === "End") noteReaderIntent(false);
-    else if (event.key === " ") noteReaderIntent(event.shiftKey);
+    if (event.key === "ArrowUp" || event.key === "PageUp" || event.key === "Home") noteReaderIntent(true, target);
+    else if (event.key === "ArrowDown" || event.key === "PageDown" || event.key === "End")
+      noteReaderIntent(false, target);
+    else if (event.key === " ") noteReaderIntent(event.shiftKey, target);
   }
   function readerTouchMove(event: TouchEvent) {
     const y = event.touches.length === 1 ? event.touches[0]?.clientY : undefined;
-    if (y !== undefined && lastTouchY !== undefined && y !== lastTouchY) noteReaderIntent(y > lastTouchY);
+    if (y !== undefined && lastTouchY !== undefined && y !== lastTouchY) noteReaderIntent(y > lastTouchY, event.target);
     lastTouchY = y;
   }
   function readerTouchEnd() {
@@ -3519,6 +3522,7 @@ export function createConversationViewScope(props: ConversationProps) {
   }
   function readerPointerDown(event: PointerEvent) {
     lengthHold?.notePress();
+    if (scrollElement && pressesInnerScrollbar(event, scrollElement)) return;
     if (event.button === 0) {
       readerDragging = true;
       readerHoldsButton = event.target instanceof Element && event.target.closest(HOLD_BUTTON) !== null;

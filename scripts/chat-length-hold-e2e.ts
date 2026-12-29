@@ -659,6 +659,49 @@ async function checkOpenSteps(page: Page, { name, story, area, args }: (typeof C
       [opened, reading, grown, start, newest].every(({ chatBelow }) => chatBelow <= 1),
     { opened, reading, grown, start, newest },
   );
+
+  const followed: { input: string; closed: boolean; below: number }[] = [];
+  for (const input of ["wheel", "scrollbar"] as const) {
+    await show(50);
+    await scrollToLatest(page, area);
+    await wheel(-120);
+    await list.evaluate((viewport, input) => {
+      if (input === "scrollbar") {
+        const { right, top } = viewport.getBoundingClientRect();
+        const press = { bubbles: true, button: 0, buttons: 1, clientX: right - 3, clientY: top + 60 };
+        viewport.dispatchEvent(new PointerEvent("pointerdown", press));
+        return;
+      }
+      const keepScrolling = () => {
+        if (!viewport.isConnected) return;
+        viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -4 }));
+        setTimeout(keepScrolling, 0);
+      };
+      keepScrolling();
+    }, input);
+    await updateStoryArgs(page, story, args(answered(50, paragraph)));
+    await list.waitFor({ state: "detached" });
+    await page.waitForTimeout(FRAME_WAIT_MS);
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointerup")));
+    await updateStoryArgs(page, story, args(answered(50, `${paragraphs(8)}\n\n`)));
+    await page.waitForFunction(
+      ({ areaSelector, text }) => {
+        const reply = document.querySelector<HTMLElement>(`${areaSelector} [data-chat-search-message$=":assistant"]`);
+        return reply !== null && reply.innerText.split(text).length === 9;
+      },
+      { areaSelector: area, text: paragraph },
+    );
+    await page.waitForTimeout(FRAME_WAIT_MS * 2);
+    const below = await page
+      .locator(area)
+      .evaluate((chat) => Math.round(chat.scrollHeight - chat.clientHeight - chat.scrollTop));
+    followed.push({ input, closed: (await list.count()) === 0, below });
+  }
+  check(
+    `${name}: the chat follows the reply when it starts while a reader scrolls the open steps`,
+    followed.every(({ closed, below }) => closed && below <= 1),
+    followed,
+  );
 }
 
 async function checkLongReply(page: Page, { name, story, area, args }: (typeof CLOSED_STEPS)[number]): Promise<void> {
@@ -1203,7 +1246,7 @@ try {
     }
   };
   await Promise.all(Array.from({ length: PAGES_AT_ONCE }, runWaiting));
-  report.passed = report.checks.length === 47 && report.checks.every(({ passed }) => passed);
+  report.passed = report.checks.length === 49 && report.checks.every(({ passed }) => passed);
 } finally {
   await browser.close();
   mkdirSync(out, { recursive: true });
