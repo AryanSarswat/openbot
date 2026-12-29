@@ -1599,8 +1599,9 @@ Linux refuses to start a process when one variable has 131,072 bytes or more (`s
 models of custom endpoints make `OPENCODE_CONFIG_CONTENT` that large (#43900). Above 120,000 bytes,
 `openCodeConfigEnv` puts the config in `OPENCODE_CONFIG_CONTENT_PART_<n>` variables, and
 `OPENCODE_CONFIG_CONTENT` holds only their `{env:…}` references. OpenCode 1 and 2 insert such a value as raw
-text before they read the JSON, so the config keeps its place in the order. A `{file:…}` reference does not
-work: OpenCode escapes the file text as a JSON string.
+text before they read the JSON, so the config keeps its place in the order. They do not look for references
+in the inserted text, so a reference that the user typed stays in `OPENCODE_CONFIG_CONTENT`. A `{file:…}`
+reference cannot hold the parts: OpenCode escapes the file text as a JSON string.
 
 On Windows, OpenCode picks PowerShell 7 first and accepts its Microsoft Store alias in `WindowsApps`.
 Its process service (`@opencode/pty` 0.6.0) starts that alias only some of the time: Windows refuses it

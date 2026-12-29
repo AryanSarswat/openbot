@@ -166,6 +166,10 @@ const OPENCODE_CONFIG_ENV = "OPENCODE_CONFIG_CONTENT";
 
 const MAX_CONFIG_VARIABLE_BYTES = 120_000;
 
+const CONFIG_PART = new RegExp(`.{1,${MAX_CONFIG_VARIABLE_BYTES}}`, "gu");
+
+const OPENCODE_REFERENCE = /(\{(?:env|file):[^}]+\})/u;
+
 export const OPENCODE_GO_PROVIDER = "opencode-go";
 
 const OPENCODE_GO_ADVICE = "OpenCode listed no model. Add an OpenCode Go key to continue.";
@@ -402,15 +406,20 @@ function withAsciiOnly(json: string): string {
 
 function configVariables(json: string): Record<string, string> {
   if (Buffer.byteLength(json) <= MAX_CONFIG_VARIABLE_BYTES) return { [OPENCODE_CONFIG_ENV]: json };
-  const text = withAsciiOnly(json);
-  const parts = Array.from({ length: Math.ceil(text.length / MAX_CONFIG_VARIABLE_BYTES) }, (_, index) => ({
-    name: `${OPENCODE_CONFIG_ENV}_PART_${index + 1}`,
-    value: text.slice(index * MAX_CONFIG_VARIABLE_BYTES, (index + 1) * MAX_CONFIG_VARIABLE_BYTES),
-  }));
-  return {
-    [OPENCODE_CONFIG_ENV]: parts.map(({ name }) => `{env:${name}}`).join(""),
-    ...Object.fromEntries(parts.map(({ name, value }) => [name, value])),
-  };
+  const parts: Record<string, string> = {};
+  const content = withAsciiOnly(json)
+    .split(OPENCODE_REFERENCE)
+    .flatMap((piece, index) => {
+      const isReference = index % 2 === 1;
+      if (isReference) return [piece];
+      return (piece.match(CONFIG_PART) ?? []).map((value) => {
+        const name = `${OPENCODE_CONFIG_ENV}_PART_${Object.keys(parts).length + 1}`;
+        parts[name] = value;
+        return `{env:${name}}`;
+      });
+    })
+    .join("");
+  return { [OPENCODE_CONFIG_ENV]: content, ...parts };
 }
 
 export function openCodeConfigEnv(
