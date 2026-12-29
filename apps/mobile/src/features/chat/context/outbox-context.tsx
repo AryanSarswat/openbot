@@ -19,6 +19,7 @@ import {
   useMobileWorkspaceReader,
   useMobileWorkspaceSelector,
 } from "@/features/workspace/context/mobile-workspace-context";
+import { useOwnsConnections } from "@/features/workspace/model/connection-owner";
 import { withUploadCancel } from "@/features/workspace/model/upload-cancels";
 import type { MobileWorkspaceContextValue } from "@/features/workspace/model/workspace-types";
 import { currentText } from "@/shared/lib/text";
@@ -107,15 +108,16 @@ export function OutboxProvider({ children }: PropsWithChildren) {
       .join("\n"),
   );
   const foreground = useAppForeground();
+  const ownsConnections = useOwnsConnections();
   const callServerId = useVoiceCall((state) =>
     voiceCallRunsInBackground && state.live?.open ? (state.request?.target.serverId ?? null) : null,
   );
   const online = useMemo(() => {
-    if (!onlineKey) return NO_SERVERS;
+    if (!onlineKey || !ownsConnections) return NO_SERVERS;
     const servers = onlineKey.split("\n");
     if (foreground) return new Set(servers);
     return callServerId && servers.includes(callServerId) ? new Set([callServerId]) : NO_SERVERS;
-  }, [foreground, onlineKey, callServerId]);
+  }, [foreground, ownsConnections, onlineKey, callServerId]);
   useEffect(() => {
     void store.load();
   }, [store]);
