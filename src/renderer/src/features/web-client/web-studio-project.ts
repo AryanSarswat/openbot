@@ -103,5 +103,6 @@ export function webStudioProjectPort(
     suggestion,
     limit,
     media,
+    wholeApproval: workspace.wholeApproval,
   };
 }

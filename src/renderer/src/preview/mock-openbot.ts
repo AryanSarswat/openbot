@@ -3362,6 +3362,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       cancelMcpSignIn: async () => {
         cancelPendingMcpSignIn?.();
       },
+      mcpSignInLinkReady: async () => true,
       copyMcpSignInLink: async () => undefined,
       signOutMcpServer: async ({ mcpServerId }) => {
         forgetMcpSignIn(mcpServerId);

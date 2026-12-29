@@ -23,6 +23,7 @@ import type {
   StudioExploreRecordRemixInput,
   StudioExploreRecordRemixResult,
 } from "@openbot/contracts/studio-explore";
+import type { WholeApprovalControls } from "@openbot/team-client/whole-approval-reads";
 import type { AgentProfile } from "@openbot/ui/data";
 import type { UsageLimitAskCardProps } from "@openbot/ui/features/conversation/BackupModels";
 import type { MediaApprovalControls } from "@openbot/ui/features/conversation/MediaApprovalCard";
@@ -95,4 +96,5 @@ export interface StudioProjectPort {
   answer(prompt: StudioPrompt, answers: Record<string, string[]>): Promise<boolean>;
   suggestion(id: string): PromptSuggestion | undefined;
   media?: MediaApprovalControls | undefined;
+  wholeApproval?: WholeApprovalControls | undefined;
 }
