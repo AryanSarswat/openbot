@@ -212,8 +212,8 @@ export class RunnerSsh {
         target,
         computer,
         name: target.host,
-        script: yield* this.#options.installScript(),
-        claim: yield* this.#options.createClaim(),
+        script: this.#options.installScript(),
+        claim: this.#options.createClaim(),
         onLine: (line) => this.#progress("installing", line.slice(0, 200)),
       });
       onlineBy = Date.now() + ONLINE_LIMIT_MS;

@@ -127,6 +127,8 @@ with the hashes of the last copy (`runner-sync/`):
   has on the other side. A change keeps the other permissions of the file, and only its owner can read a new file.
 - Not copied: `Shared/Data` (SQLite), `Shared/Transfers` (an attachment goes when a prompt names it),
   excluded folders, links, `node_modules`, virtual environments, caches and files over 100 MB.
+- An attachment goes before its prompt and waits for a lost link. When the runner refuses it, the chat shows
+  a problem until the next message.
 
 An agent gets a file of another agent with `openbot.read_agent` and `path`. On another runner, it gets a copy in
 `Shared/Transfers/agent-files/<agent ID>`, which is not copied back. Only a Full access agent can,
@@ -144,7 +146,9 @@ gets it.
 
 Turns on a runner do not hold an update or a restart of the CLI at home. Usage limits and sign-in failures of a runner
 belong to that runner. A limit at home does not hold or move an
-agent whose chat is on a runner, and backup models do not apply there.
+agent whose chat is on a runner, and backup models do not apply there. Its instructions name the
+shell commands of the runner, and leave out the command that lets a local script wake the agent, because it
+reaches only the home computer.
 
 ## Limits
 

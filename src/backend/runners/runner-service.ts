@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { join, posix, relative, sep } from "node:path";
 import { type AgentProviderId, type AgentSummary, agentProviderName } from "@openbot/contracts/ipc";
 import { isOneOf } from "@openbot/contracts/runtime-values";
 import {
@@ -19,9 +19,16 @@ import type { AgentCliInfo } from "../cli";
 import { isPathInside } from "../path-containment";
 import type { ProcessLaunch, ProcessLaunchOptions } from "../process-launch";
 import { clearOldRecovery, FolderSync, type SyncProgress, type SyncResult } from "./folder-sync";
-import { runKeyOf } from "./run-protocol";
+import { runKeyOf, turnStart } from "./run-protocol";
 import { type RunnerFailure, RunnerRefused, runnerFailed, runnerIO } from "./runner-failure";
-import { RemoteFolder, type RunnerLink, type RunnerRequests, runnerProcessLaunch, stopRun } from "./runner-link";
+import {
+  RemoteFolder,
+  type RunnerLink,
+  type RunnerRequests,
+  runnerProcessLaunch,
+  stopRun,
+  untilLinkReturns,
+} from "./runner-link";
 import { RunnerPaths, slashRoot } from "./runner-paths";
 import { runnerPlatform } from "./runner-process-host";
 import type { RunnerStore } from "./runner-store";
@@ -33,6 +40,7 @@ const logger = createOpenBotLogger("runner-service");
 const OPEN_KEPT_MS = 60_000;
 const CLOSED_KEPT_MS = 5_000;
 const SHOWN_SYNC_FILES = 20;
+const TRANSFER_TRIES = 2;
 const SHARED_FOLDER = "Shared";
 const TRANSFER_FILE = /Shared[\\/]+Transfers[\\/]+(generated[\\/]+)?([^"\\/\s]+)/gu;
 const GENERATED_FILES = "generated";
@@ -109,6 +117,7 @@ export class RunnerService {
   readonly #open = new Map<string, OpenRunner>();
   readonly #syncing = new Map<string, SyncProgress>();
   readonly #syncProblems = new Map<string, string>();
+  readonly #lostTransfers = new Map<string, string>();
   readonly #unfinishedSyncs = new Set<string>();
   readonly #incompleteRepositories = new Map<string, number>();
   readonly #listeners = new Set<() => void>();
@@ -249,7 +258,8 @@ export class RunnerService {
         paths: opened.paths,
         homeRoot: this.#openbotRoot,
         launchFileFolder: this.#userDataPath,
-        beforeInput: (line) => files.beforeInput(line).pipe(Effect.andThen(this.#sendTransfers(runnerId, line))),
+        beforeInput: (line) =>
+          files.beforeInput(line).pipe(Effect.andThen(this.#sendTransfers(agent.id, provider, opened, line))),
         beforeOutput: (line) => files.beforeOutput(line),
         claimed: () => {
           if (!attachTo) return;
@@ -268,6 +278,7 @@ export class RunnerService {
       cli: { executable: `openbot-runner-${provider}`, version: offered.version, onRunner: true },
       launchProcess: Object.assign(launch, {
         remote: true as const,
+        platform: opened.answer.platform,
         outputDelayed: () => this.linkLost(runnerId),
         continuesPrompt: (messageId: string) => this.#promptSent(messageId),
       }),
@@ -510,7 +521,10 @@ export class RunnerService {
 
   syncOf(agentId: string, runnerId: string): { progress: SyncProgress | null; problem: string | null } {
     const key = `${agentId}\n${runnerId}`;
-    return { progress: this.#syncing.get(key) ?? null, problem: this.#syncProblems.get(key) ?? null };
+    return {
+      progress: this.#syncing.get(key) ?? null,
+      problem: this.#syncProblems.get(key) ?? this.#lostTransfers.get(key) ?? null,
+    };
   }
 
   onChanged(listener: () => void): () => void {
@@ -524,9 +538,13 @@ export class RunnerService {
 
   readonly #sendTransfers = Effect.fn("RunnerService.sendTransfers")(function* (
     this: RunnerService,
-    runnerId: string,
+    agentId: string,
+    provider: RunnerProviderId,
+    { computer, folder, requests }: OpenRunner,
     line: string,
   ) {
+    const key = `${agentId}\n${computer.id}`;
+    if (turnStart(provider, line) && this.#lostTransfers.delete(key)) this.#notify();
     if (!line.includes("Transfers")) return;
     const transfers = new Set(
       [...line.matchAll(TRANSFER_FILE)].flatMap(([, generated, name]) => {
@@ -535,30 +553,42 @@ export class RunnerService {
         return name === GENERATED_FILES ? [] : [name];
       }),
     );
-    if (transfers.size === 0) return;
-    yield* this.#openRunner(runnerId).pipe(
-      Effect.flatMap(({ folder }) =>
-        Effect.forEach(transfers, (transfer) => this.sendFolder(folder, `${SHARED_FOLDER}/Transfers/${transfer}`), {
-          discard: true,
-        }),
-      ),
-      Effect.catch((failure) =>
-        Effect.sync(() => logger.warn("An attachment did not reach the runner.", { error: failure.cause })),
-      ),
+    const patient = new RemoteFolder(
+      this.store.homeId,
+      untilLinkReturns(requests, this.#link(computer.id)),
+      folder.modes,
     );
+    for (const transfer of transfers)
+      yield* this.#sendTransfer(patient, `${SHARED_FOLDER}/Transfers/${transfer}`).pipe(
+        Effect.catch(({ cause }) =>
+          Effect.sync(() => {
+            logger.warn("An attachment did not reach the runner.", { error: cause });
+            this.#lostTransfers.set(key, cause instanceof Error ? cause.message : String(cause));
+            this.#notify();
+          }),
+        ),
+      );
   });
 
-  readonly sendFolder = Effect.fn("RunnerService.sendFolder")(function* (
+  readonly #sendTransfer = Effect.fn("RunnerService.sendTransfer")(function* (
     this: RunnerService,
     folder: RemoteFolder,
     path: string,
   ) {
-    const [here, there] = yield* Effect.all([this.#home.list(path), folder.list(path)], { concurrency: "unbounded" });
-    const sent = new Map(there.files.map((file) => [file.path, file.hash]));
-    for (const file of here.files)
-      if (sent.get(file.path) !== file.hash)
-        yield* this.#sync.send(this.#home, folder, file, sent.get(file.path) ?? null);
-  }).bind(this);
+    for (let tries = 0; ; tries += 1) {
+      const [here, there] = yield* Effect.all([this.#home.list(path), folder.list(path)], { concurrency: "unbounded" });
+      const sent = new Map(there.files.map((file) => [file.path, file.hash]));
+      const missing = here.files.filter((file) => sent.get(file.path) !== file.hash);
+      const [first] = missing;
+      if (!first) return;
+      if (tries === TRANSFER_TRIES)
+        return yield* runnerFailed(sourceText("error.runner.fileNotCopied", { path: posix.basename(first.path) }));
+      for (const file of missing)
+        yield* this.#sync
+          .send(this.#home, folder, file, sent.get(file.path) ?? null)
+          .pipe(Effect.orElseSucceed(() => false));
+    }
+  });
 
   readonly fetchAgentFiles = Effect.fn("RunnerService.fetchAgentFiles")(function* (
     this: RunnerService,

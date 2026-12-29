@@ -19,7 +19,7 @@ import { readJsonLines } from "./complete-lines";
 import { answerMcp, json, mcpServerConfig, rpcRequest } from "./mcp-e2e-support";
 import { claudeProgram, claudeTranscript } from "./provider-fakes/claude-program";
 import { fakeCodexProgram } from "./provider-fakes/codex-app-server";
-import { idleAgentBrowser, listenLocally, providerExited } from "./provider-fakes/host";
+import { idleAgentBrowser, listenLocally, providerExited, refusalOf } from "./provider-fakes/host";
 import { check, type Link, newLink, RUNNER_ID, report, runnerWorld, setLink, until } from "./runner-e2e-world";
 import { waitFor, waitForIdle } from "./wait-for";
 
@@ -30,6 +30,7 @@ const MEMBER = { id: "member-remote", name: "Sam" };
 const LIMIT = { message: "You've hit your usage limit. Try again later.", codexErrorInfo: "usageLimitExceeded" };
 const SIGN_IN = { message: "401 Unauthorized", codexErrorInfo: "unauthorized" };
 const BROKEN = { message: "The server had an error.", codexErrorInfo: "internalServerError" };
+const NO_CREDITS = { message: "Your credit balance is too low to continue.", codexErrorInfo: "usageLimitExceeded" };
 const BACKUP = "gpt-6-terra";
 
 const program = (root: string) =>
@@ -71,6 +72,11 @@ const whenReleased = (step, run) => {
       if (error) {
         write({ method: "error", params: { threadId: params.threadId, turnId, error, willRetry: false } });
         return write({ method: "turn/completed", params: { threadId: params.threadId, turn: { id: turnId, status: "failed", error } } });
+      }
+      if (step === "spent") {
+        write({ method: "item/completed", params: { threadId: params.threadId, turnId, item: { type: "commandExecution", id: "command-" + turnId, command: "make", status: "completed", exitCode: 0 } } });
+        write({ method: "error", params: { threadId: params.threadId, turnId, error: ${JSON.stringify(NO_CREDITS)}, willRetry: false } });
+        return write({ method: "turn/completed", params: { threadId: params.threadId, turn: { id: turnId, status: "failed", error: ${JSON.stringify(NO_CREDITS)} } } });
       }
       if (step === "quiet") {
         write({ method: "item/started", params: { threadId: params.threadId, turnId, item: { type: "commandExecution", id: "command-1", processId: "41", source: "unifiedExecStartup", command: "make", status: "inProgress" } } });
@@ -350,11 +356,8 @@ async function changeDuringStart(): Promise<void> {
   holds = true;
   await send(agents, agent.id, "STEP:held-start");
   await waitFor("the start on the runner", () => held.length > 0);
-  const refused = await runCauseEffect(
-    agents.chooseRunner({ agentId: agent.id, taskId: null, target: "chat", runnerId: null }),
-  ).then(
-    () => "",
-    (error: unknown) => String(error),
+  const refused = await refusalOf(
+    runCauseEffect(agents.chooseRunner({ agentId: agent.id, taskId: null, target: "chat", runnerId: null })),
   );
   check("the computer does not change during a start", refused.includes(sourceText("error.runner.chatBusy")), refused);
   holds = false;
@@ -407,11 +410,8 @@ async function homeRestart(): Promise<void> {
   await first.close();
   setLink(first.link, false);
   const second = await world.openHome({ failingRequeues: 1 });
-  const moved = await runCauseEffect(
-    second.agents.chooseRunner({ agentId: agent.id, taskId: null, target: "chat", runnerId: null }),
-  ).then(
-    () => "",
-    (error: unknown) => String(error),
+  const moved = await refusalOf(
+    runCauseEffect(second.agents.chooseRunner({ agentId: agent.id, taskId: null, target: "chat", runnerId: null })),
   );
   check(
     "the computer does not change while a run continues after a restart",
@@ -592,11 +592,8 @@ async function limits(): Promise<void> {
     limited().includes(local.id) && !limited().includes(remote.id),
     limited(),
   );
-  const foreign = await runCauseEffect(
-    agents.chooseRunner({ agentId: local.id, taskId: own.id, target: "chat", runnerId: null }),
-  ).then(
-    () => "",
-    (error: unknown) => String(error),
+  const foreign = await refusalOf(
+    runCauseEffect(agents.chooseRunner({ agentId: local.id, taskId: own.id, target: "chat", runnerId: null })),
   );
   check(
     "a side chat of another agent cannot be read or changed",
@@ -841,6 +838,69 @@ async function noteBeforeJoinedMessage(): Promise<void> {
   check("the note shows one time after a restart", after.length === 1 && after[0] === before?.id, after);
   check("the joined message reaches Claude one time", world.starts("joined").length === 1);
   await second.close();
+  await world.close();
+}
+
+async function spentOnRunner(): Promise<void> {
+  const world = await newWorld("agents-spent");
+  const { agents, close } = await world.openHome();
+  const agent = await createAgent(agents, "Ada");
+  await withBackup(agents, agent.id);
+  await choose(agents, agent.id, null, RUNNER_ID);
+  const errors: string[] = [];
+  agents.on("event", (event) => {
+    if (event.type === "error") errors.push(event.message);
+  });
+  await send(agents, agent.id, "STEP:spent");
+  await failedDelivery(agents, agent.id);
+  check(
+    "a runner turn that spends its credits after work does not run again for a home backup",
+    errors.length > 0 && world.starts("spent").length === 1,
+    [errors, world.starts("spent")],
+  );
+  await close();
+  await world.close();
+}
+
+async function runnerInstructionsFit(): Promise<void> {
+  const world = await newWorld("agents-platform");
+  const { host } = world;
+  const openHost = host.open;
+  const platform = process.platform === "linux" ? "darwin" : "linux";
+  Object.assign(host, {
+    open: (request: Parameters<typeof openHost>[0]) =>
+      openHost(request).pipe(Effect.map((answer) => ({ ...answer, platform }))),
+  });
+  const { agents, close } = await world.openHome();
+  const agent = await createAgent(agents, "Ada");
+  await runCauseEffect(agents.updateAgent({ agentId: agent.id, allowAutomation: true }));
+  await send(agents, agent.id, "STEP:home");
+  await waitForIdle(agents, agent.id);
+  await choose(agents, agent.id, null, RUNNER_ID);
+  await send(agents, agent.id, "STEP:away");
+  await waitForIdle(agents, agent.id);
+  const given = (place: "home" | "runner") => {
+    const pid = processOn(world, place, place === "home" ? "home" : "away");
+    return (
+      world
+        .log()
+        .filter((entry) => entry.pid === pid)
+        .flatMap(({ instructions }) => (instructions ? [instructions] : []))
+        .at(-1) ?? ""
+    );
+  };
+  const longJob = { linux: "long job: setsid nohup", darwin: "long job: perl" };
+  check(
+    "the instructions name the commands of the computer that runs them",
+    given("runner").includes(longJob[platform]) &&
+      given("home").includes(longJob[platform === "linux" ? "darwin" : "linux"]),
+    [given("runner").includes(longJob[platform]), given("home").length],
+  );
+  check(
+    "an agent on a runner is not told to wake itself with a script of the home computer",
+    given("home").includes("lets local scripts wake you") && !given("runner").includes("lets local scripts wake you"),
+  );
+  await close();
   await world.close();
 }
 
@@ -1422,6 +1482,8 @@ const scenarios = {
   limits,
   steeredTeammate,
   noteBeforeJoinedMessage,
+  spentOnRunner,
+  runnerInstructionsFit,
   homeThread,
   signedOutChannel,
   homeUpdate,

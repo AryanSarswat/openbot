@@ -1,6 +1,7 @@
 import { isOneOf } from "@openbot/contracts/runtime-values";
 import { sourceText } from "@openbot/i18n/source";
 import { Effect } from "effect";
+import type { RunnerFailure } from "../../backend/runners/runner-failure";
 import { runSsh, type SshLaunch, type SshTarget, sshAddress, sshFailed, sshProblem } from "./ssh-command";
 
 const INSTALL_TIMEOUT_MS = 25 * 60_000;
@@ -46,17 +47,19 @@ interface SshInstall {
   readonly launch: SshLaunch;
   readonly target: SshTarget;
   readonly computer: SshComputer;
-  readonly claim: string;
-  readonly script: string;
+  readonly claim: Effect.Effect<string, RunnerFailure>;
+  readonly script: Effect.Effect<string, RunnerFailure>;
   readonly name: string;
   readonly onLine: (line: string) => void;
 }
 
 export const installOpenBot = Effect.fn("RunnerSsh.install")(function* (install: SshInstall) {
-  const { launch, target, computer, claim, script, onLine } = install;
+  const { launch, target, computer, onLine } = install;
   const address = sshAddress(target);
   if (computer.system !== "linux") return yield* sshFailed(sourceText("error.runner.sshSystem", { address }));
   if (computer.admin === "none") return yield* sshFailed(sourceText("error.runner.sshSudo", { address }));
+  const script = yield* install.script;
+  const claim = yield* install.claim;
   if (!CLAIM.test(claim)) return yield* sshFailed(sourceText("error.auth.invalidServerClaim"));
   const name = install.name.replaceAll(SERVER_NAME, "").trim().slice(0, 60) || "OpenBot";
   const shell = computer.admin === "root" ? ["bash"] : ["sudo", "-n", "bash"];

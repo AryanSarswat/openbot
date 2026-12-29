@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { type DynamicRecord, isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import type { LaunchedProcess } from "../src/backend/process-launch";
+import { runAttach } from "../src/backend/runners/run-attach";
 import { RunnerRefused } from "../src/backend/runners/runner-failure";
 import type { RunnerService } from "../src/backend/runners/runner-service";
 import type { RunnerStore } from "../src/backend/runners/runner-store";
@@ -786,6 +787,28 @@ async function cancelledCall({ open, gate, openGate, recorded }: World): Promise
   check("a call that Claude cancelled does not reach home", next.lines.count("cancelled-call") === 0);
 }
 
+function subagentCallBetweenTurns(): void {
+  const line = (input: boolean, message: DynamicRecord) => ({ input, line: JSON.stringify(message), seen: true });
+  const start = (thread: string, id: number) => codexTurn(thread, `m-${thread}`, [], id);
+  const journal = [
+    line(true, start("early", 1)),
+    line(false, { id: "child-call", method: "item/tool/call", params: { threadId: "child", tool: "save_memory" } }),
+    line(true, start("late", 2)),
+  ];
+  for (const order of [
+    ["late", "early"],
+    ["early", "late"],
+  ]) {
+    const attach = runAttach("codex", journal, "again");
+    const sent = order.flatMap((thread) => attach.input(JSON.stringify(start(thread, 9))).send);
+    check(
+      `a subagent call between two turns is answered one time when the ${order[0]} chat joins first`,
+      sent.filter((answer) => answer.includes("child-call")).length === 1,
+      sent,
+    );
+  }
+}
+
 async function refusedTurn({ open, currentHost }: World): Promise<void> {
   const home = await open();
   const started = await home.start("codex", "agent-refused", "thread-refused");
@@ -915,6 +938,7 @@ async function offDuringStart(): Promise<void> {
   await world.close();
 }
 await offDuringStart().catch((error: unknown) => check("offDuringStart finishes", false, String(error)));
+subagentCallBetweenTurns();
 
 async function runScenario([name, scenario]: [string, (world: World) => Promise<void>]): Promise<void> {
   const world = await newWorld(name);

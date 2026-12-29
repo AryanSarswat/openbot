@@ -1350,6 +1350,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
   readonly #userSetupDirectory: (() => string | null) | undefined;
   readonly #launchProcess: ProcessLaunch | undefined;
   readonly onRunner: boolean;
+  readonly commandPlatform: NodeJS.Platform;
   readonly #waitsForPerson: (threadId: string, turnId: string) => boolean;
   readonly #promptSuggestions: () => boolean;
   readonly #compactWindow: (agentId?: string) => number | null;
@@ -1429,6 +1430,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     this.#userSetupDirectory = userSetupDirectory;
     this.#launchProcess = launchProcess;
     this.onRunner = launchProcess?.remote === true;
+    this.commandPlatform = launchProcess?.platform ?? process.platform;
     this.#waitsForPerson = waitsForPerson;
     this.#promptSuggestions = promptSuggestions;
     this.#savedApiKey = savedApiKey;

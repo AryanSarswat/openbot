@@ -57,6 +57,7 @@ export interface LaunchedProcess extends StreamedProcess {
 export interface ProcessLaunch {
   (options: ProcessLaunchOptions): LaunchedProcess;
   readonly remote?: true;
+  readonly platform?: NodeJS.Platform;
   outputDelayed?(): boolean;
   continuesPrompt?(messageId: string): boolean;
 }

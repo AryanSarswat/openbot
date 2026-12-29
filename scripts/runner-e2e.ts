@@ -507,6 +507,44 @@ async function files(): Promise<void> {
   );
   await first.lines.until("turn/completed");
 
+  write(homeRoot, "Shared/Transfers/transfer-2/late.txt", "late");
+  let lostWrites = 0;
+  link.before = async (path, body) => {
+    if (lostWrites > 0 || !path.endsWith("/files/write") || !JSON.stringify(body).includes("late.txt")) return;
+    lostWrites += 1;
+    throw new Error("The link is lost.");
+  };
+  first.child.stdin.write(turn({ read: join(homeRoot, "Shared/Transfers/transfer-2/late.txt") }));
+  const late = await waitFor(
+    "the attachment",
+    () => read(remoteRoot, "Shared/Transfers/transfer-2/late.txt") === "late",
+    8_000,
+  ).then(
+    () => true,
+    () => false,
+  );
+  check("an attachment waits for a link that was lost", late && lostWrites === 1, lostWrites);
+  link.before = null;
+  await first.lines.until('"read"');
+  await first.lines.until("turn/completed");
+  write(homeRoot, "Shared/Transfers/transfer-3/refused.txt", "refused");
+  link.before = async (path, body) => {
+    if (path.endsWith("/files/write") && JSON.stringify(body).includes("refused.txt"))
+      throw new RunnerRefused("The file name is not valid.");
+  };
+  first.child.stdin.write(turn({ say: join(homeRoot, "Shared/Transfers/transfer-3/refused.txt") }));
+  await first.lines.until("turn/completed");
+  const lostFile = service.syncOf("agent-ada", RUNNER_ID).problem;
+  check(
+    "an attachment that cannot reach the runner shows a problem",
+    lostFile?.includes("refused.txt") === true,
+    lostFile,
+  );
+  link.before = null;
+  first.child.stdin.write(turn({ say: "next" }));
+  await first.lines.until("turn/completed");
+  check("the problem ends with the next message", service.syncOf("agent-ada", RUNNER_ID).problem === null);
+
   write(homeRoot, "Shared/Transfers/generated/picture-1/one.txt", "one");
   write(homeRoot, "Shared/Transfers/generated/picture-2/two.txt", "two");
   first.child.stdin.write(turn({ read: join(homeRoot, "Shared/Transfers/generated/picture-1/one.txt") }));

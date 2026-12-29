@@ -183,7 +183,7 @@ class CodexAttach implements RunAttach {
   readonly #awaitedStarts = new Map<RequestId, RequestId>();
   readonly #threads: ReadonlySet<string>;
   readonly #initializeId: RequestId | null;
-  #delivered = 0;
+  readonly #delivered = new Set<JournalLine>();
 
   constructor(journal: readonly JournalLine[], attachId: string) {
     this.#journal = [...journal];
@@ -266,21 +266,20 @@ class CodexAttach implements RunAttach {
     else this.#awaitedStarts.set(turn.request, id);
     this.#turns.splice(this.#turns.indexOf(turn), 1);
     if (this.#joined.has(turn.thread)) return { send, receive, joined: false };
-    const first = this.#joined.size === 0;
     this.#joined.add(turn.thread);
     for (const [index, entry] of this.#journal.entries()) {
       if (index <= turn.index || entry.input) continue;
       const message = parseLine(entry.line);
       const thread = getString(getRecord(message, "params"), "threadId");
       if (!message || message.method === undefined || thread === null) continue;
-      if (thread !== turn.thread && (this.#threads.has(thread) || !(first || index >= this.#delivered))) continue;
+      if (thread !== turn.thread && (this.#threads.has(thread) || this.#delivered.has(entry))) continue;
+      this.#delivered.add(entry);
       const request = requestId(message.id);
       if (request === null) receive.push(entry.line);
       else if (this.#answered.has(request)) continue;
       else if (entry.seen && message.method === "item/tool/call") send.push(uncertainCodexCall(request));
       else receive.push(entry.line);
     }
-    this.#delivered = this.#journal.length;
     return { send, receive, joined: true };
   }
 }

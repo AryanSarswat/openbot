@@ -3522,7 +3522,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         },
         turnAccount: (agentId, turnId) => this.#drain.accountForTurn(agentId, turnId),
         signInMissing: (agentId, turnId) => {
-          if (isRunnerAccount(this.#drain.accountForTurn(agentId, turnId)?.accountId ?? null)) return false;
+          if (this.#turnOnRunner(agentId, turnId)) return false;
           const agent = this.#store.get(agentId);
           return (
             agent !== undefined &&
@@ -3532,18 +3532,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         holdForSignIn: (agentId, provider, deliveryIds) => this.#drain.holdForSignIn(agentId, provider, deliveryIds),
         threadAgent: (agent, threadId) => this.#threadAgent(agent, threadId),
         mayFailOver: (agentId, turnId) =>
-          !isRunnerAccount(
-            (turnId === null ? undefined : this.#drain.accountForTurn(agentId, turnId))?.accountId ?? null,
-          ) &&
-          (this.#turnFailsOver(agentId, turnId) ?? this.#mayFailOver(agentId)),
-        runsOnBackup: (agentId, model) => this.#runsOnBackup(agentId, model),
-        automaticBackupReady: (agentId) => this.#automaticBackupReady(agentId),
-        backupReadyAt: (agentId) => this.#backupReadyAt(agentId),
+          !this.#turnOnRunner(agentId, turnId) && (this.#turnFailsOver(agentId, turnId) ?? this.#mayFailOver(agentId)),
+        runsOnBackup: (agentId, model, turnId) =>
+          !this.#turnOnRunner(agentId, turnId) && this.#runsOnBackup(agentId, model),
+        automaticBackupReady: (agentId, turnId) =>
+          !this.#turnOnRunner(agentId, turnId) && this.#automaticBackupReady(agentId),
+        backupReadyAt: (agentId, turnId) => (this.#turnOnRunner(agentId, turnId) ? null : this.#backupReadyAt(agentId)),
         blockedBackups: (agentId, turnId) => this.#retryBlockedBackups(agentId, turnId),
-        poolHasOtherAccount: (agentId) => this.#poolHasOtherAccount(agentId),
-        poolMovesOffAccount: (agentId) => this.#poolMovesOffAccount(agentId),
+        poolHasOtherAccount: (agentId, turnId) =>
+          !this.#turnOnRunner(agentId, turnId) && this.#poolHasOtherAccount(agentId),
+        poolMovesOffAccount: (agentId, turnId) =>
+          !this.#turnOnRunner(agentId, turnId) && this.#poolMovesOffAccount(agentId),
         mayContinueOnBackup: (agentId, turnId) =>
-          this.#turnFailsOver(agentId, turnId) ?? this.#mayContinueStoppedWork(agentId),
+          !this.#turnOnRunner(agentId, turnId) &&
+          (this.#turnFailsOver(agentId, turnId) ?? this.#mayContinueStoppedWork(agentId)),
         requeueChannelDelivery: (deliveryId, continueWork, backupWait) =>
           this.channels.requeueForLimit(deliveryId, continueWork, backupWait),
         keepChannelDelivery: (deliveryId, costUsd) => this.channels.keepForRetry(deliveryId, costUsd),
@@ -7585,12 +7587,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     );
   }
 
+  #turnOnRunner(agentId: string, turnId: string | null): boolean {
+    return turnId !== null && isRunnerAccount(this.#drain.accountForTurn(agentId, turnId)?.accountId ?? null);
+  }
+
   #runsOnlyOnRunner(agent: AgentSummary): boolean {
     const turnIds = [...this.#conversation.activeSnapshots()].flatMap(([agentId, { activeTurnId }]) =>
       agentId === agent.id && activeTurnId ? [activeTurnId] : [],
     );
     if (turnIds.length === 0) return this.#mainOnRunner(agent);
-    return turnIds.every((turnId) => isRunnerAccount(this.#drain.accountForTurn(agent.id, turnId)?.accountId ?? null));
+    return turnIds.every((turnId) => this.#turnOnRunner(agent.id, turnId));
   }
 
   #startsTurnOn(agent: AgentSummary, provider: AgentProvider): boolean {
@@ -7666,7 +7672,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   #blockedBackups(agentId: string, turnId: string | null): BlockedBackups | null {
     const agent = this.#store.get(agentId);
-    if (!agent?.backupModels?.automatic || (this.#turnFailsOver(agentId, turnId) ?? this.#mayFailOver(agentId)))
+    if (!agent || (turnId === null ? this.#mainOnRunner(agent) : this.#turnOnRunner(agentId, turnId))) return null;
+    if (!agent.backupModels?.automatic || (this.#turnFailsOver(agentId, turnId) ?? this.#mayFailOver(agentId)))
       return null;
     const current = this.#turnChoice(agent, turnId);
     const backups = agent.backupModels.order.filter((choice) => !sameAgentModelChoice(choice, current));
@@ -10969,10 +10976,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   #providerRestartHold(agentId: string): QueueHold | null {
-    const agent = this.#store.get(agentId);
+    const agent = this.#placedAgent(agentId, null);
     const provider = agent ? agent.provider : null;
     return provider &&
-      (this.#providers.isReplacingCli(provider) ||
+      ((!agent?.runnerId && this.#providers.isReplacingCli(provider)) ||
         this.#drain.retiredAgentProcessInUse(agentId) ||
         this.#drain.awaitsEndpointReload(agentId) ||
         this.#stoppedTurnBlocks(agentId))

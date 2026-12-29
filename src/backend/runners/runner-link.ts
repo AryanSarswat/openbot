@@ -76,7 +76,7 @@ export interface RunnerLaunchContext {
   readonly requests: RunnerRequests;
   readonly paths: RunnerPaths;
   readonly homeRoot: string;
-  readonly launchFileFolder: string | null;
+  readonly launchFileFolder: string;
   readonly beforeInput: (line: string) => Effect.Effect<void>;
   readonly beforeOutput: (line: string) => Effect.Effect<void>;
   readonly claimed: () => void;
@@ -250,6 +250,13 @@ function keepTrying<Answer>(
       ),
     );
   });
+}
+
+export function untilLinkReturns(requests: RunnerRequests, link: RunnerLink): RunnerRequests {
+  return {
+    request: (path, body, decode, timeoutMs) =>
+      keepTrying(requests.request(path, body, decode, timeoutMs), link, LOST_RUN_MS),
+  };
 }
 
 interface RunIds {
@@ -469,8 +476,7 @@ const startRequest = Effect.fn("RunnerLink.startRequest")(function* (
   const files: RunnerLaunchFile[] = [];
   const args: string[] = [];
   for (const argument of options.args) {
-    const folder = context.launchFileFolder;
-    if (folder === null || !isAbsolute(argument) || !isPathInside(folder, argument)) {
+    if (!isAbsolute(argument) || !isPathInside(context.launchFileFolder, argument)) {
       args.push(context.paths.toRunner(argument));
       continue;
     }

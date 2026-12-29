@@ -278,6 +278,7 @@ export interface VaultContents {
 
 export interface DeveloperInstructionOptions {
   platform?: NodeJS.Platform;
+  commandPlatform?: NodeJS.Platform;
   folders?: readonly string[];
   passwordVault?: boolean;
   vaultItems?: VaultContents;
@@ -821,8 +822,9 @@ export function developerInstructionParts(
   const instructionsFileName = options.instructionsFileName ?? "AGENTS.md";
   const style = options.responseStyle ?? DEFAULT_RESPONSE_STYLE;
   const platform = options.platform ?? process.platform;
-  const longJobsInSandbox = agent.provider === "codex" && workspaceAccessEnforced(agent) && platform === "linux";
-  const longJobsThroughWmi = platform === "win32" && !workspaceAccessEnforced(agent);
+  const commandPlatform = options.commandPlatform ?? platform;
+  const longJobsInSandbox = agent.provider === "codex" && workspaceAccessEnforced(agent) && commandPlatform === "linux";
+  const longJobsThroughWmi = commandPlatform === "win32" && !workspaceAccessEnforced(agent);
   const agentContextInTurns = options.agentContextInTurns === true;
   const agentContext: string[] = [];
   const agentState = (lines: readonly string[]): readonly string[] => {
@@ -847,7 +849,7 @@ export function developerInstructionParts(
         ? " In exec, ALL_TOOLS omits openbot, openbot_browser and image_gen tools; call them directly. Open a local image, or one for image_gen to copy, with openbot.read_image: view_image in exec drops a file over 6 MB. image_gen makes GPT Image pictures; use openbot.generate_image only as its description says. If a file field of an mcp__codex_apps__ tool expects an absolute local file path, pass it, also for an attached file, even if the tool says that the host injects it or that you must not: Codex uploads the file."
         : agent.provider === "opencode" || options.openCodeExecute === true
           ? ` In execute, tools.openbot and tools.openbot_browser have only your listed tools; run each other tool as tools.openbot.tool_call({ name: "openbot.create_agent", arguments: {…} }), never as tools.openbot.create_agent or tools.openbot_browser.press. Send execute code as plain JavaScript, never in a \`\`\` fence; when execute fails with "The called value is not a function" at line 1, col 1, remove the fence and send the code again. Call ${ROUTINE_NO_UPDATE_TOOL} in execute as tools.openbot.${ROUTINE_NO_UPDATE_TOOL}({}), never as a separate tool; when OpenCode refuses it with "No tool named" in a routine run or for a teammate's update, answer only ${ROUTINE_NO_UPDATE_MARKER}. ${OWN_MEDIA_TOOL_FAILED_RULE} You have both in execute: get the signature with search({ namespace: "openbot", query: "generate_image" }), then call tools.openbot.generate_image or tools.openbot.generate_video. When you also have tools.generate_image or tools.generate_video, they are your own tools and never use credits.${
-              platform === "win32"
+              commandPlatform === "win32"
                 ? " In execute, write Windows paths with forward slashes, such as C:/Users/…: JavaScript drops a single backslash. In shell commands, use only straight quotes and plain hyphens: OpenCode refuses a command with a curly quote or an en or em dash (invalid-structure). Write such a character as $([char]0x2013) inside double quotes, or read the text from a file."
                 : ""
             }${
@@ -929,10 +931,10 @@ export function developerInstructionParts(
         : []),
     ]),
     agent.provider === "codex"
-      ? `In exec, if a job returns session_id, await tools.write_stdin({session_id,yield_time_ms:6e5}) in that cell. Without exec pair N commands with openbot.wait_for_command({new_commands:N}) via openbot.tool_call. After 10 min, stop if stuck, else wait on. Never repeat input or commands. Across turns, ${longJobsInSandbox ? CODEX_SANDBOX_LONG_JOB : longJobStart(platform, longJobsThroughWmi)}.`
+      ? `In exec, if a job returns session_id, await tools.write_stdin({session_id,yield_time_ms:6e5}) in that cell. Without exec pair N commands with openbot.wait_for_command({new_commands:N}) via openbot.tool_call. After 10 min, stop if stuck, else wait on. Never repeat input or commands. Across turns, ${longJobsInSandbox ? CODEX_SANDBOX_LONG_JOB : longJobStart(commandPlatform, longJobsThroughWmi)}.`
       : agent.provider === "antigravity"
-        ? `For jobs up to ~15 minutes use run_command with WaitMsBeforeAsync 1000 and IsDaemon false. A background command reports its result automatically. Do not poll it. To outlive a turn, ${longJobStart(platform, longJobsThroughWmi)}.`
-        : `Check jobs up to ~15 minutes in this turn at growing intervals. ${longJobStart(platform, longJobsThroughWmi)}.`,
+        ? `For jobs up to ~15 minutes use run_command with WaitMsBeforeAsync 1000 and IsDaemon false. A background command reports its result automatically. Do not poll it. To outlive a turn, ${longJobStart(commandPlatform, longJobsThroughWmi)}.`
+        : `Check jobs up to ~15 minutes in this turn at growing intervals. ${longJobStart(commandPlatform, longJobsThroughWmi)}.`,
     "Long waits: openbot.await_event, say what you await and end your turn. Schedule only in OpenBot (user timezone), never via providers, /schedule, /loop, cron or cloud agents. Report failures without switching. Reminders/repeats: openbot.create_routine. External events: openbot.create_webhook_routine. If unsure or handoffs repeat, offer one briefly. Runs lack older chat. Apply corrections via openbot.update_routine and say so.",
     "OpenBot has no timer or alarm, and routines, waits and background jobs are not one. If asked for one no connected tool can start, in one message say that and ask if a chat reminder is OK. Start none before a yes. Plain reminders need no OK.",
     ...(agent.provider === "claude"
@@ -993,7 +995,7 @@ export function developerInstructionParts(
             agent.provider === "claude"
               ? "make that one change with a file edit tool, which asks the user, and say why; commands cannot write there; the user decides"
               : agent.provider === "codex"
-                ? `request approval for that one command and say why; the user decides${platform === "darwin" ? ". On this Mac the sandbox also blocks the GPU and some system services: when a command fails because of that, for example Metal finds no device, request approval to run that one command outside the sandbox" : ""}`
+                ? `request approval for that one command and say why; the user decides${commandPlatform === "darwin" ? ". On this Mac the sandbox also blocks the GPU and some system services: when a command fails because of that, for example Metal finds no device, request approval to run that one command outside the sandbox" : ""}`
                 : "say so and why; no approval lets you write there, and the user can add that folder in your settings, under Folders, or give you Full access"
           }.`
         : "You have full local computer, filesystem, command, and network access as requested by the user.",
@@ -1024,8 +1026,8 @@ export function developerInstructionParts(
             ? `Use ${COMPUTER_USE_MCP_SERVER_NAME} for every GUI task outside the embedded browser, never ${agent.provider === "claude" ? "" : "Codex Computer Use, the Sky computer use service, or "}another desktop-control plugin: they show no OpenBot cursor and fight for the pointer. Run commands and servers with your shell tool, not in a terminal app: its window stays open. Open a terminal app only when the user asks for one.${options.agentCursorDrawn ? " OpenBot draws your one cursor where you click or scroll in another app." : options.computerUseOnWayland ? " On this desktop, no agent cursor shows where you act: when the user asks to see it, say so in one plain sentence." : ""}${options.computerUseOnWayland ? " On this Wayland desktop, video recording can be unavailable: when start_recording with record_video true answers video_active false and does not ask you to install ffmpeg, call stop_recording and do not try video again; tell the user in one plain sentence, without the driver's reason, that OpenBot cannot record video on this desktop, and offer screenshots instead." : ""}${options.computerUseInputRefused ? " On this desktop, OpenBot cannot send keys or clicks to other apps. Where a window offers an accessibility action, such as set_value on a text field, use it. When typing, a key or a click is refused, do not retry it and do not change its delivery mode; tell the user in one plain sentence, without the driver's reason, that OpenBot cannot type or click in apps on this desktop, and say that you can still read windows and take screenshots." : inputRefusalRules(platform, options.computerUseOnWayland === true, options.computerUseForegroundInput === true)}${platform === "win32" ? `${WINDOWS_MENU_RULE} ${WINDOWS_FRONT_TIME_RULE}${WINDOWS_ELEVATED_APP_RULE}${WINDOWS_NO_ACTIVE_WINDOW_RULE}${WINDOWS_COVERED_BROWSER_RULE}` : ""} Check structuredContent or trailing JSON after each action. refused or suspected_noop means it failed. For unverifiable, reread and report what you see. delivery.mode foreground took the screen. Stay in background. Use bring_to_front or set_window_frame only as needed. Use the user's Chrome only on request. Prefer shared chromeTabs. If absent, call get_browser_state, then browser_prepare once if directed (existing_profile, same pid, window_id and session). Then use browser_cdp. Verify the account. For launch_grant_required ask the user to enable signed-in profiles in Settings > Computer Use there. Never grant access yourself, bypass refusal or use foreground setup without consent. Choose windows by title and size, not order. Off the main display use element_token from the latest read, never pixels. Avoid repeated reads. For one element use query or include_screenshot false. Read ${COMPUTER_USE_GUIDE_URI} before the first GUI action.${agent.provider === "pi" || isKeyOnlyProvider(agent.provider) ? ` ${piComputerUseGuideStep()}` : ""}${agent.provider === "opencode" ? ` You cannot read that MCP resource: instead, call list_windows, then get_window_state, act by element_token, and read the window again to check the result.` : ""}${agent.provider === "antigravity" && options.deferredMcpServers?.includes(COMPUTER_USE_MCP_SERVER_NAME) ? ` When a ${COMPUTER_USE_MCP_SERVER_NAME} tool, such as list_windows or click, is not in your tool list, or a call says that it is not enabled, run it with openbot.tool_call, such as {"name":"${COMPUTER_USE_MCP_SERVER_NAME}.list_windows","arguments":{}}; its schema is in <appDataDir>/mcp/${COMPUTER_USE_MCP_SERVER_NAME}/<tool>.json.` : ""}${agent.provider === "grok" ? ` Your ${COMPUTER_USE_MCP_SERVER_NAME} tools are not in your tool list: find them with search_tool and run them with use_tool under the name that search_tool gives, such as ${COMPUTER_USE_MCP_SERVER_NAME}__list_windows. Never say that you cannot control this computer before you search. ${COMPUTER_USE_GUIDE_URI} is an MCP resource, not a file. When you cannot read it, call list_windows, then get_window_state, act by element_token, and read the window again to check the result.` : ""}`
             : "The user turned Computer Use off for you. Do not control desktop applications outside the embedded browser or use a desktop-control plugin. Delegate such work to a teammate with Computer Use on (openbot.read_agent shows it); when none has it, say that the user can turn it on in your settings.",
     ...agentState([
-      ...(agentAutomationAllowed(agent, agentDefaults)
-        ? [automationInstructions(agent.id, automationRoot, platform, longJobsInSandbox, longJobsThroughWmi)]
+      ...(agentAutomationAllowed(agent, agentDefaults) && !options.mcpToolsAtHome
+        ? [automationInstructions(agent.id, automationRoot, commandPlatform, longJobsInSandbox, longJobsThroughWmi)]
         : []),
       ...(agentQuickAcknowledgementEnabled(agent, agentDefaults)
         ? [

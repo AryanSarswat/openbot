@@ -2181,6 +2181,7 @@ export class ThreadLifecycle {
                 : [],
       mcpToolsByToolCall,
       mcpToolsAtHome: client.onRunner === true,
+      ...(client.commandPlatform ? { commandPlatform: client.commandPlatform } : {}),
       catalogAsMcpTools: client.catalogAsMcpTools?.(agent.model) === true,
       openCodeExecute: client.openCodeExecute?.(agent.model) === true,
       ...(mcpToolsByToolCall ? { toolCatalog: toolCatalogNames(client.provider) } : {}),

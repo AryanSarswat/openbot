@@ -276,6 +276,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
   readonly modelAddressVariable?: string;
   readonly cliVersion?: string;
   readonly onRunner: boolean;
+  readonly commandPlatform: NodeJS.Platform;
   readonly #turnContext: TurnContext;
   readonly #executable: string;
   readonly #requestTimeoutMs: number;
@@ -351,6 +352,7 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     super();
     this.#launchProcess = launchProcess;
     this.onRunner = launchProcess?.remote === true;
+    this.commandPlatform = launchProcess?.platform ?? process.platform;
     this.#windowsProxyExceptions = windowsProxyExceptions;
     if (cliVersion) this.cliVersion = cliVersion;
     this.#turnContext = turnContext;
@@ -1703,13 +1705,13 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
         this.#unsandboxedTurns.add(turnKey);
       this.#noteSandboxFolders(params.threadId, params, sentAt);
       if (
-        process.platform === "linux" &&
+        this.commandPlatform === "linux" &&
         isString(params.cwd) &&
         isRecord(params.sandboxPolicy) &&
         params.sandboxPolicy.type === "workspaceWrite"
       ) {
         this.#linuxSandboxTurns.add(turnKey);
-        this.#checkLinuxSandbox(params.threadId, turn.id, params.cwd);
+        if (!this.onRunner) this.#checkLinuxSandbox(params.threadId, turn.id, params.cwd);
       }
     } else if (method === "thread/resume") {
       this.#turnContext.set(params.threadId, params, true);

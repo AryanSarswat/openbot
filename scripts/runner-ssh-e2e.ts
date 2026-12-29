@@ -519,6 +519,7 @@ async function install({ ssh, sshd, state, homeData }: World): Promise<void> {
   writeFileSync(sshd.file("probe"), "other root none no");
   const system = await problemOf(ssh.add("vps"));
   check("a computer that is not Linux gets a clear problem", system.includes("Linux with systemd"), system);
+  check("a computer that cannot get OpenBot uses no claim", state.claims === 0, state.claims);
   writeFileSync(sshd.file("probe"), "linux sudo none no");
   writeFileSync(sshd.file("install-fails"), "");
   const disk = await problemOf(ssh.add("vps"));

@@ -720,12 +720,12 @@ export interface TurnHooks {
   holdForSignIn(agentId: string, provider: AgentClient["provider"], deliveryIds: readonly string[]): void;
   mayFailOver(agentId: string, turnId: string | null): boolean;
   threadAgent(agent: AgentSummary, threadId: string): AgentSummary;
-  runsOnBackup(agentId: string, model: string | null): boolean;
-  automaticBackupReady(agentId: string): boolean;
-  backupReadyAt(agentId: string): number | null;
+  runsOnBackup(agentId: string, model: string | null, turnId: string): boolean;
+  automaticBackupReady(agentId: string, turnId: string): boolean;
+  backupReadyAt(agentId: string, turnId: string): number | null;
   blockedBackups(agentId: string, turnId: string | null): BlockedBackups | null;
-  poolHasOtherAccount(agentId: string): boolean;
-  poolMovesOffAccount(agentId: string): boolean;
+  poolHasOtherAccount(agentId: string, turnId: string): boolean;
+  poolMovesOffAccount(agentId: string, turnId: string): boolean;
   mayContinueOnBackup(agentId: string, turnId: string): boolean;
   channelResultPosted(deliveryId: string): boolean;
   channelAnswerMissing(deliveryId: string): boolean;
@@ -4943,7 +4943,7 @@ export class TurnLifecycle {
           this.#runningTurns.has(errorTurnId) &&
           !this.#limitedTurns.has(errorTurnId)
         ) {
-          const backupReadyAt = this.#hooks.backupReadyAt(agentId);
+          const backupReadyAt = this.#hooks.backupReadyAt(agentId, errorTurnId);
           if (backupReadyAt !== null) {
             this.#limitedTurns.set(errorTurnId, backupReadyAt);
             this.#backupWaitTurns.add(errorTurnId);
@@ -4982,7 +4982,7 @@ export class TurnLifecycle {
             error?.codexErrorInfo === "usageLimitExceeded" &&
             !planLimit &&
             isWorkspaceCreditsDiagnostic(message) &&
-            this.#hooks.poolMovesOffAccount(agentId);
+            this.#hooks.poolMovesOffAccount(agentId, errorTurnId);
           if (creditsPassOver)
             yield* this.#markFailed(
               agentId,
@@ -5012,7 +5012,7 @@ export class TurnLifecycle {
             runningLimit &&
             !creditsPassOver &&
             !this.#limitedTurns.has(errorTurnId) &&
-            this.#hooks.runsOnBackup(agentId, context.model)
+            this.#hooks.runsOnBackup(agentId, context.model, errorTurnId)
           ) {
             const failure = { message, context, quiet: true, ...retryAfter };
             const run = this.#hooks.turnAccount(agentId, errorTurnId);
@@ -5133,7 +5133,7 @@ export class TurnLifecycle {
           POOL_PASS_OVER_CAUSES.has(context.causeCode) &&
           !isRefusedGeminiToken(source.provider, message) &&
           ((context.causeCode === "authentication" && this.#hooks.mayFailOver(agentId, errorTurnId)) ||
-            this.#hooks.poolHasOtherAccount(agentId));
+            this.#hooks.poolHasOtherAccount(agentId, errorTurnId));
         if (passedOver)
           yield* this.#markFailed(
             agentId,
@@ -5193,7 +5193,7 @@ export class TurnLifecycle {
           !this.#limitedTurns.has(errorTurnId) &&
           context.causeCode !== "empty_answer" &&
           failoverCause &&
-          this.#hooks.runsOnBackup(agentId, context.model)
+          this.#hooks.runsOnBackup(agentId, context.model, errorTurnId)
         )
           yield* this.#markFailed(
             agentId,
@@ -6077,7 +6077,7 @@ export class TurnLifecycle {
       const failedAfterWork =
         stoppedAfterWork &&
         (CONTINUE_CAUSES.has(failover.context.causeCode) ||
-          (failover.continuesAfterWork === true && this.#hooks.automaticBackupReady(agentId)));
+          (failover.continuesAfterWork === true && this.#hooks.automaticBackupReady(agentId, turnId)));
       const mayContinue = spentAfterWork || failedAfterWork;
       const freshAfterLoop = this.#loopRestartTurns.delete(turnId) && compactionFailure?.loop === true;
       const failingSession =
