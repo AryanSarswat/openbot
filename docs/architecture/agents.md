@@ -2130,7 +2130,8 @@ number added the thread messages, so a routine that runs often raised a number t
 did not clear (#5973). A closed folder counts only the agents' chats. The Dynamic Island keeps the
 chat-only count: it shows and opens a message of the agent's chat, and a side thread's messages are
 not in it. "Mark all read" reads the agent's chat and each open side thread with unread agent
-messages, such as a routine's thread (`agentUnreadReplies` in `conversation-context.tsx`). The desktop
+messages, such as a routine's thread (`agentUnreadReplies` in `conversation-context.tsx`). **Mark read** in
+the menu of an agent does the same on the phone (`useMarkAgentThreadsRead`). The desktop
 reads the marks of an agent only after it reads that agent's thread list, so after a start an agent
 that is not open shows no thread badge until a thread event arrives or the person opens it. The host sends no event when
 a mark moves; a client reads the marks again when `agent-tasks-changed` arrives with a thread whose state, outcome or
