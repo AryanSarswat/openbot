@@ -47,6 +47,9 @@ export const handleGetAgentFiles = Effect.fn("RunnerFilesTool.handle")(function*
   );
 });
 
+export const DELEGATION_ON_RUNNER_REFUSED =
+  "openbot.delegate_task starts a subagent on the OpenBot computer, not on yours, so it cannot work with your files or commands. Use your own subagents, do the task yourself, or call it again with tools: false for pure reasoning.";
+
 export function runnerInstructions(runnerName: string, homeName: string): string {
   return [
     "## Your computer",

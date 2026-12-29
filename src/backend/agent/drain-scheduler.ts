@@ -192,6 +192,7 @@ export interface DrainHooks extends TurnInputHooks {
   requeueChannelDelivery(deliveryId: string, continueWork?: boolean, backupWait?: boolean): Effect.Effect<boolean>;
   blockedBackups(agentId: string): BlockedBackups | null;
   mayFailOver(agentId: string): boolean;
+  mayContinueOnBackup(agentId: string): boolean;
   runAgent(agent: AgentSummary, taskId: string | null, laneId: string | null): AgentSummary;
   continuedBatch?(deliveryId: string): ReadonlySet<string> | null;
   runStarted(agent: AgentSummary, taskId: string, run: AgentSummary, messageIds: readonly string[]): void;
@@ -618,7 +619,12 @@ export class DrainScheduler {
       const runnerLimit = runnerLimitOf(ownRun);
       const tries = runnerLimit !== undefined && this.#usageLimits.mayTry(agentId, runnerLimit);
       if (!tries && this.#usageLimits.atLimit({ ...runAccountOf(ownRun), model: ownRun.model })) return "usage-limit";
-    } else if (!this.#usageLimits.mayDrain(agentId) && !this.#usageLimits.mayTry(agentId)) return "usage-limit";
+    } else if (
+      !this.#usageLimits.mayDrain(agentId) &&
+      !this.#usageLimits.mayTry(agentId) &&
+      !this.#chatAppRunsAtSpendLimit(lane)
+    )
+      return "usage-limit";
     else if (this.#usageLimits.passesOver(agentId) && this.#hooks.mayFailOver(agentId))
       return this.#usageLimits.failedWithoutLimit(agentId) ? "provider-failover" : "usage-limit";
     if (this.#hooks.pendingRuntimeWaits(agentId)) return "pending-runtime";
@@ -634,6 +640,12 @@ export class DrainScheduler {
       const item = id === deliveryId ? null : this.#mailbox.getDelivery(id);
       return item?.delivery.status === "queued" ? [item] : [];
     });
+  }
+
+  #chatAppRunsAtSpendLimit({ agentId, taskId }: Lane): boolean {
+    if (taskId !== MESSAGING_LANE || !this.#usageLimits.waitsForSpendReset(agentId)) return false;
+    const continuesWork = this.#mailbox.nextQueued(agentId, taskId)?.resumeAfterUsageLimit !== undefined;
+    return !(continuesWork ? this.#hooks.mayContinueOnBackup(agentId) : this.#hooks.mayFailOver(agentId));
   }
 
   #passesTaskLimit(lane: Lane): boolean {
@@ -1472,7 +1484,9 @@ export class DrainScheduler {
     for (const provider of claimed)
       this.#startingAgents.set(provider, [...this.startingAgentIds(provider), delivery.recipientAgentId]);
     let releaseRuntimeRefresh: () => void = () => {};
-    const releaseReservation = this.#memory.reserveTurn();
+    const releaseReservation = this.#memory.reserveTurn(
+      () => confirmedTurnId !== null && this.#hooks.turnEndState(confirmedTurnId) !== null,
+    );
     let turnMayRun = false;
     let startSaved = false;
     let providerStartFailed = false;

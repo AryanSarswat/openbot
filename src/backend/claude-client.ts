@@ -155,6 +155,7 @@ import {
   readClaudeCompactedCopy,
   readClaudeTranscript,
   sameClaudeCopy,
+  writeClaudeCopy,
 } from "./claude-prepared-compaction";
 import {
   isShowMessageCall,
@@ -269,6 +270,10 @@ const CLAUDE_MEDIUM_EFFORT_MODELS: ReadonlySet<string> = new Set(["claude-opus-5
 const CLAUDE_THINKING_UPDATE_MODELS = /claude-(?:(?:fable|mythos)-5|(?:opus|sonnet)-5-[56])(?!\d)/u;
 const CLAUDE_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
 type ClaudeEffort = (typeof CLAUDE_EFFORTS)[number];
+const CLAUDE_SUBAGENT_DISALLOWED = ["Agent", "Task"];
+const CLAUDE_READ_ONLY_DISALLOWED = ["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash", "PowerShell"];
+const CLAUDE_READ_ONLY_TOOLS = new Set(CLAUDE_READ_ONLY_DISALLOWED);
+
 const CLAUDE_NATIVE_SCHEDULING = [
   "CronCreate",
   "CronDelete",
@@ -491,6 +496,8 @@ interface ThreadConfig extends SessionMcpScope {
   profileGeneration: boolean;
   outputSchema: DynamicRecord | null;
   channelTools: boolean;
+  delegatedSubagent: boolean;
+  readOnly: boolean;
   workspaceOnly: boolean;
   excludedFolders: string[];
   writeAreas: string[];
@@ -2954,6 +2961,8 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       runCauseEffect(
         Effect.gen({ self: this }, function* () {
           if (config.profileGeneration) return { behavior: "deny", message: "Profile generation has no tools." };
+          if (config.readOnly && CLAUDE_READ_ONLY_TOOLS.has(toolName))
+            return { behavior: "deny", message: "Read-only subagent cannot modify files or run shell commands." };
           if (config.workspaceOnly) {
             const excluded = yield* claudeWriteInExcluded(toolName, toolInput, config.cwd, config.excludedFolders);
             if (excluded) return { behavior: "deny", message: claudeExcludedWriteMessage(excluded) };
@@ -3044,7 +3053,8 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     );
     const plugins = sideloadFlagsRefused ? [] : skillPlugins;
     const launchPath = yield* cliLaunchPath(this.#cli.executable, this.#cli.source);
-    const openBotServers = handoff ? this.#createOpenBotServers(threadId, config.channelTools) : {};
+    const openBotServers =
+      handoff && !config.delegatedSubagent ? this.#createOpenBotServers(threadId, config.channelTools) : {};
     const nodeOptions = this.#agentEnvironment?.().NODE_OPTIONS;
     const compactWindow = this.#compactWindowOf(config);
     const pinnedEnvironment: Record<string, string> = {
@@ -3191,7 +3201,15 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       ...(suggestsPrompts(config) ? { promptSuggestions: true } : {}),
       ...(config.profileGeneration
         ? { tools: [] }
-        : { disallowedTools: [...CLAUDE_NATIVE_SCHEDULING, ...CLAUDE_DUPLICATE_TOOLS, ...CLAUDE_HOST_TOOLS] }),
+        : {
+            disallowedTools: [
+              ...CLAUDE_NATIVE_SCHEDULING,
+              ...CLAUDE_DUPLICATE_TOOLS,
+              ...CLAUDE_HOST_TOOLS,
+              ...(config.delegatedSubagent ? CLAUDE_SUBAGENT_DISALLOWED : []),
+              ...(config.readOnly ? CLAUDE_READ_ONLY_DISALLOWED : []),
+            ],
+          }),
       settingSources,
       strictMcpConfig: true,
       permissionMode: "default",
@@ -4069,7 +4087,8 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     const sourceFile = yield* claudeTranscriptFile(threadId, config.cwd, this.#historyOptions);
     const sourceFromCut = sourceFile
       ? yield* Effect.tryPromise({
-          try: (signal) => readClaudeTranscript(sourceFile, signal, preparation.cutOffset),
+          try: (signal) =>
+            readClaudeTranscript(sourceFile, signal, { start: preparation.cutOffset, largeValues: "keep" }),
           catch: providerFailure,
         })
       : null;
@@ -4119,7 +4138,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     const file = yield* claudeTranscriptFile(preparation.sourceId, runtime.config.cwd, this.#historyOptions);
     if (!file) return { status: "failed", reason: "The Claude transcript was not found." };
     const source = yield* Effect.tryPromise({
-      try: (signal) => readClaudeTranscript(file, signal, 0, true),
+      try: (signal) => readClaudeTranscript(file, signal, { live: true, largeValues: "omit" }),
       catch: providerFailure,
     });
     if (!source) return { status: "failed", reason: "The Claude transcript could not be read." };
@@ -4133,23 +4152,26 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     preparation.cutOffset = cutOffset;
     const directory = dirname(file);
     let copiedCut = "";
-    const store: SessionStore = {
+    const store = (signal: AbortSignal): SessionStore => ({
       load: async () => sourceEntries.map((entry) => ({ ...entry, type: String(entry.type) })),
       append: async (key, entries) => {
         const copy = claudeCopyEntries(entries, sourceEntries, cut);
         const copyFile = join(directory, `${key.sessionId}.jsonl`);
         preparation.copyId = key.sessionId;
         copiedCut = copy.copiedCut ?? "";
-        await writeFile(copyFile, `${copy.entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`, {
-          flag: "wx",
-          mode: 0o600,
-        });
         preparation.copyFile = copyFile;
+        await writeClaudeCopy(file, copyFile, copy.entries, signal);
       },
-    };
-    const forked = yield* providerCall(() =>
-      forkSession(preparation.sourceId, { upToMessageId: cut, title: CLAUDE_COMPACTION_TITLE, sessionStore: store }),
-    );
+    });
+    const forked = yield* Effect.tryPromise({
+      try: (signal) =>
+        forkSession(preparation.sourceId, {
+          upToMessageId: cut,
+          title: CLAUDE_COMPACTION_TITLE,
+          sessionStore: store(signal),
+        }),
+      catch: providerFailure,
+    });
     const { copyFile } = preparation;
     if (forked.sessionId !== preparation.copyId || !copyFile || !copiedCut)
       return { status: "failed", reason: "The Claude session could not be copied." };
@@ -4159,10 +4181,16 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       try: (signal) => readClaudeCompactedCopy(copyFile, copiedCut, signal),
       catch: providerFailure,
     });
+    const sourceFromCut = yield* Effect.tryPromise({
+      try: (signal) =>
+        readClaudeTranscript(file, signal, { start: cutOffset, end: source.end, live: true, largeValues: "keep" }),
+      catch: providerFailure,
+    });
     const matches =
       compacted &&
+      sourceFromCut &&
       claudePreparedCompactionTail({
-        sourceFromCut: sourceEntries.slice(cutIndex),
+        sourceFromCut: sourceFromCut.entries,
         copy: compacted,
         sourceSessionId: preparation.sourceId,
         copySessionId: forked.sessionId,
@@ -5798,6 +5826,12 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       const signInFailed = !blocked && (turn.authenticationFailed || CLAUDE_NOT_LOGGED_IN.test(String(error)));
       const billing = turn.billingFailed || (turn.balanceSpent && isBalanceDiagnostic(String(error)));
       const apiKey = this.#usesApiKey();
+      const spendReset = apiKey && !blocked && !signInFailed ? claudeSpendReset(String(error)) : null;
+      if (spendReset !== null)
+        this.emit("notification", {
+          method: USAGE_LIMIT_METHOD,
+          params: { threadId: runtime.id, turnId: turn.id, resetsAt: spendReset, spendLimit: true },
+        });
       const endpointBilling =
         runtime.customApiHost && (billing || CLAUDE_PAYMENT_REQUIRED.test(String(error)))
           ? customEndpointBillingText(runtime.customApiHost, runtime.accountSetsApiHost, String(error))
@@ -5829,6 +5863,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         billing ||
         turn.balanceSpent ||
         turn.usageLimit !== null ||
+        spendReset !== null ||
         turn.modelNotFound ||
         CLAUDE_PAYMENT_REQUIRED.test(String(error)) ||
         isUsageLimitDiagnostic(String(error));
@@ -5851,21 +5886,23 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
           message: lowMemory ?? message,
           ...(lowMemory ? { lowMemory: true } : {}),
           ...(endpointBilling && message === endpointBilling.full ? { shownMessage: endpointBilling.shown } : {}),
-          ...(blocked
-            ? { causeCode: "provider_unavailable" }
-            : signInFailed
-              ? { causeCode: "authentication" }
-              : billing
-                ? { causeCode: "billing" }
-                : turn.modelNotFound
-                  ? { causeCode: "model_not_found" }
-                  : turn.stalled
-                    ? { causeCode: turn.stalled === "connection" ? "network" : "stalled" }
-                    : crashed
-                      ? { causeCode: "provider_exited" }
-                      : turn.refusedPrompt
-                        ? { causeCode: "content_blocked" }
-                        : {}),
+          ...(spendReset !== null
+            ? { causeCode: "usage_limit" }
+            : blocked
+              ? { causeCode: "provider_unavailable" }
+              : signInFailed
+                ? { causeCode: "authentication" }
+                : billing
+                  ? { causeCode: "billing" }
+                  : turn.modelNotFound
+                    ? { causeCode: "model_not_found" }
+                    : turn.stalled
+                      ? { causeCode: turn.stalled === "connection" ? "network" : "stalled" }
+                      : crashed
+                        ? { causeCode: "provider_exited" }
+                        : turn.refusedPrompt
+                          ? { causeCode: "content_blocked" }
+                          : {}),
           ...(credentialRefusal ? { credentialRefusal } : {}),
           ...(credentialReplaced ? { credentialReplaced } : {}),
           ...(turn.refusedPrompt ? { contentBlocked: true } : {}),
@@ -6873,6 +6910,28 @@ function claudeTimedRefusal(refusal: { resetsAt: number | null } | null, text: s
   return refusal?.resetsAt != null && !CLAUDE_CREDITS_OUT.test(text);
 }
 
+const CLAUDE_API_SPEND_LIMIT =
+  /\b(?:reached your specified (?:(?:workspace|per-user|organization) )?API usage limits?|(?:reached|hit) (?:its|your) monthly spend limit)\. (?:You will regain access|Regain access|Your usage will reset) on /iu;
+
+function claudeSpendReset(message: string): number | null {
+  const refusal = CLAUDE_API_SPEND_LIMIT.exec(message);
+  if (!refusal) return null;
+  const reset = message.slice(refusal.index + refusal[0].length);
+  const iso = /^(\d{4}-\d\d-\d\d)(?: at ([01]\d|2[0-3]):([0-5]\d) UTC)?(?=\.|$|["}\]])/iu.exec(reset);
+  if (!iso) {
+    const date = /^[a-z]{3,9} \d{1,2}, \d{4}(?=\.|$|["}\]])/iu.exec(reset)?.[0];
+    if (!date) return null;
+    const ms = Date.parse(`${date} UTC`);
+    if (!(ms > Date.now())) return null;
+    const day = new Date(ms).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" });
+    return day === date ? ms / 1_000 : null;
+  }
+  const [, day, hour = "00", minute = "00"] = iso;
+  const stamp = `${day}T${hour}:${minute}:00.000Z`;
+  const ms = Date.parse(stamp);
+  return ms > Date.now() && new Date(ms).toISOString() === stamp ? ms / 1_000 : null;
+}
+
 function claudeResetSeconds(value: unknown): number | null {
   if (!isNumber(value) || !Number.isFinite(value) || value <= 0) return null;
   return value > 100_000_000_000 ? value / 1_000 : value;
@@ -6964,6 +7023,8 @@ function readThreadConfig(params: unknown): ThreadConfig {
         : null,
     ...sessionMcpScope(params),
     channelTools: isRecord(params) && params.channelTools === true,
+    delegatedSubagent: isRecord(params) && params.delegatedSubagent === true,
+    readOnly: isRecord(params) && params.sandbox === "read-only",
     workspaceOnly: isRecord(params) && params.workspaceOnly === true,
     excludedFolders: getArray(params, "excludedFolders").filter(isString),
     writeAreas: readWriteAreas(params) ?? [],

@@ -498,16 +498,16 @@ async function homeRestart(): Promise<void> {
   await world.close();
 }
 
-function endProcess(agents: AgentService, pid: number): Promise<void> {
-  return new Promise((done) => {
-    const heard = (event: object) => {
-      if (!JSON.stringify(event).includes("codex_exited")) return;
-      agents.off("event", heard);
-      done();
+async function endIdleProcess(link: Link, pid: number): Promise<void> {
+  const heard = new Promise<void>((done) => {
+    link.after = async (path) => {
+      if (path.endsWith("/process/read")) done();
     };
-    agents.on("event", heard);
-    process.kill(pid, "SIGKILL");
   });
+  process.kill(pid, "SIGKILL");
+  await heard;
+  link.after = null;
+  await until(() => false, 300);
 }
 
 async function runnerChat(): Promise<void> {
@@ -542,7 +542,7 @@ async function runnerChat(): Promise<void> {
   world.release("held-steer");
   await waitForIdle(agents, agent.id);
 
-  await endProcess(agents, runnerPid);
+  await endIdleProcess(link, runnerPid);
   await runCauseEffect(agents.compactAgentContext(agent.id));
   const compacts = await waitFor("the compaction", () => {
     const found = requests("thread/compact/start");
@@ -574,7 +574,7 @@ async function signedOutHome(): Promise<void> {
   await chatSays(agents, agent.id, "Result of held-signed-out");
   check("a runner works when home is signed out", processOn(world, "runner", "held-signed-out") > 0);
   await waitForIdle(agents, agent.id);
-  await endProcess(agents, processOn(world, "runner", "held-signed-out"));
+  await endIdleProcess(link, processOn(world, "runner", "held-signed-out"));
   setLink(link, false);
   await send(agents, agent.id, "STEP:held-offline");
   const failed = await failedDelivery(agents, agent.id);
@@ -1270,6 +1270,15 @@ async function appTools(): Promise<void> {
     await waitForIdle(agents, agent.id);
     return { success: result.success, text: result.contentItems.map(({ text }) => text).join("") };
   };
+  const delegated = await ask("tool_call", {
+    name: "openbot.delegate_task",
+    arguments: { task: "Say hello.", provider: "codex" },
+  });
+  check(
+    "a subagent of an agent on a runner does not start at home",
+    !delegated.success && delegated.text.includes("not on yours"),
+    delegated,
+  );
   const search = await ask("tool_search", { query: "create page in notebook" });
   check(
     "a search gives the app tools of home with their schemas",

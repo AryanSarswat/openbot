@@ -32,6 +32,7 @@ import {
   isAgentContextCategories,
   isAgentModel,
   isReasoningEffort,
+  isTeammateRequest,
   isTurnRetryWait,
   latestTurnAnswer,
   NO_ANSWER_NOTICE_ITEM_TYPE,
@@ -315,10 +316,12 @@ import { collectCodexChildUsage, collectProviderUsage } from "./usage-collection
 import {
   RATE_LIMIT_RETRY_METHOD,
   type RunAccount,
+  readUsageLimitReset,
   runAccountOf,
   USAGE_LIMIT_METHOD,
   type UsageLimitGate,
   type UsageLimitKey,
+  type UsageLimitReset,
 } from "./usage-limit-gate";
 import { isWelcomeAnswer } from "./welcome-answer";
 import { codexSandboxMode } from "./workspace-sandbox";
@@ -438,6 +441,7 @@ const QUIET_END_MS = 30_000;
 const OFFLINE_RUN_LIMIT = 3;
 const QUIET_END_MAX_MS = 2 * 60_000;
 const QUIET_REPEAT_POLL_MS = 1_000;
+const QUIET_REPEAT_REFUSALS = 3;
 const WAKE_AFTER_WORK_WAIT_MS = 60_000;
 const TURN_USAGE_MARGIN_MS = 60 * 60 * 1_000;
 const TEXT_RESET_MARGIN_MS = 60_000;
@@ -597,6 +601,7 @@ interface HeldProviderError {
   quiet?: boolean;
   link?: string;
   movesToBackup?: true;
+  spendReset?: number;
   offline?: true;
   continuesAfterWork?: true;
   retryAfterMs?: number;
@@ -677,6 +682,7 @@ export interface AgentBrowserHost extends AttentionBrowserHost, BrowserUploadTar
 
 export interface TurnHooks {
   emitFailure(failure: FailureSignal): void;
+  reportProviderFailure(agentId: string, failure: HeldProviderError): void;
   emit(event: AgentEvent): void;
   emitError(code: string, error: unknown, agentId?: string, context?: FailureContext, link?: string): void;
   emitRuntimeSnapshot(): void;
@@ -771,6 +777,7 @@ export interface TurnHooks {
   followUpMessages(agentId: string, messages: readonly ConversationMessage[]): void;
   followUpResults(agentId: string, messages: readonly ConversationMessage[]): void;
   reminderFailed(ref: ReminderReference): void;
+  stopDelegatedSubagents?(turnId: string): void;
   conversationTurnEnded(
     agentId: string,
     sideThreadId: string | null,
@@ -778,6 +785,7 @@ export interface TurnHooks {
     memoryCommitted: boolean,
   ): Effect.Effect<void>;
   turnStopped(agentId: string, taskId: string | null, turnId: string): boolean;
+  turnInterrupted(agentId: string, taskId: string | null, turnId: string): boolean;
   endedByPerson(agentId: string, taskId: string | null, turnId: string): boolean;
   modelAnswered(agentId: string, threadId: string, turnId: string): void;
   stoppedMedia(threadId: string, turnId: string): readonly StoppedMediaJob[];
@@ -1070,7 +1078,8 @@ export class TurnLifecycle {
   readonly #interimReplies = new Map<string, string>();
   readonly #deliveryStarts = new Map<string, DeliveryStart>();
   readonly #turnTimings = new Map<string, TurnTiming>();
-  readonly #limitedTurns = new Map<string, number | null>();
+  readonly #limitedTurns = new Map<string, UsageLimitReset>();
+  readonly #sideThreadSpendResets = new Map<string, number>();
   readonly #backupWaitTurns = new Set<string>();
   readonly #heldTurnTexts = new Map<string, string>();
   readonly #creditsRefusedTurns = new Set<string>();
@@ -1120,6 +1129,7 @@ export class TurnLifecycle {
   readonly stoppedPrograms = new StoppedPrograms();
   readonly #restartStops: RestartStops;
   readonly #quietRepeats = new Set<string>();
+  readonly #quietRepeatCounts = new Map<string, { deliveries: number; repeats: number }>();
   readonly #reportedFailures = new Map<string, string>();
   readonly #questionedFailures = new Map<string, string>();
   readonly #endedTurns = new Set<string>();
@@ -1779,6 +1789,7 @@ export class TurnLifecycle {
     this.#capacityNotices.clear();
     this.#retryNotices.clear();
     this.#limitedTurns.clear();
+    this.#sideThreadSpendResets.clear();
     this.#backupWaitTurns.clear();
     this.#heldTurnTexts.clear();
     this.#creditsRefusedTurns.clear();
@@ -1820,6 +1831,7 @@ export class TurnLifecycle {
     this.#movedWorkNotes.clear();
     this.stoppedPrograms.clear();
     this.#quietRepeats.clear();
+    this.#quietRepeatCounts.clear();
     this.#reportedFailures.clear();
     this.#questionedFailures.clear();
     this.#endedTurns.clear();
@@ -1864,6 +1876,7 @@ export class TurnLifecycle {
     if (lostThreads.length > 0) this.#hooks.emitRuntimeSnapshot();
     for (const [turnId, turn] of this.#runningTurns) {
       if (turn.client !== client) continue;
+      this.#hooks.stopDelegatedSubagents?.(turnId);
       this.#runningTurns.delete(turnId);
       this.#turnRetries.delete(turnId);
       this.#forgetRetries(turnId);
@@ -2965,7 +2978,7 @@ export class TurnLifecycle {
       this.#hooks.emitError("agent_error", shown, agentId, failover.context, failover.link);
       return;
     }
-    this.#hooks.emitFailure({ code: "agent_error", agentId, ...failover.context });
+    this.#hooks.reportProviderFailure(agentId, failover);
     if (taskId !== null) this.#hooks.taskFailed(taskId, shown, failover.link);
   }
 
@@ -3292,6 +3305,15 @@ export class TurnLifecycle {
   #silentClosedWaitTurn(agentId: string, turnId: string): boolean {
     return (
       this.#silentTurn(turnId) && this.#continuesOnlyClosedWaits(this.#mailbox.findDeliveriesByTurn(agentId, turnId))
+    );
+  }
+
+  #runsInSideThread(agentId: string, threadId: string): boolean {
+    const publicThreadId = this.#conversation.publicThreadId(agentId, threadId);
+    return (
+      this.#conversation.isExecutionThread(publicThreadId) &&
+      !this.#conversation.isTaskThread(publicThreadId) &&
+      this.#conversation.channelForThread(publicThreadId) === null
     );
   }
 
@@ -3909,6 +3931,11 @@ export class TurnLifecycle {
     return sources.size === 1 ? sources.values().next().value : undefined;
   }
 
+  #withSpendReset(turnId: string, failure: HeldProviderError): HeldProviderError {
+    const spendReset = this.#sideThreadSpendResets.get(turnId);
+    return spendReset === undefined ? failure : { ...failure, spendReset };
+  }
+
   #failureFlags(failover: HeldProviderError) {
     const resetDelayMs = providerResetDelayMs(failover.message, failover.retryAfterMs);
     const { causeCode, provider } = failover.context;
@@ -3930,6 +3957,7 @@ export class TurnLifecycle {
     run: RunAccount | undefined,
     failover: HeldProviderError,
   ): Effect.Effect<number | null> {
+    if (failover.spendReset !== undefined) return Effect.succeed(failover.spendReset);
     const { spent, refused, notOffered } = this.#failureFlags(failover);
     return spent && !refused && !notOffered
       ? this.#usageLimits.spentWindowReset(agentId, model, run)
@@ -3946,7 +3974,19 @@ export class TurnLifecycle {
     turn: RunningTurn | undefined,
   ) {
     if (turn?.credentialReplaced) return;
-    if (windowReset !== null) yield* this.#usageLimits.reached(agentId, windowReset, model, run, false, true);
+    const datedSpend = failover.spendReset !== undefined;
+    if (windowReset !== null)
+      yield* this.#usageLimits.reached(
+        agentId,
+        windowReset,
+        model,
+        run,
+        false,
+        !datedSpend,
+        datedSpend ? failover.message : null,
+        [],
+        datedSpend,
+      );
     else {
       const { resetDelayMs, spent, refused, notOffered, unlicensed, usageLimit } = this.#failureFlags(failover);
       const { causeCode, provider } = failover.context;
@@ -4558,7 +4598,23 @@ export class TurnLifecycle {
         const { turnId, subagents } = change;
         const resumed = isRecord(params) && Array.isArray(params.resumed) ? params.resumed.filter(isString) : [];
         const ended = endedSubagentsFromNotification(params);
-        this.#applySubagents(agentId, threadId, turnId, subagents, { resumed: new Set(resumed), ended });
+        const nativeIds = new Set(subagents.map((row) => row.id));
+        const delegated = this.#withHiddenRunning(turnId, this.#subagentRows(agentId, threadId, turnId)).filter(
+          (row) => row.id.startsWith("delegate:") && !nativeIds.has(row.id),
+        );
+        const merged =
+          delegated.length > 0
+            ? (clampConversationSubagents(
+                [...subagents, ...delegated].sort(
+                  (left, right) => Date.parse(left.startedAt) - Date.parse(right.startedAt),
+                ),
+              ) ?? subagents)
+            : subagents;
+        this.#applySubagents(agentId, threadId, turnId, merged, {
+          resumed: new Set(resumed),
+          ended,
+          ...(delegated.length > 0 ? { hidden: [...subagents, ...delegated] } : {}),
+        });
         if (this.#subagentTurns.get(agentId)?.has(turnId)) this.#subagentThreads.set(turnId, threadId);
         return;
       }
@@ -4893,10 +4949,18 @@ export class TurnLifecycle {
       }
       case USAGE_LIMIT_METHOD: {
         const turnId = getString(params, "turnId");
-        const resetsAt = isRecord(params) && typeof params.resetsAt === "number" ? params.resetsAt : null;
         const running = turnId ? this.#runningTurns.get(turnId) : undefined;
         if (turnId && running) {
-          this.#limitedTurns.set(turnId, resetsAt);
+          const limit = readUsageLimitReset(params);
+          if (
+            limit.spendLimit &&
+            limit.resetsAt !== null &&
+            agentId &&
+            threadId &&
+            this.#runsInSideThread(agentId, threadId)
+          )
+            this.#sideThreadSpendResets.set(turnId, limit.resetsAt);
+          else this.#limitedTurns.set(turnId, limit);
           this.#backupWaitTurns.delete(turnId);
           if (isRecord(params) && params.creditsRefused === true) this.#creditsRefusedTurns.add(turnId);
           const continues = getArray(params, "continues").filter(isString);
@@ -5051,6 +5115,7 @@ export class TurnLifecycle {
           }
         }
         const usageLimitError =
+          (errorTurnId !== null && this.#sideThreadSpendResets.has(errorTurnId)) ||
           error?.codexErrorInfo === "usageLimitExceeded" ||
           (isUsageLimitDiagnostic(message) &&
             ((source.provider !== "antigravity" &&
@@ -5071,7 +5136,7 @@ export class TurnLifecycle {
         ) {
           const backupReadyAt = this.#hooks.backupReadyAt(agentId, errorTurnId);
           if (backupReadyAt !== null) {
-            this.#limitedTurns.set(errorTurnId, backupReadyAt);
+            this.#limitedTurns.set(errorTurnId, { resetsAt: backupReadyAt });
             this.#backupWaitTurns.add(errorTurnId);
           }
         }
@@ -5087,7 +5152,8 @@ export class TurnLifecycle {
             const resetDelayMs = providerResetDelayMs(readsReset ? "" : message, retryAfter.retryAfterMs);
             const namedReset =
               resetDelayMs === null ? null : Math.ceil((Date.now() + resetDelayMs + TEXT_RESET_MARGIN_MS) / 1_000);
-            this.#limitedTurns.set(errorTurnId, this.#limitedTurns.get(errorTurnId) ?? namedReset);
+            if (this.#limitedTurns.get(errorTurnId)?.resetsAt == null)
+              this.#limitedTurns.set(errorTurnId, { resetsAt: namedReset });
           }
           const context = {
             turnId: errorTurnId,
@@ -5140,7 +5206,7 @@ export class TurnLifecycle {
             !this.#limitedTurns.has(errorTurnId) &&
             this.#hooks.runsOnBackup(agentId, context.model, errorTurnId)
           ) {
-            const failure = { message, context, quiet: true, ...retryAfter };
+            const failure = this.#withSpendReset(errorTurnId, { message, context, quiet: true, ...retryAfter });
             const run = this.#hooks.turnAccount(agentId, errorTurnId);
             yield* this.#markFailed(
               agentId,
@@ -5634,13 +5700,12 @@ export class TurnLifecycle {
     threadId: string,
     turnId: string,
     channelRun = false,
-  ): "quiet" | "shown" | "unanswered" | "wait-closed" | null {
+  ): "quiet" | "repeated" | "shown" | "unanswered" | "wait-closed" | null {
     if (this.#questionedFailures.has(turnId)) return "shown";
     if (channelRun) {
       this.#quietChannelTurns.add(turnId);
       if (this.#reportedFailures.has(turnId)) return "shown";
-      this.#armQuietEnd(agentId, turnId);
-      return "quiet";
+      return this.#armQuietEnd(agentId, turnId);
     }
     const deliveries = this.#mailbox.findDeliveriesByTurn(agentId, turnId);
     if (deliveries.some(({ waitClosed }) => waitClosed)) return "wait-closed";
@@ -5651,8 +5716,7 @@ export class TurnLifecycle {
     ) {
       this.#acceptNoUpdate(agentId, threadId, turnId);
       if (this.#reportedFailures.has(turnId)) return "shown";
-      this.#armQuietEnd(agentId, turnId);
-      return "quiet";
+      return this.#armQuietEnd(agentId, turnId);
     }
     if (this.#ownTaskReports(deliveries)) return "shown";
     if (deliveries.length === 0 && running?.unprompted && running.continues.length > 0) return "shown";
@@ -5668,10 +5732,7 @@ export class TurnLifecycle {
       return null;
     this.#acceptNoUpdate(agentId, threadId, turnId);
     if (this.#reportedFailures.has(turnId)) return "shown";
-    if (this.#quietRoutineTurn(agentId, threadId, deliveries, true)) {
-      this.#armQuietEnd(agentId, turnId);
-      return "quiet";
-    }
+    if (this.#quietRoutineTurn(agentId, threadId, deliveries, true)) return this.#armQuietEnd(agentId, turnId);
     return this.#quietRoutineTurn(agentId, threadId, deliveries, true, () => true) ? "unanswered" : "shown";
   }
 
@@ -5778,10 +5839,17 @@ export class TurnLifecycle {
     );
   }
 
-  #armQuietEnd(agentId: string, turnId: string, trigger: "noUpdate" | "emptyAnswer" = "noUpdate"): void {
+  #armQuietEnd(
+    agentId: string,
+    turnId: string,
+    trigger: "noUpdate" | "emptyAnswer" = "noUpdate",
+  ): "quiet" | "repeated" {
     const armed = this.#quietEndTimers.get(turnId);
+    const repeats = this.#countQuietRepeat(agentId, turnId);
     if (armed) {
-      if (this.#quietRepeats.has(turnId)) return;
+      if (this.#endKillsBackgroundWork(turnId) && repeats <= QUIET_REPEAT_REFUSALS)
+        return repeats === 0 ? "quiet" : "repeated";
+      if (this.#quietRepeats.has(turnId)) return "quiet";
       this.#quietRepeats.add(turnId);
       clearTimeout(armed);
     }
@@ -5795,10 +5863,11 @@ export class TurnLifecycle {
       const { client, threadId } = running;
       if (
         !this.#quietAfterNoUpdate(agentId, threadId, turnId) ||
-        this.#hooks.turnStopped(agentId, this.#taskForThread(agentId, threadId), turnId)
+        this.#hooks.turnInterrupted(agentId, this.#taskForThread(agentId, threadId), turnId)
       )
         return;
-      if (this.#stopKillsBackgroundWork(client, threadId)) {
+      const repeats = this.#quietRepeatCounts.get(turnId)?.repeats ?? 0;
+      if (this.#stopKillsBackgroundWork(client, threadId) && repeats <= QUIET_REPEAT_REFUSALS) {
         calledAt = Date.now();
         wait(QUIET_END_MS);
         return;
@@ -5822,7 +5891,7 @@ export class TurnLifecycle {
             : silentFor < quietFor
               ? "A quiet turn did not end in time after its no-update call; OpenBot ends it."
               : "A quiet turn sent nothing after its no-update call; OpenBot ends it.",
-        { agentId, turnId, provider: client.provider },
+        { agentId, turnId, provider: client.provider, refusedRepeats: Math.min(repeats, QUIET_REPEAT_REFUSALS) },
       );
       this.#interruptForOpenBot(client, threadId, turnId, "quiet");
     };
@@ -5832,6 +5901,20 @@ export class TurnLifecycle {
       this.#quietEndTimers.set(turnId, timer);
     };
     wait(quietFor);
+    return "quiet";
+  }
+
+  #countQuietRepeat(agentId: string, turnId: string): number {
+    const deliveries = this.#mailbox.findDeliveriesByTurn(agentId, turnId).length;
+    const last = this.#quietRepeatCounts.get(turnId);
+    const repeats = last?.deliveries === deliveries ? last.repeats + (this.#endKillsBackgroundWork(turnId) ? 1 : 0) : 0;
+    this.#quietRepeatCounts.set(turnId, { deliveries, repeats });
+    return repeats;
+  }
+
+  #endKillsBackgroundWork(turnId: string): boolean {
+    const running = this.#runningTurns.get(turnId);
+    return running !== undefined && this.#stopKillsBackgroundWork(running.client, running.threadId);
   }
 
   #waitsOnOwnSubagent(agentId: string, threadId: string, running: RunningTurn | undefined): Effect.Effect<boolean> {
@@ -5853,6 +5936,7 @@ export class TurnLifecycle {
     this.#quietEndTimers.delete(turnId);
     this.#quietStops.delete(turnId);
     this.#quietRepeats.delete(turnId);
+    this.#quietRepeatCounts.delete(turnId);
   }
 
   quietChannelTurn(turnId: string): boolean {
@@ -6042,6 +6126,7 @@ export class TurnLifecycle {
       if (this.#completingTurns.has(turnId) || this.#endedTurns.has(turnId)) return;
       this.#releaseQuietAnswers(turnId);
       const running = preRemovedRunning ?? this.#runningTurns.get(turnId);
+      this.#hooks.stopDelegatedSubagents?.(turnId);
       this.#runningTurns.delete(turnId);
       this.#markEnded(turnId);
       this.#completingTurns.add(turnId);
@@ -6174,14 +6259,16 @@ export class TurnLifecycle {
           )
         : null;
       const limited = status === "failed" && this.#limitedTurns.has(turnId);
-      const resetsAt = this.#limitedTurns.get(turnId) ?? null;
+      const { resetsAt = null, spendLimit } = this.#limitedTurns.get(turnId) ?? {};
       this.#limitedTurns.delete(turnId);
       const backupWait = this.#backupWaitTurns.delete(turnId);
       const heldText = this.#heldTurnTexts.get(turnId) ?? null;
       this.#heldTurnTexts.delete(turnId);
       const creditsRefused = this.#creditsRefusedTurns.delete(turnId);
-      const failover = this.#failoverTurns.get(turnId);
+      const heldError = this.#failoverTurns.get(turnId);
       this.#failoverTurns.delete(turnId);
+      const failover = heldError && this.#withSpendReset(turnId, heldError);
+      this.#sideThreadSpendResets.delete(turnId);
       const compactionFailure = this.#compactionFailures.get(turnId);
       this.#compactionFailures.delete(turnId);
       this.#deltas.flushTurn(turnId);
@@ -6418,6 +6505,12 @@ export class TurnLifecycle {
         openDeliveries.length > 0 &&
         (!channelTask || (yield* this.#channelsKeepDeliveries(openDeliveries, true)));
       const answeredOnly = movesToBackup && openDeliveries.length === 0;
+      const sentFinalResults =
+        answeredOnly &&
+        deliveries.every(
+          ({ delivery }) =>
+            isTeammateRequest(delivery) && this.#mailbox.hasFinalResultFrom(agentId, delivery.messageId),
+        );
       const mayRunHere =
         !movesToBackup &&
         (mayRunAgain || (failedOnProvider && tokenRefused)) &&
@@ -6561,6 +6654,7 @@ export class TurnLifecycle {
             creditsRefused,
             heldText,
             resumed.deliveries.map(({ delivery }) => delivery.id),
+            spendLimit,
           );
         this.#hooks.scheduleDrain(agentId);
         return;
@@ -6603,6 +6697,7 @@ export class TurnLifecycle {
             creditsRefused,
             heldText,
             waiting.map(({ delivery }) => delivery.id),
+            spendLimit,
           );
         this.#hooks.scheduleDrain(agentId);
         return;
@@ -6656,7 +6751,7 @@ export class TurnLifecycle {
       if (failover && (failedOver || runsAgainHere) && failedKey !== null) {
         if (failedOver && this.#showsRefusedCredential(agentId, threadId, failover))
           this.#hooks.emitError("agent_error", failover.message, agentId, failover.context, failover.link);
-        else this.#hooks.emitFailure({ code: "agent_error", agentId, ...failover.context });
+        else this.#hooks.reportProviderFailure(agentId, failover);
         const runAgain = failedOver || localOutage ? openDeliveries : deliveries;
         for (const { delivery } of runAgain) {
           if (localOutage) {
@@ -6719,13 +6814,22 @@ export class TurnLifecycle {
         this.#usageLimits.moveUpFailed(agentId, model, run);
       if (failover && channelRetry !== "scheduled" && cancelledImageFailure === null && earlierImageFailure === null)
         this.#showFailoverError(agentId, threadId, failover, status === "failed" && !limited);
-      if (compactionFailure && compactionContinuation)
-        this.#hooks.emitFailure({ code: "agent_error", agentId, ...compactionFailure.context });
+      if (compactionFailure && compactionContinuation) this.#hooks.reportProviderFailure(agentId, compactionFailure);
       else if (compactionFailure && status === "failed" && !failover)
         this.#showFailoverError(agentId, threadId, compactionFailure);
       if (limited) {
         if (!running?.credentialReplaced)
-          yield* this.#usageLimits.reached(agentId, resetsAt, model, run, backupWait, creditsRefused, heldText);
+          yield* this.#usageLimits.reached(
+            agentId,
+            resetsAt,
+            model,
+            run,
+            backupWait,
+            creditsRefused,
+            heldText,
+            [],
+            spendLimit,
+          );
       } else if (status === "completed")
         yield* this.#usageLimits.completed(
           agentId,
@@ -7419,6 +7523,7 @@ export class TurnLifecycle {
         !turnShowsResult &&
         selfStartedTurn(running, deliveries) &&
         !(laneTaskId !== null && this.#hooks.startedThread(agentId, laneTaskId));
+      const answeredBeforeHandOff = ownLane && sentFinalResults && failover?.movesToBackup;
       this.#noteGreetingTurn(
         turnId,
         deliveries.map(({ delivery }) => delivery.id),
@@ -7431,7 +7536,11 @@ export class TurnLifecycle {
         status: outcome,
         origin: deliveries[0]?.delivery.sender.kind ?? "unknown",
         ...(stopReason ? { endReason: stopReason } : {}),
-        ...((quiet && heldAnswer === undefined) || failedReminder || onlyHiddenAnswer || stoppedInCheck
+        ...((quiet && heldAnswer === undefined) ||
+        failedReminder ||
+        onlyHiddenAnswer ||
+        stoppedInCheck ||
+        answeredBeforeHandOff
           ? { quiet: true as const }
           : {}),
         ...(continuation ? { continues: true as const } : {}),
@@ -7592,6 +7701,7 @@ export class TurnLifecycle {
     if (stoppedSession && this.isStoppedByAgent(turnId)) this.#keepStopNote(agentId, stoppedSession, turnId, terminal);
     if (running) this.#keepTurnTiming(turnId, running);
     this.#showKeptSafetyBlock(agentId, runningThreadId, turnId);
+    this.#hooks.stopDelegatedSubagents?.(turnId);
     this.#runningTurns.delete(turnId);
     this.#turnPlanMarks.delete(turnId);
     this.#turnRetries.delete(turnId);
@@ -7834,6 +7944,7 @@ export class TurnLifecycle {
     this.#freshSessionTurns.delete(turnId);
     this.#refusedRequestTurns.delete(turnId);
     this.#limitedTurns.delete(turnId);
+    this.#sideThreadSpendResets.delete(turnId);
     this.#backupWaitTurns.delete(turnId);
     this.#heldTurnTexts.delete(turnId);
     this.#creditsRefusedTurns.delete(turnId);
@@ -8591,6 +8702,17 @@ export class TurnLifecycle {
     return subagents && { turnId: left.turnId, subagents };
   }
 
+  upsertDelegatedSubagent(agentId: string, threadId: string, turnId: string, row: ConversationSubagent): void {
+    const existing = this.#withHiddenRunning(turnId, this.#subagentRows(agentId, threadId, turnId));
+    const index = existing.findIndex((candidate) => candidate.id === row.id);
+    const merged =
+      index >= 0 ? existing.map((candidate, position) => (position === index ? row : candidate)) : [...existing, row];
+    const clamped = clampConversationSubagents(merged);
+    if (!clamped) return;
+    this.#applySubagents(agentId, threadId, turnId, clamped, { hidden: merged });
+    if (this.#subagentTurns.get(agentId)?.has(turnId)) this.#subagentThreads.set(turnId, threadId);
+  }
+
   #applySubagents(
     agentId: string,
     threadId: string,
@@ -8612,7 +8734,8 @@ export class TurnLifecycle {
     if (!message && !this.#runningTurns.has(turnId)) {
       message = this.#store.database.readConversationMessages(agentId, snapshot.threadId, [id])[0];
       if (!message) {
-        if (this.#trackSubagents(agentId, turnId, subagents)) this.#hooks.emitRuntimeSnapshot();
+        if (this.#subagentTurns.get(agentId)?.has(turnId) && this.#trackSubagents(agentId, turnId, subagents))
+          this.#hooks.emitRuntimeSnapshot();
         return;
       }
       snapshot.messages.push(message);
@@ -8888,6 +9011,7 @@ export class TurnLifecycle {
     const resumed: ConversationSubagent = {
       id: child,
       title: earlier?.title ?? child,
+      provider: earlier?.provider ?? "codex",
       agentType: earlier?.agentType ?? null,
       prompt: earlier?.prompt ?? null,
       status: "running",

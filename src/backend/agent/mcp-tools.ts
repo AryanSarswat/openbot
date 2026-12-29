@@ -5,6 +5,7 @@ import {
   agentComputerUseEnabled,
   COMPUTER_USE_MCP_SERVER_ID,
   GITHUB_CONNECTOR_MCP_SERVER_ID,
+  hasMcpCredentialHeader,
   isReservedMcpServerName,
   MCP_TRANSPORTS,
   type McpKeyValue,
@@ -731,7 +732,7 @@ const report = Effect.fnUntraced(function* (
       status,
       server,
       ...signIn,
-      ...(server.transport === "http" && server.signedIn
+      ...(server.transport === "http" && "signedIn" in server && server.signedIn
         ? {
             observation:
               "The saved connection is signed in, but this probe still needs authorization. Check for expired access or missing permissions before reporting a fault.",
@@ -873,6 +874,8 @@ const SERVER_LINK_NOTE =
 function describeServer(config: McpServerConfig, signIns: readonly McpSignInState[]) {
   if (config.transport === "http") {
     const signIn = signIns.find((state) => state.mcpServerId === config.id);
+    const signedIn = signIn?.signedIn ?? false;
+    const usesSavedKey = !signedIn && !signIn?.needsSignIn && hasMcpCredentialHeader(config);
     return {
       name: config.name,
       transport: config.transport,
@@ -880,7 +883,7 @@ function describeServer(config: McpServerConfig, signIns: readonly McpSignInStat
       url: addressWithoutQuery(config.url),
       ...(isMcpServerLinkUrl(config.url) ? { serverLink: SERVER_LINK_NOTE } : {}),
       headerNames: config.headers.map(({ key }) => key),
-      signedIn: signIn?.signedIn ?? false,
+      ...(usesSavedKey ? { usesSavedKey: true } : { signedIn }),
       ...(signIn?.needsSignIn ? { needsSignIn: true } : {}),
     };
   }
