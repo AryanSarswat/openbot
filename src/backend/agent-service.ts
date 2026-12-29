@@ -1008,6 +1008,12 @@ interface WorkflowModelInput {
 
 const TURN_CLOSED_POLL = "50 millis";
 
+const decodeFinishCheckResult = Schema.decodeUnknownEffect(FinishCheckResult);
+const decodeRoutineRestCheckResult = Schema.decodeUnknownEffect(RoutineRestCheckResult);
+const decodeUnclearMessageCheckResult = Schema.decodeUnknownEffect(UnclearMessageCheckResult);
+const decodeRoutineReportCheckResult = Schema.decodeUnknownEffect(RoutineReportCheckResult);
+const decodeThreadTitleResult = Schema.decodeUnknownEffect(ThreadTitleResult);
+
 export class AgentService extends EventEmitter<AgentServiceEvents> {
   readonly channels: ChannelService;
   readonly messaging: MessagingThreads;
@@ -5569,7 +5575,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       });
       const answer = yield* this.#backgroundJson(agentId, "finish-check", prompt, () => true);
       if (!answer) return null;
-      const result = yield* Schema.decodeUnknownEffect(FinishCheckResult)(answer.json);
+      const result = yield* decodeFinishCheckResult(answer.json);
       const source = stepSource(result);
       logger.info("A finish check answered.", {
         agentId,
@@ -5594,7 +5600,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ) {
     const answer = yield* this.#backgroundJson(agentId, "finish-check", routineRestCheckPrompt(input), () => true);
     if (!answer) return false;
-    const result = yield* Schema.decodeUnknownEffect(RoutineRestCheckResult)(answer.json);
+    const result = yield* decodeRoutineRestCheckResult(answer.json);
     const doesRest = routineDoesRest(result);
     logger.info("A routine rest check answered.", { agentId, doesRest, model: answer.modelId });
     return doesRest;
@@ -5607,7 +5613,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ) {
     const answer = yield* this.#backgroundJson(agentId, "finish-check", unclearMessageCheckPrompt(input), () => true);
     if (!answer) return null;
-    const result = yield* Schema.decodeUnknownEffect(UnclearMessageCheckResult)(answer.json);
+    const result = yield* decodeUnclearMessageCheckResult(answer.json);
     logger.info("A message check answered.", { agentId, hasMistake: result.hasMistake, model: answer.modelId });
     return result;
   }).bind(this);
@@ -5624,7 +5630,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       () => true,
     );
     if (!answer) return null;
-    const result = yield* Schema.decodeUnknownEffect(RoutineReportCheckResult)(answer.json);
+    const result = yield* decodeRoutineReportCheckResult(answer.json);
     logger.info("A routine report check answered.", { agentId, ...result, model: answer.modelId });
     return result;
   }).bind(this);
@@ -5656,7 +5662,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.#tasks.isNaming(taskId),
     );
     if (!answer) return null;
-    const result = yield* Schema.decodeUnknownEffect(ThreadTitleResult)(answer.json);
+    const result = yield* decodeThreadTitleResult(answer.json);
     return cleanThreadTitle(result.title);
   }).bind(this);
 
@@ -10430,6 +10436,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     yield* this.#usageLimits.credentialChanged("claude", CLAUDE_API_KEY_ACCOUNT_ID);
     return status;
   });
+
+  syncBundledExecutables(executables: BundledProviderExecutables): void {
+    this.#providers.syncBundledExecutables(executables);
+  }
 
   updateProviderCli(
     provider: AgentProvider,

@@ -1010,6 +1010,8 @@ const MESSAGE_EXTENSIONS: readonly {
   { capability: MESSAGE_ATTACHMENTS_CAPABILITY, apply: addMoreAttachments },
 ];
 const SLOW_SYNC_CLIENT_CLOSE_REASON = "Sync client is too slow";
+export const SLOW_EVENT_CLIENT_BUFFER_LIMIT = 16 * 1024 * 1024;
+const SLOW_EVENT_CLIENT_CLOSE_REASON = "Event client is too slow";
 const LATEST_STATE_EVENT_TYPES: ReadonlySet<AgentEvent["type"]> = new Set([
   "browser-changed",
   "browser-control-changed",
@@ -1598,7 +1600,7 @@ export class TeamApiServer {
     };
     for (const [client, connection] of this.#eventClients) {
       const payload = this.#encodeProviderEvent(event, connection.capabilities);
-      if (payload && client.readyState === webSockets.WebSocket.OPEN) client.send(payload, UNCOMPRESSED_EVENT_SEND);
+      if (payload) this.#sendClientPayload(client, payload, UNCOMPRESSED_EVENT_SEND);
     }
   }
 
@@ -1621,7 +1623,7 @@ export class TeamApiServer {
       serverId: identity.serverId,
       enabled: setting.get().enabled,
     };
-    client.send(JSON.stringify(event), UNCOMPRESSED_EVENT_SEND);
+    this.#sendClientPayload(client, JSON.stringify(event), UNCOMPRESSED_EVENT_SEND);
   }
 
   refreshAppearance(): void {
@@ -1637,7 +1639,7 @@ export class TeamApiServer {
       serverId: identity.serverId,
       appearance: identity.appearance,
     };
-    client.send(JSON.stringify(event), UNCOMPRESSED_EVENT_SEND);
+    this.#sendClientPayload(client, JSON.stringify(event), UNCOMPRESSED_EVENT_SEND);
   }
 
   #sendHostRestart(client: Ws.WebSocket, connection: EventClientState): void {
@@ -1646,8 +1648,7 @@ export class TeamApiServer {
       !connection.capabilities.has(HOST_MEMBER_UPDATE_CAPABILITY)
     )
       return;
-    if (client.readyState === webSockets.WebSocket.OPEN)
-      client.send(JSON.stringify(this.#hostRestart), UNCOMPRESSED_EVENT_SEND);
+    this.#sendClientPayload(client, JSON.stringify(this.#hostRestart), UNCOMPRESSED_EVENT_SEND);
   }
 
   #sendMemberEvent(memberId: string, capability: string, event: MemberWireEvent, sessionId?: string): boolean {
@@ -1658,9 +1659,8 @@ export class TeamApiServer {
         connection.memberId === memberId &&
         (sessionId === undefined || connection.sessionId === sessionId) &&
         connection.capabilities.has(capability) &&
-        client.readyState === webSockets.WebSocket.OPEN
+        this.#sendClientPayload(client, payload, UNCOMPRESSED_EVENT_SEND)
       ) {
-        client.send(payload, UNCOMPRESSED_EVENT_SEND);
         sent = true;
       }
     }
@@ -1686,7 +1686,8 @@ export class TeamApiServer {
         continue;
       const member = this.#connectionMember(connection);
       const hidden = this.hiddenAgentIds(eventProtocol(connection.capabilities), connection.capabilities, member);
-      client.send(
+      this.#sendClientPayload(
+        client,
         JSON.stringify({ type: "agent-notification-levels-changed", ...levels.snapshot(memberId, hidden) }),
         UNCOMPRESSED_EVENT_SEND,
       );
@@ -1702,7 +1703,7 @@ export class TeamApiServer {
         client.readyState !== webSockets.WebSocket.OPEN
       )
         continue;
-      client.send(JSON.stringify(event), UNCOMPRESSED_EVENT_SEND);
+      this.#sendClientPayload(client, JSON.stringify(event), UNCOMPRESSED_EVENT_SEND);
     }
   }
 
@@ -1724,7 +1725,11 @@ export class TeamApiServer {
           ? new Set(visiblePeerChannels(channels, member, hidden).map((channel) => channel.id))
           : new Set<string>(),
       );
-      client.send(JSON.stringify({ type: "notification-rules-changed", rules: visible }), UNCOMPRESSED_EVENT_SEND);
+      this.#sendClientPayload(
+        client,
+        JSON.stringify({ type: "notification-rules-changed", rules: visible }),
+        UNCOMPRESSED_EVENT_SEND,
+      );
     }
   }
 
@@ -1743,7 +1748,8 @@ export class TeamApiServer {
         continue;
       const member = this.#connectionMember(connection);
       const hidden = this.hiddenAgentIds(eventProtocol(connection.capabilities), connection.capabilities, member);
-      client.send(
+      this.#sendClientPayload(
+        client,
         JSON.stringify({
           type: "sidebar-pins-changed",
           ...peerSidebarPins(pins.snapshot(memberId, hidden), connection.capabilities),
@@ -1757,8 +1763,9 @@ export class TeamApiServer {
     const machine = this.#options.machine;
     if (!machine || !connection.capabilities.has(MACHINE_RESOURCES_CAPABILITY)) return;
     if (client.readyState !== webSockets.WebSocket.OPEN) return;
-    for (const event of machine.pending(connection.memberId))
-      client.send(JSON.stringify(event), UNCOMPRESSED_EVENT_SEND);
+    for (const event of machine.pending(connection.memberId)) {
+      if (!this.#sendClientPayload(client, JSON.stringify(event), UNCOMPRESSED_EVENT_SEND)) return;
+    }
   }
 
   #sendBrowserUserControl(client: Ws.WebSocket, connection: EventClientState): void {
@@ -3197,6 +3204,10 @@ export class TeamApiServer {
       const limit = event.type === "runtime-snapshot" ? AGENT_RUNTIME_SNAPSHOT_BYTES_LIMIT : JSON_LIMIT;
       if (outgoingBytes > limit) continue;
       if (client.readyState !== webSockets.WebSocket.OPEN) continue;
+      if (client.bufferedAmount >= SLOW_EVENT_CLIENT_BUFFER_LIMIT) {
+        this.#closeSlowEventClient(client);
+        continue;
+      }
       if (LATEST_STATE_EVENT_TYPES.has(event.type)) {
         if (client.bufferedAmount > EVENT_PAYLOAD_LIMIT) {
           this.#holdLatestState(client, connection, event.type, outgoing);
@@ -3204,8 +3215,8 @@ export class TeamApiServer {
         }
         connection.heldStates.delete(event.type);
       }
-      this.#sendHeldStates(client, connection);
-      client.send(outgoing, UNCOMPRESSED_EVENT_SEND);
+      if (!this.#sendHeldStates(client, connection)) continue;
+      if (!this.#sendClientPayload(client, outgoing, UNCOMPRESSED_EVENT_SEND, outgoingBytes)) continue;
       threadUpdate?.sent();
       perfCount(`teamapi.send ${event.type}`);
       perfCount("teamapi.sendBytes", outgoing.length);
@@ -3222,9 +3233,43 @@ export class TeamApiServer {
       );
       if (!completionSnapshot.value) continue;
       if (completionSnapshot.bytes > AGENT_RUNTIME_SNAPSHOT_BYTES_LIMIT) continue;
-      client.send(completionSnapshot.value, UNCOMPRESSED_EVENT_SEND);
-      perfCount("teamapi.completionSnapshot");
+      if (
+        this.#sendClientPayload(client, completionSnapshot.value, UNCOMPRESSED_EVENT_SEND, completionSnapshot.bytes)
+      ) {
+        perfCount("teamapi.completionSnapshot");
+      }
     }
+  }
+
+  #closeSlowEventClient(client: Ws.WebSocket): void {
+    const connection = this.#eventClients.get(client);
+    connection?.heldStates.clear();
+    if (client.readyState !== webSockets.WebSocket.OPEN) return;
+    perfCount("teamapi.slowClientClosed");
+    logger.warn("Closing a slow Team API event client whose send buffer exceeded the limit.", {
+      bufferedAmount: client.bufferedAmount,
+      limit: SLOW_EVENT_CLIENT_BUFFER_LIMIT,
+    });
+    client.close(1008, SLOW_EVENT_CLIENT_CLOSE_REASON);
+  }
+
+  #sendClientPayload(
+    client: Ws.WebSocket,
+    payload: string,
+    options?: { compress?: boolean },
+    payloadBytes = payload.length,
+  ): boolean {
+    if (client.readyState !== webSockets.WebSocket.OPEN) return false;
+    if (
+      client.bufferedAmount >= SLOW_EVENT_CLIENT_BUFFER_LIMIT ||
+      (client.bufferedAmount > 0 && client.bufferedAmount + payloadBytes > SLOW_EVENT_CLIENT_BUFFER_LIMIT)
+    ) {
+      this.#closeSlowEventClient(client);
+      return false;
+    }
+    if (options) client.send(payload, options);
+    else client.send(payload);
+    return true;
   }
 
   #holdLatestState(
@@ -3249,6 +3294,10 @@ export class TeamApiServer {
         return;
       }
       if (connection.heldStates.size === 0) return;
+      if (client.bufferedAmount >= SLOW_EVENT_CLIENT_BUFFER_LIMIT) {
+        this.#closeSlowEventClient(client);
+        return;
+      }
       if (client.bufferedAmount > EVENT_PAYLOAD_LIMIT) {
         this.#sendHeldStatesAfterDrain(client, connection);
         return;
@@ -3257,15 +3306,16 @@ export class TeamApiServer {
     });
   }
 
-  #sendHeldStates(client: Ws.WebSocket, connection: EventClientState): void {
-    if (connection.heldStates.size === 0) return;
+  #sendHeldStates(client: Ws.WebSocket, connection: EventClientState): boolean {
+    if (connection.heldStates.size === 0) return true;
     const held = [...connection.heldStates];
     connection.heldStates.clear();
     for (const [type, payload] of held) {
-      client.send(payload, UNCOMPRESSED_EVENT_SEND);
+      if (!this.#sendClientPayload(client, payload, UNCOMPRESSED_EVENT_SEND)) return false;
       perfCount(`teamapi.send ${type}`);
       perfCount("teamapi.sendBytes", payload.length);
     }
+    return true;
   }
 
   #sendAgentColors(client: Ws.WebSocket, connection: EventClientState): void {
@@ -3273,7 +3323,11 @@ export class TeamApiServer {
     const hidden = this.hiddenAgentIds(eventProtocol(connection.capabilities), connection.capabilities, member);
     if (client.readyState !== webSockets.WebSocket.OPEN) return;
     const colors = visibleAgentColors(agentColorsOf(withoutWorkflowBuilder(this.#options.agents.listAgents())), hidden);
-    client.send(JSON.stringify({ type: "agent-colors-changed", ...colors }), UNCOMPRESSED_EVENT_SEND);
+    this.#sendClientPayload(
+      client,
+      JSON.stringify({ type: "agent-colors-changed", ...colors }),
+      UNCOMPRESSED_EVENT_SEND,
+    );
   }
 
   #broadcastAgentColors(): void {
@@ -3288,7 +3342,11 @@ export class TeamApiServer {
     const hidden = this.hiddenAgentIds(eventProtocol(connection.capabilities), connection.capabilities, member);
     if (client.readyState !== webSockets.WebSocket.OPEN) return;
     const voices = visibleAgentVoices(agentVoicesOf(withoutWorkflowBuilder(this.#options.agents.listAgents())), hidden);
-    client.send(JSON.stringify({ type: "agent-voices-changed", ...voices }), UNCOMPRESSED_EVENT_SEND);
+    this.#sendClientPayload(
+      client,
+      JSON.stringify({ type: "agent-voices-changed", ...voices }),
+      UNCOMPRESSED_EVENT_SEND,
+    );
   }
 
   #broadcastAgentVoices(): void {
@@ -3310,7 +3368,7 @@ export class TeamApiServer {
     const payload = JSON.stringify({ type: "chat-colors-changed", ...visibleChatColors(colors, hidden) });
     if (!force && payload === connection.chatColorsSent) return;
     connection.chatColorsSent = payload;
-    client.send(payload, UNCOMPRESSED_EVENT_SEND);
+    this.#sendClientPayload(client, payload, UNCOMPRESSED_EVENT_SEND);
   }
 
   #broadcastChatColors(): void {
@@ -3357,7 +3415,7 @@ export class TeamApiServer {
 
   #sendEventFor(client: Ws.WebSocket, connection: EventClientState, event: AgentEvent): void {
     if (client.readyState !== webSockets.WebSocket.OPEN) return;
-    client.send(JSON.stringify(this.#eventFor(connection, event)), UNCOMPRESSED_EVENT_SEND);
+    this.#sendClientPayload(client, JSON.stringify(this.#eventFor(connection, event)), UNCOMPRESSED_EVENT_SEND);
   }
 
   #eventFor(connection: EventClientState, event: AgentEvent, access?: () => EventAccess): AgentEvent {
@@ -3504,13 +3562,12 @@ export class TeamApiServer {
     const presenceSeat: WorkflowPresenceSeat = {
       memberId,
       deliver: (event: WorkflowSpotEvent) => {
-        if (client.readyState === webSockets.WebSocket.OPEN)
-          client.send(JSON.stringify(event), UNCOMPRESSED_EVENT_SEND);
+        this.#sendClientPayload(client, JSON.stringify(event), UNCOMPRESSED_EVENT_SEND);
       },
     };
     this.#sync.open(client, {
       send: (_message, text) => {
-        if (client.readyState === webSockets.WebSocket.OPEN) client.send(text);
+        this.#sendClientPayload(client, text);
       },
       viewer: () => this.#syncViewer(connection),
       bufferedAmount: () => client.bufferedAmount,
@@ -3694,11 +3751,12 @@ export class TeamApiServer {
       if (rateLimited) connection.snapshotRequestQueued = true;
       return;
     }
-    if (
-      client.readyState !== webSockets.WebSocket.OPEN ||
-      client.bufferedAmount > EVENT_PAYLOAD_LIMIT ||
-      (rateLimited && now < connection.nextSnapshotRequestAt)
-    ) {
+    if (client.readyState !== webSockets.WebSocket.OPEN) return;
+    if (client.bufferedAmount >= SLOW_EVENT_CLIENT_BUFFER_LIMIT) {
+      this.#closeSlowEventClient(client);
+      return;
+    }
+    if (client.bufferedAmount > EVENT_PAYLOAD_LIMIT || (rateLimited && now < connection.nextSnapshotRequestAt)) {
       return;
     }
     connection.snapshotResponsePending = true;
@@ -3751,10 +3809,14 @@ export class TeamApiServer {
     if (
       !capabilities.has(AGENT_TASK_STEPS_CAPABILITY) ||
       !connection.includeConversationEvents ||
-      client.readyState !== webSockets.WebSocket.OPEN ||
-      client.bufferedAmount > EVENT_PAYLOAD_LIMIT
+      client.readyState !== webSockets.WebSocket.OPEN
     )
       return;
+    if (client.bufferedAmount >= SLOW_EVENT_CLIENT_BUFFER_LIMIT) {
+      this.#closeSlowEventClient(client);
+      return;
+    }
+    if (client.bufferedAmount > EVENT_PAYLOAD_LIMIT) return;
     connection.runningTurnStepsSent = true;
     const { agents } = this.#options;
     const listed = agents.listAgents();
@@ -3768,7 +3830,7 @@ export class TeamApiServer {
         steps = steps.slice(Math.ceil(steps.length / 2));
         payload = JSON.stringify({ ...turn, steps });
       }
-      client.send(payload);
+      if (!this.#sendClientPayload(client, payload)) return;
     }
   }
 
@@ -3837,7 +3899,7 @@ export class TeamApiServer {
         {},
         this.#blockedAgentIds(this.#connectionMember(connection)),
       );
-      if (payload && client.readyState === webSockets.WebSocket.OPEN) client.send(payload, UNCOMPRESSED_EVENT_SEND);
+      if (payload) this.#sendClientPayload(client, payload, UNCOMPRESSED_EVENT_SEND);
     }
   }
 
@@ -3871,12 +3933,8 @@ export class TeamApiServer {
     const payload = encodeTeamProtocolV1CurrentEvent(event);
     if (!payload) return;
     for (const [client, connection] of this.#eventClients) {
-      if (
-        connection.capabilities.has("direct-messages") &&
-        memberIds.includes(connection.memberId) &&
-        client.readyState === webSockets.WebSocket.OPEN
-      ) {
-        client.send(payload, UNCOMPRESSED_EVENT_SEND);
+      if (connection.capabilities.has("direct-messages") && memberIds.includes(connection.memberId)) {
+        this.#sendClientPayload(client, payload, UNCOMPRESSED_EVENT_SEND);
       }
     }
   }
