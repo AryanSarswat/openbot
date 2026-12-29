@@ -34,8 +34,8 @@ import { forceActivateX11Window } from "./linux-x11-activation";
 import { setX11InputShape } from "./linux-x11-input-shape";
 import { keepPanelStationary } from "./mac-panel-activation";
 import { letPointerThrough, type PointerForwardingGate } from "./pointer-forwarding-gate";
+import { type RateLimit, windowMoveBackLimit } from "./rate-limit";
 import { sendToRenderer } from "./renderer-ipc";
-import { WindowMoveBackLimit } from "./window-move-back-limit";
 import type { WindowsTopmostKeeper } from "./windows-topmost-keeper";
 
 const logger = createOpenBotLogger("dynamic-island-window");
@@ -120,7 +120,7 @@ export class DynamicIslandWindowController {
   readonly #collapseTimers = new Map<number, ReturnType<typeof setTimeout>>();
   readonly #inputRegions = new Map<number, AgentDockInputRect[]>();
   readonly #appliedShapes = new WeakMap<BrowserWindow, string>();
-  readonly #moveBacks = new WeakMap<BrowserWindow, WindowMoveBackLimit>();
+  readonly #moveBacks = new WeakMap<BrowserWindow, RateLimit>();
   readonly #pendingInputShapes = new WeakSet<BrowserWindow>();
   readonly #keyboardReturn = new Map<number, BrowserWindow | null>();
   readonly #preferenceMutation = Semaphore.makeUnsafe(1);
@@ -654,7 +654,7 @@ export class DynamicIslandWindowController {
   #openDisplayWindow(display: Display, placement: DynamicIslandPlacement): Effect.Effect<void, DynamicIslandFailed> {
     const window = this.#options.createWindow(this.#windowBounds(placement, false));
     this.#windows.set(display.id, window);
-    const moveBacks = new WindowMoveBackLimit();
+    const moveBacks = windowMoveBackLimit();
     this.#moveBacks.set(window, moveBacks);
     window.setHasShadow(false);
     window.setAlwaysOnTop(true, this.#options.windowKind === "panel" ? "status" : "normal");

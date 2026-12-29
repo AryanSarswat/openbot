@@ -28,8 +28,8 @@ import { forceActivateX11Window } from "./linux-x11-activation";
 import { setX11InputShape } from "./linux-x11-input-shape";
 import { keepPanelStationary } from "./mac-panel-activation";
 import { letPointerThrough, type PointerForwardingGate } from "./pointer-forwarding-gate";
+import { RateLimit, windowMoveBackLimit } from "./rate-limit";
 import { sendToRenderer } from "./renderer-ipc";
-import { WindowMoveBackLimit } from "./window-move-back-limit";
 import type { WindowsTopmostKeeper } from "./windows-topmost-keeper";
 
 const logger = createOpenBotLogger("agent-dock-window");
@@ -73,7 +73,7 @@ interface DockWindow {
   interactive?: boolean;
   keyboard?: boolean;
   inputShapeTimer?: ReturnType<typeof setTimeout> | undefined;
-  moveBacks: WindowMoveBackLimit;
+  moveBacks: RateLimit;
 }
 
 type DisplayChoice = Extract<AgentDockDisplay, { kind: "display" }>;
@@ -97,7 +97,7 @@ export class AgentDockWindowController {
   #drag: { rendererId: number; pointerY: number; windowY: number } | null = null;
   readonly #followedWindows = new WeakSet<BrowserWindow>();
   readonly #appliedShapes = new WeakMap<BrowserWindow, string>();
-  #reopens: number[] = [];
+  readonly #reopens = new RateLimit(DOCK_REOPEN_MAX, DOCK_REOPEN_WINDOW_MS);
   #destroyed = false;
 
   constructor(options: AgentDockWindowControllerOptions) {
@@ -511,7 +511,7 @@ export class AgentDockWindowController {
           window,
           rendererId: window.webContents.id,
           displayId: display.id,
-          moveBacks: new WindowMoveBackLimit(),
+          moveBacks: windowMoveBackLimit(),
         };
         this.#windows.push(entry);
         const owned = () => this.#windows.includes(entry) && !window.isDestroyed();
@@ -551,7 +551,7 @@ export class AgentDockWindowController {
         window.webContents.on("render-process-gone", () => {
           if (!owned()) return;
           this.#closeWindow(window);
-          if (this.#mayReopen()) void Effect.runPromise(this.reconcileWindow());
+          if (this.#reopens.allow()) void Effect.runPromise(this.reconcileWindow());
         });
         window.once("ready-to-show", () => {
           if (!owned() || this.#presentation === null) return;
@@ -579,14 +579,6 @@ export class AgentDockWindowController {
         }).pipe(Effect.tapError(() => Effect.sync(() => this.#closeWindow(window)))),
       ),
     );
-  }
-
-  #mayReopen(): boolean {
-    const now = Date.now();
-    this.#reopens = this.#reopens.filter((time) => now - time < DOCK_REOPEN_WINDOW_MS);
-    if (this.#reopens.length >= DOCK_REOPEN_MAX) return false;
-    this.#reopens.push(now);
-    return true;
   }
 
   #show(window: BrowserWindow): void {
