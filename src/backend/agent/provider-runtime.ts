@@ -6069,11 +6069,18 @@ export class ProviderRuntime implements ProviderPort {
 
   #recheckUnverifiedAccount(provider: AgentProvider): void {
     const shared = this.#clients.get(provider);
-    if (!shared || this.#accounts.get(provider)?.type !== "muse-unverified" || this.#accountRechecks.has(provider))
+    if (
+      !shared ||
+      this.#accounts.get(provider)?.type !== "muse-unverified" ||
+      this.#accountRechecks.has(provider) ||
+      this.#cliLogin.has(provider)
+    )
       return;
     this.#accountRechecks.add(provider);
     Effect.runFork(
-      this.#runProviderConnectionCommand(provider, () => this.#refreshAccount(provider, shared)).pipe(
+      this.#runProviderConnectionCommand(provider, () =>
+        this.#cliLogin.has(provider) ? Effect.void : this.#refreshAccount(provider, shared),
+      ).pipe(
         Effect.ignore,
         Effect.ensuring(Effect.sync(() => this.#accountRechecks.delete(provider))),
         Effect.forkIn(this.#scope),

@@ -4117,6 +4117,7 @@ variants. When the account check fails or is late (4 s), for example while the c
 stays available: only a `loggedOut` answer that needs a credential shows "Sign in to Muse". A failed turn
 of an unverified Muse, also of an agent with its own process, checks the account again, one check at a
 time. An agent's own process that finds no account at its start does the same.
+No recheck runs while a Muse sign-in is open, because it would end the sign-in on the screen.
 
 Muse profile generation fails before the CLI starts. The pinned native host still starts inherited
 MCP servers with `--disable-shell`, `--disable-write`, empty hooks, and session `mcpServers: {}`.

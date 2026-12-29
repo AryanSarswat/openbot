@@ -43,6 +43,7 @@ lines.on("line", (line) => {
     case "account/loginStart":
       reply({ verificationUrl: "https://example.invalid/device", userCode: "ABCD-EFGH" });
       if (answer.outcome === "granted") fs.writeFileSync(signedIn, "");
+      if (answer.outcome === "open") return;
       return send({ method: "account/loginCompleted", params: answer });
     case "account/read":
       fs.appendFileSync(path.join(dir, "account-reads"), "x");
@@ -83,13 +84,7 @@ const LATE_CHECK_CASES: LateCheckCase[] = [
     withholdsGitHub: false,
     accountReads: 1,
     meetSignOut: async (runtime) => {
-      const client = runtime.currentClient("muse");
-      assert.ok(client instanceof MuseAgentClient, "The Muse client runs.");
-      for (const turnId of ["first", "second"])
-        client.emit("notification", {
-          method: "error",
-          params: { threadId: "thread", turnId, error: { message: "401 Unauthorized" }, willRetry: false },
-        });
+      failTurns(runtime, ["first", "second"]);
     },
   },
   {
@@ -140,6 +135,7 @@ const store = new AgentStore(join(root, "profile"), join(root, "home"), database
 const report: {
   passed: boolean;
   cases: { name: string; state?: string; message?: string | null; opened: string[]; error?: string }[];
+  failedTurnDuringSignIn: { accountReads?: number; error?: string };
   lateAccountChecks: {
     name: string;
     afterStart?: MuseReadiness;
@@ -147,7 +143,7 @@ const report: {
     accountReads?: number;
     error?: string;
   }[];
-} = { passed: false, cases: [], lateAccountChecks: [] };
+} = { passed: false, cases: [], failedTurnDuringSignIn: {}, lateAccountChecks: [] };
 
 function createRuntime(onMuse: (row: AgentProviderStatus) => void, withholdsGitHub = false): ProviderRuntime {
   return new ProviderRuntime({
@@ -227,6 +223,42 @@ async function connect(item: Case): Promise<void> {
   }
 }
 
+function failTurns(runtime: ProviderRuntime, turnIds: string[]): void {
+  const client = runtime.currentClient("muse");
+  assert.ok(client instanceof MuseAgentClient, "The Muse client runs.");
+  for (const turnId of turnIds)
+    client.emit("notification", {
+      method: "error",
+      params: { threadId: "thread", turnId, error: { message: "401 Unauthorized" }, willRetry: false },
+    });
+}
+
+async function checkFailedTurnDuringSignIn(): Promise<void> {
+  const dir = join(root, "failed-turn-during-sign-in");
+  const reads = async () => (await readFile(join(dir, "account-reads"), "utf8")).length;
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "case.json"), JSON.stringify({ outcome: "open" }));
+  await writeFile(join(dir, "no-account-answer"), "");
+  process.env.FAKE_MUSE_DIR = dir;
+  const result = report.failedTurnDuringSignIn;
+  const runtime = createRuntime(() => {});
+  const connect = () => Effect.runPromise(runtime.connectProvider("muse", async () => {}));
+  try {
+    await Effect.runPromise(runtime.ensureProvider("muse"));
+    await connect();
+    const readsBefore = await reads();
+    failTurns(runtime, ["first"]);
+    await new Promise((queued) => setImmediate(queued));
+    await connect();
+    result.accountReads = (await reads()) - readsBefore;
+    assert.equal(result.accountReads, 0, "A failed turn does not check the account during a sign-in.");
+  } catch (error) {
+    result.error = error instanceof Error ? error.message || String(error) : String(error);
+  } finally {
+    await disposeRuntime(runtime);
+  }
+}
+
 async function checkLateAccount(item: LateCheckCase): Promise<void> {
   const dir = join(root, item.name);
   const reads = async () => (await readFile(join(dir, "account-reads"), "utf8")).length;
@@ -277,10 +309,12 @@ try {
   await chmod(executable, 0o755);
   for (const item of CASES) await connect(item);
   await runCauseEffect(store.initialize());
+  await checkFailedTurnDuringSignIn();
   for (const item of LATE_CHECK_CASES) await checkLateAccount(item);
   report.passed =
     report.cases.length === CASES.length &&
     report.cases.every((item) => item.error === undefined) &&
+    report.failedTurnDuringSignIn.error === undefined &&
     report.lateAccountChecks.length === LATE_CHECK_CASES.length &&
     report.lateAccountChecks.every((item) => item.error === undefined);
 } finally {
