@@ -18,8 +18,7 @@
 
 .screen-ink-reply,
 .screen-assistant-bar,
-.screen-assistant-entry,
-.screen-assistant-shape {
+.screen-assistant-entry {
   background: var(--glide-fill, var(--openbot-bg-canvas));
   box-shadow: 0 0 0 1px var(--openbot-dialog-ring);
 }
@@ -88,32 +87,33 @@
   inset: 0;
 }
 
-.screen-ink-pill-layer[hidden],
-.screen-ink-pill-liquid[hidden] {
-  display: none;
-}
-
 .screen-ink-pill-liquid,
-.screen-ink-pill-liquid > div,
 .screen-ink-pill-shape {
   position: absolute;
 }
 
-.screen-ink-pill-liquid > div {
+.screen-ink-pill-liquid > div,
+.screen-assistant-liquid > div {
+  position: absolute;
   background: var(--openbot-bg-frame);
 }
 
-.screen-ink-pill-shape {
+.screen-ink-pill-shape,
+.screen-assistant-shape {
   background: var(--glide-fill, var(--openbot-bg-frame));
   box-shadow: 0 0 0 1px var(--openbot-dialog-ring);
 }
 
-.screen-ink-pill-liquid > .screen-ink-pill-edge {
+.screen-ink-pill-edge,
+.screen-assistant-edge {
   top: 0;
-  left: 50%;
+  left: var(--glide-origin, 50%);
   width: calc(3 * var(--openbot-control-sm));
-  height: 34px;
   transform: translateX(-50%);
+}
+
+.screen-ink-pill-edge {
+  height: 34px;
 }
 
 .screen-assistant {
@@ -174,23 +174,10 @@
   pointer-events: none;
 }
 
-.screen-assistant-liquid > div,
-.screen-assistant-shape {
-  position: absolute;
-  background: var(--openbot-bg-frame);
-}
-
 .screen-assistant-shape {
   position: fixed;
   opacity: 0;
   pointer-events: none;
-}
-
-.screen-assistant-edge {
-  top: 0;
-  left: var(--glide-origin);
-  transform: translateX(-50%);
-  width: calc(3 * var(--openbot-control-sm));
 }
 
 .screen-assistant-head,
@@ -216,7 +203,6 @@
   gap: var(--openbot-space-1);
   justify-content: flex-start;
   padding-inline: var(--openbot-space-2) var(--openbot-space-1);
-  border-radius: var(--openbot-radius-pill);
   color: var(--openbot-text-secondary);
   text-align: start;
 }
@@ -416,9 +402,9 @@
 
 .screen-assistant-head .ui-button {
   position: relative;
-  border-radius: var(--openbot-radius-pill);
 }
 
+.screen-assistant-head .ui-button,
 .screen-assistant-field .ui-button {
   border-radius: var(--openbot-radius-pill);
 }

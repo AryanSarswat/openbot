@@ -28,10 +28,15 @@ function stringEnd(text: string, start: number) {
   return -1;
 }
 
-function drawingPrefix(text: string) {
-  if (!text.startsWith("{")) return null;
-  const scopes: (Set<string> | null)[] = [new Set()];
+function previewPrefix(text: string, shape: "marks" | "edits" | "actions") {
+  const drawing = shape === "marks";
+  const scopes: (Set<string> | "{" | "[")[] = [drawing ? new Set<string>() : "{"];
   let field = "";
+  let list = "";
+  let mode = "";
+  let summary = "";
+  let arrayStart = -1;
+  let actionsClosed = false;
   let end = 0;
   let count = 0;
   let expectMark = true;
@@ -39,77 +44,75 @@ function drawingPrefix(text: string) {
     const token = text[i];
     if (token === " " || token === "\n" || token === "\r" || token === "\t") continue;
     const depth = scopes.length;
-    if (depth === 2 && field === "marks") {
+    const opens = token === "[" || token === "{";
+    if (drawing && depth === 2 && field === "marks") {
       if (token === "," && !expectMark) {
         expectMark = true;
         continue;
       }
-      if (expectMark) {
-        if ((token !== "[" && token !== "{") || count >= SCREEN_INK_LIMIT) return null;
-      } else if (token !== "]") return null;
+      if (expectMark ? !opens || count >= SCREEN_INK_LIMIT : token !== "]") return null;
     }
     if (token === '"') {
       const last = stringEnd(text, i);
       if (last < 0) break;
       let next = last + 1;
-      while (next < text.length && /\s/u.test(text.charAt(next))) next++;
-      if (text[next] === ":") {
-        const key = text.slice(i + 1, last);
-        const keys = scopes.at(-1);
-        if (!keys || key.includes("\\") || keys.has(key)) return null;
-        keys.add(key);
-        if (depth === 1) {
-          if (!drawingFields.has(key)) return null;
-          field = key;
+      const limit = drawing ? text.length : Math.min(text.length, last + 20);
+      while (next < limit && /\s/u.test(text.charAt(next))) next++;
+      const raw = text.slice(i + 1, last);
+      if (next < limit && text[next] === ":") {
+        if (drawing) {
+          const keys = scopes.at(-1);
+          if (!(keys instanceof Set) || raw.includes("\\") || keys.has(raw) || (depth === 1 && !drawingFields.has(raw)))
+            return null;
+          keys.add(raw);
         }
+        if (depth === 1) {
+          field = raw;
+          if (shape === "actions" && (field === "repeat" || field === "check" || field === "edits")) return null;
+        } else if (depth === 2) list = raw;
+      } else if (shape === "actions" && depth === 1) {
+        if (field === "mode") {
+          if (raw !== "done" && raw !== "continue") return null;
+          mode = raw;
+        } else if (field === "summary") summary = text.slice(i, last + 1);
       }
       i = last;
-    } else if (token === "[" || token === "{") {
-      if (field === "replyPosition") {
-        if (depth !== 1 || token !== "{") return null;
-      } else if (depth === 1 && (field !== "marks" || token !== "[" || count)) return null;
-      if (depth >= MAX_DRAWING_DEPTH) return null;
-      scopes.push(token === "{" ? new Set() : null);
+    } else if (opens) {
+      if (drawing) {
+        if (depth >= MAX_DRAWING_DEPTH) return null;
+        if (field === "replyPosition") {
+          if (depth !== 1 || token !== "{") return null;
+        } else if (depth === 1 && (field !== "marks" || token !== "[" || count)) return null;
+      } else if (shape === "actions" && depth === 1 && field === "actions" && token === "[") {
+        if (arrayStart >= 0) return null;
+        arrayStart = i;
+      }
+      scopes.push(drawing && token === "{" ? new Set<string>() : token);
     } else if (token === "]" || token === "}") {
-      if ((scopes.pop() === null) !== (token === "]")) return null;
-      if (depth === 1) return i === text.length - 1 ? text : null;
-      if (depth === 3) {
-        end = i + 1;
-        count++;
+      if (!depth || (scopes.pop() === "[") !== (token === "]")) return null;
+      if (drawing) {
+        if (depth === 1) return i === text.length - 1 ? text : null;
+        if (depth !== 3) continue;
         expectMark = false;
+      } else if (shape === "edits") {
+        if (field !== "edits" || list !== "items") continue;
+        if (depth < 4) break;
+        if (depth !== 4) continue;
+      } else {
+        if (field !== "actions" || actionsClosed) continue;
+        if (depth < 3) actionsClosed = true;
+        if (depth !== 3) continue;
+        if (count >= SCREEN_ASSISTANT_ACTION_LIMIT) return null;
       }
+      end = i + 1;
+      count++;
     }
   }
-  return end ? `${text.slice(0, end)}]}` : null;
-}
-
-function editsPrefix(text: string) {
-  if (!text.startsWith("{")) return null;
-  const scopes = ["{"];
-  let field = "";
-  let list = "";
-  let end = 0;
-  for (let i = 1; i < text.length; i++) {
-    const token = text[i];
-    if (token === '"') {
-      const last = stringEnd(text, i);
-      if (last < 0) break;
-      if (/^\s*:/u.test(text.slice(last + 1, last + 20))) {
-        const key = text.slice(i + 1, last);
-        if (scopes.length === 1) field = key;
-        else if (scopes.length === 2) list = key;
-      }
-      i = last;
-    } else if (token === "[" || token === "{") {
-      scopes.push(token);
-    } else if (token === "]" || token === "}") {
-      if (scopes.pop() !== (token === "]" ? "[" : "{")) return null;
-      if (field !== "edits" || list !== "items") continue;
-      if (scopes.length === 3) end = i + 1;
-      else if (scopes.length < 3) break;
-    }
-  }
-  return end ? `${text.slice(0, end)}]}}` : null;
+  if (!end) return null;
+  if (shape === "edits") return `${text.slice(0, end)}]}}`;
+  if (drawing) return `${text.slice(0, end)}]}`;
+  if (!mode || arrayStart < 0 || arrayStart >= end || !summary) return null;
+  return `{"mode":"${mode}","summary":${summary},"actions":${text.slice(arrayStart, end)}]}`;
 }
 
 export function redactScreenAnswer(answer: string, redact: Redact): string {
@@ -144,60 +147,11 @@ export function redactScreenAnswer(answer: string, redact: Redact): string {
   return safe.length <= SCREEN_ASSISTANT_REPLY_LIMIT ? safe : "";
 }
 
-function actionsPrefix(text: string) {
-  if (!text.startsWith("{")) return null;
-  const scopes = ["{"];
-  let field = "";
-  let mode: string | null = null;
-  let summary: string | null = null;
-  let arrayStart = -1;
-  let actionsClosed = false;
-  let end = 0;
-  let count = 0;
-  for (let i = 1; i < text.length; i++) {
-    const token = text[i];
-    if (token === '"') {
-      const last = stringEnd(text, i);
-      if (last < 0) break;
-      const raw = text.slice(i + 1, last);
-      if (/^\s*:/u.test(text.slice(last + 1, last + 20))) {
-        if (scopes.length === 1) {
-          field = raw;
-          if (field === "repeat" || field === "check" || field === "edits") return null;
-        }
-      } else if (scopes.length === 1 && field === "mode") {
-        if (raw !== "done" && raw !== "continue") return null;
-        mode = raw;
-      } else if (scopes.length === 1 && field === "summary") {
-        summary = text.slice(i, last + 1);
-      }
-      i = last;
-    } else if (token === "[" || token === "{") {
-      if (scopes.length === 1 && field === "actions" && token === "[") {
-        if (arrayStart >= 0) return null;
-        arrayStart = i;
-      }
-      scopes.push(token);
-    } else if (token === "]" || token === "}") {
-      if (scopes.pop() !== (token === "]" ? "[" : "{")) return null;
-      if (field !== "actions" || actionsClosed) continue;
-      if (scopes.length === 2) {
-        end = i + 1;
-        count++;
-        if (count > SCREEN_ASSISTANT_ACTION_LIMIT) return null;
-      } else if (scopes.length < 2) {
-        actionsClosed = true;
-      }
-    }
-  }
-  if (!end || !mode || arrayStart < 0 || arrayStart >= end || !summary) return null;
-  return `{"mode":"${mode}","summary":${summary},"actions":${text.slice(arrayStart, end)}]}`;
-}
-
 function inkCandidate(prefix: string) {
   if (prefix.length > SCREEN_ASSISTANT_REPLY_LIMIT) return "";
   const text = prefix.trim();
-  const candidate = drawingPrefix(text) ?? editsPrefix(text) ?? actionsPrefix(text);
+  if (!text.startsWith("{")) return "";
+  const candidate = previewPrefix(text, "marks") ?? previewPrefix(text, "edits") ?? previewPrefix(text, "actions");
   return candidate && candidate.length <= SCREEN_ASSISTANT_REPLY_LIMIT ? candidate : "";
 }
 

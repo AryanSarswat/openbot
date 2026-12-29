@@ -3,7 +3,6 @@ import { Effect } from "effect";
 import type * as Koffi from "koffi";
 
 export interface AppMenus {
-  find: (pid: number, matches: (path: readonly string[]) => boolean) => Effect.Effect<readonly string[] | null>;
   press: (pid: number, path: readonly string[]) => Effect.Effect<boolean>;
 }
 
@@ -14,7 +13,6 @@ const UTF8 = 0x08000100;
 const MESSAGE_SECONDS = 0.15;
 const READ_MS = 300;
 const MAX_TITLE = 200;
-const MAX_COMMANDS = 80;
 const ABSENT = new Set([-25205, -25212]);
 const SENT = new Set([0, -25204]);
 
@@ -132,25 +130,6 @@ const native = <T>(run: (withMenus: ReturnType<typeof menuLibrary>, signal: Abor
   }).pipe(Effect.catch(() => Effect.succeed(null)));
 
 export const macAppMenus: AppMenus = {
-  find: Effect.fn("ScreenAssistant.findMenuCommand")(function* (pid, matches) {
-    if (process.platform !== "darwin") return null;
-    return yield* native((withMenus, signal) =>
-      withMenus(pid, signal, async (menus, app) => {
-        const found: { item: unknown; path: readonly string[] }[] = [];
-        for (const top of await menus.topMenus(app)) {
-          const menu = await menus.title(top);
-          const items = await menus.commands(top);
-          if (items.length > MAX_COMMANDS) continue;
-          for (const item of items) {
-            const path = [menu, await menus.title(item)];
-            if (matches(path)) found.push({ item, path });
-          }
-        }
-        const [only, second] = found;
-        return only && !second && (await menus.ready(only.item)) ? only.path : null;
-      }),
-    );
-  }),
   press: Effect.fn("ScreenAssistant.pressMenuCommand")(function* (pid, [menu, command]) {
     if (process.platform !== "darwin") return false;
     const pressed = yield* native((withMenus, signal) =>

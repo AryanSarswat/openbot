@@ -2,8 +2,8 @@ import { isDynamicRecord, isValueArray } from "@openbot/contracts/runtime-values
 import type { Point, Rectangle } from "electron";
 import { elementFrames } from "./cua-driver-element-cursor";
 import type { AssistantTarget } from "./screen-assistant-desktop";
-import type { AssistantAction, AssistantImageSize, ButtonPosition } from "./screen-assistant-plan";
-import { desktopToGrid, gridToDesktop, gridToImage, holdsPoint, rectangleCenter } from "./screen-geometry";
+import type { AssistantAction } from "./screen-assistant-plan";
+import { desktopToGrid, gridToDesktop, holdsPoint, rectangleCenter } from "./screen-geometry";
 
 export interface ScreenButton {
   name: string;
@@ -17,34 +17,6 @@ export interface ScreenButton {
 
 function buttonName(label: string): string {
   return label.trim().replace(/\s+/gu, " ").toLowerCase();
-}
-
-export function buttonLabel(target: string): string {
-  return buttonName(target)
-    .replace(/^the /u, "")
-    .replace(/(?: button)?(?: once)?$/u, "");
-}
-
-function localButton(name: string): boolean {
-  return /^(?:search|find|find next|find previous|help|preview|zoom in|zoom out|reset zoom|show sidebar|hide sidebar|toggle sidebar|show details|hide details|full screen|exit full screen)$/u.test(
-    name,
-  );
-}
-
-export function localButtons(
-  buttons: readonly ScreenButton[],
-  targets: readonly string[],
-  visible: (point: Point) => boolean,
-) {
-  const selected: ScreenButton[] = [];
-  for (const target of targets) {
-    const name = buttonLabel(target);
-    if (!localButton(name)) return [];
-    const button = namedButton(buttons, name);
-    if (!button || selected.includes(button) || !visible(button.center)) return [];
-    selected.push(button);
-  }
-  return selected;
 }
 
 function sameFrame(a: Rectangle, b: Rectangle) {
@@ -168,49 +140,13 @@ function buttonAtPosition(buttons: readonly ScreenButton[], point: Point) {
   return found.length > 1 ? null : found[0];
 }
 
-export function buttonSequence(
-  buttons: readonly ScreenButton[],
-  request: string,
-  count: number,
-  labels: string[],
-  size: AssistantImageSize,
-  visible: (point: Point) => boolean,
-): { names: string[]; positions?: ButtonPosition[] } {
-  if (count < 2 || buttons.length < count) return { names: labels };
-  let names = labels;
-  if (!names.length && /\bbuttons in alphabetical order[.!?]?$/iu.test(request)) {
-    const available = buttons.filter((button) => button.enabled && visible(button.center));
-    if (available.length !== count || !available.every((button) => /^[a-z]+(?: [a-z]+)*$/u.test(button.name)))
-      return { names };
-    names = available.map((button) => button.name).sort();
-  }
-  if (names.length !== count || new Set(names).size !== count) return { names };
-  const positions = [];
-  for (const name of names) {
-    const selected = namedButton(buttons, name);
-    if (!selected || !visible(selected.center)) return { names };
-    positions.push(gridToImage(size, selected.center));
-  }
-  positions.sort((a, b) => a.y - b.y || a.x - b.x);
-  return { names, positions };
-}
-
-export function bindButtons(
-  buttons: readonly ScreenButton[],
-  actions: readonly AssistantAction[],
-  labels: readonly string[],
-  display: Rectangle,
-) {
+export function bindButtons(buttons: readonly ScreenButton[], actions: readonly AssistantAction[], display: Rectangle) {
   const bound: (ScreenButton | undefined)[] = [];
   for (const [index, action] of actions.entries()) {
     if (action.kind !== "click") continue;
-    const label = labels[index];
-    const at = buttonAtPosition(buttons, gridToDesktop(display, action));
-    if (at === null) return null;
-    if (label && buttons.some((item) => item.name === label) && at?.name !== label) return null;
-    if (!at) continue;
-    if (!at.enabled || (labels.length && bound.includes(at))) return null;
-    bound[index] = at;
+    const button = buttonAtPosition(buttons, gridToDesktop(display, action));
+    if (button === null || button?.enabled === false) return null;
+    if (button) bound[index] = button;
   }
   return bound;
 }

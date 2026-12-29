@@ -12,8 +12,7 @@ export type LocalStep =
   | { kind: "history"; name: "back" | "forward"; action: AssistantAction }
   | { kind: "edit"; name: "undo" | "redo" | "select all"; action: AssistantAction }
   | ({ kind: "scroll" } & Scroll)
-  | { kind: "app"; name: string; launch: boolean }
-  | { kind: "menu"; path: readonly string[] };
+  | { kind: "app"; name: string; launch: boolean };
 
 interface LocalMemory {
   answering: boolean;
@@ -187,55 +186,7 @@ export function localCommand(text: string, { answering, previous }: LocalMemory)
   )
     return previous;
   const whole = localSteps(cue.replace(trailingFiller, ""), answering);
-  if (whole?.length) return whole;
-  const parts = cue
-    .split(/[.!;,]? (?:and then|then|and) |[.!;,] /u)
-    .map((part) => part.replace(leadingFiller, "").replace(trailingFiller, "").trim());
-  if (parts.length < 2) return null;
-  const steps: LocalStep[] = [];
-  for (const part of parts) {
-    const next = localSteps(part, answering);
-    if (!next?.length) return null;
-    if (steps.some((step) => step.kind === "app") && next.some((step) => step.kind !== "app")) return null;
-    steps.push(...next);
-  }
-  const inputs = steps.reduce((count, step) => count + (step.kind === "input" ? step.actions.length : 1), 0);
-  return inputs <= MAX_LOCAL_INPUTS ? steps : null;
-}
-
-const MAX_MENU_WORDS = 8;
-const spokenQuestion =
-  /^(?:what|whats|who|whos|whose|which|where|wheres|when|why|how|is|are|was|were|do|does|did|should)\b/u;
-const modelCommand =
-  /^(?:close|cut|paste|delete|remove|quit|clear|reset|revert|erase|empty|discard|force|restart|shut down|log out|sign out)\b/u;
-
-const directCommand =
-  /^(?:view|show|hide|zoom|actual|enter|exit|new|open|find|undo|redo|select|copy|minimi[sz]e|fill|cent(?:er|re)|tile|arrange|sort|group|ungroup|next|previous|back|forward|reload|refresh|go|toggle|increase|decrease|make|bigger|smaller|page|print|bookmark|add bookmark|duplicate|rotate|play|pause|mute|unmute|customi[sz]e|about|settings|preferences|help|developer|inspect|bold|italic|underline|align|merge all windows|as|by|full|outline|ruler|sidebar|toolbar|status bar|grid|list|icons|columns|gallery|day|week|month|year|today|light|dark|spelling|speech|start speaking|stop speaking|bring|keep on top)\b/u;
-
-export function menuName(text: string): string {
-  return (
-    text
-      .normalize("NFC")
-      .toLowerCase()
-      .replace(/['’]/gu, "")
-      .replaceAll("&", " and ")
-      .match(/[\p{L}\p{M}\p{N}]+/gu)
-      ?.filter((word) => word !== "the" && word !== "a" && word !== "an")
-      .join(" ") ?? ""
-  );
-}
-
-export function menuCommand(text: string): ((path: readonly string[]) => boolean) | null {
-  if (text.trim().endsWith("?")) return null;
-  const said = menuName(spokenCue(text).replace(trailingFiller, ""));
-  if (said.length < 2 || said.split(" ").length > MAX_MENU_WORDS || spokenQuestion.test(said)) return null;
-  const names = new Set([said, said.replace(/^(?:choose|select|pick|use|run) /u, "")]);
-  return ([menu = "", item = ""]) => {
-    const name = menuName(item);
-    if (!name || modelCommand.test(name)) return false;
-    if (!directCommand.test(name) && !/(?:…|\.\.\.)$/u.test(item.trim())) return false;
-    return names.has(name) || names.has(`${menuName(menu)} ${name}`);
-  };
+  return whole?.length ? whole : null;
 }
 
 export function scrollAction(

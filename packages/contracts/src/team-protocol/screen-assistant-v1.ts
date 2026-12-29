@@ -97,35 +97,6 @@ export function parseScreenAssistantInk(value: unknown) {
 
 const EDIT_MODES = new Set<unknown>(["done", "continue", "follow"]);
 
-function isEditsRecord(value: DynamicRecord): boolean {
-  const { mode, summary, edits } = value;
-  return (
-    Object.keys(value).length === 3 &&
-    EDIT_MODES.has(mode) &&
-    isBoundedString(summary, 300) &&
-    !!summary.trim() &&
-    isDynamicRecord(edits) &&
-    Object.keys(edits).length === 2 &&
-    isDynamicRecord(edits.tools) &&
-    isValueArray(edits.items) &&
-    edits.items.length > 0 &&
-    edits.items.length <= SCREEN_ASSISTANT_EDIT_LIMIT
-  );
-}
-
-export function screenAssistantEditsText(answer: string): string {
-  let data: unknown;
-  try {
-    data = JSON.parse(answer);
-    if (!isDynamicRecord(data)) return "";
-    const { mode, summary, edits } = data;
-    const text = JSON.stringify({ mode, summary, edits });
-    return text.length <= SCREEN_ASSISTANT_REPLY_LIMIT && isDrawingText(text) ? text : "";
-  } catch {
-    return "";
-  }
-}
-
 export const SCREEN_ASSISTANT_ACTION_LIMIT = 12;
 const ACTION_MODES = new Set<unknown>(["done", "continue"]);
 const SCROLL_DIRECTIONS = new Set<unknown>(["up", "down", "left", "right"]);
@@ -134,69 +105,56 @@ const finiteNumber = (value: unknown): value is number => typeof value === "numb
 const actionCoord = (value: unknown) => finiteNumber(value) && value >= 0 && value <= 16_384;
 
 function isStreamedAction(value: unknown): boolean {
-  if (isValueArray(value)) {
-    const [kind, a, b, c, d] = value;
-    switch (kind) {
-      case "click":
-        return value.length >= 3 && value.length <= 6 && actionCoord(a) && actionCoord(b);
-      case "scroll":
-        return (
-          value.length >= 4 &&
-          value.length <= 5 &&
-          actionCoord(a) &&
-          actionCoord(b) &&
-          SCROLL_DIRECTIONS.has(c) &&
-          (d === undefined || finiteNumber(d))
-        );
-      case "drag":
-        return (
-          value.length >= 5 && value.length <= 6 && actionCoord(a) && actionCoord(b) && actionCoord(c) && actionCoord(d)
-        );
-      case "key":
-        return value.length >= 2 && value.length <= 3 && isBoundedString(a, 32);
-      case "type":
-        return value.length === 2 && isBoundedString(a, 1_000);
-      case "wait":
-        return value.length === 2 && finiteNumber(a) && a >= 50 && a <= 5_000;
-      case "tab":
-        return value.length === 2 && finiteNumber(a) && Number.isSafeInteger(a) && a >= 1 && a <= 32;
-      default:
-        return false;
-    }
-  }
-  if (!isDynamicRecord(value)) return false;
-  switch (value.kind) {
+  const args = isValueArray(value) ? value : null;
+  const record = isDynamicRecord(value) ? value : null;
+  if (!args && !record) return false;
+  const field = (index: number, name: string) => (args ? args[index] : record?.[name]);
+  const size = (min: number, max = min) => !args || (args.length >= min && args.length <= max);
+  const point = () => actionCoord(field(1, "x")) && actionCoord(field(2, "y"));
+  switch (field(0, "kind")) {
     case "click":
-      return actionCoord(value.x) && actionCoord(value.y);
-    case "scroll":
+      return size(3, 6) && point();
+    case "scroll": {
+      const amount = field(4, "amount");
       return (
-        actionCoord(value.x) &&
-        actionCoord(value.y) &&
-        SCROLL_DIRECTIONS.has(value.direction) &&
-        (value.amount === undefined || finiteNumber(value.amount))
+        size(4, 5) &&
+        point() &&
+        SCROLL_DIRECTIONS.has(field(3, "direction")) &&
+        (amount === undefined || finiteNumber(amount))
       );
+    }
     case "drag":
-      return actionCoord(value.x) && actionCoord(value.y) && actionCoord(value.x2) && actionCoord(value.y2);
+      return size(5, 6) && point() && actionCoord(field(3, "x2")) && actionCoord(field(4, "y2"));
     case "key":
-      return isBoundedString(value.name, 32);
+      return size(2, 3) && isBoundedString(field(1, "name"), 32);
     case "type":
-      return isBoundedString(value.text, 1_000);
-    case "wait":
-      return finiteNumber(value.ms) && value.ms >= 50 && value.ms <= 5_000;
+      return size(2) && isBoundedString(field(1, "text"), 1_000);
+    case "wait": {
+      const ms = field(1, "ms");
+      return size(2) && finiteNumber(ms) && ms >= 50 && ms <= 5_000;
+    }
     case "tab":
-      return finiteNumber(value.id) && Number.isSafeInteger(value.id) && value.id >= 1 && value.id <= 32;
+      return size(2) && integerInRange(field(1, "id"), 1, 32);
     default:
       return false;
   }
 }
 
-function isActionsRecord(value: DynamicRecord): boolean {
-  const { mode, summary, actions } = value;
+function isPreviewRecord(value: DynamicRecord, field: "edits" | "actions"): boolean {
+  const { mode, summary, edits, actions } = value;
+  if (Object.keys(value).length !== 3 || !isBoundedString(summary, 300) || !summary.trim()) return false;
+  if (field === "edits")
+    return (
+      EDIT_MODES.has(mode) &&
+      isDynamicRecord(edits) &&
+      Object.keys(edits).length === 2 &&
+      isDynamicRecord(edits.tools) &&
+      isValueArray(edits.items) &&
+      edits.items.length > 0 &&
+      edits.items.length <= SCREEN_ASSISTANT_EDIT_LIMIT
+    );
   return (
-    Object.keys(value).length === 3 &&
     ACTION_MODES.has(mode) &&
-    isBoundedString(summary, 300) &&
-    summary.trim().length > 0 &&
     isValueArray(actions) &&
     actions.length > 0 &&
     actions.length <= SCREEN_ASSISTANT_ACTION_LIMIT &&
@@ -204,17 +162,26 @@ function isActionsRecord(value: DynamicRecord): boolean {
   );
 }
 
-export function screenAssistantActionsText(answer: string): string {
+function previewText(answer: string, field: "edits" | "actions"): string {
   let data: unknown;
   try {
     data = JSON.parse(answer);
     if (!isDynamicRecord(data)) return "";
-    const { mode, summary, actions } = data;
-    const text = JSON.stringify({ mode, summary, actions });
-    return text.length <= SCREEN_ASSISTANT_REPLY_LIMIT && isDrawingText(text) ? text : "";
+    const preview = { mode: data.mode, summary: data.summary, [field]: data[field] };
+    if (!isPreviewRecord(preview, field)) return "";
+    const text = JSON.stringify(preview);
+    return text.length <= SCREEN_ASSISTANT_REPLY_LIMIT ? text : "";
   } catch {
     return "";
   }
+}
+
+export function screenAssistantEditsText(answer: string): string {
+  return previewText(answer, "edits");
+}
+
+export function screenAssistantActionsText(answer: string): string {
+  return previewText(answer, "actions");
 }
 
 function isDrawingText(text: unknown): text is string {
@@ -223,10 +190,10 @@ function isDrawingText(text: unknown): text is string {
   let data: unknown;
   try {
     data = JSON.parse(text);
-    if (isDynamicRecord(data) && Object.hasOwn(data, "edits")) return isEditsRecord(data);
-    if (isDynamicRecord(data) && Object.hasOwn(data, "actions")) return isActionsRecord(data);
+    if (!isDynamicRecord(data)) return false;
+    if (Object.hasOwn(data, "edits")) return isPreviewRecord(data, "edits");
+    if (Object.hasOwn(data, "actions")) return isPreviewRecord(data, "actions");
     if (
-      !isDynamicRecord(data) ||
       Object.keys(data).length !== 2 ||
       data.mode !== "done" ||
       !isValueArray(data.marks) ||

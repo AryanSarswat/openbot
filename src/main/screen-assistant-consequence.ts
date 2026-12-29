@@ -75,7 +75,7 @@ export function hasConsequence(text: string): boolean {
   return consequential.test(text.replace(consequentialNoun, " "));
 }
 
-export function namesConsequence(text: string): boolean {
+function namesConsequence(text: string): boolean {
   return consequential.test(text);
 }
 

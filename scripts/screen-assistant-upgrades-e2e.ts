@@ -1,25 +1,33 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { type AgentModelOption, isGlideModel } from "@openbot/contracts/ipc";
+import { tmpdir } from "node:os";
+import { type AgentModelOption, isGlideModel, SCREEN_INK_LIMIT, type ScreenInkMark } from "@openbot/contracts/ipc";
+import { MASKED_VALUE } from "@openbot/contracts/masked-text";
 import {
   GLIDE_STATE_MARKER,
   isScreenAssistantProvider,
   parseScreenAssistantStep,
   SCREEN_ASSISTANT_PROVIDERS,
+  SCREEN_ASSISTANT_REPLY_LIMIT,
   screenAssistantActionsText,
 } from "@openbot/contracts/team-protocol/screen-assistant-v1";
 import type { AppTranslate } from "@openbot/i18n";
+import { sourceText } from "@openbot/i18n/source";
+import { redactSecrets } from "@openbot/logging";
 import { Effect } from "effect";
 import { ProfileClients } from "../src/backend/agent/profile-clients";
-import { screenInkSnapshot } from "../src/backend/agent/screen-assistant-ink";
-import {
-  automaticScreenModel,
-  CLICK_RESPONSE_FORMAT,
-  screenAssistantModel,
-  screenAssistantPrompt,
-} from "../src/backend/agent/screen-assistant-model";
+import { ProfileGenerationFailed } from "../src/backend/agent/profile-generation";
+import { formattedScreenAnswer } from "../src/backend/agent/screen-answer-format";
+import { answerWithinLimit } from "../src/backend/agent/screen-answer-limit";
+import { ScreenAssistantController } from "../src/backend/agent/screen-assistant-controller";
+import { redactScreenAnswer, screenInkObserver, screenInkSnapshot } from "../src/backend/agent/screen-assistant-ink";
+import { automaticScreenModel, screenAssistantModel } from "../src/backend/agent/screen-assistant-model";
+import { isLostProvider, screenFailure } from "../src/backend/agent/screen-provider-health";
 import { WarmGenerations } from "../src/backend/agent/warm-generations";
 import type { AgentClient, DiagnosticOrigin } from "../src/backend/agent-client";
+import { AgentUsage } from "../src/backend/database/agent-usage";
+import { DatabaseCore } from "../src/backend/database/database-core";
+import { redactMcpValues } from "../src/backend/mcp-redaction";
 import {
   type AppServerNotification,
   type AppServerRequest,
@@ -32,12 +40,11 @@ import { ScreenAssistant } from "../src/main/screen-assistant";
 import { screenButtons, windowWithoutTextField } from "../src/main/screen-assistant-buttons";
 import { consequentialButton } from "../src/main/screen-assistant-consequence";
 import { type AssistantTarget, ScreenAssistantDesktop } from "../src/main/screen-assistant-desktop";
-import { EarlyActions, safeEarlyAction } from "../src/main/screen-assistant-early-actions";
+import { observeInk } from "../src/main/screen-assistant-ink-stream";
 import { localCommand } from "../src/main/screen-assistant-local";
 import {
   assistantPlan,
   assistantPrompt,
-  gridToRegionImage,
   type InspectRegion,
   intersectRegion,
   needsAssistantConfirmation,
@@ -45,7 +52,8 @@ import {
   switchDisplayCommand,
   windowRegion,
 } from "../src/main/screen-assistant-plan";
-import { readReplyRequest } from "../src/main/screen-assistant-reply";
+import { gridToRegionImage } from "../src/main/screen-geometry";
+import { writeReport } from "./channel-e2e-support";
 
 interface FakeClientEvents {
   notification: [notification: AppServerNotification];
@@ -54,18 +62,37 @@ interface FakeClientEvents {
   diagnostic: [message: string, origin?: DiagnosticOrigin];
 }
 
+type GlideProvider = "claude" | "codex" | "antigravity";
+type Outcome =
+  | "answer"
+  | "exit"
+  | "silent"
+  | "draw-then-fail"
+  | { message: string; causeCode?: string; codexErrorInfo?: string };
+
+class ProviderScript {
+  readonly outcomes: Record<GlideProvider, Outcome[]> = { claude: [], codex: [], antigravity: [] };
+  readonly asked: GlideProvider[] = [];
+  servers: Record<string, { command: string }> = {};
+  opened: Promise<void> | null = null;
+  silent: () => void = () => undefined;
+}
+
+const PARTIAL_DRAWING = '{"mode":"done","marks":[["a","box",80,90,400,270]';
+
 class FakeScreenClient extends EventEmitter<FakeClientEvents> implements AgentClient {
-  readonly provider: "claude" | "codex" | "antigravity";
+  readonly provider: GlideProvider;
   readonly imageInput = () => true;
+  readonly #script: ProviderScript;
   running = false;
   threads = 0;
-  readonly startedThreads: string[] = [];
   readonly releasedThreads: string[] = [];
-  readonly turns: Array<{ threadId: string; text: string }> = [];
+  readonly turns: Array<{ threadId: string; text: string; tier: string | null }> = [];
 
-  constructor(provider: "claude" | "codex" | "antigravity") {
+  constructor(provider: GlideProvider, script = new ProviderScript()) {
     super();
     this.provider = provider;
+    this.#script = script;
   }
 
   start(): void {
@@ -84,7 +111,9 @@ class FakeScreenClient extends EventEmitter<FakeClientEvents> implements AgentCl
     });
 
   request<T>(method: string, params: unknown, decoder: ResponseDecoder<T>) {
-    return providerSync(() => decoder(this.#reply(method, params)));
+    const { opened } = this.#script;
+    const ready = method === "initialize" && opened ? Effect.promise(() => opened) : Effect.void;
+    return ready.pipe(Effect.andThen(providerSync(() => decoder(this.#reply(method, params)))));
   }
 
   notify(): void {}
@@ -92,59 +121,81 @@ class FakeScreenClient extends EventEmitter<FakeClientEvents> implements AgentCl
   respondError(): void {}
 
   #reply(method: string, params: unknown) {
-    if (method === "initialize") return {};
-    if (method === "config/read") return { config: { mcp_servers: {} } };
+    if (method === "config/read") return { config: { mcp_servers: this.#script.servers } };
     if (method === "thread/start") {
       this.threads += 1;
-      const id = `${this.provider}-${this.threads}`;
-      this.startedThreads.push(id);
-      return { thread: { id } };
+      return { thread: { id: `${this.provider}-${this.threads}` } };
     }
-    if (method === "turn/start") {
-      const threadId = getString(params, "threadId") ?? "";
-      const input = isRecord(params) && Array.isArray(params.input) ? params.input : [];
-      const text = isRecord(input[0]) && typeof input[0].text === "string" ? input[0].text : "";
-      this.turns.push({ threadId, text });
-      const turnId = `turn-${this.turns.length}`;
-      queueMicrotask(() => {
-        this.emit("notification", {
-          method: "item/completed",
-          params: { threadId, item: { id: turnId, type: "agentMessage", text: '{"mode":"done","reply":"ok"}' } },
-        });
-        this.emit("notification", {
-          method: "turn/completed",
-          params: { threadId, turn: { id: turnId, status: "completed" } },
-        });
-      });
-      return { turn: { id: turnId } };
+    if (method !== "turn/start") return {};
+    const threadId = getString(params, "threadId") ?? "";
+    const input = isRecord(params) && Array.isArray(params.input) ? params.input : [];
+    this.turns.push({
+      threadId,
+      text: getString(input[0], "text") ?? "",
+      tier: getString(params, "serviceTierForTurn") ?? null,
+    });
+    this.#script.asked.push(this.provider);
+    const outcome = this.#script.outcomes[this.provider].shift() ?? "answer";
+    const turnId = `turn-${this.turns.length}`;
+    queueMicrotask(() => this.#finish(threadId, turnId, outcome));
+    return { turn: { id: turnId } };
+  }
+
+  #send(method: string, params: AppServerNotification["params"]) {
+    this.emit("notification", { method, params });
+  }
+
+  #finish(threadId: string, turnId: string, outcome: Outcome) {
+    if (outcome === "silent") return this.#script.silent();
+    if (outcome === "exit") {
+      this.running = false;
+      this.emit("exit", new Error("The process stopped."));
+      return;
     }
-    return {};
+    if (outcome === "answer") {
+      for (const [thread, reply] of [
+        ["unrelated", "wrong"],
+        [threadId, "ok"],
+      ]) {
+        const text = JSON.stringify({ mode: "done", reply });
+        this.#send("item/completed", { threadId: thread, item: { id: turnId, type: "agentMessage", text } });
+        this.#send("turn/completed", { threadId: thread, turn: { id: turnId, status: "completed" } });
+      }
+      return;
+    }
+    if (outcome === "draw-then-fail")
+      this.#send("item/agentMessage/delta", { threadId, itemId: turnId, delta: PARTIAL_DRAWING });
+    const { causeCode, ...error } = outcome === "draw-then-fail" ? OVERLOADED : outcome;
+    this.#send("error", { threadId, turnId, message: error.message, error, causeCode, willRetry: false });
+    this.#send("turn/completed", { threadId, turn: { id: turnId, status: "failed", error } });
   }
 }
+
+const OVERLOADED = { message: "API Error: 529 Overloaded", causeCode: "provider_unavailable" };
+const SIGNED_OUT = { message: "Please run /login", causeCode: "authentication" };
+const ANSWER = '{"mode":"done","reply":"ok"}';
+const glideModel = (provider: GlideProvider, id: string, fastServiceTier?: string): AgentModelOption => ({
+  provider,
+  id,
+  name: id,
+  description: "",
+  defaultReasoningEffort: "medium",
+  supportedReasoningEfforts: ["low", "medium", "high"],
+  ...(fastServiceTier ? { fastServiceTier } : {}),
+});
+const sonnet = glideModel("claude", "claude-sonnet-5-6");
+const terra = glideModel("codex", "gpt-6.1-terra", "priority");
+const gemini = glideModel("antigravity", "gemini-4-hydrogen");
 
 async function runChecks() {
   assert.deepEqual(SCREEN_ASSISTANT_PROVIDERS, ["codex", "claude", "antigravity"]);
   assert.equal(isScreenAssistantProvider("antigravity"), true);
-  const gemini: AgentModelOption = {
-    provider: "antigravity",
-    id: "gemini-4-hydrogen",
-    name: "Gemini 4 Hydrogen",
-    description: "",
-    defaultReasoningEffort: "medium",
-    supportedReasoningEfforts: ["low", "medium", "high"],
-  };
   assert.equal(isGlideModel(gemini), true);
   assert.equal(automaticScreenModel([gemini], (provider) => provider === "antigravity")?.id, "gemini-4-hydrogen");
   assert.equal(
     screenAssistantModel({ provider: "antigravity", model: gemini.id }, [gemini])?.defaultReasoningEffort,
     "low",
   );
-  assert.ok(
-    screenAssistantPrompt("antigravity", `${CLICK_RESPONSE_FORMAT}\n{"request":"click save"}`).includes(
-      "four elements in order",
-    ),
-  );
-
   const compact = assistantPlan(
     JSON.stringify({
       mode: "continue",
@@ -180,8 +231,6 @@ async function runChecks() {
   const zoomedClick = assistantPlan(
     JSON.stringify({ mode: "done", actions: [["click", 200, 100]], summary: "Click zoomed target" }),
     { width: 400, height: 400 },
-    0,
-    undefined,
     { width: 400, height: 400 },
     { x: 200, y: 100, x2: 600, y2: 500 },
   );
@@ -207,42 +256,6 @@ async function runChecks() {
     screenInkSnapshot('{"mode":"confirm","summary":"Send","actions":[["click",120,240]', (t) => t),
     "",
   );
-
-  assert.equal(safeEarlyAction({ kind: "click", x: 100, y: 100 }), true);
-  assert.equal(safeEarlyAction({ kind: "type", text: "hello world" }), true);
-  assert.equal(safeEarlyAction({ kind: "type", text: "send\nnow" }), false);
-  assert.equal(safeEarlyAction({ kind: "key", name: "return" }), false);
-  assert.equal(safeEarlyAction({ kind: "key", name: "space" }), false);
-  assert.equal(safeEarlyAction({ kind: "key", name: "delete" }), false);
-  assert.equal(safeEarlyAction({ kind: "key", name: "tab" }), true);
-  assert.equal(safeEarlyAction({ kind: "open", url: "https://example.com" }), false);
-
-  const early = new EarlyActions();
-  early.offer({
-    mode: "continue",
-    actions: [{ kind: "click", x: 100, y: 200 }],
-    summary: "Submit payment",
-  });
-  early.close();
-  assert.equal(Effect.runSync(early.next()), null);
-
-  const safeEarly = new EarlyActions();
-  safeEarly.offer({
-    mode: "continue",
-    actions: [
-      { kind: "click", x: 100, y: 200 },
-      { kind: "key", name: "return" },
-    ],
-    summary: "Focus search",
-  });
-  const first = Effect.runSync(safeEarly.next());
-  assert.equal(first?.from, 0);
-  assert.equal(first?.to, 1);
-  if (first) {
-    safeEarly.begin(first);
-    safeEarly.finish(first);
-  }
-  assert.equal(Effect.runSync(safeEarly.next()), null);
 
   const owner = new FakeScreenClient("antigravity");
   const created: FakeScreenClient[] = [];
@@ -629,13 +642,6 @@ async function runChecks() {
     ),
     true,
   );
-  const leftEdge = readReplyRequest("Move the reply to the left of the screen", {
-    display: { x: 0, y: 0, width: 1440, height: 900 },
-    panel: () => null,
-    cursor: () => ({ x: 720, y: 450 }),
-  });
-  assert.deepEqual(leftEdge, { kind: "move", location: { kind: "at", x: 0, y: 500 } });
-
   const notes: AssistantTarget = {
     pid: 101,
     windowId: 1,
@@ -690,7 +696,6 @@ async function runChecks() {
       inputWindow: () => Effect.succeed(currentFront),
       besidePopover: () => Effect.succeed(null),
       appAction: () => Effect.succeed(null),
-      menuCommand: () => Effect.succeed(null),
       prepareClick: (target) => Effect.succeed({ target, width: target.bounds.width }),
       pageOnOtherDisplay: false,
       takeAppOnOtherDisplay: () => {
@@ -724,7 +729,7 @@ async function runChecks() {
         captureCalls.push(fullRes);
         return { bgra: new Uint8Array(16), width: 2, height: 2 };
       }),
-    encode: (_image, _history, region) => {
+    encode: (_image, region) => {
       encodeRegions.push(region);
       return { jpeg: "AA==", size: { width: 1000, height: 500 } };
     },
@@ -847,7 +852,304 @@ async function runChecks() {
   } finally {
     assistant.close();
   }
-  process.stdout.write("screen-assistant-upgrades-e2e: PASS\n");
 }
 
-await runChecks();
+async function checkDrawingStream() {
+  const size = { width: 1600, height: 900 };
+  const marksOf = (prefix: string) => {
+    const shown: ScreenInkMark[][] = [];
+    screenInkObserver(() => redactSecrets, observeInk({ size, show: (marks) => shown.push(marks) }))(prefix);
+    return shown.at(-1) ?? null;
+  };
+  const label = 'A "quoted" label with ]}, [ and \\ 路線';
+  const start = '{"mode":"done","marks":[';
+  const formats = [
+    [
+      ["a", "box", 80, 90, 400, 270, label],
+      ["b", "check", 720, 90, 880, 270, { checked: true, text: "Ready" }],
+    ],
+    [
+      { kind: "box", id: "a", x: 80, y: 90, x2: 400, y2: 270, text: label },
+      { kind: "check", id: "b", x: 720, y: 90, x2: 880, y2: 270, text: "Ready", checked: true },
+    ],
+  ];
+  const finals = formats.map((marks) => {
+    const [first, second] = marks.map((mark) => JSON.stringify(mark));
+    const text = `${start}${first},${second}],"summary":"Two marks."}`;
+    const final = assistantPlan(text, size)?.marks ?? [];
+    assert.equal(final.length, 2);
+    assert.equal(final[0]?.text, label);
+    const ends = [`${start}${first}`, `${start}${first},${second}`].map((part) => Buffer.byteLength(part));
+    const bytes = Buffer.from(text);
+    for (const chunk of [1, 17, 211]) {
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      let prefix = "";
+      for (let from = 0; from < bytes.length; from += chunk) {
+        const to = Math.min(from + chunk, bytes.length);
+        prefix += decoder.decode(bytes.subarray(from, to), { stream: to < bytes.length });
+        const complete = ends.filter((end) => end <= to).length;
+        assert.deepEqual(marksOf(prefix), complete ? final.slice(0, complete) : null);
+      }
+    }
+    return final;
+  });
+  assert.deepEqual(finals[0], finals[1]);
+
+  const list = `${start}["a","box",80,90,400,270]`;
+  for (const [reason, prefix] of [
+    ["app action", `${list}],"actions":[{"kind":"click","x":400,"y":500}],"summary":"Click"}`],
+    ["app edit", `${list}],"edits":{"tools":{},"items":[`],
+    ["question", '{"mode":"ask","reply":"Proceed?","marks":[["a","box",80,90,400,270]'],
+    ["duplicate field", `${list}],"mode":"done"}`],
+    ["duplicate ID", `${list},["a","box",80,90,400,270]`],
+    ["unknown option", `${start}["b","line",30,90,120,90,{"command":"paste"}]`],
+    ["off screen", `${list},["b","line",20,30,1700,30]`],
+    ["oversize", list + " ".repeat(SCREEN_ASSISTANT_REPLY_LIMIT)],
+  ] as const)
+    assert.equal(marksOf(prefix), null, reason);
+  const full = Array.from({ length: SCREEN_INK_LIMIT }, (_, n) => JSON.stringify([`id${n}`, "line", 10, n, 80, n]));
+  assert.equal(marksOf(start + full.join(","))?.length, SCREEN_INK_LIMIT);
+  assert.equal(marksOf(`${start}${full.join(",")},[`), null);
+
+  const redact = (text: string) => redactMcpValues(text, ["Private label"], redactSecrets);
+  const escaped = `${start}["a","box",80,90,400,270,"Private\\u0020label"]]}`;
+  assert.equal(screenInkSnapshot(escaped, redact), "");
+  assert.equal(assistantPlan(redactScreenAnswer(escaped, redact), size)?.marks?.[0]?.text, MASKED_VALUE);
+  assert.equal(redactScreenAnswer(escaped + " ".repeat(SCREEN_ASSISTANT_REPLY_LIMIT), redact), "");
+  const editsOffered = (summary: string) => {
+    const edits = { tools: { rectangle: "r" }, items: [["rectangle", 320, 180, 640, 360]] };
+    const text = JSON.stringify({ mode: "done", summary, edits });
+    let offered = 0;
+    const observe = observeInk({ size, display: size, edits: (plan) => (offered += plan ? 1 : 0) });
+    for (let end = 1; end < text.length; end++)
+      observe(screenInkSnapshot(text.slice(0, end), redactSecrets), redactSecrets);
+    return offered;
+  };
+  assert.equal(editsOffered("Draw a card."), 1);
+  assert.equal(editsOffered("Draw password=hunter2hunter2."), 0);
+}
+
+async function checkWarmThreads() {
+  const models = [terra, sonnet];
+  assert.equal(
+    automaticScreenModel(models, () => true),
+    sonnet,
+  );
+  assert.equal(
+    automaticScreenModel(models, (provider) => provider !== "claude"),
+    terra,
+  );
+  assert.equal(
+    automaticScreenModel(models, () => false),
+    undefined,
+  );
+  const fast = screenAssistantModel({ provider: "codex", model: terra.id }, [terra], { fastMode: true });
+  const standard = screenAssistantModel({ provider: "codex", model: terra.id }, [terra], { fastMode: false });
+  assert.ok(fast && standard);
+
+  const script = new ProviderScript();
+  const clients: FakeScreenClient[] = [];
+  const createClient = () => {
+    const client = new FakeScreenClient("codex", script);
+    clients.push(client);
+    return client;
+  };
+  let owner = createClient();
+  const warm = new WarmGenerations({ ownerFor: () => owner, createClient, profileClients: new ProfileClients() });
+  const generate = (model: AgentModelOption, signal?: AbortSignal) =>
+    Effect.runPromise(
+      warm.generate("codex", model, "Open settings", undefined, [], null, "screen"),
+      signal && { signal },
+    );
+  const turn = async (model = fast) => {
+    assert.equal(await generate(model), ANSWER);
+    const client = clients.at(-1);
+    assert.ok(client?.running);
+    const last = client.turns.at(-1);
+    assert.ok(last && client.releasedThreads.includes(last.threadId));
+    return [last.threadId, last.tier];
+  };
+  try {
+    await Effect.runPromise(
+      Effect.all([warm.prepareScreen(fast), warm.prepareScreen(fast)], { concurrency: "unbounded" }),
+    );
+    await Effect.runPromise(warm.prepareScreen(fast));
+    assert.deepEqual([clients.length, clients[1]?.threads, clients[1]?.turns.length], [2, 1, 0]);
+    assert.deepEqual(await turn(), ["codex-1", "priority"]);
+    assert.deepEqual(await turn(), ["codex-2", "priority"]);
+    script.servers = { notes: { command: "notes" } };
+    assert.deepEqual(await turn(), ["codex-4", "priority"]);
+    assert.ok(clients[1]?.releasedThreads.includes("codex-3"));
+    assert.deepEqual(await turn(standard), ["codex-6", null]);
+    assert.ok(clients[1]?.releasedThreads.includes("codex-5"));
+
+    await Effect.runPromise(warm.ownerStopped(owner));
+    assert.equal(clients[1]?.running, false);
+    owner = createClient();
+    assert.deepEqual(await turn(), ["codex-1", "priority"]);
+
+    const cancel = new AbortController();
+    script.silent = () => cancel.abort();
+    script.outcomes.codex.push("silent");
+    await assert.rejects(generate(fast, cancel.signal));
+    assert.ok(cancel.signal.aborted && clients.at(-1)?.running === false);
+    assert.deepEqual(await turn(), ["codex-1", "priority"]);
+
+    await Effect.runPromise(warm.dispose());
+    const opening = Promise.withResolvers<void>();
+    script.opened = opening.promise;
+    const asked = script.asked.length;
+    const discarded = assert.rejects(generate(fast));
+    const disposed = Effect.runPromise(warm.dispose());
+    opening.resolve();
+    await Promise.all([discarded, disposed]);
+    assert.equal(script.asked.length, asked);
+    assert.ok(clients.every((client) => !client.running));
+  } finally {
+    await Effect.runPromise(warm.dispose());
+  }
+}
+
+async function checkAnswerLimits() {
+  const formatted = async (provider: GlideProvider, answers: string[]) => {
+    const schemas: boolean[] = [];
+    const answer = await Effect.runPromise(
+      formattedScreenAnswer(provider, (schema) =>
+        Effect.sync(() => {
+          schemas.push(schema !== null);
+          return answers[schemas.length - 1] ?? "";
+        }),
+      ),
+    );
+    return [answer, schemas];
+  };
+  assert.deepEqual(await formatted("claude", [`\`\`\`json\n${ANSWER}\n\`\`\``]), [ANSWER, [false]]);
+  assert.deepEqual(await formatted("claude", [ANSWER.slice(0, -4), ANSWER]), [ANSWER, [false, true]]);
+  assert.deepEqual(await formatted("claude", ['{"summary":"No mode"}', ANSWER]), [ANSWER, [false, true]]);
+  assert.deepEqual(await formatted("codex", ["broken", ANSWER]), ["broken", [false]]);
+
+  const lost = Effect.fail(
+    new ProfileGenerationFailed({ cause: new Error(sourceText("error.agent.profileDisconnected")) }),
+  );
+  const limited = (attempts: Effect.Effect<string, ProfileGenerationFailed>[]) => {
+    let asked = 0;
+    return Effect.runPromise(
+      answerWithinLimit({
+        attempt: () => attempts[asked++] ?? Effect.never,
+        observe: () => undefined,
+        isLost: isLostProvider,
+        limits: { firstOutputMs: [20, 20], nextOutputMs: 20, stopMs: 20 },
+      }).pipe(
+        Effect.match({
+          onSuccess: (answer) => ({ asked, answer }),
+          onFailure: (failure) => ({ asked, lost: isLostProvider(failure), ...screenFailure(failure) }),
+        }),
+      ),
+    );
+  };
+  const text = sourceText("error.computerUse.noAnswer");
+  assert.deepEqual(await limited([Effect.never, Effect.succeed("late")]), { asked: 2, answer: "late" });
+  assert.deepEqual(await limited([lost, Effect.succeed("again")]), { asked: 2, answer: "again" });
+  assert.deepEqual(await limited([]), { asked: 2, lost: false, text, restMs: 60_000, otherProvider: false });
+  assert.deepEqual(await limited([lost, lost]), { asked: 2, lost: true, text, restMs: 60_000, otherProvider: true });
+}
+
+async function withGlide(
+  test: (script: ProviderScript, ask: (model?: string) => Promise<[string, GlideProvider[]]>) => Promise<void>,
+) {
+  const script = new ProviderScript();
+  const owners = {
+    claude: new FakeScreenClient("claude", script),
+    codex: new FakeScreenClient("codex", script),
+    antigravity: new FakeScreenClient("antigravity", script),
+  };
+  const warmGenerations = new WarmGenerations({
+    ownerFor: (provider) => (isScreenAssistantProvider(provider) ? owners[provider] : null),
+    createClient: (provider) => {
+      assert.ok(isScreenAssistantProvider(provider));
+      return new FakeScreenClient(provider, script);
+    },
+    profileClients: new ProfileClients(),
+  });
+  const usage = new AgentUsage(new DatabaseCore({ userDataPath: tmpdir() }));
+  const controller = new ScreenAssistantController({
+    startingModels: () => [gemini, terra, sonnet],
+    providerAvailable: () => true,
+    preference: () => ({ provider: "claude", model: null }),
+    providersStatus: () => [],
+    developmentDefaults: () => false,
+    listProviderModels: () => Effect.void,
+    ensureProvider: () => Effect.void,
+    reportSideRefusal: () => undefined,
+    acceptSideAnswer: () => undefined,
+    onStatus: () => () => undefined,
+    isStopping: () => false,
+    profileClientsBusy: () => false,
+    warmGenerations,
+    usage: () => usage,
+    redactionSnapshot: () => redactSecrets,
+  });
+  try {
+    await test(script, async (model) => {
+      script.asked.length = 0;
+      const step = controller.step({ prompt: "Open the settings.", ...(model ? { model } : {}) }, () => undefined);
+      const answer = await Effect.runPromise(
+        step.pipe(
+          Effect.match({
+            onSuccess: (answered) => answered.model,
+            onFailure: ({ cause }) => (cause instanceof Error ? cause.message : String(cause)),
+          }),
+        ),
+      );
+      return [answer, [...script.asked]];
+    });
+  } finally {
+    await Effect.runPromise(warmGenerations.dispose());
+  }
+}
+
+async function checkProviderFailover() {
+  const overloaded = sourceText("error.computerUse.overloaded");
+  await withGlide(async ({ outcomes }, ask) => {
+    assert.deepEqual(await ask(), [sonnet.id, ["claude"]]);
+    outcomes.claude.push(SIGNED_OUT);
+    assert.deepEqual(await ask(), [terra.id, ["claude", "codex"]]);
+    assert.deepEqual(await ask(), [terra.id, ["codex"]]);
+    outcomes.codex.push({ message: "Selected model is at capacity.", codexErrorInfo: "serverOverloaded" });
+    assert.deepEqual(await ask(), [gemini.id, ["codex", "antigravity"]]);
+    outcomes.antigravity.push(OVERLOADED);
+    assert.deepEqual(await ask(), [overloaded, ["antigravity"]]);
+    assert.deepEqual(await ask(), [sonnet.id, ["claude"]]);
+  });
+  await withGlide(async ({ outcomes }, ask) => {
+    outcomes.claude.push(OVERLOADED, SIGNED_OUT);
+    assert.deepEqual(await ask(sonnet.id), [overloaded, ["claude"]]);
+    assert.deepEqual(await ask(sonnet.id), [sourceText("error.computerUse.signedOut"), ["claude"]]);
+    assert.deepEqual(await ask(sonnet.id), [sonnet.id, ["claude"]]);
+  });
+  const cases: Array<[Outcome[], Outcome[], string, GlideProvider[]]> = [
+    [[OVERLOADED], [SIGNED_OUT], overloaded, ["claude", "codex"]],
+    [["draw-then-fail"], [], overloaded, ["claude"]],
+    [["exit"], [], sonnet.id, ["claude", "claude"]],
+    [["exit", "exit"], [], terra.id, ["claude", "claude", "codex"]],
+    [[{ message: "getaddrinfo ENOTFOUND api.example.com" }], [], sourceText("error.computerUse.offline"), ["claude"]],
+  ];
+  for (const [claude, codex, answer, asked] of cases)
+    await withGlide(async ({ outcomes }, ask) => {
+      outcomes.claude.push(...claude);
+      outcomes.codex.push(...codex);
+      assert.deepEqual(await ask(), [answer, asked]);
+    });
+}
+
+const passed: string[] = [];
+const checks = [runChecks, checkDrawingStream, checkWarmThreads, checkAnswerLimits, checkProviderFailover];
+try {
+  for (const check of checks) {
+    await check();
+    passed.push(check.name);
+  }
+} finally {
+  writeReport("screen-assistant-upgrades", { passed: passed.length === checks.length, checks: passed });
+}
+process.stdout.write("screen-assistant-upgrades-e2e: PASS\n");

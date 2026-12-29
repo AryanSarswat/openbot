@@ -1,13 +1,12 @@
 import type { ScreenAskRect } from "@openbot/contracts/ipc";
-import { createMotion, LIQUID_PAD, SLIDE_END, SNAPPY, stagedCurve } from "@openbot/ui/liquid";
+import { createMotion, LIQUID_PAD, placeLiquid, placeNeck, SLIDE_END, SNAPPY, stagedCurve } from "@openbot/ui/liquid";
 import { clamp, mix } from "@openbot/ui/utils";
-import { placeLiquid, placeNeck } from "./ScreenAssistantDrip";
 
 const DROP = 40;
 const OPEN = { stiffness: 150, damping: 17 };
 const CLOSE = { stiffness: 210, damping: 21 };
 
-export interface ReplyMorphParts {
+interface ReplyMorphParts {
   box: HTMLElement;
   layer: HTMLElement;
   liquid: HTMLElement;
@@ -16,7 +15,7 @@ export interface ReplyMorphParts {
   shape: HTMLElement;
 }
 
-export interface ReplyAnchor {
+interface ReplyAnchor {
   edge: number;
   joined: boolean;
 }
@@ -77,9 +76,7 @@ export function createReplyMorph({ box, layer, liquid, neck, body, shape }: Repl
     liquid.style.opacity = `${(1 - clamp((away - 0.65) / 0.25, 0, 1)) * (closing ? clamp(progress / 0.2, 0, 1) : 1)}`;
     const center = width.value / 2 + LIQUID_PAD;
     placeLiquid(body, center - wide / 2, LIQUID_PAD + fall, wide, tall, `${round}px`);
-    const stem = Math.min(wide, drop) * 0.6 * (1 - away);
-    const reach = Math.max(0, (fall + drop / 2) * (1 - away));
-    placeNeck(neck, center, stem, reach);
+    placeNeck(neck, center, wide, drop, fall, away);
   }
 
   function run() {

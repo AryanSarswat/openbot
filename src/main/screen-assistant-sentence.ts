@@ -1,7 +1,8 @@
 import { SCREEN_ASSISTANT_TEXT, type ScreenAssistantCommand } from "@openbot/contracts/ipc";
-import { refersToPointer, unfinishedSentence, withoutTrailingFiller } from "./screen-assistant-plan";
+import { refersToPointer } from "./screen-assistant-annotation";
+import { unfinishedSentence, withoutTrailingFiller } from "./screen-assistant-plan";
 
-export interface HeardSpeech {
+interface HeardSpeech {
   text: string;
   utteranceId: number | undefined;
 }

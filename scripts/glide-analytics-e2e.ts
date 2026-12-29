@@ -217,7 +217,6 @@ async function run() {
       inputWindow: () => Effect.succeed(null),
       besidePopover: () => Effect.succeed(null),
       appAction: () => Effect.succeed(null),
-      menuCommand: () => Effect.succeed(null),
       prepareClick: () => Effect.fail(new DriverRefusal("none")),
       pageOnOtherDisplay: false,
       perform: () => Effect.void,

@@ -1,28 +1,16 @@
-import { createMotion, GooFilter, LIQUID_OPEN, LIQUID_PAD, SLIDE_END, SNAPPY, stagedCurve } from "@openbot/ui/liquid";
+import {
+  createMotion,
+  GooFilter,
+  LIQUID_OPEN,
+  LIQUID_PAD,
+  placeLiquid,
+  placeNeck,
+  SLIDE_END,
+  SNAPPY,
+  stagedCurve,
+} from "@openbot/ui/liquid";
 import { clamp, mix } from "@openbot/ui/utils";
 import { createEffect, createUniqueId, onSettled } from "solid-js";
-
-const ROOT = 8;
-
-export function placeLiquid(
-  element: HTMLElement,
-  left: number,
-  top: number,
-  width: number,
-  height: number,
-  radius: string,
-) {
-  element.style.left = `${left}px`;
-  element.style.top = `${top}px`;
-  element.style.width = `${width}px`;
-  element.style.height = `${height}px`;
-  element.style.borderRadius = radius;
-}
-
-export function placeNeck(neck: HTMLElement, center: number, width: number, reach: number) {
-  const corner = `${width / 2}px`;
-  placeLiquid(neck, center - width / 2, LIQUID_PAD - ROOT, width, ROOT + reach, `0 0 ${corner} ${corner}`);
-}
 
 export function ScreenAssistantDrip<Close extends number | true>(props: {
   shown: boolean;
@@ -89,9 +77,7 @@ export function ScreenAssistantDrip<Close extends number | true>(props: {
     const left = x - width / 2;
     placeLiquid(body, left, LIQUID_PAD + top, width, height, round);
     placeLiquid(shape, left, top, width, height + extra * away ** 3, round);
-    const neckWidth = Math.min(width, height) * 0.6 * (1 - away);
-    const reach = Math.max(0, (top + height / 2) * (1 - away));
-    placeNeck(neck, origin, neckWidth, reach);
+    placeNeck(neck, origin, width, height, top, away);
     const scale = width / length;
     liquid.style.opacity = `${(1 - clamp((away - 0.45) / 0.3, 0, 1)) * (closing ? clamp(progress / 0.2, 0, 1) : 1)}`;
     shape.style.opacity = `${clamp((away - 0.15) / 0.3, 0, 1)}`;

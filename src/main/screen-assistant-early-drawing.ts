@@ -4,7 +4,7 @@ import { canvasActions } from "./screen-assistant-canvas";
 import type { ScreenTiles } from "./screen-assistant-frames";
 import type { AssistantAction, AssistantImageSize, AssistantPlan } from "./screen-assistant-plan";
 
-export type DrawingPlan = AssistantPlan & Required<Pick<AssistantPlan, "actions" | "edits">>;
+type DrawingPlan = AssistantPlan & Required<Pick<AssistantPlan, "actions" | "edits">>;
 
 export interface DrawingItem {
   plan: DrawingPlan;

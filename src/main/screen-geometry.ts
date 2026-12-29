@@ -57,3 +57,7 @@ export function gridToRegionImage(point: Point, size: Size, region: InspectRegio
     y: Math.round(((point.y - region.y) / spanY) * size.height),
   };
 }
+
+export function gridToView(point: Point, size: Size, region?: InspectRegion): Point {
+  return (region && gridToRegionImage(point, size, region)) ?? gridToImage(size, point);
+}

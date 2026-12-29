@@ -74,7 +74,7 @@ const shortRow = { type: "array", items: {} };
 
 export const SCREEN_ASSISTANT_OUTPUT = object(
   {
-    mode: kind("done", "ask", "continue", "watch", "follow", "confirm", "ignore", "approve", "refuse"),
+    mode: kind("done", "ask", "continue", "confirm", "ignore", "approve", "refuse"),
     update: kind("ignored", "added", "replaced"),
     title: string,
     replyPosition: {
@@ -91,14 +91,12 @@ export const SCREEN_ASSISTANT_OUTPUT = object(
     marks: { type: "array", items: { anyOf: [drawing, pointer, shortRow] } },
     remove: strings,
     actions: { type: "array", items: { anyOf: [...actionChoices, shortRow] } },
-    clicks: { type: "array", items: integer },
     check: object({ ...position, ...end }),
     summary: string,
     undoable: { type: "boolean" },
     preparation: { type: "boolean" },
     memory: string,
     nextMs: integer,
-    repeat: object({ count: integer, intervalMs: integer }),
     edits: object({
       tools: object(
         { line: string, arrow: string, text: string, rectangle: string, diamond: string, ellipse: string },
@@ -109,9 +107,6 @@ export const SCREEN_ASSISTANT_OUTPUT = object(
   },
   ["mode"],
 );
-
-export const BUTTON_RESPONSE_FORMAT =
-  'Match the supplied button positions to the picture. For a safe sequence return a JSON object with mode "done", clicks (an array of integer button IDs in the requested order) and summary (a short description).';
 
 export const MARK_RESPONSE_FORMAT =
   'Use marks:[{id,kind,x,y,x2,y2,text?,color?,fill?,size?,stroke?,checked?,points?}]. Reuse an id to change a drawing. Example: {"mode":"done","title":"Mark the exit","marks":[{"id":"exit","kind":"arrow","x":400,"y":500,"x2":800,"y2":300,"stroke":3}]}.';
@@ -125,35 +120,10 @@ const shortEditFormat =
 const shortMarkFormat =
   'For drawings without app input, use short rows in marks: [id,kind,x,y,x2,y2,options?]. Use short string ids. Reuse an id to edit. Omit unused options. For labels and shapes with text, options may be just the text string. For checks, paths or styling use an object containing only the needed fields from {text,checked,points,color,fill,size,stroke}. Example: {"mode":"done","marks":[["a","box",80,200,300,280,"Start"],["b","arrow",300,240,470,240]]}. Omit title, memory and descriptions for simple drawings. With app actions use only regular mark objects with named fields.';
 
-export const POINT_RESPONSE_FORMAT =
-  'To locate one target, return a JSON object with mode "done" and one entry in marks. Use kind "pointer", id "target" and the center coordinates x and y. The client draws the shape and handles all styling.';
-
-export const CLICK_RESPONSE_FORMAT =
-  'For one click, return a JSON object with mode "done" for a safe click or "confirm" for a consequential click, a short title, a specific summary and actions:[{kind:"click",x,y}].';
-
-const shortPointFormat =
-  'To locate one target, return only a JSON array with three elements in order. Use the string "point", then the numeric x and y coordinates of its center.';
-
-export const CLICK_SEQUENCE_FORMAT =
-  'For a sequence of safe clicks, return one JSON object with mode "done", a short title, a specific summary and the complete ordered actions array of {kind:"click",x,y} objects.';
-
-const shortSequenceFormat =
-  'For a sequence of safe clicks, return only a JSON array with three elements in order. Use the string "done", an array of numeric coordinate pairs in the requested order, then a short summary. Each pair is an array of x then y.';
-
-const shortClickFormat =
-  'For one click, return only a JSON array with four elements in order. Start with "done" for a safe click or "confirm" for a consequential click, then numeric x, numeric y and a short specific summary.';
-
 export function screenAssistantPrompt(provider: AgentSummary["provider"], prompt: string): string {
   if (!isScreenAssistantProvider(provider)) return prompt;
   if (prompt.startsWith(`${MARK_RESPONSE_FORMAT}\n`))
     return shortMarkFormat + prompt.slice(MARK_RESPONSE_FORMAT.length).replace(EDIT_RESPONSE_FORMAT, shortEditFormat);
-  if (provider === "claude") return prompt;
-  if (prompt.startsWith(`${POINT_RESPONSE_FORMAT}\n`))
-    return shortPointFormat + prompt.slice(POINT_RESPONSE_FORMAT.length);
-  if (prompt.startsWith(`${CLICK_RESPONSE_FORMAT}\n`))
-    return shortClickFormat + prompt.slice(CLICK_RESPONSE_FORMAT.length);
-  if (prompt.startsWith(`${CLICK_SEQUENCE_FORMAT}\n`))
-    return shortSequenceFormat + prompt.slice(CLICK_SEQUENCE_FORMAT.length);
   return prompt;
 }
 

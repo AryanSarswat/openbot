@@ -8,8 +8,7 @@ import {
 } from "./screen-assistant-plan";
 
 function drawingMarks(plan: AssistantPlan | null): ScreenInkMark[] | null {
-  if (!plan?.marks?.length || (plan.mode !== "done" && plan.mode !== "follow") || plan.actions || plan.edits)
-    return null;
+  if (!plan?.marks?.length || plan.mode !== "done" || plan.actions || plan.edits) return null;
   const ids = new Set<string>();
   for (const mark of plan.marks) {
     if (mark.kind === "pointer" || ids.has(mark.id)) return null;
@@ -28,7 +27,6 @@ function replyPreview(plan: AssistantPlan | null): ScreenReplyPreview | null {
     plan.clear ||
     plan.remove ||
     plan.check ||
-    plan.repeat ||
     plan.size ||
     plan.color
   )
@@ -58,7 +56,7 @@ export function observeInk({ size, display, region, show, reply, edits, actions 
   let previousEdits = "";
   let previousActions = "";
   return (prefix: string, redact: (text: string) => string) => {
-    const plan = prefix ? assistantPlan(prefix, size, 0, undefined, display, region) : null;
+    const plan = prefix ? assistantPlan(prefix, size, display, region) : null;
     if (edits) {
       const text = plan?.edits && redact(prefix) === prefix ? prefix : "";
       if (previousEdits !== text) {

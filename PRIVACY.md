@@ -3105,9 +3105,11 @@ When you open **Glide** directly, the microphone and screen control are on by de
 The first time, Glide tells you what it hears, sees and sends. The microphone and screen control
 start only after you select **Start Glide**.
 In **Settings > Glide**, select the input mode and choose whether to share the screen.
-These settings and the push-to-talk key stay on this computer. The push-to-talk key works
-while Glide has focus. Glide records while you hold the key or the microphone button.
-Release it to send your request. If Glide loses focus during a hold, it discards that recording.
+These settings and the push-to-talk key stay on this computer. In push-to-talk mode,
+hold the key or the microphone button to record. Release it to send your request.
+On Mac and Windows, Glide checks the key state while the panel is open. You can use
+the key in another app. If the panel loses focus, it discards a recording that you
+started with a panel control. A global key hold continues until you release the key.
 Typing mode stops microphone capture and discards pending recordings. A typed request
 does not start the microphone. Screen access is a separate setting.
 
@@ -3120,41 +3122,26 @@ joined server identifies Glide and can include the model and Fast mode setting. 
 contains no chat agent ID, request text, audio or picture.
 You can type a request or turn on only the microphone. OpenBot can show its pointer,
 check that it heard you and change the size or color of a reply without a model request.
-OpenBot can draw simple shapes, labels and flows on the overlay without a model request.
-With screen access off, “Mark here” and “Move the reply here” read the mouse position
-when OpenBot receives the request. OpenBot can also use coordinates that you give it.
-It moves or hides the reply on your computer. With screen access off, OpenBot omits
-these positions from later model requests.
-With screen access and the microphone on, OpenBot reads the mouse position when you
-pause. It keeps the latest position for each recording in memory on this computer
-for up to 30 seconds. When the transcript arrives, OpenBot uses the position for
-requests such as “Circle here” and discards the saved position. If you also ask a
-question about that point, the model can receive the point and a picture of the display.
-This also applies to direct questions such as “What does this button do?” For screen questions,
-OpenBot checks the same picture on your computer for space near the subject. It uses the
-positions of visible items to fit the reply and the outline. These placement checks need
-no extra picture. The list of areas to keep clear stays in memory on this computer.
 For drawings without screen access, the model gets a virtual canvas size. It shows the
 approximate aspect ratio of your display. OpenBot sends no screen picture or resolution.
+
+With screen access and the microphone on, OpenBot reads the mouse position when you
+pause. It keeps the position in memory on this computer to match it to your words.
+For a request such as “What does this button do?”, the model can receive the point
+and a picture of the display. OpenBot discards the saved position after it matches
+the recording to the transcript.
+
 With screen access, OpenBot can scroll, switch tabs, change the zoom or undo an edit
 on your computer without asking the model. If Mos 3 runs on your Mac, a local
 check reads its scroll direction settings for the target app. It does not change
 those settings or send them to the model. On Mac, OpenBot can read button names and
-positions from Accessibility. It can prepare a list of common controls while you speak
-and keep that list in memory for up to 3 seconds. It checks each target again before
-it clicks. It can point to a matching button and click some common
-controls, such as Search, without a model request. It does not send the Accessibility
-list to the model. On Mac, OpenBot also reads the menu command names of the app in front
-when your request can be the name of a command. The names stay on your computer. For several recognized buttons, it can send numbered positions with
-the picture. The model can select the numbers in order. When OpenBot cannot find a
-control locally, it can ask the model to find it in a picture. A request to point at a control does not click it.
-With screen access on, Glide can follow a target as it moves. It keeps a small
-picture of the target and samples from the display in memory on this computer.
-It clears them when it loses the target, you remove the pointer, or the session stops.
-Tracking sends no pictures to the server or model. If you ask for a click that
-needs the model, OpenBot can send the new picture and the pointer position.
-For drawings, a joined server can send complete marks to the requesting session
-before the final answer. Other members do not receive the preview.
+positions through Accessibility to check a target before a click. The Accessibility
+tree stays on your computer. The model can use a picture to find a control.
+A request to point at a control does not click it.
+
+A joined server can send replies, marks and drawing edits to your session before
+the final answer. Other members do not receive the preview. Glide can start a drawing
+in an editor while the model completes its answer.
 Glide can edit a document in the active app. The storage and sharing settings
 of that document apply. On a Mac, a click that uses a modifier key moves your pointer.
 For tasks that need a model, OpenBot sends the request and recent session context to the selected
@@ -3172,32 +3159,33 @@ not add the conversation or pictures to your main chat. OpenBot keeps the curren
 drawings and replies in memory until you close the control or change screen access. The server
 records model usage. The provider and its local software can keep data under their own policies.
 
-Waiting requests stay in memory on this computer. OpenBot can send related click requests
-to the model together. Clearing the queue cancels waiting requests. It cannot recall a
-request that OpenBot already sent to a provider.
+Waiting requests stay in memory on this computer. Clearing the queue cancels waiting
+requests. It cannot recall a request that OpenBot already sent to a provider.
 
-After you select **Start Glide** the first time, screen control starts when Glide opens, also when the microphone is off.
-To use Glide without it, turn off **Share the screen** in **Settings > Glide**.
-If you turn it off while Glide can see the screen, Glide closes.
-With screen control on, Glide can see the
-entire display, open apps, click, and type on this computer with Computer Use.
-While access is on, OpenBot can check the display for changes even between tasks.
-It covers the area behind the control. It keeps only the latest changed picture in memory
-on this computer. It clears the picture when you stop the task, end access or close the control.
-It can start these checks again when you use the control with access on.
-These local checks send no pictures to the server or provider.
-Pictures can include other apps, private text, notifications and camera previews.
-During a task, OpenBot can send repeated pictures as resized JPEGs to the server and
-model provider. When you ask it to watch for changes, OpenBot can take pictures while the model
-answers. It can compare pictures on your computer to send fewer requests when the display
-does not change. It keeps up to three small earlier pictures in memory and adds them below the current
-picture. A new task, Stop or the end of observation clears them. The server uses a temporary
-file for each picture and removes it after the step. If OpenBot or the computer stops suddenly
-during a step, the file can stay in the temporary folder of the server until the operating system
-or you delete it.
-Say “Only this app” to lock Glide to the app in front so captures crop to that window and actions stay inside it; say “Unlock” to end it. Say “Switch display” to move Glide to another display.
-Say “Stop” to interrupt a task. Close Glide to end access.
-When **Share the screen** is on, Glide uses that choice without asking again. An action or request already sent can still finish.
+After you select **Start Glide** the first time, Glide uses your **Share the screen**
+setting each time it opens. With this setting on, screen control starts without another
+prompt, even when the microphone is off. To disable it, turn off **Share the screen**
+in **Settings > Glide**. If Glide has screen access, this closes Glide.
+
+With screen control on, Glide can see the entire display, open apps, click and type
+on this computer. Glide takes pictures on demand during a task. It masks the area
+behind the panel. Pictures can include other apps, private text, notifications and
+camera previews. A task can send several pictures as resized JPEGs to the active
+server and its model provider. Glide takes no pictures between tasks.
+
+The server uses a temporary file for each picture and removes it after the step.
+If OpenBot or the computer stops suddenly during a step, the file can stay in the
+temporary folder of the server until the operating system or you delete it.
+
+Say “Only this app” to limit input to the app in front. Glide crops pictures for the
+model to that app's window. Say “Unlock” to end the restriction. Say “Switch display”
+to move Glide to another display. Glide can also move to the display of an app that
+it opens or brings to the front.
+
+Glide asks for approval before a final action such as sending a message or making
+a payment. You can answer with a button or by voice. To interpret an answer, the model
+can receive the confirmation text and your words. Say “Stop” to interrupt a task.
+Close Glide to end access. An action or request already sent can still finish.
 
 When you start **Glide** from a selection, OpenBot asks for confirmation before it
 starts the microphone and includes pictures of that area. The area and the black covers

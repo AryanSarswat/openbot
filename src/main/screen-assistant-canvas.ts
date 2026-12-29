@@ -2,7 +2,7 @@ import type { ScreenAskImage } from "@openbot/contracts/ipc";
 import type { Point } from "electron";
 import { type ScreenTiles, screenTiles, visualCheck } from "./screen-assistant-frames";
 import type { AssistantAction, AssistantImageSize, CanvasEdit, CanvasTools } from "./screen-assistant-plan";
-import { gridToImage, gridToRegionImage, type InspectRegion } from "./screen-geometry";
+import { gridToView, type InspectRegion } from "./screen-geometry";
 
 const SHORTEST_DRAWN_LINE_PX = 22;
 const DRAWN_LINE_MS = 60;
@@ -121,8 +121,7 @@ export function missingEdits(
   size: AssistantImageSize,
   region?: InspectRegion,
 ): string {
-  const toImage = (point: Point) =>
-    region ? (gridToRegionImage(point, size, region) ?? gridToImage(size, point)) : gridToImage(size, point);
+  const toImage = (point: Point) => gridToView(point, size, region);
   const lines: number[][] = [];
   const shapes: (string | number)[][] = [];
   const labels: string[] = [];
@@ -154,8 +153,7 @@ export function undrawnEdits(
 }
 
 export function editPlaces(edits: readonly CanvasEdit[], size: AssistantImageSize, region?: InspectRegion): string {
-  const toImage = (point: Point) =>
-    region ? (gridToRegionImage(point, size, region) ?? gridToImage(size, point)) : gridToImage(size, point);
+  const toImage = (point: Point) => gridToView(point, size, region);
   return JSON.stringify(
     edits.map((edit) => {
       if (edit.kind === "path") {

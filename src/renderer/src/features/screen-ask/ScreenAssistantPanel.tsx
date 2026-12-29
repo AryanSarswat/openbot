@@ -245,21 +245,15 @@ export function ScreenAssistantPanel(props: {
   );
   createEffect(
     () => ({
-      speakEnabled: glidePreferences().speakReplies === true,
-      replyText: view()?.reply?.text?.trim() ?? "",
+      replyText: glidePreferences().speakReplies === true ? view()?.reply?.text?.trim() : undefined,
       isBusy: busy(),
-      hasConfirmation: Boolean(confirmation()),
       talking: voice.speaking() || voice.talking(),
-      ready: !ended && !state.stopping && !busy() && !confirmation(),
+      ready: !ended && !state.stopping,
     }),
-    ({ speakEnabled, replyText, isBusy, hasConfirmation, talking, ready }) => {
-      if (!speakEnabled || !replyText) {
+    ({ replyText, isBusy, talking, ready }) => {
+      if (!replyText || isBusy) {
         stopSpeech();
-        lastSpokenReply = "";
-        return;
-      }
-      if (isBusy || hasConfirmation) {
-        stopSpeech();
+        if (!replyText) lastSpokenReply = "";
         return;
       }
       if (!ready || replyText === lastSpokenReply) return;
@@ -564,7 +558,6 @@ export function ScreenAssistantPanel(props: {
             title={talkLabel()}
             aria-pressed={talkPressed()}
             aria-busy={pressed(working())}
-            data-live={live() ? "" : undefined}
             data-waving={waving() ? "" : undefined}
             data-transcribing={transcribing() || starting() ? "" : undefined}
             data-attending={attending() && confirmation() ? "" : undefined}

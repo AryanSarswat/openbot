@@ -199,24 +199,17 @@ function GlidePermissions(): JSX.Element {
       .screenAsk.microphoneAccess()
       .then(showMicrophone, () => undefined);
   }
-  async function openPermission(permission: MacPermissionId): Promise<void> {
+  async function runBusy(permission: MacPermissionId | "microphone"): Promise<void> {
     if (busy()) return;
     setBusy(permission);
-    desktopAnalytics.track("computer_use_action", { action: "permission_opened", permission });
     try {
-      show(await computerUsePort().computerUse.openPermissionPane(permission));
-    } catch {
-      load();
-    } finally {
-      if (!disposed) setBusy(null);
-    }
-  }
-  async function openMicrophone(): Promise<void> {
-    if (busy()) return;
-    setBusy("microphone");
-    desktopAnalytics.track("glide_settings_action", { setting: "microphone_permission" });
-    try {
-      showMicrophone(await screenAskPort().screenAsk.requestMicrophone());
+      if (permission === "microphone") {
+        desktopAnalytics.track("glide_settings_action", { setting: "microphone_permission" });
+        showMicrophone(await screenAskPort().screenAsk.requestMicrophone());
+      } else {
+        desktopAnalytics.track("computer_use_action", { action: "permission_opened", permission });
+        show(await computerUsePort().computerUse.openPermissionPane(permission));
+      }
     } catch {
       load();
     } finally {
@@ -244,7 +237,7 @@ function GlidePermissions(): JSX.Element {
               busy={busy() === permission.id}
               disabled={busy() !== null}
               stillMissing={false}
-              onOpen={(id) => void openPermission(id)}
+              onOpen={(id) => void runBusy(id)}
             />
           )}
         </For>
@@ -255,7 +248,7 @@ function GlidePermissions(): JSX.Element {
           granted={microphone() === "granted"}
           busy={busy() === "microphone"}
           disabled={busy() !== null}
-          onOpen={() => void openMicrophone()}
+          onOpen={() => void runBusy("microphone")}
         />
       </ItemGroup>
     </SettingsSection>

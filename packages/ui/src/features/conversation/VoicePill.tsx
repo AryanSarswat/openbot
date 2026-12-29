@@ -10,6 +10,8 @@ import {
   LIQUID_CLOSE,
   LIQUID_OPEN,
   LIQUID_PAD,
+  placeLiquid,
+  placeNeck,
   SLIDE_END,
   SNAPPY,
   SOFT,
@@ -168,7 +170,6 @@ const PHASE_LABELS: Record<VoicePhase, AppTextKey> = {
 
 const PILL_LEVELS = 12;
 const FRAME_GAP = 2;
-const ROOT = 8;
 
 export interface VoicePillProps extends TalkModeControl, TalkInput {
   agent: AgentProfile;
@@ -260,14 +261,6 @@ export function VoicePill(props: VoicePillProps) {
     applyTalk();
   }
 
-  function place(element: HTMLElement, left: number, top: number, width: number, height: number, radius: string) {
-    element.style.left = `${left}px`;
-    element.style.top = `${top}px`;
-    element.style.width = `${width}px`;
-    element.style.height = `${height}px`;
-    element.style.borderRadius = radius;
-  }
-
   function render() {
     if (talk.value !== shownTalk) {
       applyTalk();
@@ -281,19 +274,10 @@ export function VoicePill(props: VoicePillProps) {
     const width = Math.max(0, stagedCurve(progress, depth * 0.5, middle, length.value));
     const round = `${Math.min(width, depth) / 2}px`;
     const left = center - width / 2;
-    place(body, left, LIQUID_PAD + top, width, depth, round);
-    place(shape, left, top, width, depth, round);
+    placeLiquid(body, left, LIQUID_PAD + top, width, depth, round);
+    placeLiquid(shape, left, top, width, depth, round);
     const away = clamp((progress - SLIDE_END) / (1 - SLIDE_END), 0, 1);
-    const neckWidth = Math.min(width, depth) * 0.6 * (1 - away);
-    const reach = Math.max(0, (top + depth / 2) * (1 - away));
-    place(
-      neck,
-      center - neckWidth / 2,
-      LIQUID_PAD - ROOT,
-      neckWidth,
-      ROOT + reach,
-      `0 0 ${neckWidth / 2}px ${neckWidth / 2}px`,
-    );
+    placeNeck(neck, center, width, depth, top, away);
     body.style.opacity = progress > 0.001 ? `${1 - clamp((away - 0.9) / 0.1, 0, 1)}` : "0";
     neck.style.opacity = progress > 0.001 ? "1" : "0";
     shape.style.opacity = `${clamp((away - 0.6) / 0.25, 0, 1)}`;

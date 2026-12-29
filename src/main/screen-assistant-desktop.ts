@@ -79,7 +79,7 @@ function opensInput(action: AssistantAction): boolean {
   return (modifier === "cmd" || modifier === "ctrl") && INPUT_SHORTCUTS.has(action.name);
 }
 
-export type KeyboardFollow = "window" | "app";
+type KeyboardFollow = "window" | "app";
 
 export function keyboardFollow(previous: AssistantAction | undefined, action: AssistantAction): KeyboardFollow | null {
   if (!previous || (action.kind !== "key" && action.kind !== "type")) return null;
@@ -102,8 +102,9 @@ const sensitiveApp =
   /(?:securityagent|terminal|iterm|powershell|^pwsh|command prompt|^cmd(?:\.exe)?$|script editor|automator|keychain access|passwords|1password|bitwarden|authenticator|lastpass|dashlane|keepass|proton pass|nordpass|enpass|console|konsole|warp|wezterm|tabby|alacritty|kitty|ghostty|hyper|system settings|system preferences|systemsettings|^(?:control|mmc)(?:\.exe)?$|credentialuibroker|^consent(?:\.exe)?$|activity monitor|disk utility|task manager|taskmgr|regedit|registry editor|systemeinstellungen|ustawienia systemowe|réglages système|ajustes del sistema|ajustes do sistema|definições do sistema|impostazioni di sistema|systeeminstellingen|sistem ayarları|pengaturan sistem|системные настройки|إعدادات النظام|הגדרות המערכת|システム設定|시스템 설정|系统设置|系統設定|การตั้งค่าระบบ)/iu;
 const settingsApp =
   /^(?:settings|einstellungen|ustawienia|paramètres|configuración|configurações|definições|impostazioni|instellingen|ayarlar|setelan|pengaturan|параметры|الإعدادات|הגדרות|設定|설정|设置|การตั้งค่า)$/iu;
-const browserApp =
-  /^(?:safari|safari technology preview|google chrome(?: (?:beta|dev|canary|for testing))?|chrome|chromium|arc|dia|comet|zen|zen browser|firefox|mozilla firefox|brave|brave browser|microsoft edge(?: (?:beta|dev|canary))?|msedge|opera|vivaldi|orion|browser)$/iu;
+const chromiumBrowser =
+  /^(?:google chrome(?: (?:beta|dev|canary|for testing))?|chrome|chromium|arc|dia|comet|brave|brave browser|microsoft edge(?: (?:beta|dev|canary))?|msedge|opera|vivaldi)$/iu;
+const otherBrowser = /^(?:safari|safari technology preview|zen|zen browser|firefox|mozilla firefox|orion|browser)$/iu;
 const appAliases = new Map([
   ["chrome", "google chrome"],
   ["edge", "microsoft edge"],
@@ -124,6 +125,8 @@ const appAliases = new Map([
   ["zoom", "zoom.us"],
 ]);
 const isSensitiveApp = (name: string) => sensitiveApp.test(name) || settingsApp.test(name);
+const refusesName = (name: string) => isSensitiveApp(name) || /openbot/iu.test(name);
+const offLimits = ({ pid, appName }: AssistantTarget) => pid === process.pid || isSensitiveApp(appName);
 const systemDialogApp = "UserNotificationCenter";
 const WINDOW_RETURN_MS = 3_000;
 const WINDOW_RETURN_POLL_MS = 100;
@@ -147,8 +150,6 @@ const KEPT_WIDTH_MS = 30_000;
 const BROWSER_CONTEXT_MS = 2_000;
 const BROWSER_MISS_MS = 30_000;
 const MAX_BROWSER_TABS = 12;
-const chromiumBrowser =
-  /^(?:google chrome(?: (?:beta|dev|canary|for testing))?|chrome|chromium|arc|dia|comet|brave|brave browser|microsoft edge(?: (?:beta|dev|canary))?|msedge|opera|vivaldi)$/iu;
 
 function safeBrowserUrl(raw: unknown): string | undefined {
   if (typeof raw !== "string" || !URL.canParse(raw)) return undefined;
@@ -223,10 +224,6 @@ function staleElement({ message }: { message: string }) {
   return /\bstale\b/iu.test(message);
 }
 
-function isPrivateWindow({ appName }: AssistantTarget): boolean {
-  return appName === "SecurityAgent" || isSensitiveApp(appName);
-}
-
 export class DriverRefusal extends Error {}
 
 function actionWait(waitForChange: boolean | undefined) {
@@ -273,17 +270,25 @@ function shownAppName({ appName, title }: DriverWindow): string {
   return title.split(" - ").at(-1)?.trim() || appName;
 }
 
+function programName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/\.(?:app|exe)$/u, "");
+}
+
 function productName(name: string): string {
-  const program = name.toLowerCase().replace(/\.(?:app|exe)$/u, "");
+  const program = programName(name);
   return appAliases.get(program) ?? program;
 }
 
-export function matchesApp(target: AssistantTarget, name: string): boolean {
+function matchesApp(target: AssistantTarget, name: string): boolean {
   return productName(target.appName) === productName(name);
 }
 
 export function isBrowserWindow({ appName }: AssistantTarget): boolean {
-  return browserApp.test(appName.replace(/\.(?:app|exe)$/iu, ""));
+  const program = programName(appName);
+  return chromiumBrowser.test(program) || otherBrowser.test(program);
 }
 
 function pointInWindow(display: Rectangle, target: Rectangle, width: number, at: Point) {
@@ -334,13 +339,17 @@ export class ScreenAssistantDesktop {
 
   setDisplay(display: Rectangle): void {
     this.#display = display;
+    this.#forgetWindows();
+    this.#coveredAreas = [];
+    this.#systemPrompts = [];
+    this.#pageOnOtherDisplay = false;
+  }
+
+  #forgetWindows(): void {
     this.#scrollSize = null;
     this.#browserCache = null;
     this.#keptWidth = null;
     this.#passedPopover = null;
-    this.#coveredAreas = [];
-    this.#systemPrompts = [];
-    this.#pageOnOtherDisplay = false;
     this.#appOnOtherDisplay = null;
   }
 
@@ -375,11 +384,7 @@ export class ScreenAssistantDesktop {
   }
 
   stop(): Effect.Effect<void> {
-    this.#scrollSize = null;
-    this.#browserCache = null;
-    this.#keptWidth = null;
-    this.#passedPopover = null;
-    this.#appOnOtherDisplay = null;
+    this.#forgetWindows();
     this.#openApps = [];
     const agent = this.#agent;
     return this.#options.driver.stop(this.cursorAgentId).pipe(
@@ -443,8 +448,7 @@ export class ScreenAssistantDesktop {
           }
           const apps: string[] = [];
           for (const window of visible) {
-            if (window.pid === process.pid || isSensitiveApp(window.appName) || /openbot/iu.test(window.appName))
-              continue;
+            if (offLimits(window) || refusesName(window.appName)) continue;
             const appName = redactSecrets(window.appName).slice(0, 64);
             if (appName && !apps.includes(appName)) apps.push(appName);
             if (apps.length >= 12) break;
@@ -517,7 +521,7 @@ export class ScreenAssistantDesktop {
   ) {
     this.#keptWidth = null;
     const width = yield* this.#readWidth(target);
-    yield* process.platform === "darwin" ? this.visibleUncovered(target) : this.#verify(target);
+    yield* this.#reconfirm(target);
     const point = this.#pointIn(target.bounds, width, { x, y });
     if (!point) return yield* Effect.fail(this.#unreachable({ x, y }));
     return point;
@@ -556,7 +560,7 @@ export class ScreenAssistantDesktop {
     name: string,
     launch: boolean,
   ) {
-    if (isSensitiveApp(name) || /openbot/iu.test(name)) return yield* Effect.fail(refused());
+    if (refusesName(name)) return yield* Effect.fail(refused());
     this.#appOnOtherDisplay = null;
     const launchedPid = launch
       ? yield* this.#options.driver.launchApp(this.#agent, name).pipe(Effect.mapError(driverFailure))
@@ -564,9 +568,7 @@ export class ScreenAssistantDesktop {
     for (let attempt = 0; attempt < (launch ? 20 : 1); attempt++) {
       const all = yield* this.#windowsOnAllDisplays();
       const matches = (window: AssistantTarget) =>
-        window.pid !== process.pid &&
-        !isSensitiveApp(window.appName) &&
-        (launchedPid ? window.pid === launchedPid : matchesApp(window, name));
+        !offLimits(window) && (launchedPid ? window.pid === launchedPid : matchesApp(window, name));
       const here = all.find((window) => this.#onDisplay(window) && matches(window));
       const match = here ?? all.find(matches);
       if (match) {
@@ -598,7 +600,8 @@ export class ScreenAssistantDesktop {
     const latest = windows.find((window) => matchesApp(window, browser));
     const here = windows.filter((window) => this.#onDisplay(window));
     const wanted = here.find((window) => matchesApp(window, browser));
-    if (!latest || !wanted || !here[0] || latest.windowId === wanted.windowId || isPrivateWindow(here[0])) return;
+    if (!latest || !wanted || !here[0] || latest.windowId === wanted.windowId || isSensitiveApp(here[0].appName))
+      return;
     if (!(yield* this.#raisePage(wanted))) return;
     const deadline = performance.now() + PAGE_WINDOW_MS;
     while (performance.now() < deadline) {
@@ -644,7 +647,7 @@ export class ScreenAssistantDesktop {
         behind &&
         latest?.windowId === behind.windowId &&
         front.pid !== behind.pid &&
-        !isPrivateWindow(front) &&
+        !isSensitiveApp(front.appName) &&
         elapsed >= PAGE_BEHIND_MS
       ) {
         raised = true;
@@ -663,10 +666,9 @@ export class ScreenAssistantDesktop {
     launch: boolean,
   ) {
     const names = [name, appAliases.get(name)].flatMap((item) => item ?? []);
-    if (names.some((item) => isSensitiveApp(item) || /openbot/iu.test(item))) return null;
+    if (names.some(refusesName)) return null;
     const all = yield* this.#windowsOnAllDisplays();
-    const matches = (item: AssistantTarget) =>
-      item.pid !== process.pid && !isSensitiveApp(item.appName) && matchesApp(item, name);
+    const matches = (item: AssistantTarget) => !offLimits(item) && matchesApp(item, name);
     const window = all.find((item) => this.#onDisplay(item) && matches(item)) ?? all.find(matches);
     if (window) return { kind: "focus" as const, app: window.appName };
     if (!launch) return null;
@@ -675,22 +677,13 @@ export class ScreenAssistantDesktop {
     return app && !isSensitiveApp(app) ? { kind: "launch" as const, app } : null;
   }).bind(this);
 
-  readonly menuCommand = Effect.fn("ScreenAssistant.menuCommand")(function* (
-    this: ScreenAssistantDesktop,
-    target: AssistantTarget,
-    matches: (path: readonly string[]) => boolean,
-  ) {
-    if (target.pid === process.pid || isSensitiveApp(target.appName) || !this.available()) return null;
-    return yield* (this.#options.menus ?? macAppMenus).find(target.pid, matches);
-  }).bind(this);
-
   readonly #verify = Effect.fn("ScreenAssistant.verify")(function* (
     this: ScreenAssistantDesktop,
     expected: AssistantTarget | null,
   ) {
     const current = yield* this.front();
     if (!current || !expected || !sameAssistantWindow(current, expected)) return yield* Effect.fail(changed());
-    if (current.pid === process.pid || isSensitiveApp(current.appName)) return yield* Effect.fail(refused());
+    if (offLimits(current)) return yield* Effect.fail(refused());
     return current;
   });
 
@@ -703,9 +696,13 @@ export class ScreenAssistantDesktop {
     if (!expected) return yield* Effect.fail(changed());
     const found = windows.find((window) => sameAssistantWindow(window, expected));
     if (!found || (found !== windows[0] && !this.#uncovered(found, windows))) return yield* Effect.fail(changed());
-    if (found.pid === process.pid || isSensitiveApp(found.appName)) return yield* Effect.fail(refused());
+    if (offLimits(found)) return yield* Effect.fail(refused());
     return found;
   }).bind(this);
+
+  #reconfirm(target: AssistantTarget) {
+    return process.platform === "darwin" ? this.visibleUncovered(target) : this.#verify(target);
+  }
 
   readonly #followed = Effect.fn("ScreenAssistant.followed")(function* (
     this: ScreenAssistantDesktop,
@@ -717,7 +714,7 @@ export class ScreenAssistantDesktop {
     if (current?.appName === "SecurityAgent") return yield* Effect.fail(permissionRequest());
     if (!current || !expected || current.pid !== expected.pid || current.appName !== expected.appName)
       return yield* Effect.fail(changed());
-    if (current.pid === process.pid || isSensitiveApp(current.appName)) return yield* Effect.fail(refused());
+    if (offLimits(current)) return yield* Effect.fail(refused());
     const parent = windows.find((window) => window.pid === expected.pid && window.windowId === expected.windowId);
     if (
       current.windowId === expected.windowId &&
@@ -736,7 +733,7 @@ export class ScreenAssistantDesktop {
   ) {
     const windows = yield* this.#windows();
     const shown = windows.find((window) => this.#pointIn(window.bounds, window.bounds.width, { x, y }));
-    if (!shown || shown.topmost || shown.pid === process.pid || isPrivateWindow(shown)) return null;
+    if (!shown || shown.topmost || offLimits(shown)) return null;
     return yield* this.#call("bring_to_front", { pid: shown.pid, window_id: shown.windowId }).pipe(
       Effect.as({ window: shown, uncovered: this.#uncovered(shown, windows) }),
       Effect.catch((error) => (error instanceof DriverRefusal ? Effect.succeed(null) : Effect.fail(error))),
@@ -765,7 +762,7 @@ export class ScreenAssistantDesktop {
     return (
       !!front &&
       front.pid !== expected.pid &&
-      !isPrivateWindow(front) &&
+      !isSensitiveApp(front.appName) &&
       windows.some((window) => sameAssistantWindow(window, expected))
     );
   });
@@ -797,7 +794,7 @@ export class ScreenAssistantDesktop {
     const windows = yield* this.#windows();
     const [front] = windows;
     const behind = windows.some((window) => sameAssistantWindow(window, expected));
-    if (!front || !behind || isPrivateWindow(front)) return yield* Effect.fail(waited.failure);
+    if (!front || !behind || isSensitiveApp(front.appName)) return yield* Effect.fail(waited.failure);
     raise.used = true;
     yield* this.#call("bring_to_front", { pid: expected.pid, window_id: expected.windowId }).pipe(
       Effect.catch((error) => Effect.fail(error instanceof DriverRefusal ? waited.failure : error)),
@@ -833,8 +830,7 @@ export class ScreenAssistantDesktop {
     this: ScreenAssistantDesktop,
     target: AssistantTarget,
   ) {
-    if (!(this.#options.nativeButtons?.() ?? true) || target.pid === process.pid || isSensitiveApp(target.appName))
-      return null;
+    if (!(this.#options.nativeButtons?.() ?? true) || offLimits(target)) return null;
     if (!this.available()) return yield* Effect.fail(unavailable());
     this.#scrollSize = null;
     const result = yield* this.#options.driver
@@ -871,11 +867,7 @@ export class ScreenAssistantDesktop {
     this: ScreenAssistantDesktop,
     target: AssistantTarget,
   ) {
-    if (
-      !this.#options.driver.browserState ||
-      !chromiumBrowser.test(target.appName.trim().replace(/\.(?:app|exe)$/iu, "")) ||
-      !this.available()
-    )
+    if (!this.#options.driver.browserState || !chromiumBrowser.test(programName(target.appName)) || !this.available())
       return null;
     const key = this.#browserKey(target);
     if (this.#browserCache && this.#browserCache.key === key && this.#browserCache.expires > performance.now())
@@ -896,11 +888,7 @@ export class ScreenAssistantDesktop {
     this: ScreenAssistantDesktop,
     target: AssistantTarget,
   ) {
-    if (
-      !this.#options.driver.browserCdp ||
-      !chromiumBrowser.test(target.appName.trim().replace(/\.(?:app|exe)$/iu, "")) ||
-      !this.available()
-    )
+    if (!this.#options.driver.browserCdp || !chromiumBrowser.test(programName(target.appName)) || !this.available())
       return null;
     const verified = yield* this.#verify(target).pipe(Effect.orElseSucceed(() => null));
     if (!verified) return null;
@@ -938,7 +926,7 @@ export class ScreenAssistantDesktop {
   ) {
     const current = matchingButton(yield* this.buttons(target), button);
     if (!current) return yield* Effect.fail(changed());
-    yield* process.platform === "darwin" ? this.visibleUncovered(target) : this.#verify(target);
+    yield* this.#reconfirm(target);
     return current;
   }).bind(this);
 
@@ -947,7 +935,7 @@ export class ScreenAssistantDesktop {
     target: AssistantTarget,
   ) {
     this.#scrollSize = null;
-    const current = yield* process.platform === "darwin" ? this.visibleUncovered(target) : this.#verify(target);
+    const current = yield* this.#reconfirm(target);
     const width = yield* this.#readWidth(current);
     return { target, width };
   }).bind(this);
@@ -996,14 +984,14 @@ export class ScreenAssistantDesktop {
       if (Option.isSome(before)) yield* Effect.ignore(this.#showPage(before.value));
       return;
     }
-    const backgroundAction =
+    const keyboard = action.kind === "key" || action.kind === "type";
+    const inBackground =
       process.platform === "darwin" &&
-      !follow &&
-      !textField &&
       ((action.kind === "click" && !action.modifier) ||
         action.kind === "drag" ||
         action.kind === "scroll" ||
-        (Boolean(shortcut) && (action.kind === "key" || action.kind === "type")));
+        (Boolean(shortcut) && keyboard));
+    const backgroundAction = inBackground && !follow && !textField;
     const check = follow
       ? this.#followed(expected, follow)
       : backgroundAction
@@ -1046,12 +1034,7 @@ export class ScreenAssistantDesktop {
       current.topmost &&
       navigationKey(action) &&
       (this.#options.frontmostApp ?? isFrontmostMacApp)(pid);
-    const direct =
-      process.platform === "darwin" &&
-      ((action.kind === "click" && !action.modifier) ||
-        action.kind === "drag" ||
-        action.kind === "scroll" ||
-        (shortcut && !activeNavigation && (action.kind === "key" || action.kind === "type")));
+    const direct = inBackground && !(keyboard && activeNavigation);
     const input = {
       ...target,
       delivery_mode: direct ? "background" : "foreground",

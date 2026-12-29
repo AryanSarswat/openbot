@@ -14,12 +14,18 @@ import {
 import { GOODBYE_LIMIT_MS, type VoiceCallEnding, voiceCallEnding } from "@openbot/contracts/voice-call-ending";
 import type { VoicePhase } from "@openbot/ui/features/conversation/VoicePill";
 import { currentText } from "@openbot/ui/text";
-import { isDigitallySilent, recordingToSamples, recordingToWav } from "@openbot/ui/voice-recording";
+import {
+  createLoudnessTracker,
+  isDigitallySilent,
+  recordingToSamples,
+  recordingToWav,
+} from "@openbot/ui/voice-recording";
 import { createEffect, createStore, onCleanup } from "solid-js";
 import { desktopAnalytics } from "../../../analytics";
 import { holdSpeech, releaseSpeech, type SpeechAgent, speechReading } from "../../speech/speech-playback";
 import { speechPort, type VoiceCapturePort } from "../../speech/speech-port";
 import {
+  type DictatedReplyEnd,
   dropDictatedReply,
   forgetDictatedMessage,
   forgetVoiceTurns,
@@ -62,13 +68,8 @@ const SILENT_RECORDING_MS = 4_000;
 const TURN_MAXIMUM_SECONDS = 120;
 const RESTART_QUIET_MS = 600;
 const RECORDING_SLICE_MS = 1_200;
-const DIGITAL_SILENCE_DB = -90;
 const SILENT_MICROPHONE_MS = 8_000;
 const SILENT_HOLD_MICROPHONE_MS = 1_500;
-const NOISE_RISE_DB = 0.1;
-const NOISE_MARGIN_DB = 6;
-const PEAK_FALL_DB = 0.05;
-const MIN_RANGE_DB = 12;
 const RECORDING_TYPE = "audio/webm;codecs=opus";
 const RECORDING_BITS_PER_SECOND = 32_000;
 
@@ -112,7 +113,7 @@ interface ScreenVoiceDeps extends VoiceCaptureDeps {
   quick?: boolean;
 }
 
-export interface VoiceConversationDeps extends VoiceCaptureDeps {
+interface VoiceConversationDeps extends VoiceCaptureDeps {
   agentId: string;
   taskId: string | null;
   startMuted: boolean;
@@ -325,8 +326,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     });
   }
 
-  const stopReplyStart = onDictatedReplyStart((agent) => {
-    if (deps.screenCommand) return;
+  function replyStarted(agent: SpeechAgent): void {
     if (!isTarget(agent)) return;
     if (held) {
       if (heldReplyEnded) heldReplyEnded = false;
@@ -349,10 +349,9 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       draft.heard = sentHeard;
       draft.levels = quietLevels();
     });
-  });
+  }
 
-  const stopReplyEnd = onDictatedReplyEnd((agent, end) => {
-    if (deps.screenCommand) return;
+  function replyEnded(agent: SpeechAgent, end: DictatedReplyEnd): void {
     if (!isTarget(agent)) return;
     if (followingReplies > 0) followingReplies -= 1;
     else if (held) heldReplyEnded = true;
@@ -361,7 +360,10 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       setState((draft) => {
         draft.error = currentText().t("conversation.voice.replyFailed");
       });
-  });
+  }
+
+  const stopReplyStart = deps.screenCommand ? undefined : onDictatedReplyStart(replyStarted);
+  const stopReplyEnd = deps.screenCommand ? undefined : onDictatedReplyEnd(replyEnded);
 
   createEffect(deps.serverOnline, (next) => {
     if (next === online) return;
@@ -516,7 +518,7 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       if (speechModel?.modelId === SPEECH_MODEL.id) void speech.warmSpeech().catch(() => undefined);
       const preparing = deps.voice.prepareModel();
       const [settings, model] = await Promise.all([
-        deps.voice.getSettings(),
+        speechModel ? deps.voice.getSettings() : plannedSettings,
         deps.screenCommand ? resultUnlessChecking(preparing) : preparing,
       ]);
       if (own !== generation || disposed) return;
@@ -772,42 +774,26 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
       });
       return;
     }
-    const samples = new Float32Array(analyser.fftSize);
-    let noiseDb = Number.POSITIVE_INFINITY;
-    let peakDb = Number.NEGATIVE_INFINITY;
-    let shown = 0;
+    const measure = createLoudnessTracker(analyser);
     let loudFor = 0;
     let quietFor = 0;
     let silentFor = 0;
     let digitalSilenceFor = 0;
     current.timers.push(
       setInterval(() => {
-        analyser.getFloatTimeDomainData(samples);
-        let sum = 0;
-        for (const sample of samples) sum += sample * sample;
-        const db = 20 * Math.log10(Math.max(Math.sqrt(sum / samples.length), 1e-5));
-        if (db > DIGITAL_SILENCE_DB) {
+        const { audible, loudness, shown } = measure(current.roomNoise);
+        if (audible) {
           if (current.roomNoise) {
             current.roomNoise = false;
-            noiseDb = db;
             loudFor = 0;
           }
-          noiseDb = db < noiseDb ? db : Math.min(db, noiseDb + NOISE_RISE_DB);
-          peakDb = Math.max(db, peakDb - PEAK_FALL_DB);
           clearSilentMicrophone();
         }
         digitalSilenceFor =
-          db > DIGITAL_SILENCE_DB || current.spoke || talk.push() || !acceptingSpeech()
-            ? 0
-            : digitalSilenceFor + LEVEL_INTERVAL_MS;
+          audible || current.spoke || talk.push() || !acceptingSpeech() ? 0 : digitalSilenceFor + LEVEL_INTERVAL_MS;
         if (digitalSilenceFor >= SILENT_MICROPHONE_MS) showSilentMicrophone(current.stream);
-        const range = Math.max(MIN_RANGE_DB, peakDb - noiseDb - NOISE_MARGIN_DB);
-        const loudness = Math.min(1, Math.max(0, (db - noiseDb - NOISE_MARGIN_DB) / range));
-        const level = loudness * loudness;
-        shown += (level - shown) * (level > shown ? 0.7 : 0.45);
-        const value = shown;
         setState((draft) => {
-          draft.levels = [...draft.levels.slice(1), value];
+          draft.levels = [...draft.levels.slice(1), shown];
           draft.speaking = current.spoke;
         });
         silentFor = loudness >= SPEECH_LOUDNESS ? 0 : silentFor + LEVEL_INTERVAL_MS;
@@ -1451,8 +1437,8 @@ export function createVoiceConversation(deps: VoiceConversationDeps | ScreenVoic
     glideListening?.close();
     endedGeneration = generation;
     generation += 1;
-    stopReplyStart();
-    stopReplyEnd();
+    stopReplyStart?.();
+    stopReplyEnd?.();
     removeDownloadListeners();
     finishOpenTurn();
     releaseTurn();
