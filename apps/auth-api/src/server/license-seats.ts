@@ -10,7 +10,8 @@ export const SEAT_BUYER_SQL = `INSERT INTO license_seats(owner_user_id, seat, em
      AND NOT EXISTS (SELECT 1 FROM license_seats WHERE owner_user_id = ?1)`;
 
 export const TRIM_SURPLUS_SEATS_SQL = `DELETE FROM license_seats
-  WHERE owner_user_id = ?1 AND seat > ?2
+  WHERE owner_user_id = ?1
+    AND (SELECT COUNT(*) FROM license_seats keep WHERE keep.owner_user_id = ?1 AND keep.seat <= license_seats.seat) > ?2
     AND NOT EXISTS (SELECT 1 FROM licenses WHERE stripe_subscription_id = ?3)
     AND NOT EXISTS (SELECT 1 FROM licenses WHERE user_id = ?1 AND status IN ${OPEN_STATUSES_SQL})
   RETURNING email`;
