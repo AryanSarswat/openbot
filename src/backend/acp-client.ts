@@ -577,7 +577,7 @@ interface AcpTurn {
   replyStreaming: boolean;
   steerCut: "none" | "pending" | "closed";
   modelResponseId: string | null;
-  steeredResponse: boolean;
+  steered: boolean;
   readonly heldReplies: ThreadItem[];
   messageChunks: number;
   lastChunkAt: number | null;
@@ -4338,7 +4338,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       replyStreaming: false,
       steerCut: "none",
       modelResponseId: null,
-      steeredResponse: false,
+      steered: false,
       heldReplies: [],
       messageChunks: 0,
       lastChunkAt: null,
@@ -5114,7 +5114,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       return yield* providerFailure(new Error(sourceText("error.backend.steerTurnChanged")));
     if (openReplyId !== null && openReplyId === openReplyMessageId(turn)) turn.steeredReplyId = openReplyId;
     if (messageId !== null) turn.unreadSteers.set(messageId, true);
-    turn.steeredResponse = true;
+    turn.steered = true;
   });
 
   readonly #steerByPrompt = Effect.fn("AcpAgentClient.steerByPrompt")(function* (
@@ -6737,12 +6737,10 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     if (!STEER_READ_UPDATES.has(notification.update.sessionUpdate)) return;
     const responseId = this.#flavor.modelResponseId?.(notification) ?? null;
     if (responseId === null || responseId === turn.modelResponseId) return;
-    const answered = turn.modelResponseId !== null && !turn.retrying && turn.text.trim() !== "";
     turn.modelResponseId = responseId;
-    if (!answered || !turn.steeredResponse) return;
+    if (!turn.steered || turn.retrying) return;
     this.#closeReplyBeforeSteer(thread, turn);
     this.#settleHeldReplies(thread, turn, "commentary");
-    turn.steeredResponse = false;
   }
 
   #closeReplyBeforeSteer(thread: AcpThread, turn: AcpTurn): void {
