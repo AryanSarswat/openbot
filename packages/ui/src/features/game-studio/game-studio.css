@@ -91,7 +91,7 @@
 }
 
 .studio-tabs .studio-tab[aria-current="page"] {
-  background: var(--openbot-bg-control-active);
+  background: color-mix(in srgb, var(--openbot-text-primary) 10%, transparent);
   color: var(--openbot-text-primary);
 }
 
