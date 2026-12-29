@@ -525,35 +525,44 @@ async function checkEmbeddedImages(page: Page) {
   await page.getByRole("button", { name: "Preview image.gif" }).waitFor();
   await checkPictures(page.locator("body"));
 
-  const large = `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><desc>${"x".repeat(30_000)}</desc></svg>`)}`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><desc>${"x".repeat(30_000)}</desc><path d="M0 0h9v9z" transform="translate(10,20)"/></svg>`;
+  const base64 = `data:image/svg+xml;base64,${btoa(svg)}`;
+  const encoded = `data:image/svg+xml,${encodeURIComponent(svg.replace(/(<desc>.*<\/desc>)(<path.*\/>)/u, "$2$1"))}`;
   const picture = page.getByRole("img", { name: "Large chart" });
   const expand = page.getByRole("button", { name: "Show full message" });
-  const rawCode = page.getByText("base64", { exact: false });
-  for (const streaming of [false, true]) {
-    await page.reload();
-    await page.getByRole("button", { name: "Copy code" }).first().waitFor();
-    if (streaming) {
-      await reply(page, `# Large\n\n![Large chart](${large.slice(0, 30_000)}`, true);
-      await expand.waitFor();
+  const rawCode = page.getByText("data:image", { exact: false });
+  let replies = 0;
+  const show = (text: string, streaming = false) =>
+    updateStoryArgs(page, REVIEW, {
+      message: { id: `embedded-${replies}`, author: "agent", time: "10:00", body: text, streaming, attachments: [] },
+    });
+  for (const address of [base64, encoded, `<${base64}>`]) {
+    for (const streaming of [false, true]) {
+      replies += 1;
+      await show(`Reply ${replies}`, streaming);
+      await page.getByText(`Reply ${replies}`).waitFor();
+      if (streaming) {
+        await show(`Reply ${replies}\n\n![Large chart](${address.slice(0, 30_000)}`, true);
+        await expand.waitFor();
+        assert.equal(await rawCode.count(), 0);
+      }
+      await show(`Reply ${replies}\n\n![Large chart](${address})\n\n## After the chart`, streaming);
+      await picture.waitFor();
+      assert.equal(
+        await picture.evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth)),
+        80,
+      );
       assert.equal(await rawCode.count(), 0);
+      await expand.click();
+      await page.getByRole("heading", { name: "After the chart" }).waitFor();
+      await picture.waitFor();
     }
-    await reply(page, `# Large\n\n![Large chart](${large})\n\n## After the chart`, streaming);
-    await picture.waitFor();
-    assert.equal(
-      await picture.evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth)),
-      80,
-    );
-    assert.equal(await rawCode.count(), 0);
-    await expand.click();
-    await page.getByRole("heading", { name: "After the chart" }).waitFor();
-    await picture.waitFor();
   }
-  await page.reload();
-  await page.getByRole("button", { name: "Copy code" }).first().waitFor();
-  await reply(page, `![Large chart](${large})`);
+  replies += 1;
+  await show(`![Large chart](${base64})`);
   await picture.waitFor();
   assert.equal(await expand.count(), 0);
-  await reply(page, ["```md", `![Large chart](${large})`, "```"].join("\n"));
+  await show(["```md", `![Large chart](${base64})`, "```"].join("\n"));
   await expand.waitFor();
   assert.ok((await page.locator("body").innerText()).length < 5_000);
 

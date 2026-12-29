@@ -112,10 +112,19 @@ function sameStringSet(previous: ReadonlySet<string>, next: ReadonlySet<string>)
   return true;
 }
 
+function closingParenthesis(text: string, open: number): number {
+  let depth = 0;
+  for (const mark of text.slice(open).matchAll(/[()]/gu)) {
+    depth += mark[0] === "(" ? 1 : -1;
+    if (depth === 0) return open + mark.index;
+  }
+  return -1;
+}
+
 function endOutsideEmbeddedPicture(text: string, end: number): number {
-  const address = text.lastIndexOf("](data:image/", end);
+  const address = Math.max(text.lastIndexOf("](data:image/", end), text.lastIndexOf("](<data:image/", end));
   if (address < 0) return end;
-  const close = text.indexOf(")", address);
+  const close = closingParenthesis(text, address + 1);
   if (close >= 0 && close < end) return end;
   const fences = text.slice(0, address).match(/^ {0,3}(?:```|~~~)/gmu)?.length ?? 0;
   if (fences % 2 === 1) return end;
