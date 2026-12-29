@@ -623,6 +623,7 @@ async function checkShare(page: Page) {
           }
         : { kind: "unavailable" };
   });
+  const liveLabel = savedApps.getByText(t("app.gameStudio.shareLive"), { exact: true });
   const shareButton = studio.getByRole("button", { name: t("settings.profile.share.action"), exact: true });
   const menuShare = page.getByRole("menuitem", { name: t("app.gameStudio.share"), exact: true });
   const openMenu = () => studio.getByRole("button", { name: t("chat.actions.more"), exact: true }).click();
@@ -681,8 +682,9 @@ async function checkShare(page: Page) {
   await button(t("common.close")).click();
   await dialog.waitFor({ state: "detached" });
   await headerButton(t("app.gameStudio.shareShared")).waitFor();
+  await liveLabel.waitFor();
   report.checks.push(
-    "A game gets a link that can be copied, and its button says Shared. At the limit, the person stops another shared app and the link is made.",
+    "A game gets a link that can be copied, its button says Shared and its row in the list says Live. At the limit, the person stops another shared app and the link is made.",
   );
 
   await open(t("app.gameStudio.shareShared"));
@@ -711,6 +713,7 @@ async function checkShare(page: Page) {
   await answer({ kind: "private" });
   await dialog.waitFor({ state: "detached" });
   await shareButton.waitFor();
+  await liveLabel.waitFor({ state: "detached" });
   report.checks.push("A changed game, and a link that ends soon, offer Update. Stop sharing removes the link.");
 }
 

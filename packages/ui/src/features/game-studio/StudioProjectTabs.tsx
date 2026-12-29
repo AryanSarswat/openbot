@@ -1,5 +1,4 @@
 import {
-  AppTile,
   Button,
   buttonVariants,
   ContextMenu,
@@ -17,6 +16,7 @@ import { createPointerDrag } from "../../components/createPointerDrag";
 import { createTabRow } from "../../components/createTabRow";
 import { useText } from "../../text";
 import { TabCloseMenu } from "../conversation/threads/TabCloseMenu";
+import { StudioAppIcon } from "./StudioAppIcon";
 
 type TabId = string | null;
 
@@ -298,7 +298,7 @@ export function StudioProjectTabs(props: StudioTabsProps) {
                   onClick={() => close([id])}
                 >
                   <span class="side-panel-tab-icon">
-                    <Show when={id === null} fallback={<AppTile aria-hidden="true" />}>
+                    <Show when={id === null} fallback={<StudioAppIcon id={id ?? ""} name={name()} />}>
                       <PencilLine aria-hidden="true" />
                     </Show>
                   </span>

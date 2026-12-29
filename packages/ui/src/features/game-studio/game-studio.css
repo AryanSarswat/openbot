@@ -226,22 +226,89 @@
   content: "";
 }
 
-.studio-row-live-dot,
+.studio-app-icon {
+  --studio-app-color: var(--openbot-file-blue);
+  display: inline-grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--openbot-radius-sm);
+  background: color-mix(in srgb, var(--studio-app-color) 20%, transparent);
+  color: var(--studio-app-color);
+  font-size: var(--openbot-text-xs);
+  font-weight: var(--openbot-weight-medium);
+  line-height: 1;
+}
+
+.studio-app-icon[data-color="coral"] {
+  --studio-app-color: var(--openbot-file-orange);
+}
+
+.studio-app-icon[data-color="rose"] {
+  --studio-app-color: var(--openbot-file-pink);
+}
+
+.studio-app-icon[data-color="teal"] {
+  --studio-app-color: var(--openbot-file-teal);
+}
+
+.studio-app-icon[data-color="violet"] {
+  --studio-app-color: var(--openbot-credit-plus);
+}
+
+.studio-app-icon[data-color="mint"] {
+  --studio-app-color: var(--openbot-file-green);
+}
+
+.studio-app-icon.studio-app-icon > svg {
+  width: 13px;
+  height: 13px;
+}
+
+.side-panel-tab-icon:has(.studio-app-icon) {
+  opacity: 1;
+}
+
+.side-panel-tab:is(:hover, :has(:focus-visible)) .side-panel-tab-icon:has(.studio-app-icon) {
+  opacity: 0;
+}
+
+.side-panel-tab-icon .studio-app-icon {
+  margin: -2px;
+  transform: scale(0.8);
+}
+
+.studio-row-site {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--openbot-space-1);
+  color: var(--openbot-success);
+  font-size: var(--openbot-text-xs);
+  font-weight: var(--openbot-weight-medium);
+}
+
+.studio-row-site::before,
 .studio-share-dot {
   display: inline-block;
   width: 6px;
   height: 6px;
   flex: none;
   border-radius: var(--openbot-radius-pill);
-  background: var(--openbot-success);
+  background: currentcolor;
+  content: "";
 }
 
-.studio-row-live-dot:not([data-state="live"]),
 .studio-share-dot {
   background: var(--openbot-warning);
 }
 
-.studio-row:is(:hover, :has(:focus-visible), :has([data-expanded])) .studio-row-live-dot {
+.studio-row-site:not([data-state="live"]) {
+  color: var(--openbot-warning);
+}
+
+.studio-row:is(:hover, :has(:focus-visible), :has([data-expanded])) .studio-row-site {
   opacity: 0;
 }
 

@@ -1,5 +1,4 @@
 import {
-  AppTile,
   Button,
   buttonVariants,
   ContextMenu,
@@ -19,6 +18,7 @@ import { SidebarWaitIcon } from "../sidebar/SidebarAgentIndicator";
 import { SIDEBAR_WAIT_TITLE } from "../sidebar/sidebar-filtering";
 import type { SidebarAgentState } from "../sidebar/sidebar-types";
 import { isLimitReached, type SiteState } from "./SiteModal";
+import { StudioAppIcon } from "./StudioAppIcon";
 
 export interface StudioListProject {
   id: string;
@@ -116,13 +116,18 @@ function StudioProjectRow(props: {
           aria-current={current()}
           onClick={() => props.onSelect()}
         >
-          <AppTile aria-hidden="true" />
+          <StudioAppIcon id={props.project.id} name={props.project.name} />
           <span class="studio-row-name" dir="auto">
             {props.project.name}
           </span>
-          <Show when={!state() && props.shared}>
+          <Show when={props.shared}>
             {(shared) => (
-              <span class="studio-row-live-dot" data-state={sharedSiteState(shared())} title={sharedLabel()}>
+              <span class="studio-row-site" data-state={sharedSiteState(shared())} title={sharedLabel()}>
+                <span aria-hidden="true">
+                  {t(
+                    sharedSiteState(shared()) === "paused" ? "settings.hostedSites.paused" : "app.gameStudio.shareLive",
+                  )}
+                </span>
                 <span class="sr-only">{sharedLabel()}</span>
               </span>
             )}
