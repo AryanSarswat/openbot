@@ -51,8 +51,9 @@ export const messages = {
   "mobile.car.voice.needsReplyVoice":
     "Wybierz głos odpowiedzi w OpenBot na telefonie: Ustawienia > {section} > {setting}.",
   "mobile.car.voice.needsReplyVoiceShort": "Wybierz głos odpowiedzi w OpenBot na telefonie",
-  "mobile.car.voice.needsVoiceModel": "Pobierz model głosu w OpenBot na telefonie: Ustawienia > {section} > {setting}.",
-  "mobile.car.voice.needsVoiceModelShort": "Pobierz model głosu w OpenBot na telefonie",
+  "mobile.car.voice.needsVoiceModel":
+    "Pobierz Supertonic 3 w OpenBot na telefonie: Ustawienia > {section} > {setting}.",
+  "mobile.car.voice.needsVoiceModelShort": "Pobierz Supertonic 3 w OpenBot na telefonie",
   "mobile.car.voice.ok": "OK",
   "mobile.car.action.mute": "Wycisz",
   "mobile.car.action.unmute": "Odcisz",

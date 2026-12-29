@@ -45,8 +45,8 @@ export const messages = defineMessages("mobile.car", {
     "Choose a reply voice in OpenBot on your phone: Settings > {section} > {setting}.",
   "mobile.car.voice.needsReplyVoiceShort": "Choose a reply voice in OpenBot on your phone",
   "mobile.car.voice.needsVoiceModel":
-    "Download the voice model in OpenBot on your phone: Settings > {section} > {setting}.",
-  "mobile.car.voice.needsVoiceModelShort": "Download the voice model in OpenBot on your phone",
+    "Download Supertonic 3 in OpenBot on your phone: Settings > {section} > {setting}.",
+  "mobile.car.voice.needsVoiceModelShort": "Download Supertonic 3 in OpenBot on your phone",
   "mobile.car.voice.ok": "OK",
   "mobile.car.action.mute": "Mute",
   "mobile.car.action.unmute": "Unmute",

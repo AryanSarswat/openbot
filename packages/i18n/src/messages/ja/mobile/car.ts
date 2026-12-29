@@ -47,8 +47,8 @@ export const messages = {
     "スマートフォンの OpenBot で返信の音声を選んでください: 設定 > {section} > {setting}",
   "mobile.car.voice.needsReplyVoiceShort": "スマートフォンの OpenBot で返信の音声を選んでください",
   "mobile.car.voice.needsVoiceModel":
-    "スマートフォンの OpenBot で音声モデルをダウンロードしてください: 設定 > {section} > {setting}",
-  "mobile.car.voice.needsVoiceModelShort": "スマートフォンの OpenBot で音声モデルをダウンロードしてください",
+    "スマートフォンの OpenBot で Supertonic 3 をダウンロードしてください: 設定 > {section} > {setting}",
+  "mobile.car.voice.needsVoiceModelShort": "スマートフォンの OpenBot で Supertonic 3 をダウンロードしてください",
   "mobile.car.voice.ok": "OK",
   "mobile.car.action.mute": "ミュート",
   "mobile.car.action.unmute": "ミュート解除",

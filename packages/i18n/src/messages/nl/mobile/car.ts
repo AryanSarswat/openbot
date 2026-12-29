@@ -47,8 +47,8 @@ export const messages = {
     "Kies een antwoordstem in OpenBot op je telefoon: Instellingen > {section} > {setting}.",
   "mobile.car.voice.needsReplyVoiceShort": "Kies een antwoordstem in OpenBot op je telefoon",
   "mobile.car.voice.needsVoiceModel":
-    "Download het spraakmodel in OpenBot op je telefoon: Instellingen > {section} > {setting}.",
-  "mobile.car.voice.needsVoiceModelShort": "Download het spraakmodel in OpenBot op je telefoon",
+    "Download Supertonic 3 in OpenBot op je telefoon: Instellingen > {section} > {setting}.",
+  "mobile.car.voice.needsVoiceModelShort": "Download Supertonic 3 in OpenBot op je telefoon",
   "mobile.car.voice.ok": "OK",
   "mobile.car.action.mute": "Dempen",
   "mobile.car.action.unmute": "Geluid aan",

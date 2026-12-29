@@ -47,8 +47,8 @@ export const messages = {
     "Di aplikasi OpenBot pada ponsel Anda, pilih suara balasan di Pengaturan > {section} > {setting}.",
   "mobile.car.voice.needsReplyVoiceShort": "Pilih suara balasan di aplikasi OpenBot pada ponsel Anda",
   "mobile.car.voice.needsVoiceModel":
-    "Di aplikasi OpenBot pada ponsel Anda, unduh model suara di Pengaturan > {section} > {setting}.",
-  "mobile.car.voice.needsVoiceModelShort": "Unduh model suara di aplikasi OpenBot pada ponsel Anda",
+    "Di aplikasi OpenBot pada ponsel Anda, unduh Supertonic 3 di Pengaturan > {section} > {setting}.",
+  "mobile.car.voice.needsVoiceModelShort": "Unduh Supertonic 3 di aplikasi OpenBot pada ponsel Anda",
   "mobile.car.voice.ok": "Oke",
   "mobile.car.action.mute": "Bisukan",
   "mobile.car.action.unmute": "Bunyikan",
