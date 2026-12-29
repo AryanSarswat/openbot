@@ -3573,6 +3573,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         emitToolUsage: (usage) => this.emit("toolUsage", usage),
         noteMcpCall: (externalThreadId, server, failed) => this.#threads.noteMcpCall(externalThreadId, server, failed),
         forgetMcpCalls: (externalThreadId) => this.#threads.forgetMcpCalls(externalThreadId),
+        noteMcpKeyAnswer: (provider, externalThreadId, toolName, refused) =>
+          this.#threads.noteMcpKeyAnswer(provider, externalThreadId, toolName, refused),
         turnModel: (agentId, turnId) => this.#drain.modelForTurn(agentId, turnId),
         followProviderModel: (agentId, from, to) => {
           Effect.runFork(
@@ -3903,6 +3905,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.#threads.missingChatTools(agentId, threadId, config, tested),
           callsFailUntilReload: (agentId, threadId, config) =>
             this.#threads.mcpCallsFailUntilRefresh(agentId, threadId, config),
+          savedKeyRefused: (agentId, config) => this.#threads.mcpSavedKeyRefused(agentId, config),
         },
         () => options.mcpAgentAccessReadable?.() ?? true,
       ),
@@ -6319,7 +6322,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   #offeredToStart(model: AgentModelOption, accountId: string | null = null): boolean {
-    return !this.#usageLimits.offersNoMore({ provider: model.provider, accountId, model: model.id });
+    return (
+      model.listing !== "kept" &&
+      !this.#usageLimits.offersNoMore({ provider: model.provider, accountId, model: model.id })
+    );
   }
 
   #startingChoice(): ModelChoice | null {
@@ -13598,7 +13604,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const accountId = current.providerAccountId;
     const backups = (agent.backupModels?.order ?? []).map((choice) => agentModelChoice(choice));
     const sameProvider = this.agentModels(agent)
-      .filter((option) => option.provider === current.provider && option.listing !== "older")
+      .filter(
+        (option) => option.provider === current.provider && option.listing !== "older" && option.listing !== "kept",
+      )
       .map(
         (option): AgentModelChoice => ({
           provider: option.provider,

@@ -939,6 +939,7 @@ export interface AcpProviderOptions {
   processFolder?: (chatFolder: string | null) => string;
   skipsModelEfforts?: boolean;
   additionalModels?: () => Effect.Effect<AcpModel[]>;
+  retiredModels?: () => Effect.Effect<(id: string) => boolean>;
   modelName?: (id: string, name: string) => string;
   encodesModelIds?: "whole" | "afterProvider";
   customEndpoint?: (modelId: string | null) => AcpCustomEndpoint | null;
@@ -2287,6 +2288,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
               model: this.#listedModelId(model.id),
               ...(this.#hearsAudio(model.id) ? { hearsAudio: true } : {}),
               displayName: model.name,
+              ...(model.retired ? { retired: true } : {}),
               description: model.description,
               defaultReasoningEffort: model.defaultReasoningEffort,
               supportedReasoningEfforts: model.supportedReasoningEfforts.map((reasoningEffort) => ({
@@ -2472,10 +2474,11 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     reload = false,
     newProcess?: ClientSideConnection,
   ): Effect.fn.Return<AcpModel[], ProviderClientOperationError> {
-    const [listed, additional] = yield* Effect.all(
+    const [listed, additional, retired] = yield* Effect.all(
       [
         this.#configuration.discoverModels(timeoutMs, reload, newProcess),
         this.options.additionalModels?.() ?? Effect.succeed([]),
+        this.options.retiredModels?.() ?? Effect.succeed(() => false),
       ],
       { concurrency: "unbounded" },
     );
@@ -2483,7 +2486,13 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     const modelName = this.options.modelName;
     const named = modelName ? listed.map((model) => ({ ...model, name: modelName(model.id, model.name) })) : listed;
     const ids = new Set(named.map((model) => model.id));
-    return [...named, ...additional.filter((model) => !ids.has(model.id))];
+    const offered = new Set(additional.map((model) => model.id));
+    return [
+      ...named.map((model) =>
+        retired(model.id) && !offered.has(model.id) ? { ...model, retired: true as const } : model,
+      ),
+      ...additional.filter((model) => !ids.has(model.id)),
+    ];
   });
 
   readonly #discoverNewerModels = Effect.fn("AcpAgentClient.discoverNewerModels")(function* (
@@ -3815,7 +3824,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       }
       if (this.#flavor.sessionBusy?.(error)) return yield* this.#refuseBusySession(request.sessionId);
       recovery = this.#flavor.restoreFailure?.(error, method) ?? null;
-      if (!recovery && isUnloadableSession(error, method, this.#flavor)) {
+      if (!recovery && isUnloadableSession(error, this.#flavor)) {
         logger.warn("An ACP agent could not open a saved session. OpenBot starts a new one.", {
           provider: this.provider,
           method,
@@ -3846,7 +3855,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       } catch (error) {
         if (
           (method === "load" && isSessionNotFound(error, request.sessionId, this.#flavor)) ||
-          isUnloadableSession(error, method, this.#flavor)
+          isUnloadableSession(error, this.#flavor)
         )
           return yield* providerFailure(
             new MissingAcpSessionError(`ACP session not found: ${request.sessionId}`, error),
@@ -9594,7 +9603,7 @@ function isSessionNotFound(error: unknown, sessionId: string, flavor: AcpFlavor)
 const DAMAGED_SESSION_STORE =
   /\bdatabase disk image is malformed\b|\bfile is not a database\b|\bdatabase (?:is )?corrupt/iu;
 
-const UNREADABLE_SESSION_STORE = /^Invalid Unified session store:/u;
+const UNREADABLE_SESSION_STORE = /^(?:Invalid Unified session store|stored JSON document is at capacity):/u;
 
 const SESSION_TOO_LONG_TO_OPEN = /\bMaximum call stack size exceeded\b/u;
 
@@ -9603,7 +9612,7 @@ const MODEL_RESTORE_REFUSAL =
 
 const INTERNAL_ERROR_PREFIX = /^Internal error:\s*/iu;
 
-function isUnloadableSession(error: unknown, method: "load" | "resume", flavor: AcpFlavor): boolean {
+function isUnloadableSession(error: unknown, flavor: AcpFlavor): boolean {
   if (!(error instanceof RequestError)) return false;
   if (error.code === -32603)
     return (
@@ -9611,7 +9620,7 @@ function isUnloadableSession(error: unknown, method: "load" | "resume", flavor: 
       SESSION_TOO_LONG_TO_OPEN.test(failureText(error)) ||
       (flavor.unloadableOnBareRestoreError === true && isBareInternalError(error))
     );
-  return method === "load" && error.code === -31002 && UNREADABLE_SESSION_STORE.test(error.message);
+  return error.code === -31002 && UNREADABLE_SESSION_STORE.test(error.message);
 }
 
 function isBareInternalError(error: RequestError): boolean {
