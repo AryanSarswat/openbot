@@ -234,7 +234,7 @@ async function startHost(
     mailbox,
     browser: idleAgentBrowser,
     sidebarLayout: sidebar,
-    providerAccounts,
+    ...(providerAccounts ? { providerAccounts } : {}),
     preferredProvider: "codex",
     offProviders: AGENT_PROVIDERS.filter((provider) => !on.includes(provider)),
     timezone: () => "UTC",
