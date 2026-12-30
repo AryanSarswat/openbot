@@ -501,6 +501,7 @@ export function refusesUnreadableSound(provider: AgentProvider | undefined, refu
 function isGeneralRefusal(provider: AgentProvider, refusedFailure: string | null): boolean {
   if (refusedFailure === null) return false;
   if (provider === "grok") return sourceTextValues(refusedFailure, "error.provider.grokRequestRefused") !== null;
+  if (provider === "mistral") return sourceTextValues(refusedFailure, "error.provider.mistralRequestRefused") !== null;
   if (provider !== "opencode") return false;
   return (
     refusedFailure === sourceText("error.provider.opencodeSessionRejected") ||
@@ -522,7 +523,23 @@ export function continuesInNewSession(provider: AgentProvider, refusedFailure: s
 
 const REFUSED_REQUEST_REASON_LIMIT = 150;
 
+const VIBE_CLIENT_ERROR = /^Client error '([^']+)'[^\n]*\n[^\n]*\/Status\/\d+(?::\s*([\s\S]+))?$/u;
+
+const VIBE_ERROR_BODY_REASON = /"(?:message|detail|msg)":\s*("(?:[^"\\\p{Cc}]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))+")/u;
+
+function vibeRefusalReason(message: string): string {
+  const text = message.replace(/^RequestError:\s*/u, "");
+  const [, status, reason] = VIBE_CLIENT_ERROR.exec(text) ?? [];
+  if (status) return reason ?? status;
+  const quoted = VIBE_ERROR_BODY_REASON.exec(text)?.[1];
+  return quoted ? String(JSON.parse(quoted)) : text;
+}
+
 export function refusedRequestFailure(provider: AgentProvider, message: string): string {
+  if (provider === "mistral")
+    return sourceText("error.provider.mistralRequestRefused", {
+      detail: shownFailureDetail(vibeRefusalReason(message), REFUSED_REQUEST_REASON_LIMIT),
+    });
   const reason = sourceTextValues(message, "error.provider.opencodeProviderFailed")?.detail ?? message;
   const detail = shownFailureDetail(
     reason.replace(/^RequestError:\s*Internal error:\s*/u, ""),
