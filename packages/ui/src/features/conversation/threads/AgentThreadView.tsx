@@ -443,8 +443,12 @@ export function AgentThreadView(props: AgentThreadViewProps) {
         !untrack(messageVirtualizer.isVirtualized),
     );
   }
+  function queueInView(element: HTMLElement): boolean {
+    const waiting = [...element.querySelectorAll(".agent-queue-hold, .agent-thread-queued")].at(-1);
+    return !waiting || waiting.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom;
+  }
   function followEnd(element: HTMLElement): void {
-    if (cardHold?.rests()) return;
+    if (cardHold?.rests() && queueInView(element)) return;
     element.scrollTop = element.scrollHeight;
     cardHold?.noteRest();
   }

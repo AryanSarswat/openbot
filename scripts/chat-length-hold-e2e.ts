@@ -952,6 +952,41 @@ async function checkThread(page: Page): Promise<void> {
   );
 }
 
+async function checkThreadQueue(page: Page): Promise<void> {
+  await openStory(page, THREAD);
+  const approval = {
+    requestId: "queue-approval",
+    agentId: "chief",
+    threadId: "thread-steps",
+    turnId: "thread-steps-turn",
+    kind: "command",
+    command: "bun run publish",
+    cwd: null,
+    reason: null,
+    grantRoot: null,
+    permissions: null,
+  };
+  await updateStoryArgs(page, THREAD, { messages: history, approval });
+  await page.waitForTimeout(CARD_WAIT_MS);
+  await scrollToLatest(page, THREAD_AREA);
+  const queued = ["First note", "Second note", "Third note"].map((text) => ({
+    deliveryId: text,
+    text,
+    createdAt: "2026-08-19T10:01:00.000Z",
+  }));
+  for (const count of [1, 2, 3]) {
+    await updateStoryArgs(page, THREAD, { queued: queued.slice(0, count) });
+    await page.waitForTimeout(FRAME_WAIT_MS);
+  }
+  const view = await page.locator(THREAD_AREA).boundingBox();
+  const sent = await page.locator(`${THREAD_AREA} .agent-thread-queued`).boundingBox();
+  check(
+    "Side thread: messages sent while a card waits come into view",
+    view !== null && sent !== null && sent.y + sent.height <= view.y + view.height,
+    { view, sent },
+  );
+}
+
 async function checkThreadDiagram(page: Page): Promise<void> {
   await openStory(page, THREAD);
   const diagram = ["```mermaid", "flowchart TD", ...[1, 2, 3, 4, 5].map((n) => `  A${n} --> A${n + 1}`), "```"].join(
@@ -1236,6 +1271,7 @@ try {
     (page) => checkHeldCard(page, "natural"),
     checkHeldThreadCard,
     checkSecondCard,
+    checkThreadQueue,
     checkThreadQuestion,
     checkThreadReader,
     checkThreadCards,
@@ -1254,7 +1290,7 @@ try {
     }
   };
   await Promise.all(Array.from({ length: PAGES_AT_ONCE }, runWaiting));
-  report.passed = report.checks.length === 56 && report.checks.every(({ passed }) => passed);
+  report.passed = report.checks.length === 57 && report.checks.every(({ passed }) => passed);
 } finally {
   await browser.close();
   mkdirSync(out, { recursive: true });
