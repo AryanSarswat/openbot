@@ -966,7 +966,7 @@ async function emitTurnFragments(
           }))
         )
           break;
-        const note = messageThinking(message.message, true);
+        const note = withoutClaudeTaskNotices(messageThinking(message.message, true));
         if (
           note &&
           !(await addItem({

@@ -854,13 +854,14 @@ try {
     );
     if (JSON.stringify(kinds.thinking) !== JSON.stringify([[REASONING, REASONING, UNKNOWN_BLOCK].join("\n")]))
       report.failures.push(`the thinking group shows ${JSON.stringify(kinds.thinking)}, not the reasoning.`);
-    expect("an answer, then reasoning with no more text", await runCase("ANSWER-THEN-REASONING"), LAST_ANSWER, []);
     for (const [name, update] of [
       ["UPDATE-ONLY-IN-HISTORY", IMPORTED_UPDATE],
       ["UPDATE-IN-AN-OLD-THINKING-GROUP", OLD_UPDATE],
     ] as const)
       expect(name, await runCase(name), TOOL_ANSWER, [{ text: update, progress: true }], [], [update]);
   }
+  const lastAnswer = await runCase("ANSWER-THEN-REASONING");
+  if (!GATEWAY) expect("an answer, then reasoning with no more text", lastAnswer, LAST_ANSWER, []);
   const answerIndex = (messages: readonly ConversationMessage[]) => messages.findLastIndex(isAnswer);
   const withFilesBeforeAnswer = (messages: readonly ConversationMessage[]): ConversationMessage[] => {
     const at = answerIndex(messages);

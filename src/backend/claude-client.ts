@@ -5240,7 +5240,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
           if (turn.heldUpdate?.key === key) {
             turn.heldUpdate = { key, text: blockText || turn.heldUpdate.text, isNote };
           } else if (blockText && !turn.updateBlocks.has(key)) {
-            if (runtime.showsReasoning && isNote) {
+            if (runtime.showsReasoning && isNote && !turn.thinkingBlocks.has(key)) {
               this.#releaseHeldUpdate(runtime);
               turn.heldUpdate = { key, text: blockText, isNote };
             } else this.#setThinkingBlock(runtime, key, blockText, false);

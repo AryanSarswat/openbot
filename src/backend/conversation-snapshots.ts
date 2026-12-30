@@ -364,7 +364,7 @@ function reconcileClaudeHistoryMessages(
       if (
         !storedMessages.has(message.id) &&
         (storedNarrationTexts.has(`${message.turnId}\n${text}`) ||
-          storedReasoningTexts.get(message.turnId)?.includes(text))
+          `${storedReasoningTexts.get(message.turnId) ?? ""}\n`.includes(`\n${text}\n`))
       )
         omitted.add(message.id);
       continue;
@@ -414,6 +414,10 @@ function reconcileClaudeHistoryMessages(
   }
   for (const [turnId, parts] of turns) {
     const answer = storedMessages.get(`${turnId}:assistant`);
+    if (!answer?.text)
+      for (const part of parts)
+        if (!storedMessages.has(part.id) && storedNarrationTexts.has(`${turnId}\n${part.text.trim()}`))
+          omitted.add(part.id);
     if (!answer || !isClaudeAnswer(answer) || answer.turnId !== turnId) continue;
     const text = parts.map((part) => part.text).join("");
     const narration = importedNarration.get(turnId) ?? [];
