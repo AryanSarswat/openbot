@@ -1048,6 +1048,7 @@ export function ConnectedScreen({ variant = "screen" }: { variant?: "screen" | "
                   data={shownRows}
                   keyExtractor={listRowKey}
                   renderItem={renderItem}
+                  extraData={renderItem}
                   recycleItems={false}
                   estimatedItemSize={LIST_ROW_SIZE}
                   estimatedListSize={estimatedListSize}
