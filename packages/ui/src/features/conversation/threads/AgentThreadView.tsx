@@ -120,6 +120,7 @@ import {
   type VoicePhase,
   voicePlaceholder,
 } from "@openbot/ui/features/conversation/VoiceRecordingMorph";
+import { createWaitingCardHold, type WaitingCardHold } from "@openbot/ui/features/conversation/waiting-card-hold";
 import { type TextValue, useText } from "@openbot/ui/text";
 import { userErrorKeepsDetails } from "@openbot/user-errors";
 import type { JSX } from "@solidjs/web";
@@ -427,6 +428,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
   let messageList: HTMLDivElement | undefined;
   const [virtualScrollMargin, setVirtualScrollMargin] = createSignal(0);
   let lengthHold: ChatLengthHold | undefined;
+  let cardHold: WaitingCardHold | undefined;
   let turnRuns = false;
   const savedPlace = (taskId: string | undefined) => (taskId ? props.readingPlaces?.read(taskId) : undefined);
   let placeToRestore: ThreadReadingPlace | undefined = untrack(() => savedPlace(props.task?.id));
@@ -440,6 +442,11 @@ export function AgentThreadView(props: AgentThreadViewProps) {
         !untrack(() => props.olderMessages?.loading === true) &&
         !untrack(messageVirtualizer.isVirtualized),
     );
+  }
+  function followEnd(element: HTMLElement): void {
+    if (cardHold?.rests()) return;
+    element.scrollTop = element.scrollHeight;
+    cardHold?.noteRest();
   }
   function messageTop(element: HTMLElement, message: HTMLElement): number {
     return message.getBoundingClientRect().top - element.getBoundingClientRect().top;
@@ -652,8 +659,10 @@ export function AgentThreadView(props: AgentThreadViewProps) {
         untrack(() => running() !== undefined && props.locationAsked !== true),
     );
     lengthHold = threadHold;
+    cardHold = createWaitingCardHold(element, threadHold.giveBackRoom);
     const onClick = (event: MouseEvent) => {
       threadHold.noteReaderAction(event);
+      cardHold?.noteReaderAction(event);
     };
     const onScroll = () => {
       const { scrollTop } = element;
@@ -662,6 +671,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
       else if (scrollTop < lastTop && atEnd) element.scrollTop = element.scrollHeight;
       syncPlaceAnchor();
       threadHold.noteScroll(atEnd);
+      cardHold?.noteScroll();
       lastTop = scrollTop;
       rememberPlace(element);
       loadOlderNearTop(element);
@@ -670,7 +680,10 @@ export function AgentThreadView(props: AgentThreadViewProps) {
       updateVirtualScrollMargin();
       threadHold.keep(turnRuns && atEnd && !placeToRestore);
       if (placeToRestore) restorePlace(element);
-      else if (atEnd) element.scrollTop = element.scrollHeight;
+      else {
+        cardHold?.keep(readerMovesUp());
+        if (atEnd) followEnd(element);
+      }
       syncPlaceAnchor();
       loadOlderNearTop(element);
       runDock.update();
@@ -1046,9 +1059,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
     getItemKey: (index) => shownRows()[index]?.id ?? index,
     scrollMargin: virtualScrollMargin,
     stickToLatest: () => atEnd && !placeToRestore && !untrack(() => props.olderMessages?.loading === true),
-    followLatest: (element) => {
-      element.scrollTop = element.scrollHeight;
-    },
+    followLatest: followEnd,
   });
   const virtualMessageRows = createMemo(() => messageVirtualizer.getVirtualItems());
   createEffect(

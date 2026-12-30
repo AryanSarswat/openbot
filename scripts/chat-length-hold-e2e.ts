@@ -107,7 +107,9 @@ function record(page: Page, anchor: string, area = CHAT_AREA): Promise<void> {
       document.body.append(clock);
       const samples: Sample[] = [];
       const observer = new ResizeObserver(() => {
-        const row = scroll.querySelector<HTMLElement>(`[data-chat-search-message="${anchorId}"], #${anchorId}`);
+        const row = scroll.querySelector<HTMLElement>(
+          anchorId.startsWith(":") ? anchorId : `[data-chat-search-message="${anchorId}"], #${anchorId}`,
+        );
         const tail =
           scroll.querySelector<HTMLElement>(".agent-activity-slot") ??
           scroll.querySelector<HTMLElement>(".agent-thread-body") ??
@@ -397,6 +399,80 @@ async function checkCards(page: Page): Promise<void> {
   await page.waitForTimeout(CARD_WAIT_MS);
   samples = await recorded(page);
   check("A smaller preview in an open card leaves no empty room", last(samples).room === 0, last(samples));
+}
+
+const OPEN_CARD = ':is(.ui-block-card[data-status="pending"], .question-prompt-bubble:not([data-state="done"]))';
+const READERS = [
+  ["at the end", 0],
+  ["scrolled up", -50],
+] as const;
+function largestMove(samples: Sample[]): number {
+  const start = samples[0]?.top ?? Number.NaN;
+  return Math.max(...samples.map(({ top }) => (top === null ? Number.POSITIVE_INFINITY : Math.abs(top - start))));
+}
+
+async function checkHeldCard(page: Page, style: "classic" | "natural"): Promise<void> {
+  const { set, reply, open } = await openCardChat(page);
+  for (const [place, wheel] of READERS)
+    for (const [name, spec] of [
+      ["question", undefined],
+      ["confirm", smallConfirm],
+    ] as const) {
+      await set({ responseStyle: style });
+      await open(`${style} ${place} ${name}`, spec);
+      const show = async (body: string) => {
+        const late = { ...reply[0], id: `${turn}:late`, body };
+        await updateStoryArgs(page, CHAT, { messages: [...history, ...reply, late] });
+        await page.waitForTimeout(TURN_STEP_WAIT_MS);
+      };
+      await page.mouse.wheel(0, wheel);
+      await page.waitForTimeout(FRAME_WAIT_MS);
+      await record(page, OPEN_CARD);
+      for (const body of ["Still waiting.", paragraph, paragraphs(2)]) await show(body);
+      await page.waitForTimeout(FRAME_WAIT_MS);
+      const samples = await recorded(page);
+      check(
+        `${style}, reader ${place}: an open ${name} card stays in place while the agent writes`,
+        largestMove(samples) <= 1,
+        {
+          largestMove: largestMove(samples),
+          after: last(samples),
+        },
+      );
+    }
+}
+
+async function checkHeldThreadCard(page: Page): Promise<void> {
+  await openStory(page, THREAD_QUESTION, THREAD_AREA, false);
+  for (const [place, wheel] of READERS) {
+    const prompt = {
+      type: "prompt",
+      requestId: `thread ${place}`,
+      agentId: "chief",
+      threadId: "live-call-thread",
+      turnId: threadTurn,
+      questions: [question],
+    };
+    await showThread(page, { messages: threadHistory });
+    await page.waitForTimeout(CARD_WAIT_MS);
+    await showThread(page, { messages: threadHistory, prompt });
+    await page.locator(`${THREAD_AREA} ${OPEN_CARD}`).waitFor();
+    await page.waitForTimeout(CARD_WAIT_MS);
+    await scrollToLatest(page, THREAD_AREA);
+    await page.mouse.wheel(0, wheel);
+    await page.waitForTimeout(FRAME_WAIT_MS);
+    await record(page, OPEN_CARD, THREAD_AREA);
+    for (const body of ["Still waiting.", paragraph, paragraphs(2)]) {
+      await showThread(page, { messages: [...threadHistory, threadMessage("late", "assistant", body, {})], prompt });
+      await page.waitForTimeout(TURN_STEP_WAIT_MS);
+    }
+    const samples = await recorded(page);
+    check(
+      `Side thread, reader ${place}: an open question card stays in place while the agent writes`,
+      largestMove(samples) <= 1,
+      { largestMove: largestMove(samples), after: last(samples) },
+    );
+  }
 }
 
 const smallConfirm = { ...confirm, preview: "One short sentence." };
@@ -1128,6 +1204,9 @@ try {
     checkThread,
     checkPages,
     checkCards,
+    (page) => checkHeldCard(page, "classic"),
+    (page) => checkHeldCard(page, "natural"),
+    checkHeldThreadCard,
     checkThreadQuestion,
     checkThreadReader,
     checkThreadCards,
@@ -1146,7 +1225,7 @@ try {
     }
   };
   await Promise.all(Array.from({ length: PAGES_AT_ONCE }, runWaiting));
-  report.passed = report.checks.length === 45 && report.checks.every(({ passed }) => passed);
+  report.passed = report.checks.length === 55 && report.checks.every(({ passed }) => passed);
 } finally {
   await browser.close();
   mkdirSync(out, { recursive: true });
