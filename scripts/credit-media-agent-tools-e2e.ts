@@ -1738,22 +1738,35 @@ async function freeFlow() {
     { ...fixedVideo, prompt: "A fast river" },
     { hold: () => ({ action: "mute", responder: { owner: false, person: { id: "member-1", canAdminister: false } } }) },
   );
+  mutedMembers.clear();
+  agentsAllowed = false;
+  const paidOnlyTurnedOn = await call(
+    "generate_video",
+    { ...fixedVideo, prompt: "A calm river" },
+    {
+      hold: () => {
+        agentsAllowed = true;
+        return { action: "skip" };
+      },
+    },
+  );
+  mutedMembers.add("member-1");
   const paidOnlyNotAsked = await call("generate_video", { ...fixedVideo, prompt: "A wide river" });
   mutedMembers.clear();
   const freeReason = "The 4.7 free credits do not pay for video-both";
   check(
-    "when no free setting fits a paid-only model, the hold and the skipped, muted and not-asked results say that the free credits do not pay for it",
+    "when no free setting fits a paid-only model, the hold and the skipped, muted and not-asked results, also after agents were turned on from the card, say that the free credits do not pay for it",
     paidOnly.holds[0]?.balance === 0 &&
       paidOnly.holds[0].freeCredits === 4.7 &&
       paidOnly.holds[0].call.paidOnlyModel === "video-both" &&
       paidOnly.holds[0].reason ===
         sourceText("status.agent.creditsHoldPaidOnly", { credits: 12, balance: 0, free: 4.7, model: "video-both" }) &&
-      [paidOnly, paidOnlyMuted, paidOnlyNotAsked].every(
+      [paidOnly, paidOnlyMuted, paidOnlyTurnedOn, paidOnlyNotAsked].every(
         ({ error, submitted }) =>
           error?.includes(freeReason) === true && error.includes("Do not try again") && submitted === undefined,
       ) &&
       paidOnlyNotAsked.holds.length === 0,
-    { holds: paidOnly.holds, texts: [paidOnly.text, paidOnlyMuted.text, paidOnlyNotAsked.text] },
+    { holds: paidOnly.holds, texts: [paidOnly.text, paidOnlyMuted.text, paidOnlyTurnedOn.text, paidOnlyNotAsked.text] },
   );
 
   walletBalance = 1;

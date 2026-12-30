@@ -1418,10 +1418,14 @@ export class CreditMediaTools {
     hold.via = answer.via ?? null;
     if (answer.action === "continue") return answer.own ? media.own : null;
     run.facts.outcome = answer.stopped ? "stopped" : answer.action === "skip" ? "skipped" : "muted";
-    if (answer.action === "skip") return `The user skipped this step.${freeText} ${NOT_AGAIN}`;
+    const told =
+      blocked.reason === "agentsOff" && this.#options.agentsAllowed()
+        ? unusableFreeText((yield* fundsFor(media, model)).freeCredits, model)
+        : freeText;
+    if (answer.action === "skip") return `The user skipped this step.${told} ${NOT_AGAIN}`;
     const person = answer.responder?.person ?? null;
     yield* this.#options.muteAsks(person).pipe(Effect.ignore);
-    return `The user skipped this step and asked OpenBot not to ask about credits again.${freeText} ${NOT_AGAIN}`;
+    return `The user skipped this step and asked OpenBot not to ask about credits again.${told} ${NOT_AGAIN}`;
   });
 
   #funded = Effect.fn("CreditMediaTools.funded")(function* (media: CreditMediaWorkflows, planned: PlannedJob) {
