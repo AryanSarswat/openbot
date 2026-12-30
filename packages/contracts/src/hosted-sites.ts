@@ -1,4 +1,7 @@
+import { isGoogleAppsRequestId } from "./google-apps-usage";
+import { integerInRange } from "./ipc-bounded-values";
 import type {
+  BuyHostedSiteSlotsInput,
   HostedSiteList,
   HostedSiteSlotPurchaseResult,
   HostedSiteStatus,
@@ -21,6 +24,12 @@ export const HOSTED_SITE_SHARED_FREE_LIMIT = 3;
 export const HOSTED_SITE_ACCOUNT_LIMIT = 300;
 export const HOSTED_SITE_EXTRA_SLOT_CREDITS = 5;
 export const HOSTED_SITE_EXTRA_SLOT_MODEL_ID = "hosted-site-slots";
+
+export function parseBuyHostedSiteSlots(input: unknown): BuyHostedSiteSlotsInput {
+  if (!isDynamicRecord(input) || !integerInRange(input.slots, 1, 50)) throw new Error("Invalid site slot count.");
+  if (!isGoogleAppsRequestId(input.requestId)) throw new Error("Invalid site slot request.");
+  return { slots: input.slots, requestId: input.requestId };
+}
 
 const HOSTED_SITE_LIMIT_REASONS = ["shared", "account"] as const;
 export type HostedSiteLimitReason = (typeof HOSTED_SITE_LIMIT_REASONS)[number];

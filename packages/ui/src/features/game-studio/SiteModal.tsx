@@ -56,6 +56,15 @@ export function SiteDot(props: { state: SiteState }) {
 }
 
 export function SiteModal(props: { open: boolean; label: string; onClose: () => void; children: JSX.Element }) {
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  onCleanup(() => {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (opener?.isConnected && (!active || active === document.body)) opener.focus({ preventScroll: true });
+      }),
+    );
+  });
   return (
     <Dialog.Root open={props.open} onOpenChange={(open) => !open && props.onClose()}>
       <Dialog.Portal>

@@ -1,4 +1,5 @@
 import { clampExploreAspectRatio } from "@openbot/contracts/studio-explore";
+import { bytesToBase64 } from "@openbot/team-client/base64";
 import type { CaptureStudioCover } from "@openbot/ui/features/game-studio/ShareGameDialog";
 import type { StudioProjectPort } from "./studio-project-port";
 
@@ -51,15 +52,6 @@ async function playForPicture(projectId: string, preview: StudioCoverPreview): P
 
 function stageElement(projectId: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`#${CSS.escape(`studio-preview-${projectId}`)} .game-player-stage iframe`);
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunk = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
-  }
-  return btoa(binary);
 }
 
 export function createStudioCoverCapture(

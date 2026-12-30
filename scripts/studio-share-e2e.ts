@@ -579,6 +579,24 @@ try {
   accountToken = token;
   pass("a new link version tells Explore if a remix is permitted, and never lists a removed app again");
 
+  const remixInBrowser = () =>
+    fetch(new URL(`/api/browser/v1/studio/explore/apps/${listing.siteId}/remix`, origin), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `__Host-openbot-web=${otherToken}`,
+        Origin: origin.origin,
+        "X-OpenBot-Browser": "1",
+      },
+      body: JSON.stringify({ receiptId: "" }),
+    });
+  const remixAnswers = await Promise.all(Array.from({ length: 80 }, remixInBrowser));
+  assert.deepEqual([...new Set(remixAnswers.map(({ status }) => status))].sort(), [400, 429]);
+  const limited = remixAnswers.find(({ status }) => status === 429);
+  assert.ok(Number(limited?.headers.get("Retry-After")) > 0);
+  assert.ok(JSON.stringify(await limited?.json()).includes('"rate_limited"'));
+  pass("too many remixes in the web client get a clear answer to try again later");
+
   await forgetExplore();
   await inExplore({ kind: "unpublish", agentId: listed.id });
   assert.equal(await exploreState(), "unlisted");

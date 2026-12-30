@@ -1,5 +1,4 @@
 import { isValidAvatarImage } from "@openbot/contracts/avatar-images";
-import { isGoogleAppsRequestId } from "@openbot/contracts/google-apps-usage";
 import { imageSizeFromBytes } from "@openbot/contracts/image-size";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type {
@@ -21,7 +20,6 @@ import type {
   BrowserDockPresentation,
   BrowserTakeoverPage,
   BusyMessageModePreference,
-  BuyHostedSiteSlotsInput,
   ChatBackgroundColor,
   ChatWindowTarget,
   DashboardWindowTarget,
@@ -630,15 +628,6 @@ export function parseSetHostedSiteLiveBudget(input: unknown): SetHostedSiteLiveB
     siteId: requireString(input.siteId, "siteId", INPUT_LIMITS.identifier),
     liveCreditCap,
   };
-}
-
-export function parseBuyHostedSiteSlots(input: unknown): BuyHostedSiteSlotsInput {
-  if (!isObject(input)) throw new Error("Invalid site slot count.");
-  const { slots, requestId } = input;
-  if (typeof slots !== "number" || !Number.isSafeInteger(slots) || slots < 1 || slots > 50)
-    throw new Error("Invalid site slot count.");
-  if (!isGoogleAppsRequestId(requestId)) throw new Error("Invalid site slot request.");
-  return { slots, requestId };
 }
 
 export function parseInstallMarketplaceAgent(input: unknown): InstallMarketplaceAgentInput {

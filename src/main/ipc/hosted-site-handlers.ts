@@ -1,4 +1,5 @@
 import {
+  parseBuyHostedSiteSlots,
   parseHostedSiteList,
   parseHostedSiteSlotPurchaseResult,
   parseHostedSiteSummary,
@@ -11,7 +12,7 @@ import { runCauseEffect } from "../../backend/effect-boundary";
 import type { HostedSiteDesktopService } from "../hosted-site-service";
 import { acceptEmpty } from "../remote-host-decoding";
 import type { RemoteServerManager } from "../remote-server-manager";
-import { parseBuyHostedSiteSlots, parseDeleteHostedSite, parseSetHostedSiteLiveBudget } from "./app-inputs";
+import { parseDeleteHostedSite, parseSetHostedSiteLiveBudget } from "./app-inputs";
 import type { IpcGroupHandlers } from "./define-ipc-group";
 import { scopedHandler, scopedQueryHandler } from "./scoped-handler";
 

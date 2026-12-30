@@ -1,4 +1,4 @@
-import { isGoogleAppsRequestId } from "@openbot/contracts/google-apps-usage";
+import { parseBuyHostedSiteSlots } from "@openbot/contracts/hosted-sites";
 import { isLiveCreditCap } from "@openbot/contracts/live-apps";
 import { HOSTED_SITES_CAPABILITY, HOSTED_SITES_ROUTES } from "@openbot/contracts/team-protocol/hosted-sites-v1";
 import { sourceText } from "@openbot/i18n/source";
@@ -6,7 +6,7 @@ import { runCauseEffect } from "../../backend/effect-boundary";
 import type { TeamApiHostedSites } from "./dependencies";
 import { HttpError } from "./http-error";
 import type { RouteOutcome, TeamApiRequestContext } from "./request-context";
-import { readJson, requireAdmin, stringField } from "./request-helpers";
+import { readJson, requireAdmin, stringField, validInput } from "./request-helpers";
 
 export async function routeHostedSites(
   context: TeamApiRequestContext,
@@ -33,11 +33,8 @@ export async function routeHostedSites(
       if (!isLiveCreditCap(cap)) throw new HttpError(400, "Invalid monthly credit cap.");
       return json(200, await runCauseEffect(hostedSites.setServerLiveCreditCap(stringField(body, "siteId"), cap)));
     }
-    const { slots, requestId } = body;
-    if (typeof slots !== "number" || !Number.isSafeInteger(slots) || slots < 1 || slots > 50)
-      throw new HttpError(400, "Invalid site slot count.");
-    if (!isGoogleAppsRequestId(requestId)) throw new HttpError(400, "Invalid site slot request.");
-    return json(200, await runCauseEffect(hostedSites.buySiteSlots({ slots, requestId })));
+    const purchase = validInput(parseBuyHostedSiteSlots, body, "Invalid site slot request.");
+    return json(200, await runCauseEffect(hostedSites.buySiteSlots(purchase)));
   } catch (error) {
     if (error instanceof Error && !(error instanceof HttpError)) throw new HttpError(409, error.message);
     throw error;

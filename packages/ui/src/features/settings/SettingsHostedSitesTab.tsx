@@ -102,51 +102,51 @@ export function SettingsHostedSitesTab(props: SettingsHostedSitesTabProps) {
           fallback={<Card class="settings-modal-card hosted-sites-empty">{t("settings.hostedSites.empty")}</Card>}
         >
           <ItemGroup class="settings-modal-card" surface="subtle">
-            <For each={sites()}>
+            <For each={sites()} keyed={(site) => site.id}>
               {(site) => (
                 <Item class="hosted-site">
-                  <SiteDot state={siteState(site)} />
+                  <SiteDot state={siteState(site())} />
                   <div class="hosted-site-copy">
                     <span class="hosted-site-title">
-                      <span>{site.title}</span>
-                      <Show when={siteState(site) === "edits"}>
+                      <span>{site().title}</span>
+                      <Show when={siteState(site()) === "edits"}>
                         <Badge variant="secondary">{t("settings.hostedSites.edits")}</Badge>
                       </Show>
-                      <Show when={siteState(site) === "paused"}>
+                      <Show when={siteState(site()) === "paused"}>
                         <Badge variant="warning-light">{t("settings.hostedSites.paused")}</Badge>
                       </Show>
-                      <Show when={siteState(site) === "blocked"}>
+                      <Show when={siteState(site()) === "blocked"}>
                         <Badge variant="destructive-light">{t("settings.hostedSites.blocked")}</Badge>
                       </Show>
-                      <Show when={site.serverId === null}>
+                      <Show when={site().serverId === null}>
                         <Badge variant="secondary">{t("settings.hostedSites.unlinked")}</Badge>
                       </Show>
                     </span>
                     <SiteAddress
-                      url={site.url}
-                      disabled={site.status !== "active"}
-                      onOpen={() => props.onOpenSite(site.url)}
+                      url={site().url}
+                      disabled={site().status !== "active"}
+                      onOpen={() => props.onOpenSite(site().url)}
                     />
                   </div>
-                  <Show when={site.liveCreditCap !== undefined && site.status === "active"}>
+                  <Show when={site().liveCreditCap !== undefined && site().status === "active"}>
                     <div class="hosted-site-tier">
-                      <span>{tierName(cap(site))}</span>
-                      <Show when={cap(site) > 0}>
-                        <SiteUsage cap={cap(site)} used={used(site)} />
+                      <span>{tierName(cap(site()))}</span>
+                      <Show when={cap(site()) > 0}>
+                        <SiteUsage cap={cap(site())} used={used(site())} />
                       </Show>
                     </div>
                   </Show>
                   <Show when={props.canDelete}>
                     <Show
-                      when={site.status === "active"}
+                      when={site().status === "active"}
                       fallback={
                         <Button
                           type="button"
                           size="sm"
                           variant="secondary"
-                          aria-label={t("settings.hostedSites.deleteLabel", { hostname: site.hostname })}
+                          aria-label={t("settings.hostedSites.deleteLabel", { hostname: site().hostname })}
                           disabled={props.store.state.busy}
-                          onClick={() => props.store.requestDelete(site)}
+                          onClick={() => props.store.requestDelete(site())}
                         >
                           {t("common.delete")}
                         </Button>
@@ -157,8 +157,8 @@ export function SettingsHostedSitesTab(props: SettingsHostedSitesTabProps) {
                         size="sm"
                         variant="secondary"
                         aria-haspopup="dialog"
-                        aria-label={t("settings.hostedSites.manageLabel", { title: site.title })}
-                        onClick={() => setManagedId(site.id)}
+                        aria-label={t("settings.hostedSites.manageLabel", { title: site().title })}
+                        onClick={() => setManagedId(site().id)}
                       >
                         {t("settings.hostedSites.manage")}
                       </Button>

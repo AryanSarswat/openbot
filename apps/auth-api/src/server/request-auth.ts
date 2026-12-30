@@ -884,6 +884,7 @@ export function hostedServerErrorResponse(error: unknown): Response {
   if (error instanceof HostedServerServiceError) return apiError(error.status, error.code, error.message);
   if (error instanceof BillingError) return apiError(error.status, error.code, error.message);
   if (error instanceof HostedSiteInputError) return apiError(error.status, error.code, error.message);
+  if (error instanceof MarketplaceRateLimitError) return skillErrorResponse(error);
   return remoteControlPlaneErrorResponse(error);
 }
 

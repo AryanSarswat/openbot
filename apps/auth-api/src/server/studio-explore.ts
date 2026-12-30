@@ -1,6 +1,6 @@
 import { hasImageSignature } from "@openbot/contracts/avatar-images";
 import { integerInRange, isIdentifier } from "@openbot/contracts/ipc-bounded-values";
-import { isBoolean, isDynamicRecord, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
+import { isDynamicRecord, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
 import {
   clampExploreAspectRatio,
   isStudioExploreCategory,
@@ -680,9 +680,6 @@ function validatePublishInput(input: StudioExplorePublishInput, cover: StudioExp
   if (!isIdentifier(input.siteId)) {
     throw new StudioExploreError(400, "invalid_site_id", "A valid hosted site ID is required.");
   }
-  if (!isString(input.title)) {
-    throw new StudioExploreError(400, "invalid_title", "A title is required.");
-  }
   const title = input.title.trim();
   if (title.length === 0 || title.length > STUDIO_EXPLORE_TITLE_LIMIT) {
     throw new StudioExploreError(
@@ -691,9 +688,6 @@ function validatePublishInput(input: StudioExplorePublishInput, cover: StudioExp
       `The title must be between 1 and ${STUDIO_EXPLORE_TITLE_LIMIT} characters.`,
     );
   }
-  if (!isString(input.description)) {
-    throw new StudioExploreError(400, "invalid_description", "A description is required.");
-  }
   const description = input.description.trim();
   if (description.length === 0 || description.length > STUDIO_EXPLORE_DESCRIPTION_LIMIT) {
     throw new StudioExploreError(
@@ -701,15 +695,6 @@ function validatePublishInput(input: StudioExplorePublishInput, cover: StudioExp
       "invalid_description",
       `The description must be between 1 and ${STUDIO_EXPLORE_DESCRIPTION_LIMIT} characters.`,
     );
-  }
-  if (!isStudioExploreCategory(input.category)) {
-    throw new StudioExploreError(400, "invalid_category", "Unknown explore category.");
-  }
-  if (!isBoolean(input.allowsRemix)) {
-    throw new StudioExploreError(400, "invalid_allows_remix", "Choose whether remixing is allowed.");
-  }
-  if (input.keepCover !== undefined && !isBoolean(input.keepCover)) {
-    throw new StudioExploreError(400, "invalid_keep_cover", "Invalid keepCover value.");
   }
   if (cover) {
     if (
@@ -729,7 +714,7 @@ function validatePublishInput(input: StudioExplorePublishInput, cover: StudioExp
     allowsRemix: input.allowsRemix,
     coverAspectRatio: input.coverAspectRatio,
     keepCover: input.keepCover !== false,
-    serverId: isString(input.serverId) && input.serverId.trim() ? input.serverId.trim() : null,
+    serverId: input.serverId?.trim() || null,
   };
 }
 
