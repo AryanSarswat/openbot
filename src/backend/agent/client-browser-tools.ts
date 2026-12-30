@@ -336,15 +336,14 @@ function boundedClientScriptValue(
   return { value: redacted, ...boundedScriptValue(redacted) };
 }
 
-const isLocalAddress = (address: string) => LOOPBACK_HOST.test(URL.parse(address)?.hostname ?? "");
-
 function localPageFailure(
   read: DynamicToolResult["contentItems"],
   addresses: readonly (string | undefined)[],
 ): DynamicToolResult["contentItems"] {
   const failed = read.some((item) => item.type === "inputText" && CHROME_ERROR_PAGE.test(item.text));
   const known = addresses.filter((address) => address !== undefined);
-  return failed && known.length && known.every(isLocalAddress) ? [{ type: "inputText", text: LOCAL_PAGE_FAILED }] : [];
+  const local = known.every((address) => LOOPBACK_HOST.test(URL.parse(address)?.hostname ?? ""));
+  return failed && known.length && local ? [{ type: "inputText", text: LOCAL_PAGE_FAILED }] : [];
 }
 
 const READS_PAGE = new Set(["open", "navigate", "wait_for"]);
@@ -415,8 +414,18 @@ const runChromeScript = Effect.fn("runChromeScript")(function* (
     },
   });
   const valueIsRead = latest.read !== null && run.value === latest.read.text;
+  const ended = run.status === "tab_closed" || run.status === "user_control" || run.status === "dialog";
+  const final =
+    args.finalSnapshot === false || ended
+      ? []
+      : latest.read
+        ? toolResult(memberId, chrome, valueIsRead ? { ...latest.read, text: "" } : latest.read)
+        : yield* readAfter(call, tabId, memberId, chrome, explain);
+  const shown = latest.read ? toolResult(memberId, chrome, latest.read) : final;
+  const localFailure = localPageFailure(shown, [url]);
   const summary = {
     tabId: args.tabId,
+    pageRead: shown.some((item) => item.type === "inputText" && item.text.startsWith("Title: ")),
     ...(url === undefined ? {} : { url }),
     status: run.status,
     steps: run.steps,
@@ -428,19 +437,6 @@ const runChromeScript = Effect.fn("runChromeScript")(function* (
     ...(run.commits === undefined ? {} : { commits: run.commits }),
     ...(run.log ? { log: run.log } : {}),
   };
-  const ended = run.status === "tab_closed" || run.status === "user_control" || run.status === "dialog";
-  const final =
-    args.finalSnapshot === false || ended
-      ? []
-      : latest.read
-        ? toolResult(memberId, chrome, valueIsRead ? { ...latest.read, text: "" } : latest.read)
-        : yield* readAfter(call, tabId, memberId, chrome, explain);
-  const shown = latest.read
-    ? toolResult(memberId, chrome, latest.read)
-    : args.finalSnapshot === false && !ended && url !== undefined && isLocalAddress(url)
-      ? yield* readAfter(call, tabId, memberId, chrome, explain)
-      : final;
-  const localFailure = localPageFailure(shown, [url]);
   const items: DynamicToolResult["contentItems"] = [
     ...localFailure,
     { type: "inputText", text: JSON.stringify(summary) },

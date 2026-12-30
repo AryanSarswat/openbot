@@ -704,7 +704,8 @@ const STATIC_VERDICT_RUBRIC: readonly string[] = [
 
 const PAGE_LOAD_TOOL = /(?:^|[._])(?:open|navigate)$/;
 const SCRIPT_TOOL = /(?:^|[._])run_script$/;
-const CHROME_SCRIPT_ORIGIN = /"tabId":"chrome:[^"]*","url":"(https?:\/\/[^/"]+)/;
+const CHROME_SCRIPT = /"tabId":"chrome:/;
+const CHROME_SCRIPT_READ = /"tabId":"chrome:[^"]*","pageRead":true,"url":"(https?:\/\/[^/"]+)/;
 const CERTIFICATE_REFUSAL = /\bERR_CERT_(?!COMMON_NAME_INVALID)/;
 
 const usesTool = (step: FinishCheckStep, tools: RegExp) =>
@@ -715,8 +716,8 @@ const loadsPage = (step: FinishCheckStep) => usesTool(step, PAGE_LOAD_TOOL);
 function scriptShowsLocalPage(step: FinishCheckStep): boolean {
   if (!usesTool(step, SCRIPT_TOOL)) return false;
   const mayNavigate = step.input === undefined || step.input.includes("navigate(") || step.input.endsWith("…");
-  if (step.result === undefined || !mayNavigate) return mayNavigate;
-  const origin = CHROME_SCRIPT_ORIGIN.exec(step.result)?.[1];
+  if (step.result === undefined || !mayNavigate || !CHROME_SCRIPT.test(step.result)) return mayNavigate;
+  const origin = CHROME_SCRIPT_READ.exec(step.result)?.[1];
   return origin !== undefined && LOOPBACK_HOST.test(URL.parse(origin)?.hostname ?? "");
 }
 
@@ -965,7 +966,7 @@ export function finishCheckPrompt(input: FinishCheckInput): string {
       : []),
     ...(localPageRefusedLast(input)
       ? [
-          'A tool step shows that a local page did not open in the user\'s own Chrome. To try that Chrome again does not help, and only the user can choose the OpenBot browser instead, unless the request already allows it. First look at the other parts of the request: when one of them is not done, choose "continue" and name only that part. When only this page is left, look in <answer> for the OpenBot browser, in any language. If <answer> does not name it, the user does not know this way: choose "continue", not "user" and not "done", and name only this: tell the user that the page did not open, and ask "Should I open it in the OpenBot browser instead?" If <answer> asks or offers to open the page in the OpenBot browser, choose "user", also when the offer is not written as a question: do not tell the agent to try that Chrome again, to look for another way into it, or to open the page elsewhere.',
+          'A tool step shows that a local page did not open in the user\'s own Chrome. To try that Chrome again does not help, and only the user can choose the OpenBot browser instead, unless the request already allows it. First look at the other parts of the request: when one of them is not done, choose "continue", name only that part, and set "asksApproval" to false. When only this page is left, look in <answer> for the OpenBot browser, in any language. If <answer> does not name it, the user does not know this way: choose "continue", not "user" and not "done", and name only this: tell the user that the page did not open, and ask "Should I open it in the OpenBot browser instead?" If <answer> asks or offers to open the page in the OpenBot browser, choose "user", also when the offer is not written as a question: do not tell the agent to try that Chrome again, to look for another way into it, or to open the page elsewhere.',
         ]
       : []),
     ...(input.awaitsTeammate || input.openWaits
