@@ -1341,6 +1341,38 @@ try {
     { timezone: trigger?.fields.timezone, nextDueAt },
   );
 
+  const revisionOf = async () =>
+    z.object({ revision: z.number() }).parse((await call("read-near-revision", "read_workflow", { workflowId })).value)
+      .revision;
+  const beforeNear = await revisionOf();
+  const nearId = `${workflowId.slice(0, 20)}${workflowId[20] === "a" ? "b" : "a"}${workflowId.slice(21)}`;
+  const askedBeforeNear = deleteAsked.length;
+  for (const [name, args] of [
+    ["read_workflow", {}],
+    ["edit_workflow", { ops: [{ op: "add", kind: "note", fields: { text: "Wrong workflow." } }] }],
+    ["run_workflow", {}],
+    ["read_workflow_runs", {}],
+    ["delete_workflow", {}],
+  ] as const) {
+    const near = await call(`failure-near-${name}`, name, { workflowId: nearId, ...args });
+    check(
+      `${name} with one wrong character names the near workflow and its id`,
+      refusedWith(near, `No workflow has the id ${nearId}.`) && refusedWith(near, `has the id ${workflowId}, which`),
+      near.value,
+    );
+  }
+  check(
+    "a near id changes nothing and asks for no delete",
+    (await revisionOf()) === beforeNear && deleteAsked.length === askedBeforeNear,
+    { beforeNear, asked: deleteAsked.length },
+  );
+  const unknownId = await call("failure-unknown-id", "edit_workflow", { workflowId: "Poster", title: "Renamed" });
+  check(
+    "an id that is not near a workflow points to list_workflows",
+    refusedWith(unknownId, "openbot.list_workflows"),
+    unknownId.value,
+  );
+
   deleteAnswer = false;
   const declined = await call("failure-delete-declined", "delete_workflow", { workflowId });
   const kept = await call("read-after-decline", "read_workflow", { workflowId });
