@@ -1080,16 +1080,28 @@ const VIBE_REFUSED_REQUEST = /^(?:Client error '4(?:00|22)\b|API error occurred:
 
 const VIBE_REFUSED_CAUSES: ReadonlySet<CauseCode> = new Set(["invalid_request", "unknown"]);
 
+const VIBE_CLIENT_ERROR = /^Client error '([^']+)'[^\n]*\n[^\n]*\/Status\/\d+(?::\s*([\s\S]+))?$/u;
+
+const VIBE_ERROR_BODY_REASON = /"(?:message|detail|msg)":\s*("(?:[^"\\\p{Cc}]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))+")/u;
+
+export function vibeRefusalReason(message: string): string {
+  const text = message.replace(/^RequestError:\s*/u, "");
+  const [, status, reason] = VIBE_CLIENT_ERROR.exec(text) ?? [];
+  if (status) return reason ?? status;
+  const quoted = VIBE_ERROR_BODY_REASON.exec(text)?.[1];
+  return quoted ? String(JSON.parse(quoted)) : text;
+}
+
 function isVibeRefusedRequest(error: unknown, message: string, detail: string): boolean {
   if (!(error instanceof RequestError) || message !== detail) return false;
   if (error.code === VIBE_IMAGES_NOT_SUPPORTED) return true;
+  if (error.code !== -32603 || !VIBE_REFUSED_REQUEST.test(error.message)) return false;
+  const reason = vibeRefusalReason(error.message);
   return (
-    error.code === -32603 &&
-    VIBE_REFUSED_REQUEST.test(error.message) &&
-    VIBE_REFUSED_CAUSES.has(classifyFailure(detail)) &&
-    !KEY_REFUSAL.test(detail) &&
-    !isUsageLimitDiagnostic(detail) &&
-    !isSpentBalanceDiagnostic(detail)
+    VIBE_REFUSED_CAUSES.has(classifyFailure(reason)) &&
+    !KEY_REFUSAL.test(reason) &&
+    !isUsageLimitDiagnostic(reason) &&
+    !isSpentBalanceDiagnostic(reason)
   );
 }
 

@@ -776,11 +776,14 @@ try {
     runMistralRefusal(`API error occurred: Status 400. Body: ${body}`),
     runMistralRefusal(body),
     runMistralRefusal(noImages, -31008),
+    runMistralRefusal(
+      JSON.stringify({ detail: [{ msg: imageRefusal, input: "Check my billing quota and API key." }] }),
+    ),
   ]);
   const shownRefusal = (detail: string) => sourceText("error.provider.mistralRequestRefused", { detail });
   assert.deepEqual(
     mistralRefusals,
-    [imageRefusal, imageRefusal, imageRefusal, imageRefusal, noImages].map((detail) => ({
+    [imageRefusal, imageRefusal, imageRefusal, imageRefusal, noImages, imageRefusal].map((detail) => ({
       refusedRequest: true,
       shown: shownRefusal(detail),
     })),

@@ -14,7 +14,7 @@ import { type DynamicRecord, isNumber, isString } from "@openbot/contracts/runti
 import { sourceText, sourceTextValues } from "@openbot/i18n/source";
 import { redactText } from "@openbot/logging";
 import { classifyFailure } from "@openbot/telemetry";
-import { shownFailureDetail } from "../acp-flavor";
+import { shownFailureDetail, vibeRefusalReason } from "../acp-flavor";
 import {
   type AgentProvider,
   MissingClaudeSessionError,
@@ -522,18 +522,6 @@ export function continuesInNewSession(provider: AgentProvider, refusedFailure: s
 }
 
 const REFUSED_REQUEST_REASON_LIMIT = 150;
-
-const VIBE_CLIENT_ERROR = /^Client error '([^']+)'[^\n]*\n[^\n]*\/Status\/\d+(?::\s*([\s\S]+))?$/u;
-
-const VIBE_ERROR_BODY_REASON = /"(?:message|detail|msg)":\s*("(?:[^"\\\p{Cc}]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))+")/u;
-
-function vibeRefusalReason(message: string): string {
-  const text = message.replace(/^RequestError:\s*/u, "");
-  const [, status, reason] = VIBE_CLIENT_ERROR.exec(text) ?? [];
-  if (status) return reason ?? status;
-  const quoted = VIBE_ERROR_BODY_REASON.exec(text)?.[1];
-  return quoted ? String(JSON.parse(quoted)) : text;
-}
 
 export function refusedRequestFailure(provider: AgentProvider, message: string): string {
   if (provider === "mistral")
