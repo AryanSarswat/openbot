@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { LOOPBACK_HOST } from "@openbot/contracts/browser-address";
 import type { BrowserJsonValue } from "@openbot/contracts/ipc";
 import { isString } from "@openbot/contracts/runtime-values";
 import {
@@ -207,6 +208,10 @@ const BROWSER_PAGE_REFUSALS = ["The extensions gallery cannot be scripted.", "Ca
 const BROWSER_REFUSES_PAGE =
   "The browser does not let extensions read or use this page, so OpenBot cannot use this tab. Do not try again on this tab. Tell the person that their browser blocks extensions on this page. When the task does not need the person's sign-in in that browser, open the page in the OpenBot browser: call open without browser.";
 
+const CHROME_ERROR_PAGE = /^Title: [^\n]*\nURL: chrome-error:\/\/(?![\s\S]*\nHTTP ERROR \d)/u;
+const LOCAL_PAGE_FAILED =
+  "This local page did not load: Chrome shows its own error page. localhost, 127.0.0.1 and ::1 always mean the computer that this Chrome runs on, and that can be a different computer than yours. So this Chrome is on another computer, or the local server does not answer. Check on your computer that the server answers. If it does not, start it again and try once more. If it does, do not try again in this Chrome. Tell the person in plain words that the page did not open and that these are the possible causes, and do not say that one is certain. Offer to open the page in the OpenBot browser, which runs on your computer: call open without browser when the person agrees.";
+
 function refusesPage(error: ClientBrowserFailed): boolean {
   return error.code === "failed" && BROWSER_PAGE_REFUSALS.some((refusal) => error.message.endsWith(refusal));
 }
@@ -330,6 +335,17 @@ function boundedClientScriptValue(
   }
   return { value: redacted, ...boundedScriptValue(redacted) };
 }
+
+function localPageFailure(
+  read: DynamicToolResult["contentItems"],
+  addresses: readonly (string | undefined)[],
+): DynamicToolResult["contentItems"] {
+  const failed = read.some((item) => item.type === "inputText" && CHROME_ERROR_PAGE.test(item.text));
+  const known = addresses.filter((address) => address !== undefined);
+  const local = known.every((address) => LOOPBACK_HOST.test(URL.parse(address)?.hostname ?? ""));
+  return failed && known.length && local ? [{ type: "inputText", text: LOCAL_PAGE_FAILED }] : [];
+}
+
 const READS_PAGE = new Set(["open", "navigate", "wait_for"]);
 const ACTS_ON_PAGE = new Set(["click", "type", "select_option", "press", "scroll"]);
 const SCRIPT_UNSUPPORTED =
@@ -418,8 +434,13 @@ const runChromeScript = Effect.fn("runChromeScript")(function* (
       : latest.read
         ? toolResult(memberId, chrome, valueIsRead ? { ...latest.read, text: "" } : latest.read)
         : yield* readAfter(call, tabId, memberId, chrome, explain);
-  const items: DynamicToolResult["contentItems"] = [{ type: "inputText", text: JSON.stringify(summary) }, ...final];
-  return { success: run.status === "completed", contentItems: items };
+  const localFailure = localPageFailure(latest.read ? toolResult(memberId, chrome, latest.read) : final, [url]);
+  const items: DynamicToolResult["contentItems"] = [
+    ...localFailure,
+    { type: "inputText", text: JSON.stringify(summary) },
+    ...final,
+  ];
+  return { success: run.status === "completed" && !localFailure.length, contentItems: items };
 });
 
 export const runClientBrowserTool = Effect.fn("runClientBrowserTool")(function* (
@@ -500,14 +521,16 @@ export const runClientBrowserTool = Effect.fn("runClientBrowserTool")(function* 
     Effect.flatMap((result) => {
       const items = toolResult(member, chrome, result);
       const readTab = command.kind === "open" ? result.tab?.id : tabId;
-      return reads && readTab
-        ? readAfter(call, readTab, member, chrome, explain).pipe(Effect.map((more) => [...items, ...more]))
-        : Effect.succeed(items);
+      if (!reads || !readTab) return Effect.succeed({ items, localFailure: [] });
+      const addresses = ["url" in command ? command.url : undefined, result.tab?.url];
+      return readAfter(call, readTab, member, chrome, explain).pipe(
+        Effect.map((more) => ({ items: [...items, ...more], localFailure: localPageFailure(more, addresses) })),
+      );
     }),
     Effect.map(
-      (contentItems): DynamicToolResult => ({
-        success: true,
-        contentItems: contentItems.length ? contentItems : [{ type: "inputText", text: "Done." }],
+      ({ items, localFailure }): DynamicToolResult => ({
+        success: !localFailure.length,
+        contentItems: items.length ? [...localFailure, ...items] : [{ type: "inputText", text: "Done." }],
       }),
     ),
     Effect.catchTag("ClientBrowserFailed", (error) => Effect.succeed(failure(explain(error)))),

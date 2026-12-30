@@ -317,6 +317,16 @@ try {
   const appClose = await unloadedStep("close an app link", { kind: "close_tab", tabId: app.tab.id });
   assert.ok(appClose.ok, "The agent can close the tab of an app link.");
 
+  const stopped = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") });
+  const refusedUrl = `http://127.0.0.1:${stopped.port}/`;
+  await stopped.stop(true);
+  const refused = await unloadedStep("open a refused local page", { kind: "open", url: refusedUrl });
+  assert.ok(refused.ok && refused.tab, "The tab of a refused page stays open.");
+  assert.equal(refused.tab.url, refusedUrl, "The tab keeps the address that Chrome refused.");
+  const refusedRead = await unloadedStep("snapshot of a refused page", { kind: "snapshot", tabId: refused.tab.id });
+  assert.match(refusedRead.text, /^Title: [^\n]*\nURL: chrome-error:\/\//u, "The server can see Chrome's error page.");
+  assert.ok((await unloadedStep("close a refused page", { kind: "close_tab", tabId: refused.tab.id })).ok);
+
   const openHeld = (path: string) => start({ kind: "open", url: `${pageUrl}held/${path}` });
   const opens = [await openHeld("late"), await openHeld("slow"), await openHeld("closed"), await openHeld("moved")];
   const [late, slow, closed, moved] = await Promise.all(
