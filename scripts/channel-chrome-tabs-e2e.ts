@@ -510,7 +510,7 @@ try {
     refused,
   );
   const opened = await openInChrome(appTurn);
-  const LOCAL_REASON = "This local page did not load";
+  const LOCAL_REASON = "This local page did not open";
   const ERROR_PAGE = "chrome-error://chromewebdata/";
   const showsLocalReason = async (address: string, shown: NonNullable<typeof shownPage>, tool = "open") => {
     shownPage = shown;

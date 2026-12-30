@@ -1354,8 +1354,9 @@ The extension is a remote client, so no new data channel is necessary:
 - **Local addresses.** `localhost`, `127.0.0.1` and `::1` mean the computer that the person's Chrome runs on, which can
   be a different computer than the host. When `open`, `navigate` or a script ends on a local address and the snapshot
   shows Chrome's error page (`URL: chrome-error://…`) with no `HTTP ERROR` code, the host gives a failed result with
-  both possible causes, and the agent offers the OpenBot browser, which runs on the host (#45024). The host reads this
-  from the snapshot text, so it works with a released extension.
+  both possible causes, and the agent asks if it can use the OpenBot browser, which runs on the host (#45024). The
+  finish check then waits for the person's answer (`localPageRefusedLast`), and it asks for the question when the
+  agent left it out. The host reads the error page from the snapshot text, so it works with a released extension.
 - **Channels and commands.** In a channel, the route passes `fromChrome` with the command, and only the first agent that gets the
   person's message gets the tabs; work that this agent gives to another agent does not. A channel turn
   that another person corrected, or a task that has a message from another person, counts as a turn of

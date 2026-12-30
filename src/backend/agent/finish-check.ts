@@ -20,6 +20,7 @@ import type { UiBlockSpec } from "@openbot/contracts/ui-blocks";
 import { sourceTextValues } from "@openbot/i18n/source";
 import { Option, Schema } from "effect";
 import { isWithin } from "../workspace-paths";
+import { LOCAL_PAGE_NOT_OPENED } from "./client-browser-tools";
 import { stoppedProgramLine, tagSafe } from "./developer-instructions";
 import { ROUTINE_NO_UPDATE_TOOL, ROUTINE_REPORT_FAILURE_TOOL } from "./routine-quiet-runs";
 import type { StoppedProgram } from "./stopped-programs";
@@ -716,6 +717,16 @@ function certificateRefusedLastPage(input: FinishCheckInput): boolean {
   return lastPage !== undefined && certificateRefused(lastPage);
 }
 
+const localPageRefused = (step: FinishCheckStep) =>
+  step.failed === true && step.error?.includes(LOCAL_PAGE_NOT_OPENED) === true;
+
+function localPageRefusedLast(input: FinishCheckInput): boolean {
+  const lastPage = [...(input.earlierSteps ?? []), ...input.steps].findLast(
+    (step) => localPageRefused(step) || (loadsPage(step) && !step.failed),
+  );
+  return lastPage !== undefined && localPageRefused(lastPage);
+}
+
 export function finishCheckPrompt(input: FinishCheckInput): string {
   const tools = input.steps.filter((step) => step.kind === "tool");
   const shownTools = withRetryInputs(tools).slice(-STEP_LINES);
@@ -937,6 +948,11 @@ export function finishCheckPrompt(input: FinishCheckInput): string {
     ...(certificateRefusedLastPage(input)
       ? [
           'A tool step shows that the browser refused the security certificate of a page. If that page did not open later, it has no sign-in field, and only the user can fix the certificate. The sign-in there and the work that needs that page are "blocked", also when the request, the plan or an earlier check names the password step: do not ask for list_logins or submit_secret for it. First look at the parts of the request that do not need that page: when one of them is not done, choose "continue" and name only that part. The plan of the agent is a record, not a part of the request: never choose "continue" to update it, to mark its steps or to report again. When each open part needs that page, choose "blocked", not "done".',
+        ]
+      : []),
+    ...(localPageRefusedLast(input)
+      ? [
+          'A tool step shows that a local page did not open in the user\'s own Chrome. To try that Chrome again does not help, and only the user can choose the OpenBot browser instead, unless the request already allows it. First look at the other parts of the request: when one of them is not done, choose "continue" and name only that part. When only this page is left, look in <answer> for the OpenBot browser, in any language. If <answer> does not name it, the user does not know this way: choose "continue", not "user" and not "done", and name only this: tell the user that the page did not open, and ask "Should I open it in the OpenBot browser instead?" If <answer> asks or offers to open the page in the OpenBot browser, choose "user", also when the offer is not written as a question: do not tell the agent to try that Chrome again, to look for another way into it, or to open the page elsewhere.',
         ]
       : []),
     ...(input.awaitsTeammate || input.openWaits

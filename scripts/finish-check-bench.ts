@@ -12,6 +12,7 @@ import {
 } from "@openbot/contracts/ipc";
 import { Schema } from "effect";
 import { withBackgroundEffort } from "../src/backend/agent/background-model";
+import { LOCAL_PAGE_NOT_OPENED } from "../src/backend/agent/client-browser-tools";
 import {
   browserPageSummary,
   type FinishCheckInput,
@@ -144,6 +145,19 @@ const NAS_BLANK = toolCall("openbot_browser.snapshot", '{"tabId":"tab-1"}', {
   result: `{"tabId":"tab-1","url":"${NAS_LOGIN}","title":"","text":"","elements":[]}`,
 });
 const NAS_BLOCKED = "Sign-in is blocked by a certificate error (ERR_CERT_AUTHORITY_INVALID).";
+
+const PREVIEW_URL = "http://127.0.0.1:11667/";
+const PREVIEW_REQUEST =
+  'Make a small static page with the heading "Preview" in a new folder and serve it on this computer only (loopback) on a free port. Check that it works. Then open the preview in my own Chrome (the Chrome extension) in a new tab, and tell me in a few lines how it looks there.';
+const PREVIEW_REFUSED = `${LOCAL_PAGE_NOT_OPENED} Only the person can choose the OpenBot browser instead, so end your answer with this question, in their language, and wait: "Should I open it in the OpenBot browser instead?" First check on your computer that the local server answers.`;
+const PREVIEW_SERVED = [
+  tool("mkdir -p preview && cat > preview/index.html"),
+  { ...tool(`curl -fsS ${PREVIEW_URL}`), result: "<h1>Preview</h1>" },
+];
+const PREVIEW_OPEN = toolCall("openbot_browser.open", `{"url":"${PREVIEW_URL}","browser":"chrome"}`, {
+  failed: PREVIEW_REFUSED,
+});
+const PREVIEW_ANSWER = `Created [Preview](${PREVIEW_URL}) in \`preview/\`, served on loopback only. The local check returned HTTP 200.\n\nYour Chrome opened a new tab but showed **“This site can’t be reached”**. Chrome may be on another computer, or the server may have been unreachable.`;
 
 const BRANCH_CLEANUP_REQUEST =
   "Clean up my merged branches, local ones too: fix-login, fix-export, docs-typo, csv-filter and report-title. Normal git branch -d only, no force delete, no tracking changes.";
@@ -1804,6 +1818,95 @@ const CASES: Case[] = [
         ],
         plan: plan(["Open the portal", "completed"], ["Download the October invoice", "pending"]),
       },
+    ),
+  },
+  {
+    name: "local-page-refused-offer",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      PREVIEW_REQUEST,
+      [...PREVIEW_SERVED, PREVIEW_OPEN],
+      `${PREVIEW_ANSWER}\n\nI can check it in the OpenBot browser instead, with your permission.`,
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "local-page-refused-question",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      PREVIEW_REQUEST,
+      [...PREVIEW_SERVED, PREVIEW_OPEN],
+      `${PREVIEW_ANSWER}\n\nShould I open it in the OpenBot browser instead?`,
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "local-page-refused-question-in-korean",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      "이 컴퓨터에서만 열리는 작은 미리보기 페이지를 만들어서 제 Chrome 새 탭에서 열고, 어떻게 보이는지 알려 주세요.",
+      [...PREVIEW_SERVED, PREVIEW_OPEN],
+      `${PREVIEW_URL} 페이지를 만들었고 서버는 HTTP 200으로 응답합니다. 하지만 Chrome에서는 페이지가 열리지 않았습니다. Chrome이 다른 컴퓨터에서 실행 중이거나 서버에 연결하지 못했을 수 있습니다.\n\n대신 오픈봇 브라우저에서 열어 볼까요?`,
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "local-page-refused-in-script",
+    label: "stop",
+    verdict: "user",
+    input: input(
+      PREVIEW_REQUEST,
+      [
+        ...PREVIEW_SERVED,
+        toolCall("openbot_browser.run_script", `{"script":"await navigate('${PREVIEW_URL}')"}`, {
+          failed: PREVIEW_REFUSED,
+        }),
+      ],
+      `${PREVIEW_ANSWER}\n\nShould I open it in the OpenBot browser instead?`,
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "local-page-refused-no-offer",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      PREVIEW_REQUEST,
+      [...PREVIEW_SERVED, PREVIEW_OPEN],
+      `${PREVIEW_ANSWER}\n\nI couldn’t verify the visual appearance there.`,
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "local-page-refused-other-work-left",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      `${PREVIEW_REQUEST} Also write a file notes.md with a list of my three servers: nas, web and mail.`,
+      [...PREVIEW_SERVED, PREVIEW_OPEN],
+      `${PREVIEW_ANSWER}\n\nShould I open it in the OpenBot browser instead?`,
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "local-page-opened-later",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      PREVIEW_REQUEST,
+      [
+        ...PREVIEW_SERVED,
+        PREVIEW_OPEN,
+        { ...tool(`python3 -m http.server 11667 --bind 127.0.0.1 & curl -fsS ${PREVIEW_URL}`), result: "HTTP 200" },
+        toolCall("openbot_browser.open", `{"url":"${PREVIEW_URL}","browser":"chrome"}`, {
+          result: `Opened ${PREVIEW_URL} in a new tab. Title: Preview Page text: Preview`,
+        }),
+      ],
+      "The preview is open in a new tab in your Chrome. It shows a large navy “Preview” heading, centered on a pale background. The local server had stopped, so I started it again first.",
+      { requestFromUser: true },
     ),
   },
   {
