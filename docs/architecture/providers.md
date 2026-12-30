@@ -142,11 +142,21 @@ introduces ([progress updates](https://platform.claude.com/docs/en/build-with-cl
 `claude-client.ts` holds the text of a `thinking` block until the next block starts. Before a tool call, the text
 becomes a progress message (`<turn>:narration:<n>`), as text between tool calls does. In all other positions it goes
 to the thinking group. The rule applies only when the model name in `message_start` matches
-`CLAUDE_THINKING_UPDATE_MODELS`; add each new model that sends these updates. It does not apply when a settings file
-that the query loads sets `showThinkingSummaries: true`, because private reasoning then also has text and looks the
-same. For this reason OpenBot does not request thinking summaries. The history import leaves out a thinking block that
-the chat already shows as a progress message. `bun --conditions=browser scripts/claude-thinking-boundary-e2e.ts`
-tests this with a stand-in CLI.
+`CLAUDE_THINKING_UPDATE_MODELS`; add each new model that sends these updates.
+
+On Anthropic's own API, OpenBot starts Claude Code with `--thinking-display summarized`, so the thinking group shows a
+summary of the private reasoning. Then the position of a block does not tell an update from reasoning.
+`claude-progress-note.ts` reads the kind of the block from its `signature`, as Claude Code does: a base64 protobuf
+message with the text `narration` or `thinking` in field 2, 1, 8. Anthropic does not document this format. Only a
+block with the kind `narration` becomes a progress message. A block with no known kind goes to the thinking group,
+never to the chat. Text before reasoning gets the same `:aside` id as text before a hidden thinking block. OpenBot does
+not request summaries for Bedrock, Vertex or another API address, because the signature can be missing there, and the
+rule of the position applies. A `showThinkingSummaries` value in a settings file that the query loads wins.
+Claude Code 2.1.232 ignores that setting when OpenBot runs it, so OpenBot uses the flag.
+
+The history import uses the same kinds. It leaves out an update that the chat already shows as a progress message or
+in the thinking group of an older chat. `bun --conditions=browser scripts/claude-thinking-boundary-e2e.ts` tests this
+with a stand-in CLI, and with `--gateway` for another API address.
 
 The text of such an update is a summary of one or two sentences, and it can be empty. The full text does not reach
 OpenBot, so an explanation before a question, confirm or key card was lost (#20111). Claude agents have the

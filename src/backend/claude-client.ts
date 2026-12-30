@@ -163,6 +163,7 @@ import {
   sameClaudeCopy,
   writeClaudeCopy,
 } from "./claude-prepared-compaction";
+import { isClaudeProgressNote } from "./claude-progress-note";
 import {
   isShowMessageCall,
   SHOW_MESSAGE_TOOL,
@@ -369,12 +370,16 @@ const claudeFlagSettings = Effect.fn("claudeFlagSettings")(function* (
     ...(Object.keys(env).length > 0 ? { env } : {}),
     ...(memoryExcludes.length > 0 ? { claudeMdExcludes: memoryExcludes } : {}),
   };
+  const ownThinkingSummaries = ownSettings
+    .map((file) => file.showThinkingSummaries)
+    .filter((value) => typeof value === "boolean")
+    .at(-1);
   return {
     settings,
     firstPartyApi,
     customApiHost,
     accountSetsApiHost: customApiHost !== sharedApiHost,
-    showsReasoning: ownSettings.some((file) => file.showThinkingSummaries === true),
+    showsReasoning: ownThinkingSummaries ?? (firstPartyApi && customApiHost === null),
   };
 });
 
@@ -543,7 +548,7 @@ interface ActiveTurn {
   thinkingStarted: boolean;
   thinkingBlocks: Map<string, string>;
   thinkingTail: string | null;
-  heldUpdate: { key: string; text: string } | null;
+  heldUpdate: { key: string; text: string; isNote: boolean } | null;
   updateBlocks: Set<string>;
   thinkingSnapshotCounts: Map<string, number>;
   thinkingSnapshots: Set<string>;
@@ -3219,6 +3224,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     const extraArgs: Record<string, string | null> = {
       ...(claudeTakesPromptSnapshotFlag(this.#cli.version) ? { "system-prompt-snapshot": "off" } : {}),
       ...(mcpConfigFile ? { "mcp-config": mcpConfigFile.path } : {}),
+      ...(showsReasoning ? { "thinking-display": "summarized" } : {}),
     };
     const stderr = new ClaudeStderrTail(this.#sdkLaunch.throughWrapper);
     const modelSdkValues = this.#modelSdkValues;
@@ -5094,8 +5100,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         this.#releaseHeldUpdate(runtime);
         runtime.streamMessage = {
           id: getString(event.message, "id"),
-          sendsUpdates:
-            !runtime.showsReasoning && CLAUDE_THINKING_UPDATE_MODELS.test(getString(event.message, "model") ?? ""),
+          sendsUpdates: CLAUDE_THINKING_UPDATE_MODELS.test(getString(event.message, "model") ?? ""),
           thinkingBlocks: new Map<number, string>(),
           answerNotices: new ClaudeTaskNoticeFilter(),
         };
@@ -5162,6 +5167,9 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
           const turn = this.#outputTurn(runtime);
           if (turn.modelStep === "idle") turn.modelStep = "working";
           this.#appendThinking(runtime, this.#streamThinkingBlock(runtime, event.index, false), delta.thinking);
+        } else if (delta.type === "signature_delta") {
+          const held = runtime.activeTurn?.heldUpdate;
+          if (held) held.isNote = isClaudeProgressNote(delta.signature);
         } else if (delta.type === "input_json_delta" && isString(delta.partial_json)) {
           if (runtime.config.streamAnswer) this.#emitUnfinishedAnswer(runtime, event.index, delta.partial_json);
         }
@@ -5225,12 +5233,18 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       if (!turn.thinkingSnapshots.has(message.uuid)) {
         turn.thinkingSnapshots.add(message.uuid);
         const messageId = getString(message.message, "id") ?? message.uuid;
-        for (const blockText of messageThinkingBlocks(message.message)) {
+        for (const { text: blockText, isNote } of messageThinkingBlocks(message.message)) {
           const ordinal = turn.thinkingSnapshotCounts.get(messageId) ?? 0;
           turn.thinkingSnapshotCounts.set(messageId, ordinal + 1);
           const key = `${messageId}:thinking:${ordinal}`;
-          if (turn.heldUpdate?.key === key) turn.heldUpdate.text = blockText || turn.heldUpdate.text;
-          else if (blockText && !turn.updateBlocks.has(key)) this.#setThinkingBlock(runtime, key, blockText, false);
+          if (turn.heldUpdate?.key === key) {
+            turn.heldUpdate = { key, text: blockText || turn.heldUpdate.text, isNote };
+          } else if (blockText && !turn.updateBlocks.has(key)) {
+            if (runtime.showsReasoning && isNote) {
+              this.#releaseHeldUpdate(runtime);
+              turn.heldUpdate = { key, text: blockText, isNote };
+            } else this.#setThinkingBlock(runtime, key, blockText, false);
+          }
         }
       }
       if (text) {
@@ -5243,6 +5257,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         turn.ranTools = true;
         turn.writesFileChange = false;
         this.#flushNarration(runtime);
+        if (turn.heldUpdate?.isNote) this.#showHeldUpdate(runtime);
       }
       for (const toolCall of toolCalls) {
         if (turn.toolCalls.has(toolCall.id)) continue;
@@ -5716,8 +5731,8 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     const turn = runtime.activeTurn;
     if (!turn || !delta) return;
     if (runtime.streamMessage.sendsUpdates) {
-      if (!turn.heldUpdate && !turn.continuesCutReply) this.#flushNarration(runtime);
-      turn.heldUpdate = { key, text: `${turn.heldUpdate?.text ?? ""}${delta}` };
+      if (!turn.heldUpdate && !turn.continuesCutReply && !runtime.showsReasoning) this.#flushNarration(runtime);
+      turn.heldUpdate = { key, text: `${turn.heldUpdate?.text ?? ""}${delta}`, isNote: false };
       return;
     }
     const previous = turn.thinkingBlocks.get(key);
@@ -5739,7 +5754,11 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
   #showHeldUpdate(runtime: ThreadRuntime): void {
     const turn = runtime.activeTurn;
     if (!turn?.heldUpdate) return;
-    const { key, text } = turn.heldUpdate;
+    const { key, text, isNote } = turn.heldUpdate;
+    if (runtime.showsReasoning && !isNote) {
+      this.#releaseHeldUpdate(runtime);
+      return;
+    }
     turn.heldUpdate = null;
     turn.updateBlocks.add(key);
     this.#showMessage(runtime, turn, text.trim());
@@ -5756,7 +5775,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     const turn = runtime.activeTurn;
     if (!turn || !text || turn.thinkingBlocks.get(key) === text) return;
     const begins = !turn.thinkingBlocks.has(key);
-    if (streamed && begins && !turn.continuesCutReply) this.#flushNarration(runtime);
+    if (streamed && begins && !turn.continuesCutReply && !runtime.showsReasoning) this.#flushNarration(runtime);
     turn.thinkingBlocks.set(key, text);
     if (begins) turn.thinkingTail = key;
     const thinking = [...turn.thinkingBlocks.values()].join("\n");
@@ -7419,16 +7438,19 @@ function textBeforeThinking(message: unknown): string {
   return `${before.join("\n")}${follows ? "\n" : ""}`;
 }
 
-function messageThinkingBlocks(message: unknown): string[] {
+function messageThinkingBlocks(message: unknown): Array<{ text: string; isNote: boolean }> {
   if (!isRecord(message) || !Array.isArray(message.content)) return [];
   return message.content
     .filter(isRecord)
     .filter((block) => block.type === "thinking")
-    .map((block) => getString(block, "thinking") ?? "");
+    .map((block) => ({ text: getString(block, "thinking") ?? "", isNote: isClaudeProgressNote(block.signature) }));
 }
 
 function messageThinking(message: unknown): string {
-  return messageThinkingBlocks(message).filter(Boolean).join("\n");
+  return messageThinkingBlocks(message)
+    .map((block) => block.text)
+    .filter(Boolean)
+    .join("\n");
 }
 
 function messageToolCalls(message: unknown): Array<{ id: string; name: string; input: unknown }> {

@@ -7,9 +7,12 @@ import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import { isTurnContextBlock } from "./agent/developer-instructions";
 import { claudeBridgedToolName } from "./agent/tool-catalog";
+import { isClaudeProgressNote } from "./claude-progress-note";
 import { shownMessageText } from "./claude-show-message";
 import { withoutClaudeTaskNotices } from "./claude-task-notice";
 import {
+  CLAUDE_IMPORTED_NOTE_SUFFIX,
+  CLAUDE_REASONING_SUFFIX,
   isClaudeCompactionSummary,
   isClaudeInterruptMarker,
   isClaudeLocalCommand,
@@ -661,7 +664,6 @@ async function findFinalAnswer(
     const endsStep = messageToolCalls(message.message).length > 0;
     if (!thinking && !text && !endsStep) continue;
     const beforeThinking = thinking ? textBeforeThinking(message.message) : "";
-    if (thinking) finalAnswerUuid = null;
     if (withoutClaudeTaskNotices(text.slice(beforeThinking.length))) finalAnswerUuid = message.uuid;
     if (endsStep) finalAnswerUuid = null;
   }
@@ -953,12 +955,25 @@ async function emitTurnFragments(
           }))
         )
           break;
+        const reasoning = messageThinking(message.message, false);
         if (
+          reasoning &&
           !(await addItem({
-            id: `${message.uuid}:reasoning`,
+            id: `${message.uuid}${CLAUDE_REASONING_SUFFIX}`,
             type: "agentMessage",
             phase: "commentary",
-            text: thinking,
+            text: reasoning,
+          }))
+        )
+          break;
+        const note = messageThinking(message.message, true);
+        if (
+          note &&
+          !(await addItem({
+            id: `${message.uuid}${CLAUDE_IMPORTED_NOTE_SUFFIX}`,
+            type: "agentMessage",
+            phase: "commentary",
+            text: note,
           }))
         )
           break;
@@ -1160,11 +1175,13 @@ function textBeforeThinking(message: unknown): string {
   return `${before.join("\n")}${follows ? "\n" : ""}`;
 }
 
-function messageThinking(message: unknown): string {
+function messageThinking(message: unknown, notes?: boolean): string {
   if (!isRecord(message) || !Array.isArray(message.content)) return "";
   return message.content
     .filter(isRecord)
-    .filter((block) => block.type === "thinking")
+    .filter(
+      (block) => block.type === "thinking" && (notes === undefined || isClaudeProgressNote(block.signature) === notes),
+    )
     .map((block) => getString(block, "thinking"))
     .filter((text): text is string => typeof text === "string")
     .join("\n");

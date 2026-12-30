@@ -16,7 +16,18 @@ import { idleAgentBrowser as browser, waitForProvider as waitFor } from "./provi
 import { isIdle } from "./wait-for";
 
 const SPOKEN = process.argv.includes("--spoken");
-const OUT = resolve(import.meta.dirname, `../.openbot-build/claude-thinking-boundary-e2e${SPOKEN ? "-spoken" : ""}`);
+const GATEWAY = process.argv.includes("--gateway");
+const OUT = resolve(
+  import.meta.dirname,
+  `../.openbot-build/claude-thinking-boundary-e2e${SPOKEN ? "-spoken" : ""}${GATEWAY ? "-gateway" : ""}`,
+);
+const blockSignature = (kind: string): string => {
+  const field = (key: number, value: Buffer) => Buffer.concat([Buffer.from([key, value.length]), value]);
+  const header = Buffer.concat([Buffer.from([0x08, 0x96, 0x01]), field(0x42, Buffer.from(kind))]);
+  return field(0x12, field(0x0a, header)).toString("base64");
+};
+const NOTE_SIGNATURE = GATEWAY ? "s" : blockSignature("narration");
+const REASONING_SIGNATURE = GATEWAY ? "s" : blockSignature("thinking");
 const root = await mkdtemp(join(tmpdir(), "openbot-claude-thinking-boundary-"));
 const userData = join(root, "user-data");
 const home = join(root, "home");
@@ -38,6 +49,12 @@ const UPDATE = "The log names two missing imports, so I will check the second fi
 const SECOND_UPDATE = "Both imports point at a file that was renamed. I will correct them together.";
 const PRIVATE_THINKING = "Check the import.";
 const SHORT_UPDATE = "I will explain how to make the token.";
+const REASONING = "The import may be missing in one file or in two files.";
+const MIXED_UPDATE = "One import is missing, so I will add it before I run the build again.";
+const UNKNOWN_BLOCK = "This block does not say what it is.";
+const IMPORTED_UPDATE = "The build log is clean, so I will check the release notes next.";
+const OLD_UPDATE = "The release notes name the wrong file, so I will correct the name.";
+const LAST_ANSWER = "The release notes are correct now.";
 const TOKEN_STEPS =
   "1. Open https://metrics.example.com/settings/tokens.\n2. Select **New token**.\n3. Copy the token.";
 const ACCESS_COMPARISON = "An app needs one approval and a token must be renewed, so I recommend the app.";
@@ -79,6 +96,8 @@ const CHART = [
 process.env.HOME = home;
 process.env.OPENBOT_CLAUDE_PATH = claudeExecutable;
 process.env.CLAUDE_CONFIG_DIR = claudeConfig;
+delete process.env.ANTHROPIC_BASE_URL;
+if (GATEWAY) process.env.ANTHROPIC_BASE_URL = "http://gateway.example.invalid";
 mkdirSync(projectsDir, { recursive: true });
 
 const { JSDOM }: { JSDOM: new (html: string) => { window: Window & typeof globalThis } } = require("jsdom");
@@ -177,6 +196,10 @@ const UPDATE = ${JSON.stringify(UPDATE)};
 const SECOND_UPDATE = ${JSON.stringify(SECOND_UPDATE)};
 const PRIVATE_THINKING = ${JSON.stringify(PRIVATE_THINKING)};
 const SHORT_UPDATE = ${JSON.stringify(SHORT_UPDATE)};
+const REASONING = ${JSON.stringify(REASONING)};
+const note = (thinking) => ({ type: "thinking", thinking, signature: ${JSON.stringify(NOTE_SIGNATURE)} });
+const reasoning = (thinking) => ({ type: "thinking", thinking, signature: ${JSON.stringify(REASONING_SIGNATURE)} });
+const step = (id) => ({ type: "tool_use", id, name: "Bash", input: { command: "true" } });
 const TOKEN_STEPS = ${JSON.stringify(TOKEN_STEPS)};
 const REPORT = ${JSON.stringify(REPORT)};
 const JOINED_REPORT = ${JSON.stringify(JOINED_REPORT)};
@@ -206,6 +229,8 @@ const streamReply = (message, blocks, stopReason = "end_turn", holdFirstText = n
         event({ type: "content_block_delta", index, delta: { type: "text_delta", text: block.text.slice(at, at + 9) } });
     if (block.type === "thinking" && block.thinking)
       event({ type: "content_block_delta", index, delta: { type: "thinking_delta", thinking: block.thinking } });
+    if (block.type === "thinking")
+      event({ type: "content_block_delta", index, delta: { type: "signature_delta", signature: block.signature } });
     event({ type: "content_block_stop", index });
     const uuid = randomUUID();
     const reply = { id, type: "message", role: "assistant", model: ${JSON.stringify(CLAUDE_MODEL)}, content: [block],
@@ -238,13 +263,28 @@ const SHAPES = {
   "QUOTED-NOTICE": [{ type: "text", text: QUOTED_NOTICE }],
   "NOTES-EMPTY-THINKING-ANSWER": [{ type: "text", text: NOTES }, { type: "thinking", thinking: "", signature: "s" }, { type: "text", text: ANSWER }],
   "NOTES-REDACTED-THINKING-ANSWER": [{ type: "text", text: NOTES }, { type: "redacted_thinking", data: "hidden" }, { type: "text", text: ANSWER }],
-  "NOTES-THINKING-ANSWER": [{ type: "text", text: NOTES }, { type: "thinking", thinking: "Check the request.", signature: "s" }, { type: "text", text: ANSWER }],
+  "NOTES-THINKING-ANSWER": [{ type: "text", text: NOTES }, reasoning("Check the request."), { type: "text", text: ANSWER }],
   "EMPTY-THINKING-ANSWER": [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: ANSWER }],
   "CITED-TEXT-BLOCKS": [{ type: "text", text: CITED }, { type: "text", text: " " + ANSWER }],
   "CHART-BEFORE-HIDDEN-THINKING": [{ type: "text", text: CHART }, { type: "thinking", thinking: "", signature: "s" }, { type: "text", text: ANSWER }],
   "NOTE-HIDDEN-THINKING-NOTE-VISIBLE-THINKING-ANSWER": [{ type: "text", text: FIRST_NOTE }, { type: "thinking", thinking: "", signature: "s" }, { type: "text", text: SECOND_NOTE }, { type: "thinking", thinking: PRIVATE_THINKING, signature: "s" }, { type: "text", text: TOOL_ANSWER }],
 };
+SHAPES["ANSWER-THEN-REASONING"] = [{ type: "text", text: ${JSON.stringify(LAST_ANSWER)} }, reasoning(REASONING)];
 const TOOL_SHAPES = {
+  "REASONING-TOOL-REASONING-UPDATE-TOOL-UNKNOWN-TOOL-ANSWER": [
+    [{ type: "text", text: FIRST_NOTE }, reasoning(REASONING), step("toolu_kind_1")],
+    [reasoning(REASONING), note(${JSON.stringify(MIXED_UPDATE)}), step("toolu_kind_2")],
+    [{ type: "thinking", thinking: ${JSON.stringify(UNKNOWN_BLOCK)}, signature: "s" }, step("toolu_kind_3")],
+    [{ type: "text", text: TOOL_ANSWER }],
+  ],
+  "UPDATE-ONLY-IN-HISTORY": [
+    [reasoning(REASONING), note(${JSON.stringify(IMPORTED_UPDATE)}), step("toolu_history_1")],
+    [{ type: "text", text: TOOL_ANSWER }],
+  ],
+  "UPDATE-IN-AN-OLD-THINKING-GROUP": [
+    [reasoning(REASONING), note(${JSON.stringify(OLD_UPDATE)}), step("toolu_old_1")],
+    [{ type: "text", text: TOOL_ANSWER }],
+  ],
   "COPIED-NOTICE-TOOL-ANSWER": [
     [{ type: "text", text: NOTICE }, { type: "tool_use", id: "toolu_notice", name: "Bash", input: { command: "true" } }],
     [{ type: "text", text: TOOL_ANSWER }],
@@ -259,12 +299,12 @@ const TOOL_SHAPES = {
   ],
   "UPDATE-TOOL-UPDATE-TOOL-ANSWER": [
     [{ type: "text", text: FIRST_NOTE }, { type: "tool_use", id: "toolu_update_1", name: "Bash", input: { command: "true" } }],
-    [{ type: "thinking", thinking: "", signature: "s" }, { type: "thinking", thinking: UPDATE, signature: "s" }, { type: "tool_use", id: "toolu_update_2", name: "Bash", input: { command: "true" } }],
-    [{ type: "thinking", thinking: SECOND_UPDATE, signature: "s" }, { type: "tool_use", id: "toolu_update_3", name: "Bash", input: { command: "true" } }],
+    [{ type: "thinking", thinking: "", signature: "s" }, note(UPDATE), { type: "tool_use", id: "toolu_update_2", name: "Bash", input: { command: "true" } }],
+    [note(SECOND_UPDATE), { type: "tool_use", id: "toolu_update_3", name: "Bash", input: { command: "true" } }],
     [{ type: "text", text: TOOL_ANSWER }],
   ],
   "SHOWN-MESSAGE-TOOL-ANSWER": [
-    [{ type: "thinking", thinking: SHORT_UPDATE, signature: "s" }, { type: "tool_use", id: "toolu_shown_1", name: "mcp__openbot__show_message", input: { text: TOKEN_STEPS, title: "Token" } }],
+    [note(SHORT_UPDATE), { type: "tool_use", id: "toolu_shown_1", name: "mcp__openbot__show_message", input: { text: TOKEN_STEPS, title: "Token" } }],
     [{ type: "tool_use", id: "toolu_shown_2", name: "Bash", input: { command: "true" } }],
     [{ type: "text", text: TOOL_ANSWER }],
   ],
@@ -721,9 +761,9 @@ try {
     "notes, thinking with text, then the answer",
     await runCase("NOTES-THINKING-ANSWER"),
     ANSWER,
-    [{ text: NOTES, progress: true }],
+    GATEWAY ? [{ text: NOTES, progress: true }] : hidden,
     [],
-    [NOTES],
+    GATEWAY ? [NOTES] : [],
   );
   expect("an empty thinking block, then the answer", await runCase("EMPTY-THINKING-ANSWER"), ANSWER, []);
   expect(
@@ -765,9 +805,9 @@ try {
     "a note, a hidden thinking block, a note, visible thinking, then the answer",
     await runCase("NOTE-HIDDEN-THINKING-NOTE-VISIBLE-THINKING-ANSWER"),
     TOOL_ANSWER,
-    bothNotes,
+    GATEWAY ? bothNotes : bothNotes.map(({ text }) => ({ text, progress: false })),
     [],
-    [FIRST_NOTE, SECOND_NOTE],
+    GATEWAY ? [FIRST_NOTE, SECOND_NOTE] : [],
   );
   const groupedThinking = report.cases["NOTE-HIDDEN-THINKING-NOTE-VISIBLE-THINKING-ANSWER"]?.thinking;
   if (JSON.stringify(groupedThinking) !== JSON.stringify([PRIVATE_THINKING]))
@@ -802,6 +842,25 @@ try {
     [],
     [SHORT_UPDATE, TOKEN_STEPS],
   );
+  if (!GATEWAY) {
+    const kinds = await runCase("REASONING-TOOL-REASONING-UPDATE-TOOL-UNKNOWN-TOOL-ANSWER");
+    expect(
+      "reasoning, an update and a block of an unknown kind, each before a tool step",
+      kinds,
+      TOOL_ANSWER,
+      [FIRST_NOTE, MIXED_UPDATE].map((text) => ({ text, progress: true })),
+      [],
+      [FIRST_NOTE, MIXED_UPDATE],
+    );
+    if (JSON.stringify(kinds.thinking) !== JSON.stringify([[REASONING, REASONING, UNKNOWN_BLOCK].join("\n")]))
+      report.failures.push(`the thinking group shows ${JSON.stringify(kinds.thinking)}, not the reasoning.`);
+    expect("an answer, then reasoning with no more text", await runCase("ANSWER-THEN-REASONING"), LAST_ANSWER, []);
+    for (const [name, update] of [
+      ["UPDATE-ONLY-IN-HISTORY", IMPORTED_UPDATE],
+      ["UPDATE-IN-AN-OLD-THINKING-GROUP", OLD_UPDATE],
+    ] as const)
+      expect(name, await runCase(name), TOOL_ANSWER, [{ text: update, progress: true }], [], [update]);
+  }
   const answerIndex = (messages: readonly ConversationMessage[]) => messages.findLastIndex(isAnswer);
   const withFilesBeforeAnswer = (messages: readonly ConversationMessage[]): ConversationMessage[] => {
     const at = answerIndex(messages);
@@ -1297,34 +1356,82 @@ try {
   );
 
   const textsShownOnce = new Set([BROKEN_STREAM_ANSWER, UPDATE, SECOND_UPDATE, SHORT_UPDATE, TOKEN_STEPS]);
+  const chat = () => {
+    let page = database.readConversationPage(agent.id, threadId, { type: "latest" }, 200);
+    const messages = [...page.messages];
+    while (page.pageInfo.hasOlder && page.pageInfo.olderCursor) {
+      const cursor = page.pageInfo.olderCursor;
+      page = database.readConversationPage(agent.id, threadId, { type: "before", cursor }, 200);
+      messages.unshift(...page.messages);
+    }
+    return messages;
+  };
   const shownOnce = () =>
-    database
-      .readConversationPage(agent.id, threadId, { type: "latest" }, 200)
-      .messages.filter((message) => [...textsShownOnce].some((text) => message.text.includes(text)))
+    chat()
+      .filter((message) => [...textsShownOnce].some((text) => message.text.includes(text)))
       .map((message) => message.text);
   const historyImport = () => {
     const session = database.listProviderSessions(threadId)[0];
     return session ? database.providerHistoryImport(session.id) : null;
   };
   const followUps = () =>
-    database
-      .readConversationPage(agent.id, threadId, { type: "latest" }, 200)
-      .messages.filter((message) =>
+    chat()
+      .filter((message) =>
         [REPORT, JOINED_REPORT, QUIET_REPORT, FOLLOW_UP, "NO_REPLY", "[SILENT]", "[[no-update]]"].some((text) =>
           message.text.includes(text),
         ),
       )
       .map((message) => `${message.itemType}: ${message.text}`);
   const followUpsBefore = followUps();
-  const importedBefore = historyImport()?.updatedAt;
-  await runCauseEffect(agents.stop());
-  database.close();
-  ({ database, store, agents } = openWorkspace(true));
-  await runCauseEffect(agents.initialize());
-  await waitFor("the history import after the restart", () => {
-    const state = historyImport();
-    return state?.state === "complete" && state.updatedAt !== importedBefore;
-  });
+  const thoughtsAndNotes = () =>
+    chat()
+      .filter((message) =>
+        [REASONING, MIXED_UPDATE, UNKNOWN_BLOCK, IMPORTED_UPDATE, OLD_UPDATE, LAST_ANSWER].some((text) =>
+          message.text.includes(text),
+        ),
+      )
+      .map(({ id, itemType, text }) => {
+        const place = id.endsWith(":reasoning") ? "thinking" : isNarrationItemId(id, "claude") ? "chat" : "steps";
+        return `${itemType} ${place}: ${text}`;
+      })
+      .sort();
+  if (!GATEWAY) {
+    const removed = database.connection
+      .prepare(
+        "DELETE FROM projection_thread_messages WHERE thread_id = ? AND json_extract(message_json, '$.text') IN (?, ?)",
+      )
+      .run(threadId, IMPORTED_UPDATE, OLD_UPDATE);
+    const grouped = database.connection
+      .prepare(
+        `UPDATE projection_thread_messages SET message_json = json_set(message_json, '$.text', ?)
+         WHERE thread_id = ? AND message_id LIKE '%:reasoning' AND turn_id =
+           (SELECT turn_id FROM projection_thread_messages
+            WHERE thread_id = ? AND author = 'user' AND json_extract(message_json, '$.text') = ?)`,
+      )
+      .run(`${REASONING}\n${OLD_UPDATE}`, threadId, threadId, "UPDATE-IN-AN-OLD-THINKING-GROUP");
+    if (Number(removed.changes) !== 2 || Number(grouped.changes) !== 1)
+      throw new Error(`The old chat was not made: ${removed.changes} removed, ${grouped.changes} grouped.`);
+  }
+  const placesBefore = thoughtsAndNotes();
+  const restart = async () => {
+    const importedBefore = historyImport()?.updatedAt;
+    await runCauseEffect(agents.stop());
+    database.close();
+    ({ database, store, agents } = openWorkspace(true));
+    await runCauseEffect(agents.initialize());
+    await waitFor("the history import after the restart", () => {
+      const state = historyImport();
+      return state?.state === "complete" && state.updatedAt !== importedBefore;
+    });
+  };
+  for (const time of ["first", "second"]) {
+    await restart();
+    const expected = [...placesBefore, ...(GATEWAY ? [] : [`commentary chat: ${IMPORTED_UPDATE}`])].sort();
+    if (JSON.stringify(thoughtsAndNotes()) !== JSON.stringify(expected))
+      report.failures.push(
+        `after the ${time} restart the reasoning and the updates are ${JSON.stringify(thoughtsAndNotes())}, not ${JSON.stringify(expected)}.`,
+      );
+  }
   const importedTurns = database.connection
     .prepare("SELECT COUNT(DISTINCT turn_id) AS turns FROM projection_thread_messages WHERE thread_id = ?")
     .get(threadId);
