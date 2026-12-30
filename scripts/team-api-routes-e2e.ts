@@ -3282,7 +3282,15 @@ const fakeAgents: TeamApiAgents = {
       );
     return Effect.succeed(
       input.action === "continue"
-        ? { reason: "agentsOff" as const, images: 2, videos: 1, cost: 160, balance: null, canEnable: false }
+        ? {
+            reason: "agentsOff" as const,
+            images: 2,
+            videos: 1,
+            cost: 160,
+            balance: null,
+            canEnable: false,
+            free: { credits: 4.7, model: "Wan 3.0" },
+          }
         : null,
     );
   },
@@ -18684,10 +18692,12 @@ try {
       json: { agentId: "agent-ada", requestId: 11, action: "skip" },
     });
     check(
-      "a member cannot turn agent credits on from a hold (403), a continue that is still short returns the hold, a skip returns null, and the host refuses a bad action (400) and a hold that is not pending (409)",
+      "a member cannot turn agent credits on from a hold (403), a continue that is still short returns the hold with its free credits, a hold without them reads as before, a skip returns null, and the host refuses a bad action (400) and a hold that is not pending (409)",
       errorIs(memberEnable, 403, sourceText("error.backend.creditsHoldAdminOnly")) &&
         stillHeld.status === 200 &&
         decodeCreditsHoldResponse(stillHeld.body)?.cost === 160 &&
+        isDeepStrictEqual(decodeCreditsHoldResponse(stillHeld.body)?.free, { credits: 4.7, model: "Wan 3.0" }) &&
+        decodeMediaApprovalRead(memberHoldRead.body).hold?.free === undefined &&
         skipped.status === 200 &&
         decodeCreditsHoldResponse(skipped.body) === null &&
         isDeepStrictEqual(callsOf("respondToCreditsHold").at(-2), [
