@@ -702,10 +702,11 @@ const STATIC_VERDICT_RUBRIC: readonly string[] = [
 ];
 
 const PAGE_LOAD_TOOL = /(?:^|[._])(?:open|navigate)$/;
+const PAGE_LOAD_OR_SCRIPT_TOOL = /(?:^|[._])(?:open|navigate|run_script)$/;
 const CERTIFICATE_REFUSAL = /\bERR_CERT_(?!COMMON_NAME_INVALID)/;
 
-const loadsPage = (step: FinishCheckStep) =>
-  [step.tool, step.toolName].some((name) => name !== undefined && PAGE_LOAD_TOOL.test(name));
+const loadsPage = (step: FinishCheckStep, tools = PAGE_LOAD_TOOL) =>
+  [step.tool, step.toolName].some((name) => name !== undefined && tools.test(name));
 
 const certificateRefused = (step: FinishCheckStep) =>
   step.failed === true && CERTIFICATE_REFUSAL.test(step.error ?? "");
@@ -722,7 +723,7 @@ const localPageRefused = (step: FinishCheckStep) =>
 
 function localPageRefusedLast(input: FinishCheckInput): boolean {
   const lastPage = [...(input.earlierSteps ?? []), ...input.steps].findLast(
-    (step) => localPageRefused(step) || (loadsPage(step) && !step.failed),
+    (step) => localPageRefused(step) || (loadsPage(step, PAGE_LOAD_OR_SCRIPT_TOOL) && !step.failed),
   );
   return lastPage !== undefined && localPageRefused(lastPage);
 }

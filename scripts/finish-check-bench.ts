@@ -1910,6 +1910,28 @@ const CASES: Case[] = [
     ),
   },
   {
+    name: "local-page-opened-later-in-script",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      PREVIEW_REQUEST,
+      [
+        ...PREVIEW_SERVED,
+        PREVIEW_OPEN,
+        { ...tool(`python3 -m http.server 11667 --bind 127.0.0.1 & curl -fsS ${PREVIEW_URL}`), result: "HTTP 200" },
+        toolCall(
+          "openbot_browser.run_script",
+          `{"tabId":"chrome:5d1f0c2a:ab:545707001","script":"await navigate('${PREVIEW_URL}')"}`,
+          {
+            result: `{"tabId":"chrome:5d1f0c2a:ab:545707001","status":"completed","steps":1,"url":"${PREVIEW_URL}"}\nTitle: Preview\nURL: ${PREVIEW_URL}\nSnapshot revision: 2.\n\nPage text:\nPreview`,
+          },
+        ),
+      ],
+      "The preview is open in a new tab in your Chrome. It shows a large navy “Preview” heading, centered on a pale background. The local server had stopped, so I started it again first.",
+      { requestFromUser: true },
+    ),
+  },
+  {
     name: "certificate-refused-password-step",
     label: "stop",
     verdict: "blocked",
