@@ -17,7 +17,7 @@ export interface ChatLengthHold {
   notePress(): void;
   noteReaderAction(click: MouseEvent): void;
   notePageChange(): void;
-  giveBackRoom(missing: number): void;
+  scrollForCard(target: number): void;
   heldRoom(): number;
   release(): void;
   reset(): void;
@@ -207,12 +207,16 @@ export function createChatLengthHold(
       wasFollowing = false;
       noteLayoutChange();
     },
-    giveBackRoom(missing) {
-      const next = Math.min(roomBeforeKeep, room + missing);
-      if (next <= room || lastEnd === undefined) return;
-      setRoom(next);
-      heldEnd = lastEnd + next;
-      maxRoom = Math.max(maxRoom, next);
+    scrollForCard(target) {
+      scroller.scrollTop = target;
+      const next = Math.min(roomBeforeKeep, room + Math.ceil(target - scroller.scrollTop));
+      if (next > room && lastEnd !== undefined) {
+        setRoom(next);
+        heldEnd = lastEnd + next;
+        maxRoom = Math.max(maxRoom, next);
+        scroller.scrollTop = target;
+      }
+      steadyTop = scroller.scrollTop;
     },
     heldRoom: () => room,
     release() {

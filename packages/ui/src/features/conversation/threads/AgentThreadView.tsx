@@ -659,7 +659,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
         untrack(() => running() !== undefined && props.locationAsked !== true),
     );
     lengthHold = threadHold;
-    cardHold = createWaitingCardHold(element, threadHold.giveBackRoom);
+    cardHold = createWaitingCardHold(element, threadHold.scrollForCard);
     const onClick = (event: MouseEvent) => {
       threadHold.noteReaderAction(event);
       cardHold?.noteReaderAction(event);
@@ -668,7 +668,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
       const { scrollTop } = element;
       if (element.scrollHeight - scrollTop - element.clientHeight < STICK_DISTANCE) atEnd = true;
       else if (scrollTop < lastTop && readerMovesUp()) atEnd = false;
-      else if (scrollTop < lastTop && atEnd) element.scrollTop = element.scrollHeight;
+      else if (scrollTop < lastTop && atEnd) followEnd(element);
       syncPlaceAnchor();
       threadHold.noteScroll(atEnd);
       cardHold?.noteScroll();

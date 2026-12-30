@@ -406,6 +406,7 @@ const READERS = [
   ["at the end", 0],
   ["scrolled up", -50],
 ] as const;
+const LATE_TEXTS = ["Still waiting.", paragraph, paragraphs(2), "Still waiting.", paragraph];
 function largestMove(samples: Sample[]): number {
   const start = samples[0]?.top ?? Number.NaN;
   return Math.max(...samples.map(({ top }) => (top === null ? Number.POSITIVE_INFINITY : Math.abs(top - start))));
@@ -428,7 +429,7 @@ async function checkHeldCard(page: Page, style: "classic" | "natural"): Promise<
       await page.mouse.wheel(0, wheel);
       await page.waitForTimeout(FRAME_WAIT_MS);
       await record(page, OPEN_CARD);
-      for (const body of ["Still waiting.", paragraph, paragraphs(2)]) await show(body);
+      for (const body of LATE_TEXTS) await show(body);
       await page.waitForTimeout(FRAME_WAIT_MS);
       const samples = await recorded(page);
       check(
@@ -440,6 +441,33 @@ async function checkHeldCard(page: Page, style: "classic" | "natural"): Promise<
         },
       );
     }
+}
+
+async function checkSecondCard(page: Page): Promise<void> {
+  const { set, open } = await openCardChat(page);
+  await open("first");
+  await set({
+    approval: {
+      requestId: "second",
+      agentId: "chief",
+      threadId: "thread-chief",
+      turnId: turn,
+      kind: "command",
+      command: "bun run publish",
+      cwd: null,
+      reason: null,
+      grantRoot: null,
+      permissions: null,
+    },
+  });
+  await page.waitForTimeout(CARD_WAIT_MS);
+  const view = await page.locator(CHAT_AREA).boundingBox();
+  const second = await page.locator(".conversation-live .ui-block-card").last().boundingBox();
+  check(
+    "A second card that opens below a waiting card comes into view",
+    view !== null && second !== null && second.y + second.height <= view.y + view.height,
+    { view, second },
+  );
 }
 
 async function checkHeldThreadCard(page: Page): Promise<void> {
@@ -462,7 +490,7 @@ async function checkHeldThreadCard(page: Page): Promise<void> {
     await page.mouse.wheel(0, wheel);
     await page.waitForTimeout(FRAME_WAIT_MS);
     await record(page, OPEN_CARD, THREAD_AREA);
-    for (const body of ["Still waiting.", paragraph, paragraphs(2)]) {
+    for (const body of LATE_TEXTS) {
       await showThread(page, { messages: [...threadHistory, threadMessage("late", "assistant", body, {})], prompt });
       await page.waitForTimeout(TURN_STEP_WAIT_MS);
     }
@@ -1207,6 +1235,7 @@ try {
     (page) => checkHeldCard(page, "classic"),
     (page) => checkHeldCard(page, "natural"),
     checkHeldThreadCard,
+    checkSecondCard,
     checkThreadQuestion,
     checkThreadReader,
     checkThreadCards,
@@ -1225,7 +1254,7 @@ try {
     }
   };
   await Promise.all(Array.from({ length: PAGES_AT_ONCE }, runWaiting));
-  report.passed = report.checks.length === 55 && report.checks.every(({ passed }) => passed);
+  report.passed = report.checks.length === 56 && report.checks.every(({ passed }) => passed);
 } finally {
   await browser.close();
   mkdirSync(out, { recursive: true });

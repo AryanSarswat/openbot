@@ -3381,7 +3381,10 @@ export function createConversationViewScope(props: ConversationProps) {
   });
   const setScrollElement = (element: HTMLDivElement) => {
     scrollElement = element;
-    cardHold = createWaitingCardHold(element, (missing) => lengthHold?.giveBackRoom(missing));
+    cardHold = createWaitingCardHold(element, (target) => {
+      if (lengthHold) lengthHold.scrollForCard(target);
+      else element.scrollTop = target;
+    });
     scrollFades.adopt(element);
     updateVirtualScrollMargin();
   };

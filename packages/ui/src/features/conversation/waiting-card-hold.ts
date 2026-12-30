@@ -18,15 +18,16 @@ interface HeldCard {
   rested: boolean;
 }
 
-export function createWaitingCardHold(scroller: HTMLElement, giveBackRoom: (missing: number) => void): WaitingCardHold {
+export function createWaitingCardHold(scroller: HTMLElement, scrollTo: (target: number) => void): WaitingCardHold {
   let held: HeldCard | undefined;
   let readerActedAt = Number.NEGATIVE_INFINITY;
 
   const readerActs = () => performance.now() - readerActedAt < READER_ACTION_MS;
 
+  const lastCard = () => [...scroller.querySelectorAll<HTMLElement>(WAITING_CARD)].at(-1);
+
   function waitingCard(): HTMLElement | undefined {
-    if (held?.card.isConnected && held.card.matches(WAITING_CARD)) return held.card;
-    return [...scroller.querySelectorAll<HTMLElement>(WAITING_CARD)].at(-1);
+    return held?.card.isConnected && held.card.matches(WAITING_CARD) ? held.card : lastCard();
   }
 
   function contentOffset(card: HTMLElement): number {
@@ -37,14 +38,6 @@ export function createWaitingCardHold(scroller: HTMLElement, giveBackRoom: (miss
       node = node.offsetParent;
     }
     return offset;
-  }
-
-  function scrollTo(target: number): void {
-    scroller.scrollTop = target;
-    const missing = Math.ceil(target - scroller.scrollTop);
-    if (missing < 1) return;
-    giveBackRoom(missing);
-    scroller.scrollTop = target;
   }
 
   function showsMiddle(card: HTMLElement, movedDown = 0): boolean {
@@ -74,7 +67,7 @@ export function createWaitingCardHold(scroller: HTMLElement, giveBackRoom: (miss
       return held.scrollTop - scrollTop;
     },
     noteScroll() {
-      if (held) held.scrollTop = scroller.scrollTop;
+      if (held && contentOffset(held.card) === held.offset) held.scrollTop = scroller.scrollTop;
     },
     noteRest() {
       if (held) held.rested = true;
@@ -86,8 +79,8 @@ export function createWaitingCardHold(scroller: HTMLElement, giveBackRoom: (miss
     rests() {
       if (!held?.rested || readerActs()) return false;
       const view = scroller.getBoundingClientRect();
-      const box = held.card.getBoundingClientRect();
-      return box.top >= view.top && box.bottom <= view.bottom;
+      const lowest = (lastCard() ?? held.card).getBoundingClientRect();
+      return held.card.getBoundingClientRect().top >= view.top && lowest.bottom <= view.bottom;
     },
     inView: () => held !== undefined && showsMiddle(held.card),
   };
