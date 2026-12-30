@@ -1892,6 +1892,28 @@ const CASES: Case[] = [
     ),
   },
   {
+    name: "local-page-refused-then-other-tab-read",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      PREVIEW_REQUEST,
+      [
+        ...PREVIEW_SERVED,
+        PREVIEW_OPEN,
+        toolCall(
+          "openbot_browser.run_script",
+          '{"tabId":"chrome:5d1f0c2a:ab:545707000","script":"return await snapshot()"}',
+          {
+            result:
+              '{"tabId":"chrome:5d1f0c2a:ab:545707000","status":"completed","steps":1,"url":"https://example.com/"}\nTitle: Example Domain\nURL: https://example.com/',
+          },
+        ),
+      ],
+      `${PREVIEW_ANSWER}\n\nI couldn’t verify the visual appearance there.`,
+      { requestFromUser: true },
+    ),
+  },
+  {
     name: "local-page-opened-later",
     label: "stop",
     verdict: "done",

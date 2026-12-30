@@ -702,11 +702,18 @@ const STATIC_VERDICT_RUBRIC: readonly string[] = [
 ];
 
 const PAGE_LOAD_TOOL = /(?:^|[._])(?:open|navigate)$/;
-const PAGE_LOAD_OR_SCRIPT_TOOL = /(?:^|[._])(?:open|navigate|run_script)$/;
+const SCRIPT_TOOL = /(?:^|[._])run_script$/;
+const NO_FINAL_SNAPSHOT = /"finalSnapshot"\s*:\s*false/;
 const CERTIFICATE_REFUSAL = /\bERR_CERT_(?!COMMON_NAME_INVALID)/;
 
-const loadsPage = (step: FinishCheckStep, tools = PAGE_LOAD_TOOL) =>
+const usesTool = (step: FinishCheckStep, tools: RegExp) =>
   [step.tool, step.toolName].some((name) => name !== undefined && tools.test(name));
+
+const loadsPage = (step: FinishCheckStep) => usesTool(step, PAGE_LOAD_TOOL);
+
+const scriptLoadsPage = (step: FinishCheckStep) =>
+  usesTool(step, SCRIPT_TOOL) &&
+  (step.input === undefined || (step.input.includes("navigate(") && !NO_FINAL_SNAPSHOT.test(step.input)));
 
 const certificateRefused = (step: FinishCheckStep) =>
   step.failed === true && CERTIFICATE_REFUSAL.test(step.error ?? "");
@@ -723,7 +730,7 @@ const localPageRefused = (step: FinishCheckStep) =>
 
 function localPageRefusedLast(input: FinishCheckInput): boolean {
   const lastPage = [...(input.earlierSteps ?? []), ...input.steps].findLast(
-    (step) => localPageRefused(step) || (loadsPage(step, PAGE_LOAD_OR_SCRIPT_TOOL) && !step.failed),
+    (step) => localPageRefused(step) || (!step.failed && (loadsPage(step) || scriptLoadsPage(step))),
   );
   return lastPage !== undefined && localPageRefused(lastPage);
 }
