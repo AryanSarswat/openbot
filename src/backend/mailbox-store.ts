@@ -4589,7 +4589,7 @@ export class MailboxStore {
       !steered &&
       (answered
         ? unfinishedLaterTurnNote(outcome === "failed" ? reason : "OpenBot or its provider restarted.")
-        : sentMessage && STOPPED_AFTER_MESSAGE_NOTE);
+        : sentMessage && stoppedAfterMessageNote(outcome === "failed" ? reason : null));
     const workEvidence = outcome === "failed" && evidence && evidence.lines.length > 0 ? evidence : null;
     yield* this.enqueue({
       sender: { kind: "agent", agentId: teammateId },
@@ -7687,12 +7687,14 @@ function unfinishedLaterTurnNote(reason: string): string {
   ].join("\n");
 }
 
-const STOPPED_AFTER_MESSAGE_NOTE = [
-  "Status: partial",
-  "Result: OpenBot note, not written by this teammate: the teammate sent you a message in the same turn as this request, then its turn stopped before it finished. That message can have the result.",
-  "Evidence: none",
-  "Unblock: Read that message first. If it does not have the result that you need, ask the teammate for the rest. Do not send the whole request again.",
-].join("\n");
+function stoppedAfterMessageNote(cause: string | null): string {
+  return [
+    "Status: partial",
+    `Result: OpenBot note, not written by this teammate: the teammate sent you a message in the same turn as this request, then its turn stopped before it finished. That message can have the result.${cause === null ? "" : ` Cause of the stop: ${cause}`}`,
+    "Evidence: none",
+    `Unblock: Read that message first. If it does not have the result that you need, ask the teammate for the rest. Do not send the whole request again${cause === null ? "" : ", also when the cause says so"}.`,
+  ].join("\n");
+}
 
 function limitWaitNote(request: StoredMessage, { teammateName, providerName, endsAt }: LimitWait): string {
   const reset = endsAt === null ? "" : ` at ${new Date(endsAt).toISOString()}`;
