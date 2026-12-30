@@ -4465,6 +4465,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         });
       },
       stopBackgroundWork: async () => {},
+      stopTaskBackgroundWork: async () => {},
       clearContext: async (agentId) => {
         updateSnapshot(agentId, (snapshot) => {
           snapshot.messages.push({

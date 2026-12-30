@@ -3,6 +3,7 @@ import { isStudioProject } from "@openbot/contracts/game-studio";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import type {
   AgentApproval,
+  AgentBackgroundWork,
   AgentColorEntry,
   AgentContextState,
   AgentEvent,
@@ -253,7 +254,7 @@ interface WebWorkspaceState {
   takeovers: BrowserTakeoverRequest[];
   contextStates: Record<string, AgentContextState>;
   threadContextStates: Record<string, AgentContextState>;
-  backgroundWork: Record<string, number>;
+  backgroundWork: Record<string, AgentBackgroundWork>;
   channelTurns: Record<string, AgentRuntimeChannelTurn[]>;
   workingAgentIds: string[];
   silentTurns: Record<string, AgentRuntimeSilentTurn> | undefined;
@@ -984,7 +985,7 @@ export function createWebWorkspace(
               Object.fromEntries(
                 (event.snapshot.backgroundWork ?? []).map((work) => [
                   backgroundWorkKey(work.agentId, work.taskId),
-                  work.since,
+                  work,
                 ]),
               ),
             );

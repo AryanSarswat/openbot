@@ -365,6 +365,21 @@ try {
     return { task, pid: process.pid };
   }
 
+  const inThread = await startThread("Start a background task to stop in a thread.");
+  const stoppable = agents
+    .getRuntimeSnapshot()
+    .backgroundWork?.find((work) => work.taskId === inThread.task.id)?.stoppable;
+  await runCauseEffect(agents.stopTaskBackgroundWork({ agentId: owner.agent.id, taskId: inThread.task.id }));
+  step("Stop in a thread stops only that thread's job and keeps the thread open", () => {
+    assert.equal(stoppable, true, "The app shows Stop in a thread only for work that is marked as stoppable.");
+    assert.deepEqual(stopRequests(inThread.pid), [`bg-${inThread.pid}`]);
+    assert.equal(taskRow(inThread.task.id), false);
+    assert.equal(taskState(inThread.task.id), "idle");
+    assert.equal(exited(inThread.pid), false);
+    assert.deepEqual(stopRequests(owner.process.pid), []);
+    assert.equal(chatRow(owner.agent.id), true);
+  });
+
   const closing = await startThread("Start a background task in a thread.");
   await runCauseEffect(agents.closeTask({ agentId: owner.agent.id, taskId: closing.task.id }));
   step("closing a thread stops its background job and leaves the main chat's job", () => {
