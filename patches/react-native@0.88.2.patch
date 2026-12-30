@@ -1,3 +1,27 @@
+diff --git a/React/Fabric/Mounting/ComponentViews/TextInput/RCTTextInputComponentView.mm b/React/Fabric/Mounting/ComponentViews/TextInput/RCTTextInputComponentView.mm
+index 8f55121cd23d27577bab45716d91d6cdad878e41..cde4bebb18d0dea96d0181e3456c4c4354bedb4c 100644
+--- a/React/Fabric/Mounting/ComponentViews/TextInput/RCTTextInputComponentView.mm
++++ b/React/Fabric/Mounting/ComponentViews/TextInput/RCTTextInputComponentView.mm
+@@ -499,6 +499,10 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
+     return;
+   }
+ 
++  if (_backedTextInputView.attributedText.length == 0) {
++    [self _updateTypingAttributes];
++  }
++
+   if (_ignoreNextTextInputCall && [_lastStringStateWasUpdatedWith isEqual:_backedTextInputView.attributedText]) {
+     _ignoreNextTextInputCall = NO;
+     return;
+@@ -830,6 +834,8 @@ static NSSet<NSNumber *> *returnKeyTypesSet;
+     NSUInteger samplePoint = offsetStart == 0 ? 0 : offsetStart - 1;
+     _backedTextInputView.typingAttributes = [_backedTextInputView.attributedText attributesAtIndex:samplePoint
+                                                                                     effectiveRange:NULL];
++  } else if (_backedTextInputView.attributedText.length == 0 && _backedTextInputView.markedTextRange == nil) {
++    _backedTextInputView.typingAttributes = _backedTextInputView.defaultTextAttributes;
+   }
+ }
+ 
 diff --git a/ReactCommon/react/utils/SimpleThreadSafeCache.h b/ReactCommon/react/utils/SimpleThreadSafeCache.h
 index e5c8994b1b876f3e91fada747248c732387b653d..15777d70fd9cebde21c63211539d40654d11f982 100644
 --- a/ReactCommon/react/utils/SimpleThreadSafeCache.h

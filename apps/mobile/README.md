@@ -83,6 +83,12 @@ setting when React Native has a release with
 extend `NativeMethods`, which React Native 0.87 removed from its types, so `MaskedView` was not a
 valid JSX component. Remove the patch when a release fixes the types.
 
+The React Native patch also changes `RCTTextInputComponentView.mm`: an iPhone text field that becomes
+empty goes back to its default typing style. Without this, the text typed after a deleted @ mention kept
+the color of the mention. This part also needs React Native built from source, so keep
+`ios.buildReactNativeFromSource` while it is here. Remove it when `_updateTypingAttributes` in a React
+Native release resets the style of an empty field. 0.89.1 does not.
+
 react-native-screens 4.31.0 is patched in `patches/react-native-screens@4.31.0.patch` so the full
 screen swipe back of a chat waits for a gesture handler pan in the top screen to fail. The swipe back
 starts anywhere in the chat, and a swipe to the right on a message bubble still replies. Without
