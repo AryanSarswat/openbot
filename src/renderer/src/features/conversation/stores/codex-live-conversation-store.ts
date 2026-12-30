@@ -18,6 +18,7 @@ import {
   type LiveStep,
   loudness,
   quietLevels,
+  restartLiveCall,
 } from "./live-voice-levels";
 
 const EVENTS_CHANNEL = "oai-events";
@@ -405,7 +406,7 @@ export function createCodexLiveConversation(
         draft.error = null;
       });
       setStep("starting");
-      void start();
+      void restartLiveCall(deps, { disposed: () => disposed, muted: () => muted, start });
     }
   }
 

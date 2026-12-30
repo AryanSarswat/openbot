@@ -28,6 +28,7 @@ import {
   type LiveStep,
   loudness,
   quietLevels,
+  restartLiveCall,
 } from "./live-voice-levels";
 
 const GEMINI_LIVE_URL =
@@ -999,7 +1000,7 @@ export function createGeminiLiveConversation(
         draft.ended = false;
       });
       setStep("starting");
-      void start();
+      void restartLiveCall(deps, { disposed: () => disposed, muted: () => muted, start });
     }
   }
 
