@@ -379,7 +379,7 @@ const claudeFlagSettings = Effect.fn("claudeFlagSettings")(function* (
     firstPartyApi,
     customApiHost,
     accountSetsApiHost: customApiHost !== sharedApiHost,
-    showsReasoning: ownThinkingSummaries ?? (firstPartyApi && customApiHost === null),
+    showsReasoning: ownThinkingSummaries ?? firstPartyApi,
   };
 });
 
