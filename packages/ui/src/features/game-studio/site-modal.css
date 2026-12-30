@@ -252,11 +252,6 @@
   object-fit: cover;
 }
 
-.site-explore-cover > svg {
-  width: var(--openbot-icon-lg);
-  height: var(--openbot-icon-lg);
-}
-
 .site-explore-cover-actions {
   position: absolute;
   inset-block-end: var(--openbot-space-2);

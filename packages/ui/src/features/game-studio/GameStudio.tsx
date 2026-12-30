@@ -262,7 +262,8 @@ export function StudioFrame(
                   aria-label={shareButtonLabel()}
                   onClick={() => setSharing(selectedProject())}
                 >
-                  <Show when={shareNeedsAttention()} fallback={<Share2 aria-hidden="true" />}>
+                  <Share2 aria-hidden="true" />
+                  <Show when={shareNeedsAttention()}>
                     <span class="studio-share-dot" aria-hidden="true" />
                   </Show>
                   <span>{shareButtonLabel()}</span>

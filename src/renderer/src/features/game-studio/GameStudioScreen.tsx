@@ -28,6 +28,7 @@ import { GameStudio, StudioFrame, type StudioSharedProjectState } from "@openbot
 import "@openbot/ui/features/agent-dock/agent-dock.css";
 import "@openbot/ui/features/game-studio/game-studio.css";
 import "@openbot/ui/features/game-studio/site-modal.css";
+import "@openbot/ui/features/game-studio/studio-explore-cover.css";
 import { STARTERS } from "@openbot/ui/features/game-studio/starters";
 import type { SidebarAgentState } from "@openbot/ui/features/sidebar/sidebar-types";
 import { useText } from "@openbot/ui/text";

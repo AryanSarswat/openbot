@@ -77,6 +77,7 @@
     "./features/game-studio/ShareGameDialog": "./src/features/game-studio/ShareGameDialog.tsx",
     "./features/game-studio/game-studio.css": "./src/features/game-studio/game-studio.css",
     "./features/game-studio/site-modal.css": "./src/features/game-studio/site-modal.css",
+    "./features/game-studio/studio-explore-cover.css": "./src/features/game-studio/studio-explore-cover.css",
     "./features/game-studio/studio-answers": "./src/features/game-studio/studio-answers.ts",
     "./features/game-studio/pointed-request": "./src/features/game-studio/pointed-request.ts",
     "./features/game-studio/starters": "./src/features/game-studio/starters.ts",

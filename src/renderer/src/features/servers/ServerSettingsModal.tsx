@@ -27,6 +27,7 @@ import "@openbot/ui/features/import/agent-import.css";
 import "@openbot/ui/features/transfer/instance-transfer.css";
 import "@openbot/ui/features/settings/settings-hosted-sites.css";
 import "@openbot/ui/features/game-studio/site-modal.css";
+import "@openbot/ui/features/game-studio/studio-explore-cover.css";
 import "@openbot/ui/features/settings/github-connector.css";
 import "@openbot/ui/features/settings/onepassword-connector.css";
 import "./server-mcp.css";
