@@ -3818,7 +3818,9 @@ response for HTML attachments. A local HTML preview can load supported assets fr
 the page goes to another HTML file in its folder or below it, that file shows in the same tab with the
 same sandbox, frame script and remote content setting as the opened page. Only the app window can
 frame it (`frame-ancestors`): inside another page, the frame script would give its text to that page.
-A clicked link still opens a new tab. Downloaded bytes have no local asset folder, so a page of a
+A clicked link still opens a new tab. Script files next to the page, cookies and IndexedDB stay
+blocked. When one of them stops the page and it stays empty, the frame script sends `CHAT_VISUAL_BLANK`
+and the file panel shows a message until the page draws something. Downloaded bytes have no local asset folder, so a page of a
 joined server has no such files.
 If the registry is full or the HTML exceeds 8 MiB, the client can show the source. Preview handling
 does not change the MIME type of an imported attachment.
