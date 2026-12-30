@@ -601,14 +601,15 @@ const isDrawn=(element)=>{
 const box=element.getBoundingClientRect();
 if(box.width<2||box.height<2||!element.checkVisibility({visibilityProperty:true}))return false;
 if(element.shadowRoot||element.localName.includes("-")||element.matches("${DRAWN_ELEMENTS}"))return true;
+if(hasPicture(element))return true;
 const style=getComputedStyle(element);
-if(style.backgroundImage.includes("url("))return true;
 if(box.width>=innerWidth&&box.height>=innerHeight)return false;
 return style.backgroundImage!=="none"||style.backgroundColor!=="rgba(0, 0, 0, 0)"||parseFloat(style.borderTopWidth)>0||parseFloat(style.borderLeftWidth)>0;
 };
+const hasPicture=(element)=>getComputedStyle(element).backgroundImage.includes("url(");
 const checkBlank=()=>{
 blankTimer=0;
-const body=document.body,now=!body||!body.innerText.trim()&&![...body.querySelectorAll("*")].some(isDrawn);
+const body=document.body,now=!body||!body.innerText.trim()&&!hasPicture(root)&&!hasPicture(body)&&![...body.querySelectorAll("*")].some(isDrawn);
 if(now===blank)return;
 blank=now;
 send({method:"${CHAT_VISUAL_BLANK}",params:{blank}});
