@@ -24,6 +24,7 @@ export interface LiveConversationDeps {
   serverId: string;
   agentName: () => string | undefined;
   end: () => void;
+  startMuted?: boolean | undefined;
   kindAfterSwitchOff?: (() => Promise<VoiceConversationKind | null>) | undefined;
   switchVoice?: ((kind: VoiceConversationKind, muted: boolean) => void) | undefined;
 }

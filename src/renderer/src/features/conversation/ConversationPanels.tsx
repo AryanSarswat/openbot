@@ -258,11 +258,14 @@ function VoiceConversation(paneProps: VoicePillPresence & { kind: VoiceConversat
   const conversation = controller.voiceSessions.open(chat, kind, (startMuted) => {
     if (kind === "codex-live")
       return createCodexLiveConversation(
-        ports?.codex ? { ...live, port: ports.codex } : { ...live, onCodexMissing: switchToOwnVoice },
+        ports?.codex
+          ? { ...live, startMuted, port: ports.codex }
+          : { ...live, startMuted, onCodexMissing: switchToOwnVoice },
       );
     if (kind === "gemini-live")
       return createGeminiLiveConversation({
         ...live,
+        startMuted,
         ...(ports?.gemini ? { port: ports.gemini } : {}),
       });
     return startVoiceConversation(chat, startMuted);
