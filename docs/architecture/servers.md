@@ -281,7 +281,8 @@ the cards or a page, and the phone remembers the last view of each server in its
 notes of a request, for the desktop and the phone. The phone draws the parts with native views. It
 shows an HTML page in a WebView (`features/chat/model/html-page-document.ts`), and page messages only
 fill the request field. On the phone, a comment applies to a full part, not to selected text, and the
-card size does not change the layout. Run `bun run test:mobile-dashboard-pages` to check the parts,
+card size does not change the layout. A link to a shared file on a Markdown page or a text card opens the
+file as in the chat (`SharedFileLinks`). Run `bun run test:mobile-dashboard-pages` to check the parts,
 the request text and the HTML page bridge.
 
 The `publish` action makes a page public as a hosted site (`src/main/dashboard-page-publisher.ts`). Only
