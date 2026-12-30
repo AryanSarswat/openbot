@@ -183,9 +183,9 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
     }
   }
 
-  async function setLiveCreditCap(siteId: string, cap: number): Promise<boolean> {
+  async function setLiveCreditCap(siteId: string, cap: number): Promise<void> {
     const update = props.hostedSitesApi?.setLiveCreditCap;
-    if (!update || !hosting.sites.some((site) => site.id === siteId)) return false;
+    if (!update || !hosting.sites.some((site) => site.id === siteId)) return;
     const { serverId } = props;
     const clamped = Math.max(0, Math.min(LIVE_CREDIT_CAP_MAX, Math.trunc(cap)));
     setHosting((state) => {
@@ -197,14 +197,12 @@ export function createSettingsHostedSitesStore(props: HostedSitesStoreProps, isA
         const index = state.sites.findIndex((site) => site.id === siteId);
         if (index >= 0) state.sites[index] = updated;
       });
-      return true;
     } catch (error) {
       if (serverId === props.serverId)
         setHosting((state) => {
           const text = currentText();
           state.error = text.errorMessage(error, text.t("settings.hostedSites.limitSaveFailed"));
         });
-      return false;
     }
   }
 

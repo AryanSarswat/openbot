@@ -1,5 +1,7 @@
+import { HOSTED_SITE_EXTRA_SLOT_CREDITS } from "@openbot/contracts/hosted-sites";
 import {
   clampExploreAspectRatio,
+  STUDIO_EXPLORE_DEFAULT_ASPECT,
   STUDIO_EXPLORE_DEFAULT_LIMIT,
   type StudioExploreApp,
   type StudioExploreHostInput,
@@ -76,9 +78,10 @@ export function createMockStudioExplore(options: {
   getAgentName: (agentId: string) => string;
   sites: Map<string, MockSharedSite>;
   siteLimit: number;
+  usedSites: () => number;
 }) {
   let siteLimit = options.siteLimit;
-  const isFull = (agentId: string) => !options.sites.has(agentId) && options.sites.size >= siteLimit;
+  const isFull = (agentId: string) => !options.sites.has(agentId) && options.usedSites() >= siteLimit;
   const usage = (agentId: string) => {
     const site = options.sites.get(agentId);
     return {
@@ -99,7 +102,7 @@ export function createMockStudioExplore(options: {
   };
   const addSlots = (slots: number) => {
     siteLimit += slots;
-    return { addedSlots: slots, extraSlots: slots, creditsCharged: slots * 5 };
+    return { addedSlots: slots, extraSlots: slots, creditsCharged: slots * HOSTED_SITE_EXTRA_SLOT_CREDITS };
   };
   const publishedResult = (app: StudioExploreApp, agentId: string): StudioExploreHostResult => ({
     kind: "published",
@@ -222,7 +225,7 @@ export function createMockStudioExplore(options: {
       const aspectRatio =
         input.coverAspectRatio !== undefined
           ? clampExploreAspectRatio(input.coverAspectRatio)
-          : (existing?.coverAspectRatio ?? 1.333);
+          : (existing?.coverAspectRatio ?? STUDIO_EXPLORE_DEFAULT_ASPECT);
       options.sites.set(input.agentId, {
         url,
         current: true,

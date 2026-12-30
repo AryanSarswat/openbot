@@ -427,7 +427,12 @@ function sharedProjects(status?: { current: boolean; liveCreditsUsed: number }):
   const [rocket, planning] = STORY_SHARED_SITES;
   if (!rocket || !planning) return savedProjects();
   if (status) return { ...savedProjects(), sharedSites: [{ ...rocket, ...status }, planning] };
-  return { ...savedProjects(), sharedSites: [planning, { ...rocket, agentId: "project-2" }], sharedSiteLimit: 2 };
+  return {
+    ...savedProjects(),
+    hostedSites: [],
+    sharedSites: [planning, { ...rocket, agentId: "project-2" }],
+    sharedSiteLimit: 2,
+  };
 }
 
 export const SharedSite: Story = {

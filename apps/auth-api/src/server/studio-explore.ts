@@ -1,16 +1,14 @@
 import { hasImageSignature } from "@openbot/contracts/avatar-images";
-import { integerInRange, isIdentifier } from "@openbot/contracts/ipc-bounded-values";
+import { isIdentifier } from "@openbot/contracts/ipc-bounded-values";
 import { isDynamicRecord, isNumber, isOneOf, isString } from "@openbot/contracts/runtime-values";
 import {
   clampExploreAspectRatio,
   isStudioExploreCategory,
-  isStudioExploreSort,
   STUDIO_EXPLORE_COVER_MAX_BYTES,
   STUDIO_EXPLORE_COVER_MIME_TYPES,
   STUDIO_EXPLORE_CURSOR_LIMIT,
   STUDIO_EXPLORE_DEFAULT_LIMIT,
   STUDIO_EXPLORE_DESCRIPTION_LIMIT,
-  STUDIO_EXPLORE_PAGE_LIMIT,
   STUDIO_EXPLORE_QUERY_LIMIT,
   STUDIO_EXPLORE_TITLE_LIMIT,
   type StudioExploreApp,
@@ -191,14 +189,8 @@ export class StudioExploreService {
       MarketplaceStorage
     > {
       const bindings = yield* MarketplaceStorage;
-      const limit = yield* exploreDecode(() => normalizeLimit(input.limit));
+      const limit = input.limit ?? STUDIO_EXPLORE_DEFAULT_LIMIT;
       const sort: StudioExploreSort = input.sort ?? "trending";
-      if (!isStudioExploreSort(sort)) {
-        return yield* new StudioExploreError(400, "invalid_sort", "Unknown explore sort order.");
-      }
-      if (input.category !== undefined && !isStudioExploreCategory(input.category)) {
-        return yield* new StudioExploreError(400, "invalid_category", "Unknown explore category.");
-      }
       const queryText = yield* exploreDecode(() => normalizeQuery(input.query));
       const cursor = yield* exploreDecode(() => decodeCursor(input.cursor, sort));
       const now = this.now();
@@ -716,18 +708,6 @@ function validatePublishInput(input: StudioExplorePublishInput, cover: StudioExp
     keepCover: input.keepCover !== false,
     serverId: input.serverId?.trim() || null,
   };
-}
-
-function normalizeLimit(value: number | undefined): number {
-  const limit = value ?? STUDIO_EXPLORE_DEFAULT_LIMIT;
-  if (!integerInRange(limit, 1, STUDIO_EXPLORE_PAGE_LIMIT)) {
-    throw new StudioExploreError(
-      400,
-      "invalid_limit",
-      `The page limit must be an integer from 1 to ${STUDIO_EXPLORE_PAGE_LIMIT}.`,
-    );
-  }
-  return limit;
 }
 
 function normalizeQuery(value: string | undefined): string | undefined {

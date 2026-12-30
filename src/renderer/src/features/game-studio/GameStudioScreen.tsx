@@ -451,7 +451,7 @@ export function GameStudioScreen(props: StudioScreenProps) {
         </Show>
       );
     }
-    const active = () => selected() === id;
+    const active = () => selected() === id && !draft.state.exploreOpen;
     return (
       <AppStudioProject
         {...props}

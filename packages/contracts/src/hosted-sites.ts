@@ -1,5 +1,5 @@
 import { isGoogleAppsRequestId } from "./google-apps-usage";
-import { integerInRange } from "./ipc-bounded-values";
+import { integerInRange, isCount } from "./ipc-bounded-values";
 import type {
   BuyHostedSiteSlotsInput,
   HostedSiteList,
@@ -129,12 +129,8 @@ export function parseHostedSiteSummary(value: unknown): HostedSiteSummary | null
     expiresAt: value.expiresAt,
     updatedAt: value.updatedAt,
     serverId: isString(value.serverId) ? value.serverId : null,
-    ...(isNumber(value.liveCreditCap) && Number.isSafeInteger(value.liveCreditCap) && value.liveCreditCap >= 0
-      ? { liveCreditCap: value.liveCreditCap }
-      : {}),
-    ...(isNumber(value.liveCreditsUsed) && Number.isSafeInteger(value.liveCreditsUsed) && value.liveCreditsUsed >= 0
-      ? { liveCreditsUsed: value.liveCreditsUsed }
-      : {}),
+    ...(isCount(value.liveCreditCap) ? { liveCreditCap: value.liveCreditCap } : {}),
+    ...(isCount(value.liveCreditsUsed) ? { liveCreditsUsed: value.liveCreditsUsed } : {}),
     ...(isBoolean(value.inExplore) ? { inExplore: value.inExplore } : {}),
   };
 }
@@ -142,15 +138,9 @@ export function parseHostedSiteSummary(value: unknown): HostedSiteSummary | null
 export function parseHostedSiteSlotPurchaseResult(value: unknown): HostedSiteSlotPurchaseResult | null {
   if (
     !isDynamicRecord(value) ||
-    !isNumber(value.addedSlots) ||
-    !Number.isSafeInteger(value.addedSlots) ||
-    value.addedSlots < 1 ||
-    !isNumber(value.extraSlots) ||
-    !Number.isSafeInteger(value.extraSlots) ||
-    value.extraSlots < 1 ||
-    !isNumber(value.creditsCharged) ||
-    !Number.isSafeInteger(value.creditsCharged) ||
-    value.creditsCharged < 1
+    !integerInRange(value.addedSlots, 1, Number.MAX_SAFE_INTEGER) ||
+    !integerInRange(value.extraSlots, 1, Number.MAX_SAFE_INTEGER) ||
+    !integerInRange(value.creditsCharged, 1, Number.MAX_SAFE_INTEGER)
   ) {
     return null;
   }
@@ -239,8 +229,6 @@ export function decodeHostedSiteRouteManifest(value: unknown): HostedSiteRouteMa
     spaFallback: value.spaFallback,
     files,
     ...(isString(value.accountKey) ? { accountKey: value.accountKey } : {}),
-    ...(isNumber(value.liveCreditCap) && Number.isSafeInteger(value.liveCreditCap) && value.liveCreditCap >= 0
-      ? { liveCreditCap: value.liveCreditCap }
-      : {}),
+    ...(isCount(value.liveCreditCap) ? { liveCreditCap: value.liveCreditCap } : {}),
   };
 }

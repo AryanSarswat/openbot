@@ -216,7 +216,7 @@ export function SiteUsage(props: { cap: number; used: number }) {
   );
 }
 
-export function SiteTierField(props: { cap: number; used: number; onSave: (cap: number) => Promise<boolean> }) {
+export function SiteTierField(props: { cap: number; used: number; onSave: (cap: number) => Promise<void> }) {
   const { t, format } = useText();
   const tierName = useSiteTierName();
   const [draft, setDraft] = createSignal<number | null>(null);
@@ -238,7 +238,7 @@ export function SiteTierField(props: { cap: number; used: number; onSave: (cap: 
     while (wanted !== null) {
       sending = wanted;
       wanted = null;
-      if (!(await props.onSave(sending))) wanted = null;
+      await props.onSave(sending);
     }
     sending = null;
     if (!closed) setDraft(null);

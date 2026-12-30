@@ -686,6 +686,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
     getAgentName: (agentId) => agents.find((agent) => agent.id === agentId)?.name ?? "Studio App",
     sites: sharedGames,
     siteLimit: options.sharedSiteLimit ?? 5,
+    usedSites: () => countActiveSites(),
   });
   let dynamicIslandPreference: DynamicIslandPreference = { ...DEFAULT_DYNAMIC_ISLAND_PREFERENCE };
   let dynamicIslandPresentation: DynamicIslandPresentation = { serverId: "local", mode: "idle" };
@@ -1058,6 +1059,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
       return game ? { ...site, liveCreditCap: game.liveCreditCap, liveCreditsUsed: game.liveCreditsUsed } : site;
     });
   };
+  const countActiveSites = () => listHostedSites().filter((site) => site.status === "active").length;
   let detectionSettings: ProviderDetectionSettings = clone(DEFAULT_PROVIDER_DETECTION_SETTINGS);
   let customAgents: CustomAgentSummary[] = [];
   const registryEntry: AcpRegistryEntry = {
@@ -2350,7 +2352,7 @@ export function createMockOpenBot(options: MockOpenBotOptions = {}): MockOpenBot
         return {
           sites,
           limit: mockExplore.limit(),
-          used: sites.filter((site) => site.status === "active").length,
+          used: countActiveSites(),
         };
       },
       delete: async ({ siteId }) => {

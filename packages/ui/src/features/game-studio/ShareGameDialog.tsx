@@ -369,21 +369,20 @@ export function ShareGameDialog(props: {
     });
   }
 
-  async function saveCap(cap: number): Promise<boolean> {
+  async function saveCap(cap: number): Promise<void> {
     const result = await askExplore({ kind: "liveBudget", agentId, liveCreditCap: cap });
     if (result.kind === "liveBudget") props.onSharedChange?.();
-    if (closed) return result.kind === "liveBudget";
+    if (closed) return;
     if (result.kind !== "liveBudget") {
       setState((draft) => {
         draft.problem = result.kind === "refused" ? result.problem : "failed";
       });
-      return false;
+      return;
     }
     setState((draft) => {
       applyUsage(draft, result);
       draft.problem = null;
     });
-    return true;
   }
 
   async function raiseCap(cap: number) {

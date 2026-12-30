@@ -100,7 +100,12 @@ function exploreQuery(params: URLSearchParams): StudioExploreListInput {
 }
 
 export function mockAccountCatalogFetch(): typeof fetch {
-  const explore = createMockStudioExplore({ getAgentName: () => "Studio App", sites: new Map(), siteLimit: 5 });
+  const explore = createMockStudioExplore({
+    getAgentName: () => "Studio App",
+    sites: new Map(),
+    siteLimit: 5,
+    usedSites: () => 0,
+  });
   return async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
     if (url.pathname === EXPLORE_PATH) {

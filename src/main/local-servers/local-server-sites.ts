@@ -146,7 +146,7 @@ function siteRequest(
       },
       startsUpload: true,
     };
-  if ((url.pathname === EXPLORE_APPS_PATH || url.pathname === `${EXPLORE_APPS_PATH}/`) && method === "POST") {
+  if (url.pathname === EXPLORE_APPS_PATH && method === "POST") {
     const parsed = decodeExplorePublish(body);
     if (
       !isIdentifier(parsed.siteId) ||
@@ -163,7 +163,6 @@ function siteRequest(
         method,
         headers: {
           "Content-Type": "application/json",
-          ...pickHeaders(request.headers, ["Idempotency-Key"]),
           ...serverHeaders,
         },
         body: JSON.stringify(parsed),
