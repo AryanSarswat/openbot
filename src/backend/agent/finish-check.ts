@@ -1,4 +1,5 @@
 import { relative } from "node:path";
+import { LOOPBACK_HOST } from "@openbot/contracts/browser-address";
 import {
   type AgentPromptQuestion,
   type AttachmentSummary,
@@ -703,7 +704,7 @@ const STATIC_VERDICT_RUBRIC: readonly string[] = [
 
 const PAGE_LOAD_TOOL = /(?:^|[._])(?:open|navigate)$/;
 const SCRIPT_TOOL = /(?:^|[._])run_script$/;
-const NO_FINAL_SNAPSHOT = /"finalSnapshot"\s*:\s*false/;
+const CHROME_SCRIPT_ORIGIN = /"tabId":"chrome:[^"]*","url":"(https?:\/\/[^/"]+)/;
 const CERTIFICATE_REFUSAL = /\bERR_CERT_(?!COMMON_NAME_INVALID)/;
 
 const usesTool = (step: FinishCheckStep, tools: RegExp) =>
@@ -711,9 +712,13 @@ const usesTool = (step: FinishCheckStep, tools: RegExp) =>
 
 const loadsPage = (step: FinishCheckStep) => usesTool(step, PAGE_LOAD_TOOL);
 
-const scriptLoadsPage = (step: FinishCheckStep) =>
-  usesTool(step, SCRIPT_TOOL) &&
-  (step.input === undefined || (step.input.includes("navigate(") && !NO_FINAL_SNAPSHOT.test(step.input)));
+function scriptShowsLocalPage(step: FinishCheckStep): boolean {
+  if (!usesTool(step, SCRIPT_TOOL)) return false;
+  const mayNavigate = step.input === undefined || step.input.includes("navigate(") || step.input.endsWith("…");
+  if (step.result === undefined || !mayNavigate) return mayNavigate;
+  const origin = CHROME_SCRIPT_ORIGIN.exec(step.result)?.[1];
+  return origin !== undefined && LOOPBACK_HOST.test(URL.parse(origin)?.hostname ?? "");
+}
 
 const certificateRefused = (step: FinishCheckStep) =>
   step.failed === true && CERTIFICATE_REFUSAL.test(step.error ?? "");
@@ -730,7 +735,7 @@ const localPageRefused = (step: FinishCheckStep) =>
 
 function localPageRefusedLast(input: FinishCheckInput): boolean {
   const lastPage = [...(input.earlierSteps ?? []), ...input.steps].findLast(
-    (step) => localPageRefused(step) || (!step.failed && (loadsPage(step) || scriptLoadsPage(step))),
+    (step) => localPageRefused(step) || (!step.failed && (loadsPage(step) || scriptShowsLocalPage(step))),
   );
   return lastPage !== undefined && localPageRefused(lastPage);
 }

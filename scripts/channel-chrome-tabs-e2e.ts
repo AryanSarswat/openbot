@@ -521,9 +521,10 @@ try {
           ? { tabId: chromeTabId(opened), direction: "reload" }
           : {
               tabId: chromeTabId(opened),
-              script: `await navigate(${JSON.stringify(address)});${tool === "run_script" ? "" : " return await snapshot();"}`,
+              script: `await navigate(${JSON.stringify(address)});${tool === "read_script" ? " return await snapshot();" : ""}`,
+              ...(tool === "blind_script" ? { finalSnapshot: false } : {}),
             };
-    const answer = await browserTool(appTurn, tool === "read_script" ? "run_script" : tool, args);
+    const answer = await browserTool(appTurn, tool.endsWith("_script") ? "run_script" : tool, args);
     shownPage = null;
     return { answer, failed: answer.includes('"success":false'), explained: answer.includes(LOCAL_REASON) };
   };
@@ -534,6 +535,14 @@ try {
     ["reload of a refused local page", "http://127.0.0.1:4173/", ERROR_PAGE, "navigate", true],
     ["script that ends on a refused local page", "http://127.0.0.1:4173/", ERROR_PAGE, "run_script", true],
     ["script that returns a refused local page", "http://127.0.0.1:4173/", ERROR_PAGE, "read_script", true],
+    [
+      "script with no final snapshot on a refused local page",
+      "http://127.0.0.1:4173/",
+      ERROR_PAGE,
+      "blind_script",
+      true,
+    ],
+    ["script that loads a local page", "http://127.0.0.1:4173/", "http://127.0.0.1:4173/", "blind_script", false],
     ["open of a local page that loads", "http://127.0.0.1:4173/", "http://127.0.0.1:4173/", "open", false],
     ["open of a refused public page", "https://example.org/", ERROR_PAGE, "open", false],
   ] as const) {
@@ -546,6 +555,18 @@ try {
       result,
     );
   }
+  const loadedByScript = await showsLocalReason(
+    "http://127.0.0.1:4173/",
+    { address: "http://127.0.0.1:4173/", url: "http://127.0.0.1:4173/" },
+    "run_script",
+  );
+  check(
+    "a script result starts with the tab and its address",
+    loadedByScript.answer.includes(
+      JSON.stringify(`{"tabId":"${chromeTabId(opened)}","url":"http://127.0.0.1:4173/"`).slice(1, -1),
+    ),
+    loadedByScript,
+  );
   const redirected = await showsLocalReason("http://127.0.0.1:4173/", {
     address: "https://example.org/",
     url: ERROR_PAGE,

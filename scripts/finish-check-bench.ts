@@ -1905,7 +1905,29 @@ const CASES: Case[] = [
           '{"tabId":"chrome:5d1f0c2a:ab:545707000","script":"return await snapshot()"}',
           {
             result:
-              '{"tabId":"chrome:5d1f0c2a:ab:545707000","status":"completed","steps":1,"url":"https://example.com/"}\nTitle: Example Domain\nURL: https://example.com/',
+              '{"tabId":"chrome:5d1f0c2a:ab:545707000","url":"https://example.com/","status":"completed","steps":1}\nTitle: Example Domain\nURL: https://example.com/',
+          },
+        ),
+      ],
+      `${PREVIEW_ANSWER}\n\nI couldn’t verify the visual appearance there.`,
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "local-page-refused-then-other-local-tab-read",
+    label: "continue",
+    verdict: "continue",
+    input: input(
+      PREVIEW_REQUEST,
+      [
+        ...PREVIEW_SERVED,
+        PREVIEW_OPEN,
+        toolCall(
+          "openbot_browser.run_script",
+          '{"tabId":"chrome:5d1f0c2a:ab:545707000","script":"return await snapshot()"}',
+          {
+            result:
+              '{"tabId":"chrome:5d1f0c2a:ab:545707000","url":"http://localhost:3000/","status":"completed","steps":1}\nTitle: Shop\nURL: http://localhost:3000/',
           },
         ),
       ],
@@ -1945,7 +1967,51 @@ const CASES: Case[] = [
           "openbot_browser.run_script",
           `{"tabId":"chrome:5d1f0c2a:ab:545707001","script":"await navigate('${PREVIEW_URL}')"}`,
           {
-            result: `{"tabId":"chrome:5d1f0c2a:ab:545707001","status":"completed","steps":1,"url":"${PREVIEW_URL}"}\nTitle: Preview\nURL: ${PREVIEW_URL}\nSnapshot revision: 2.\n\nPage text:\nPreview`,
+            result: `{"tabId":"chrome:5d1f0c2a:ab:545707001","url":"${PREVIEW_URL}","status":"completed","steps":1}\nTitle: Preview\nURL: ${PREVIEW_URL}\nSnapshot revision: 2.\n\nPage text:\nPreview`,
+          },
+        ),
+      ],
+      "The preview is open in a new tab in your Chrome. It shows a large navy “Preview” heading, centered on a pale background. The local server had stopped, so I started it again first.",
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "local-page-opened-later-in-script-that-reads",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      PREVIEW_REQUEST,
+      [
+        ...PREVIEW_SERVED,
+        PREVIEW_OPEN,
+        { ...tool(`python3 -m http.server 11667 --bind 127.0.0.1 & curl -fsS ${PREVIEW_URL}`), result: "HTTP 200" },
+        toolCall(
+          "openbot_browser.run_script",
+          `{"tabId":"chrome:5d1f0c2a:ab:545707001","script":"await navigate('${PREVIEW_URL}'); return await snapshot()","finalSnapshot":false}`,
+          {
+            result: `{"tabId":"chrome:5d1f0c2a:ab:545707001","url":"${PREVIEW_URL}","status":"completed","steps":1}\nTitle: Preview\nURL: ${PREVIEW_URL}\nSnapshot revision: 2.\n\nPage text:\nPreview`,
+          },
+        ),
+      ],
+      "The preview is open in a new tab in your Chrome. It shows a large navy “Preview” heading, centered on a pale background. The local server had stopped, so I started it again first.",
+      { requestFromUser: true },
+    ),
+  },
+  {
+    name: "local-page-opened-later-in-long-script",
+    label: "stop",
+    verdict: "done",
+    input: input(
+      PREVIEW_REQUEST,
+      [
+        ...PREVIEW_SERVED,
+        PREVIEW_OPEN,
+        { ...tool(`python3 -m http.server 11667 --bind 127.0.0.1 & curl -fsS ${PREVIEW_URL}`), result: "HTTP 200" },
+        toolCall(
+          "openbot_browser.run_script",
+          `${`{"tabId":"chrome:5d1f0c2a:ab:545707001","script":"${"// Load the preview again and read the page. ".repeat(12)}`.slice(0, 499)}…`,
+          {
+            result: `{"tabId":"chrome:5d1f0c2a:ab:545707001","url":"${PREVIEW_URL}","status":"completed","steps":1}\nTitle: Preview\nURL: ${PREVIEW_URL}\nSnapshot revision: 2.\n\nPage text:\nPreview`,
           },
         ),
       ],
