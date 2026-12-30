@@ -121,9 +121,6 @@ function uniqueBranches(branches: readonly JsonValue[]): JsonValue[] {
   });
 }
 
-const isUnrestrictedAdditionalProperties = (key: string, value: unknown): boolean =>
-  key === "additionalProperties" && (value === true || (isDynamicRecord(value) && Object.keys(value).length === 0));
-
 function compact(schema: unknown): JsonValue | undefined {
   if (schema === null || typeof schema === "boolean" || typeof schema === "number" || typeof schema === "string")
     return schema;
@@ -134,7 +131,6 @@ function compact(schema: unknown): JsonValue | undefined {
     if (
       key === "$schema" ||
       VALIDATION_KEYS.has(key) ||
-      isUnrestrictedAdditionalProperties(key, value) ||
       (!VALUE_KEYS.has(key) && (value === Number.MAX_SAFE_INTEGER || value === Number.MIN_SAFE_INTEGER))
     )
       continue;

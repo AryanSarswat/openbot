@@ -270,7 +270,7 @@ const CASES: readonly CheckCase[] = [
     },
   },
   {
-    name: "advertisedJsonSchema strips unrestricted additionalProperties and MAX_SAFE_INTEGER / MIN_SAFE_INTEGER bounds",
+    name: "advertisedJsonSchema keeps unrestricted additionalProperties and strips MAX_SAFE_INTEGER / MIN_SAFE_INTEGER bounds",
     run: () => {
       const input = z.looseObject({
         count: z.number().int(),
@@ -285,7 +285,7 @@ const CASES: readonly CheckCase[] = [
       });
 
       const schema = advertisedJsonSchema(input);
-      assert.equal(schema.additionalProperties, undefined);
+      assert.deepEqual(schema.additionalProperties, {});
       const serialized = JSON.stringify(schema);
       assert.equal(serialized.includes('"additionalProperties":true'), false);
       const properties = requireJsonObject(schema.properties);
@@ -297,11 +297,16 @@ const CASES: readonly CheckCase[] = [
       assert.equal(tagged.lowerBound, undefined);
       assert.equal(tagged.default, Number.MAX_SAFE_INTEGER);
       const freeform = requireJsonObject(properties.freeform);
-      assert.equal(freeform.additionalProperties, undefined);
+      assert.deepEqual(freeform.additionalProperties, {});
       const strictChild = requireJsonObject(properties.strictChild);
       assert.equal(strictChild.additionalProperties, false);
       const typedMap = requireJsonObject(properties.typedMap);
       assert.deepEqual(typedMap.additionalProperties, { type: "string" });
+      const toolCall = visibleDynamicTools("pi")
+        .flatMap((namespace) => namespace.tools)
+        .find((tool) => tool.name === "tool_call");
+      const toolCallProperties = requireJsonObject(requireJsonObject(toolCall?.inputSchema).properties);
+      assert.deepEqual(requireJsonObject(toolCallProperties.arguments).additionalProperties, {});
     },
   },
   {
