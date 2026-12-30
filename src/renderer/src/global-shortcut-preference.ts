@@ -29,6 +29,7 @@ function globalShortcutPreference(command: GlobalShortcutCommand) {
   const [blocked, setBlocked] = createSignal<ShortcutChord | null>(null);
 
   const available = () => status() !== "unavailable";
+  const unsupported = () => status() === "unsupported";
   const current = () => resolveShortcut(command, overrides(), shortcutEnvironment());
   const requested = (change: ShortcutChange) => change.key ?? defaultShortcut(command, shortcutEnvironment());
 
@@ -42,7 +43,7 @@ function globalShortcutPreference(command: GlobalShortcutCommand) {
 
   function change(key: ShortcutChord | null): void {
     setRejected(null);
-    if (enabled() && available()) setPending({ key });
+    if (enabled() && available() && !unsupported()) setPending({ key });
     else setShortcut(command, key);
   }
 
@@ -67,6 +68,7 @@ function globalShortcutPreference(command: GlobalShortcutCommand) {
     const unavailable = enabled() && !suspended() && (status() === "taken" || !shortcut());
     return {
       enabled: enabled(),
+      unsupported: unsupported(),
       unavailable: rejected() ?? (unavailable ? current() : null),
       onEnabledChange: setShortcutEnabled,
       onRecordingChange: (value: boolean) => {

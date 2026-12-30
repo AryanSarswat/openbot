@@ -469,6 +469,7 @@ import {
   aboveAppsWindowKind,
   inWaylandSession,
   ozonePlatformArguments,
+  readsSelectionInOtherApps,
   setAboveAppsXWayland,
   waylandLayerShellAvailable,
   x11OverlaysShow,
@@ -6510,7 +6511,7 @@ export async function createApplicationServices({
         ...desktopShortcuts,
         speech,
         locale: () => language.locale,
-        available: true,
+        supported: readsSelectionInOtherApps(),
         getMainWindow: windows.getMainWindow,
         presentMainWindow: () => {
           const window = windows.getMainWindow();
