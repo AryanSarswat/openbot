@@ -1,4 +1,5 @@
 import { WAITING_CARD } from "./chat-length-hold";
+import { UI_BLOCK_EARLY_POINTER_MS } from "./ui-blocks/ui-block-support";
 
 const READER_ACTION_MS = 600;
 
@@ -15,6 +16,7 @@ interface HeldCard {
   card: HTMLElement;
   offset: number;
   scrollTop: number;
+  shownAt: number;
   rested: boolean;
 }
 
@@ -22,6 +24,7 @@ export function createWaitingCardHold(scroller: HTMLElement, scrollTo: (target: 
   let held: HeldCard | undefined;
   let readerActedAt = Number.NEGATIVE_INFINITY;
 
+  const settled = (card: HeldCard) => performance.now() - card.shownAt >= UI_BLOCK_EARLY_POINTER_MS;
   const readerActs = () => performance.now() - readerActedAt < READER_ACTION_MS;
 
   const lastCard = () => [...scroller.querySelectorAll<HTMLElement>(WAITING_CARD)].at(-1);
@@ -55,7 +58,7 @@ export function createWaitingCardHold(scroller: HTMLElement, scrollTo: (target: 
       if (!card) return 0;
       const offset = contentOffset(card);
       const scrollTop = scroller.scrollTop;
-      if (before) {
+      if (before && settled(before)) {
         const shift = offset - before.offset;
         const scrolled = scrollTop - before.scrollTop;
         const already = Math.max(Math.min(shift, 0), Math.min(Math.max(shift, 0), scrolled));
@@ -63,7 +66,13 @@ export function createWaitingCardHold(scroller: HTMLElement, scrollTo: (target: 
         const readerMoves = readerActs() || (readerScrolls && scrolled !== 0);
         if (movedDown !== 0 && !readerMoves && showsMiddle(card, movedDown)) scrollTo(scrollTop + movedDown);
       }
-      held = { card, offset, scrollTop: scroller.scrollTop, rested: before?.rested ?? false };
+      held = {
+        card,
+        offset,
+        scrollTop: scroller.scrollTop,
+        shownAt: before?.shownAt ?? performance.now(),
+        rested: before?.rested ?? false,
+      };
       return held.scrollTop - scrollTop;
     },
     noteScroll() {
@@ -77,7 +86,7 @@ export function createWaitingCardHold(scroller: HTMLElement, scrollTo: (target: 
       if (!inCard) readerActedAt = performance.now();
     },
     rests() {
-      if (!held?.rested || readerActs()) return false;
+      if (!held?.rested || !settled(held) || readerActs()) return false;
       const view = scroller.getBoundingClientRect();
       const lowest = (lastCard() ?? held.card).getBoundingClientRect();
       return held.card.getBoundingClientRect().top >= view.top && lowest.bottom <= view.bottom;

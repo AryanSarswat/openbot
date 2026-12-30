@@ -2059,7 +2059,7 @@ export function createConversationViewScope(props: ConversationProps) {
       return;
     }
     if (chatGlideFrame !== undefined && !followAtOnce()) return;
-    if (cardHold?.rests()) return;
+    if (cardHold?.rests() && statusInView(element)) return;
     if (pushConversationBottom(element, target)) return;
     const distance = target - element.scrollTop;
     if (distance <= 1 || distance > element.clientHeight || followAtOnce() || prefersReducedMotion()) {
@@ -2092,6 +2092,10 @@ export function createConversationViewScope(props: ConversationProps) {
       chatGlideFrame = requestAnimationFrame(step);
     };
     chatGlideFrame = requestAnimationFrame(step);
+  }
+  function statusInView(element: HTMLDivElement): boolean {
+    const status = agentActivitySlot?.querySelector(".agent-activity-label") ?? agentActivitySlot;
+    return !status || status.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom;
   }
   let chatPush: Animation | undefined;
   function pushConversationBottom(element: HTMLDivElement, target?: number): boolean {
