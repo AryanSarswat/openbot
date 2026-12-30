@@ -1360,7 +1360,8 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       leave: () => toast.error(away, { id, description, duration: TOAST_DURATION, action: undefined }),
     };
   };
-  createEffect(resetToken, () => () => {
+  const secretToastWorkflow = createMemo(openId);
+  createEffect(secretToastWorkflow, () => () => {
     secretToast?.leave();
     secretToast = undefined;
   });
@@ -2891,7 +2892,12 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     const shown = found.filter((id) => !inKept.has(id));
     const next = cameraAround([...boxesOf(shown), ...kept.flatMap((entry) => frameOf(entry) ?? [])]);
     if (!next) return;
-    for (const entry of folded) foldGroup(entry, false);
+    canvas.patchFields(
+      Object.assign(
+        {},
+        ...folded.filter(changeable).map((entry) => groupPatch(entry, WORKFLOW_GROUP_FIELDS.folded, undefined)),
+      ),
+    );
     glideTo(next, "flight");
     canvas.select([...shown, ...inKept]);
   };
