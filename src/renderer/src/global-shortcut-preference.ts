@@ -21,7 +21,7 @@ interface ShortcutChange {
 
 function globalShortcutPreference(command: GlobalShortcutCommand) {
   const overrides = useShortcutOverrides();
-  const { enabled, change: setEnabled } = globalShortcutSwitches[command];
+  const { enabled, change: setEnabled, unsupported, setUnsupported } = globalShortcutSwitches[command];
   const [suspended, setSuspended] = createSignal(false);
   const [pending, setPending] = createSignal<ShortcutChange | null>(null);
   const [rejected, setRejected] = createSignal<ShortcutChord | null>(null);
@@ -29,7 +29,6 @@ function globalShortcutPreference(command: GlobalShortcutCommand) {
   const [blocked, setBlocked] = createSignal<ShortcutChord | null>(null);
 
   const available = () => status() !== "unavailable";
-  const unsupported = () => status() === "unsupported";
   const current = () => resolveShortcut(command, overrides(), shortcutEnvironment());
   const requested = (change: ShortcutChange) => change.key ?? defaultShortcut(command, shortcutEnvironment());
 
@@ -50,6 +49,7 @@ function globalShortcutPreference(command: GlobalShortcutCommand) {
   function configured(next: GlobalShortcutStatus, change: ShortcutChange | null): void {
     if (change !== pending()) return;
     setStatus(next);
+    setUnsupported(next === "unsupported");
     setBlocked(!change && next === "taken" ? shortcut() : null);
     if (!change) return;
     if (next === "on") setShortcut(command, change.key);
