@@ -43,6 +43,7 @@ interface ThreadContextBudget {
   awaitingUsage: boolean;
   compactionResultTokens: number | null;
   repeatedCompactions: number;
+  quickCompaction: boolean;
   refusal: CompactionRefusal | null;
   earlierCompaction: AgentContextState["compaction"];
   cancelledTokens: number | null;
@@ -55,6 +56,8 @@ const INEFFECTIVE_COMPACTION_SHARE = CONTEXT_COMPACTION_THRESHOLD - 0.1;
 const INEFFECTIVE_COMPACTION_LIMIT = 2;
 const FAILED_COMPACTION_LIMIT = 2;
 const REPEATED_COMPACTION_LIMIT = 2;
+const AUDIO_TRIM_MAX_MS = 2_000;
+const AUDIO_TRIM_LIMIT_SHARE = 0.7;
 
 function minimumGrowth(contextWindow: number): number {
   return Math.max(1_024, Math.floor(contextWindow * 0.05));
@@ -75,6 +78,7 @@ function unknownBudget(): ThreadContextBudget {
     awaitingUsage: false,
     compactionResultTokens: null,
     repeatedCompactions: 0,
+    quickCompaction: false,
     refusal: null,
     earlierCompaction: null,
     cancelledTokens: null,
@@ -715,11 +719,18 @@ export class ContextCompaction {
     });
   }
 
-  repeatsCompaction(threadId: string): boolean {
+  #trimsOldAudio(budget: ThreadContextBudget, audioLimit: number | null | undefined): boolean {
+    if (audioLimit === undefined || !budget.quickCompaction) return false;
+    const limit = Math.min(budget.contextWindow, audioLimit ?? budget.contextWindow);
+    return budget.usedTokens < limit * AUDIO_TRIM_LIMIT_SHARE;
+  }
+
+  repeatsCompaction(threadId: string, audioLimit?: number | null): boolean {
     const budget = this.#budgets.get(threadId);
     if (!budget || budget.compactionResultTokens === null || budget.compactionWindow <= 1) return false;
     const grown = budget.usedTokens - budget.compactionResultTokens >= minimumGrowth(budget.compactionWindow);
     budget.compactionResultTokens = null;
+    if (!grown && this.#trimsOldAudio(budget, audioLimit)) return false;
     budget.repeatedCompactions = grown ? 0 : budget.repeatedCompactions + 1;
     if (!grown)
       logger.warn("The provider compacted again with no growth since the last compaction.", {
@@ -1002,12 +1013,13 @@ export class ContextCompaction {
     return true;
   }
 
-  markCompacted(threadId: string): void {
+  markCompacted(threadId: string, tookMs: number | null = null): void {
     const budget = this.#budgets.get(threadId);
     if (!budget) return;
     budget.pending = false;
     budget.lastCompactedTokens = budget.usedTokens;
     budget.awaitingUsage = true;
+    budget.quickCompaction = tookMs !== null && tookMs >= 0 && tookMs < AUDIO_TRIM_MAX_MS;
     this.#background.compacted(threadId);
   }
 

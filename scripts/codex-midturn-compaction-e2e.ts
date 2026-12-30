@@ -23,6 +23,8 @@ const CODEX_ERROR = "Error running remote compact task: Connection failed: error
 const COMPACTION_TIMEOUT_MS = 200;
 const AUTO_COMPACT_LIMIT = 30_000;
 const CONTEXT_WINDOW = 100_000;
+const AUDIO_MODEL = "gpt-6.3-astra";
+const AUDIO_TRIMS = 6;
 
 process.env.HOME = home;
 process.env.CODEX_HOME = join(home, ".codex");
@@ -35,16 +37,25 @@ const { runCauseEffect } = await import("../src/backend/effect-boundary");
 const { MailboxStore } = await import("../src/backend/mailbox-store");
 const { OpenBotDatabase } = await import("../src/backend/openbot-database");
 
-type FakeTurn = "ok" | "fail" | "stall" | "loop" | "refused";
+type FakeTurn = "ok" | "fail" | "stall" | "loop" | "audio" | "slowAudio" | "refused";
 const turns = (...list: FakeTurn[]) => `<<TURNS${JSON.stringify(list)}TURNS>>`;
 
 const FAKE_CODEX = fakeCodexProgram({
   version: "0.167.0",
   logPath: fakeLog,
+  models: [
+    { model: "gpt-6-luna", displayName: "GPT-6 Luna", inputModalities: ["text", "image"] },
+    { model: AUDIO_MODEL, displayName: "GPT-6.3 Astra", inputModalities: ["text", "image", "audio"] },
+  ],
   setup: `const NOTE = ${JSON.stringify(NOTE_MARKER)};
 const CODEX_ERROR = ${JSON.stringify(CODEX_ERROR)};
 const scripts = new Map();
 const stalled = new Set();
+const repeats = {
+  loop: { left: 20, totalTokens: 60000 },
+  audio: { left: ${AUDIO_TRIMS}, totalTokens: 10000, tookMs: 500 },
+  slowAudio: { left: 20, totalTokens: 10000, tookMs: 3000 },
+};
 const looping = new Set();
 const compaction = (threadId, turnId) => {
   const item = { type: "contextCompaction", id: "compact-" + turnId };
@@ -71,8 +82,8 @@ const run = (threadId, turnId, kind) => {
     compaction(threadId, turnId);
     return stalled.add(turnId);
   }
-  if (kind === "loop") {
-    let left = 20;
+  if (repeats[kind]) {
+    let { left, totalTokens, tookMs } = repeats[kind];
     looping.add(turnId);
     const again = () => {
       if (!looping.has(turnId)) return;
@@ -80,16 +91,18 @@ const run = (threadId, turnId, kind) => {
         looping.delete(turnId);
         return setTimeout(() => finish(threadId, turnId), 20);
       }
-      const item = { type: "contextCompaction", id: "compact-" + turnId + "-" + left };
+      const startedAtMs = tookMs === undefined ? null : Date.now();
+      const item = { type: "contextCompaction", id: "compact-" + turnId + "-" + left, startedAtMs, completedAtMs: null };
       write({ method: "item/started", params: { threadId, turnId, item } });
       log({ method: "compaction", threadId, turnId });
       setTimeout(() => {
         if (!looping.has(turnId)) return;
-        write({ method: "item/completed", params: { threadId, turnId, item } });
-        const usage = { total: { totalTokens: 60000 }, last: { totalTokens: 60000 }, modelContextWindow: 100000 };
+        const completedAtMs = tookMs === undefined ? null : startedAtMs + tookMs;
+        write({ method: "item/completed", params: { threadId, turnId, item: { ...item, completedAtMs } } });
+        const usage = { total: { totalTokens }, last: { totalTokens }, modelContextWindow: 100000 };
         write({ method: "thread/tokenUsage/updated", params: { threadId, turnId, tokenUsage: usage } });
         setTimeout(again, 10);
-      }, 10);
+      }, 250);
     };
     return again();
   }
@@ -171,7 +184,7 @@ let service = newService();
 const ended = (status: string | undefined) =>
   status === "completed" || status === "failed" || status === "interrupted" || status === "cancelled";
 
-async function newAgent(name: string) {
+async function newAgent(name: string, model?: string) {
   const agent = await runCauseEffect(
     service.createAgent({
       name,
@@ -179,6 +192,7 @@ async function newAgent(name: string) {
       avatarSeed: name.toLowerCase(),
       avatarHue: null,
       initialMessage: "Hello.",
+      ...(model ? { model } : {}),
     }),
   );
   await waitFor(`${name}'s first turn`, () =>
@@ -212,6 +226,7 @@ async function request(name: string, script: FakeTurn[], existing?: { id: string
     deliveryError: mailbox.getDelivery(deliveryId)?.delivery.error ?? null,
     turns: entries.filter((entry) => entry.method === "turn").map(({ kind, note }) => ({ kind, note })),
     interrupts: entries.filter((entry) => entry.method === "interrupt").map(({ stalled }) => ({ stalled })),
+    turnTexts: entries.filter((entry) => entry.method === "turn").map((entry) => entry.text ?? ""),
     compactions: entries.filter((entry) => entry.method === "compaction").length,
     continuationTexts: entries
       .filter((entry) => entry.method === "turn" && entry.note)
@@ -305,6 +320,33 @@ try {
     assert.equal(third.status, "completed", "The third message did not complete.");
     assert.equal(third.threadIds[0], second.threadIds[0], "OpenBot started another fresh session.");
     return { first, second, third };
+  });
+
+  await check("audio that Codex removes from a chat with room does not stop the turn", async () => {
+    const agent = await newAgent("Listening", AUDIO_MODEL);
+    const result = await request("Listening", ["audio"], agent);
+    assert.equal(result.status, "completed", "The audio turn did not complete.");
+    assert.equal(result.compactions, AUDIO_TRIMS, "OpenBot did not let each audio removal run.");
+    assert.deepEqual(result.interrupts, [], "OpenBot stopped the audio turn.");
+    assert.deepEqual(result.errors, [], "An error showed.");
+    return result;
+  });
+
+  await check("slow compactions, and a model without audio, still stop at the third compaction", async () => {
+    const slow = await request("Slow", ["slowAudio"], await newAgent("Slow", AUDIO_MODEL));
+    assert.equal(slow.compactions, 3, "OpenBot did not stop the slow loop at its third compaction.");
+    assert.deepEqual(slow.errors, [freshSessionError]);
+    const again = await request("Slow", ["slowAudio"], slow.agent);
+    assert.deepEqual(again.errors, [loopError]);
+    const next = await request("Slow", ["ok"], slow.agent);
+    const noted = next.turnTexts.find((text) => text.includes("OpenBot stopped a recent turn of yours"));
+    assert.ok(noted, "The agent did not get a note about the stop.");
+    assert.ok(noted.includes("compacted again and again"), "The note does not give the reason of the stop.");
+    assert.ok(!noted.includes("did not end"), "The note gives the reason of the time limit.");
+    const deaf = await request("Deaf", ["audio"], await newAgent("Deaf", "gpt-6-luna"));
+    assert.equal(deaf.compactions, 3, "OpenBot did not stop the loop of a model without audio.");
+    assert.deepEqual(deaf.errors, [freshSessionError]);
+    return { slow, again, next, deaf };
   });
 
   await check("the meter shows the Codex limit in a new chat, and in a resumed chat whose turn fails", async () => {

@@ -95,6 +95,7 @@ import { shortMessageId, withShortItemId } from "../short-message-id";
 import { isCompactCommand } from "../slash-command";
 import { shortenDiagnostic } from "../stderr-diagnostics";
 import { realRoots } from "../workspace-paths";
+import { finiteNumberOrNull } from "./account-usage";
 import type { AgentMemories } from "./agent-memories";
 import { answerFilePaths } from "./answer-file-paths";
 import type {
@@ -343,6 +344,12 @@ const RETRY_NOTICE_ATTEMPTS = 3;
 const UNLINKED_CODEX_CHILD_USAGE_LIMIT = 64;
 const LEFT_SUBAGENT_LIMIT = 256;
 const RETRY_COUNTS = /\b(\d+)\/(\d+)\s*$/u;
+
+function itemDurationMs(item: DynamicRecord): number | null {
+  const startedAt = finiteNumberOrNull(item.startedAtMs);
+  const completedAt = finiteNumberOrNull(item.completedAtMs);
+  return startedAt === null || completedAt === null ? null : completedAt - startedAt;
+}
 
 function onStartedModel(agent: AgentSummary, params: unknown): AgentSummary {
   const model = getString(params, "model");
@@ -2863,6 +2870,11 @@ export class TurnLifecycle {
     return sourceText("error.agent.compactionLoopFreshSession", { provider });
   }
 
+  #audioTrimLimit(agentId: string, threadId: string, turnId: string, client: AgentClient): number | null | undefined {
+    const model = this.#hooks.turnModel(agentId, turnId);
+    return model === null ? undefined : client.audioTrimLimit?.(threadId, model);
+  }
+
   #markLoopRestart(agentId: string, publicThreadId: string): void {
     const chats = this.#loopRestartChats.get(agentId) ?? new Map<string, number>();
     chats.delete(publicThreadId);
@@ -2891,7 +2903,7 @@ export class TurnLifecycle {
       client,
       message,
     );
-    this.#interruptForOpenBot(client, threadId, turnId, "compaction");
+    this.#interruptForOpenBot(client, threadId, turnId, "compactionLoop");
   }
 
   #noteToolView(client: AgentClient, threadId: string, turnId: string, item: unknown): void {
@@ -4587,7 +4599,7 @@ export class TurnLifecycle {
             this.#runningTurns.has(turnId) &&
             !this.#compaction.isCompactionTurn(threadId, turnId)
           ) {
-            if (this.#compaction.repeatsCompaction(threadId))
+            if (this.#compaction.repeatsCompaction(threadId, this.#audioTrimLimit(agentId, threadId, turnId, source)))
               this.#stopCompactionLoop(
                 agentId,
                 threadId,
@@ -4603,7 +4615,7 @@ export class TurnLifecycle {
               notification.method === "item/completed" ? "completed" : "running",
             );
           if (notification.method === "item/completed") {
-            this.#compaction.markCompacted(threadId);
+            this.#compaction.markCompacted(threadId, itemDurationMs(item));
           }
           return;
         }

@@ -237,6 +237,7 @@ const CONFIG_READ_TIMEOUT_MS = 5_000;
 
 interface AutoCompactLimit {
   tokens: number | null | undefined;
+  coversTotal: boolean;
 }
 
 function startedThreadId(method: string, params: unknown, result: unknown): string | null {
@@ -249,9 +250,13 @@ function startedThreadId(method: string, params: unknown, result: unknown): stri
   return null;
 }
 
-function totalAutoCompactLimit(config: unknown): number | null {
+function limitCoversTotal(config: unknown): boolean {
   const scope = getString(config, "model_auto_compact_token_limit_scope");
-  if (scope !== null && scope !== "total") return null;
+  return scope === null || scope === "total";
+}
+
+function totalAutoCompactLimit(config: unknown): number | null {
+  if (!limitCoversTotal(config)) return null;
   const limit = isRecord(config) ? config.model_auto_compact_token_limit : undefined;
   return isNumber(limit) && Number.isFinite(limit) && limit > 0 ? limit : null;
 }
@@ -2071,16 +2076,25 @@ export class CodexAppServerClient extends EventEmitter<ClientEvents> {
     return this.#autoCompactLimits.get(externalThreadId)?.tokens;
   }
 
+  audioTrimLimit(externalThreadId: string, model: string): number | null | undefined {
+    const limit = this.#autoCompactLimits.get(externalThreadId);
+    return limit?.coversTotal && this.#hearingModels.has(model) ? limit.tokens : undefined;
+  }
+
   #readAutoCompactLimit(method: string, params: unknown, result: unknown): void {
     const threadId = startedThreadId(method, params, result);
     if (threadId === null) return;
-    const limit: AutoCompactLimit = { tokens: undefined };
+    const limit: AutoCompactLimit = { tokens: undefined, coversTotal: false };
     this.#autoCompactLimits.set(threadId, limit);
     const cwd = isRecord(params) && isString(params.cwd) ? params.cwd : null;
     const quietTimeoutMs = Math.min(CONFIG_READ_TIMEOUT_MS, this.#requestTimeoutMs - 1);
     Effect.runFork(
       this.request("config/read", { includeLayers: false, cwd }, decodeRecordResponse, quietTimeoutMs).pipe(
-        Effect.map((response) => totalAutoCompactLimit(getRecord(response, "config"))),
+        Effect.map((response) => {
+          const config = getRecord(response, "config");
+          limit.coversTotal = config !== null && limitCoversTotal(config);
+          return totalAutoCompactLimit(config);
+        }),
         Effect.catch(() => Effect.succeed(null)),
         Effect.andThen((tokens) =>
           Effect.sync(() => {

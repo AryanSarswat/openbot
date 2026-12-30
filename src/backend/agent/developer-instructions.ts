@@ -648,6 +648,7 @@ type OpenBotOwnStop =
   | "toolLoop"
   | "repetition"
   | "compaction"
+  | "compactionLoop"
   | "capacity"
   | "rateLimit"
   | "quiet"
@@ -664,6 +665,7 @@ const OPENBOT_STOP_REASONS: Record<OpenBotOwnStop, string> = {
   toolLoop: "you repeated the same step many times",
   repetition: "you wrote the same text again and again",
   compaction: "the compaction of your context did not end",
+  compactionLoop: "your context was compacted again and again, with little new content between the compactions",
   capacity: "your model was at capacity, so OpenBot moved the work to another model",
   rateLimit: "your model provider limited your requests, so OpenBot moved the work to another model",
   quiet: "you had called the no-update tool and sent nothing more",
