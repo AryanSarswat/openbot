@@ -1,6 +1,7 @@
 import { WAITING_CARD } from "./chat-length-hold";
 import { UI_BLOCK_EARLY_POINTER_MS } from "./ui-blocks/ui-block-support";
 
+const LIVE_CARD = `${WAITING_CARD}:not(.virtual-chat-row[data-index] *)`;
 const READER_ACTION_MS = 600;
 
 export interface WaitingCardHold {
@@ -27,10 +28,10 @@ export function createWaitingCardHold(scroller: HTMLElement, scrollTo: (target: 
   const settled = (card: HeldCard) => performance.now() - card.shownAt >= UI_BLOCK_EARLY_POINTER_MS;
   const readerActs = () => performance.now() - readerActedAt < READER_ACTION_MS;
 
-  const lastCard = () => [...scroller.querySelectorAll<HTMLElement>(WAITING_CARD)].at(-1);
+  const lastCard = () => [...scroller.querySelectorAll<HTMLElement>(LIVE_CARD)].at(-1);
 
   function waitingCard(): HTMLElement | undefined {
-    return held?.card.isConnected && held.card.matches(WAITING_CARD) ? held.card : lastCard();
+    return held?.card.isConnected && held.card.matches(LIVE_CARD) ? held.card : lastCard();
   }
 
   function contentOffset(card: HTMLElement): number {

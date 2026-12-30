@@ -987,6 +987,35 @@ async function checkThreadQueue(page: Page): Promise<void> {
   );
 }
 
+async function checkOldThreadCard(page: Page): Promise<void> {
+  await openStory(page, THREAD_QUESTION, THREAD_AREA, false);
+  const suggestion = threadMessage("old-card", "system", "Suggested an app", {
+    turnId: "earlier-7",
+    source: "system",
+    itemType: "marketplace-suggestion:notion",
+  });
+  await showThread(page, { messages: [...threadHistory, suggestion] });
+  await page.locator(`${THREAD_AREA} ${OPEN_CARD}`).waitFor();
+  await page.waitForTimeout(CARD_WAIT_MS);
+  await scrollToLatest(page, THREAD_AREA);
+  const below: number[] = [];
+  for (const length of [1, 4, 9]) {
+    const reply = threadMessage("reply", "assistant", paragraphs(length), {});
+    await showThread(page, { messages: [...threadHistory, suggestion, reply] });
+    await page.waitForTimeout(FRAME_WAIT_MS);
+    below.push(
+      await page
+        .locator(THREAD_AREA)
+        .evaluate((element) => Math.round(element.scrollHeight - element.clientHeight - element.scrollTop)),
+    );
+  }
+  check(
+    "Side thread: the chat follows a reply below an old card that has no answer",
+    below.every((distance) => distance <= 1),
+    { below },
+  );
+}
+
 async function checkThreadDiagram(page: Page): Promise<void> {
   await openStory(page, THREAD);
   const diagram = ["```mermaid", "flowchart TD", ...[1, 2, 3, 4, 5].map((n) => `  A${n} --> A${n + 1}`), "```"].join(
@@ -1272,6 +1301,7 @@ try {
     checkHeldThreadCard,
     checkSecondCard,
     checkThreadQueue,
+    checkOldThreadCard,
     checkThreadQuestion,
     checkThreadReader,
     checkThreadCards,
@@ -1290,7 +1320,7 @@ try {
     }
   };
   await Promise.all(Array.from({ length: PAGES_AT_ONCE }, runWaiting));
-  report.passed = report.checks.length === 57 && report.checks.every(({ passed }) => passed);
+  report.passed = report.checks.length === 58 && report.checks.every(({ passed }) => passed);
 } finally {
   await browser.close();
   mkdirSync(out, { recursive: true });
