@@ -128,6 +128,8 @@ export const messages = {
   "error.backend.channelUnconfirmedStart":
     "Awal penugasan di saluran ini belum dikonfirmasi. Periksa hasilnya sebelum menghapus saluran.",
   "error.backend.channelNotFound": "Saluran tidak ditemukan.",
+  "error.backend.channelIdNear":
+    "Tidak ada saluran dengan ID {id}. Saluran {name} memiliki ID {nearId} yang hampir sama. Jika itu saluran yang Anda maksud, coba lagi dengan ID saluran tersebut.",
   "error.backend.channelMemberUnavailable": "Salah satu anggota saluran tidak tersedia.",
   "error.backend.channelInstructionsTooLong":
     "Persingkat instruksi menjadi maksimal 2.000 karakter. Instruksi yang lebih panjang tidak disimpan.",

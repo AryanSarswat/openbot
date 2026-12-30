@@ -131,6 +131,8 @@ export const messages = {
   "error.backend.channelUnconfirmedStart":
     "Im Kanal gibt es einen unbestätigten Auftragsstart. Prüfe das Ergebnis, bevor du den Kanal löschst.",
   "error.backend.channelNotFound": "Kanal nicht gefunden.",
+  "error.backend.channelIdNear":
+    "Kein Kanal hat die ID {id}. Der Kanal {name} hat die fast gleiche ID {nearId}. Wenn du diesen Kanal meinst, versuche es mit seiner ID erneut.",
   "error.backend.channelMemberUnavailable": "Ein Kanalmitglied ist nicht verfügbar.",
   "error.backend.channelInstructionsTooLong":
     "Kürze die Anweisungen auf 2.000 Zeichen. Längere Anweisungen werden nicht gespeichert.",

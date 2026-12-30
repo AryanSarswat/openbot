@@ -124,6 +124,8 @@ export const messages = {
   "error.backend.channelUnconfirmedStart":
     "채널에 시작을 확인하지 못한 배정이 있어요. 삭제하기 전에 결과를 확인하세요.",
   "error.backend.channelNotFound": "채널을 찾을 수 없어요.",
+  "error.backend.channelIdNear":
+    "ID가 {id}인 채널이 없어요. 채널 {name}의 ID {nearId}가 거의 같아요. 이 채널을 말한 거라면 해당 ID로 다시 시도해 주세요.",
   "error.backend.channelMemberUnavailable": "채널 멤버를 사용할 수 없어요.",
   "error.backend.channelInstructionsTooLong": "지침을 2,000자 이내로 줄이세요. 더 긴 지침은 저장되지 않아요.",
   "error.backend.channelWaitBeforeNewConversation": "이 채널의 작업이 끝날 때까지 기다린 다음 새 대화를 시작하세요.",

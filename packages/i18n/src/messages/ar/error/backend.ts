@@ -121,6 +121,8 @@ export const messages = {
   "error.backend.shuttingDown": "يتم إيقاف تشغيل OpenBot.",
   "error.backend.channelUnconfirmedStart": "للقناة بدء تعيين غير مؤكد. تحقق من نتيجته قبل حذفها.",
   "error.backend.channelNotFound": "لم يتم العثور على القناة.",
+  "error.backend.channelIdNear":
+    "لا توجد قناة بالمعرّف {id}. للقناة {name} المعرّف {nearId}، وهو مشابه جدًا. إذا كنت تقصد هذه القناة، فحاول مرة أخرى بمعرّفها.",
   "error.backend.channelMemberUnavailable": "أحد أعضاء القناة غير متاح.",
   "error.backend.channelInstructionsTooLong": "اختصر التعليمات إلى 2000 حرف. لا يتم حفظ التعليمات الأطول.",
   "error.backend.channelWaitBeforeNewConversation": "انتظر حتى يتوقف العمل في هذه القناة، ثم ابدأ محادثة جديدة.",

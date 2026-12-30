@@ -386,6 +386,7 @@ import {
   skippedBackupsNote,
   unlistedModelText,
 } from "./model-tools";
+import { nearChannelMessage } from "./near-channel";
 import { type OpenBotToolResponse, openBotToolFailure, openBotToolResult } from "./openbot-tool-result";
 import {
   type AgentProactivity,
@@ -3374,6 +3375,10 @@ export class OpenBotToolRouter {
           "This request came from an external chat, and a channel result cannot go back to it. Ask the channel members with send_message instead, then answer the one who asked.",
         );
       const args = sendToChannelToolSchema.parse(params.arguments, { reportInput: true });
+      const nearChannel = this.#channels.store.exists(args.channelId)
+        ? null
+        : nearChannelMessage(args.channelId, this.#channels.handoffTargets());
+      if (nearChannel) return openBotToolFailure(`Nothing was posted. ${nearChannel}`);
       if (args.note) return yield* this.#postChannelNote(params, senderAgentId, args);
       const senderTaskId = this.#tasks.taskForThread(executionThreadId);
       const channel = yield* this.#channels.handoff({

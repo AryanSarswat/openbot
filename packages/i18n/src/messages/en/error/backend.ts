@@ -121,6 +121,8 @@ export const messages = defineMessages("error.backend", {
   "error.backend.channelUnconfirmedStart":
     "The channel has an unconfirmed assignment start. Check its outcome before deleting it.",
   "error.backend.channelNotFound": "Channel not found.",
+  "error.backend.channelIdNear":
+    "No channel has the ID {id}. The channel {name} has the ID {nearId}, which is almost the same. If you mean that channel, try again with its ID.",
   "error.backend.channelMemberUnavailable": "A channel member is unavailable.",
   "error.backend.channelInstructionsTooLong":
     "Shorten the instructions to 2,000 characters. Longer instructions are not saved.",

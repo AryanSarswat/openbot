@@ -127,6 +127,8 @@ export const messages = {
   "error.backend.channelUnconfirmedStart":
     "チャンネルに開始が未確認の割り当てがあります。削除する前に結果を確認してください。",
   "error.backend.channelNotFound": "チャンネルが見つかりません。",
+  "error.backend.channelIdNear":
+    "ID {id} のチャンネルはありません。チャンネル {name} の ID {nearId} がほぼ同じです。このチャンネルのことなら、その ID でもう一度お試しください。",
   "error.backend.channelMemberUnavailable": "チャンネルのメンバーを使用できません。",
   "error.backend.channelInstructionsTooLong":
     "指示を2,000文字以内に短くしてください。これより長い指示は保存されません。",

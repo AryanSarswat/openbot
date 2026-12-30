@@ -129,6 +129,8 @@ export const messages = {
   "error.backend.channelUnconfirmedStart":
     "Le canal a un démarrage de tâche non confirmé. Vérifiez son résultat avant de le supprimer.",
   "error.backend.channelNotFound": "Canal introuvable.",
+  "error.backend.channelIdNear":
+    "Aucun canal n’a l’identifiant {id}. Le canal {name} a l’identifiant {nearId}, presque identique. S’il s’agit de ce canal, réessayez avec son identifiant.",
   "error.backend.channelMemberUnavailable": "Un membre du canal est indisponible.",
   "error.backend.channelInstructionsTooLong":
     "Raccourcissez les instructions à 2 000 caractères. Les instructions plus longues ne sont pas enregistrées.",

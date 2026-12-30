@@ -130,6 +130,8 @@ export const messages = {
   "error.backend.channelUnconfirmedStart":
     "Het kanaal heeft een start van een opdracht die niet is bevestigd. Controleer het resultaat voordat je het verwijdert.",
   "error.backend.channelNotFound": "Kanaal niet gevonden.",
+  "error.backend.channelIdNear":
+    "Geen kanaal heeft de id {id}. Het kanaal {name} heeft de id {nearId}, die bijna gelijk is. Bedoel je dat kanaal, probeer het dan opnieuw met die id.",
   "error.backend.channelMemberUnavailable": "Een lid van het kanaal is niet beschikbaar.",
   "error.backend.channelInstructionsTooLong":
     "Kort de instructies in tot 2.000 tekens. Langere instructies worden niet opgeslagen.",

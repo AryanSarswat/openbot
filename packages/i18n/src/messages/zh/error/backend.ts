@@ -110,6 +110,8 @@ export const messages = {
   "error.backend.shuttingDown": "OpenBot 即将关闭。",
   "error.backend.channelUnconfirmedStart": "该频道有一项尚未确认启动的分配。请先确认其结果，再删除频道。",
   "error.backend.channelNotFound": "找不到该频道。",
+  "error.backend.channelIdNear":
+    "没有 ID 为 {id} 的频道。频道 {name} 的 ID {nearId} 几乎相同。如果你指的是该频道，请用它的 ID 重试。",
   "error.backend.channelMemberUnavailable": "频道里有成员无法使用。",
   "error.backend.channelInstructionsTooLong": "请将说明缩短到 2,000 个字符以内。更长的说明不会被保存。",
   "error.backend.channelWaitBeforeNewConversation": "请等此频道中的工作停止后再开始新对话。",

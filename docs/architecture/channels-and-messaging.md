@@ -594,6 +594,10 @@ message. Inside a channel task, `send_to_channel` is refused; use `channel_assig
 teammate request from one (`answersMessagingRequest`): the channel result comes back to the agent,
 not to the external chat, so the person would get no answer (#6160).
 
+An ID that no channel has, but that is almost the ID of one open channel, posts nothing: the error names
+that channel and its ID (`nearChannelMessage`, #45430). `update_channel` does the same, also for an
+archived channel. The tools never act on the near match.
+
 With `note: true`, `send_to_channel` posts a note, not a request (`ChannelService.postAgentNote`,
 #29803): a progress update or a notice that needs no work. A note is a finished message of the agent
 (author kind `agent`, no task), so the clients show it as a reply of that agent, and a member who

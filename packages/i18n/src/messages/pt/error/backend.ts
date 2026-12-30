@@ -131,6 +131,8 @@ export const messages = {
   "error.backend.channelUnconfirmedStart":
     "O canal tem um início de atribuição não confirmado. Verifique o resultado antes de excluí-lo.",
   "error.backend.channelNotFound": "Não encontramos o canal.",
+  "error.backend.channelIdNear":
+    "Nenhum canal tem o ID {id}. O canal {name} tem o ID {nearId}, quase igual. Se você quer esse canal, tente novamente com o ID dele.",
   "error.backend.channelMemberUnavailable": "Um membro do canal não está acessível.",
   "error.backend.channelInstructionsTooLong":
     "Encurte as instruções para 2.000 caracteres. Instruções mais longas não são salvas.",

@@ -125,6 +125,8 @@ export const messages = {
   "error.backend.channelUnconfirmedStart":
     "Для канала не подтверждён запуск назначения. Прежде чем удалять канал, проверьте итог.",
   "error.backend.channelNotFound": "Такого канала нет.",
+  "error.backend.channelIdNear":
+    "Нет канала с ID {id}. У канала {name} почти такой же ID: {nearId}. Если вы имели в виду этот канал, повторите попытку с его ID.",
   "error.backend.channelMemberUnavailable": "Участник канала сейчас недоступен.",
   "error.backend.channelInstructionsTooLong":
     "Сократите инструкции до 2000 символов. Более длинные инструкции не сохраняются.",

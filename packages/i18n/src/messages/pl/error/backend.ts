@@ -128,6 +128,8 @@ export const messages = {
   "error.backend.channelUnconfirmedStart":
     "Kanał ma niepotwierdzone rozpoczęcie przydziału. Sprawdź jego wynik przed usunięciem.",
   "error.backend.channelNotFound": "Nie znaleziono kanału.",
+  "error.backend.channelIdNear":
+    "Żaden kanał nie ma identyfikatora {id}. Kanał {name} ma prawie taki sam identyfikator {nearId}. Jeśli chodzi o ten kanał, spróbuj ponownie z jego identyfikatorem.",
   "error.backend.channelMemberUnavailable": "Członek kanału jest niedostępny.",
   "error.backend.channelInstructionsTooLong":
     "Skróć instrukcje do 2000 znaków. Dłuższe instrukcje nie zostaną zapisane.",

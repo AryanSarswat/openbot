@@ -127,6 +127,8 @@ export const messages = {
   "error.backend.channelUnconfirmedStart":
     "Kanalda onaylanmamış bir atama başlangıcı var. Silmeden önce sonucunu kontrol edin.",
   "error.backend.channelNotFound": "Böyle bir kanal yok.",
+  "error.backend.channelIdNear":
+    "{id} kimliğine sahip bir kanal yok. {name} kanalının kimliği {nearId} ve neredeyse aynı. Bu kanalı kastediyorsanız onun kimliğiyle tekrar deneyin.",
   "error.backend.channelMemberUnavailable": "Bir kanal üyesine ulaşılamıyor.",
   "error.backend.channelInstructionsTooLong": "Talimatları 2.000 karaktere kısaltın. Daha uzun talimatlar kaydedilmez.",
   "error.backend.channelWaitBeforeNewConversation":

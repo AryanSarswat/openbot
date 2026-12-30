@@ -117,6 +117,8 @@ export const messages = {
   "error.backend.shuttingDown": "OpenBot נסגר.",
   "error.backend.channelUnconfirmedStart": "לערוץ יש התחלת הקצאה שלא אושרה. יש לבדוק את תוצאתה לפני המחיקה.",
   "error.backend.channelNotFound": "הערוץ לא נמצא.",
+  "error.backend.channelIdNear":
+    "לאף ערוץ אין את המזהה {id}. לערוץ {name} יש את המזהה {nearId}, שהוא כמעט זהה. אם הכוונה לערוץ הזה, יש לנסות שוב עם המזהה שלו.",
   "error.backend.channelMemberUnavailable": "חבר בערוץ אינו זמין.",
   "error.backend.channelInstructionsTooLong": "קצרו את ההוראות ל-2,000 תווים. הוראות ארוכות יותר לא נשמרות.",
   "error.backend.channelWaitBeforeNewConversation": "המתינו עד שהעבודה בערוץ הזה תיפסק, ואז התחילו שיחה חדשה.",

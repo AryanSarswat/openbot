@@ -111,6 +111,8 @@ export const messages = {
   "error.backend.shuttingDown": "OpenBot กำลังปิดตัว",
   "error.backend.channelUnconfirmedStart": "ช่องนี้มีการเริ่มงานที่มอบหมายซึ่งยังไม่ได้ยืนยัน ตรวจสอบผลลัพธ์ก่อนลบ",
   "error.backend.channelNotFound": "ไม่พบช่อง",
+  "error.backend.channelIdNear":
+    "ไม่มีช่องที่มี id {id} ช่อง {name} มี id {nearId} ซึ่งเกือบเหมือนกัน หากหมายถึงช่องนั้น ให้ลองอีกครั้งด้วย id ของช่องนั้น",
   "error.backend.channelMemberUnavailable": "สมาชิกช่องรายหนึ่งไม่พร้อมใช้งาน",
   "error.backend.channelInstructionsTooLong": "ย่อคำสั่งให้เหลือไม่เกิน 2,000 อักขระ คำสั่งที่ยาวกว่านี้จะไม่ถูกบันทึก",
   "error.backend.channelWaitBeforeNewConversation": "รอจนกว่างานในช่องนี้จะหยุด แล้วเริ่มบทสนทนาใหม่",
